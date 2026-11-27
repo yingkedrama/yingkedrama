@@ -1,0 +1,17 @@
+{
+  "id": "yingke-checkout",
+  "displayName": "映刻系统浏览器支付",
+  "version": "0.1.0",
+  "description": "仅允许在系统浏览器打开 Stripe Checkout，App 回前台后由服务端核对订单。",
+  "engines": {
+    "HBuilderX": "^5.21",
+    "uni-app-x": "^5.21"
+  },
+  "dcloudext": {
+    "type": "uts"
+  },
+  "uni_modules": {
+    "dependencies": [],
+    "encrypt": []
+  }
+}

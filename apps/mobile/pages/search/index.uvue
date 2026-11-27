@@ -1,0 +1,120 @@
+<template>
+  <view class="page"
+    ><view class="safe-top" /><view class="page-content"
+      ><view class="row"
+        ><view class="tap-icon" role="button" aria-label="返回" @click="back"
+          ><image class="icon" src="/static/glyphs/chevron-left.png" /></view
+        ><view class="search-box"
+          ><image class="icon mr-10" src="/static/glyphs/search.png" /><input
+            v-model="q"
+            class="search-field"
+            placeholder="搜索剧名，发现好故事"
+            maxlength="100"
+            confirm-type="search"
+            @confirm="search" /></view
+        ><text class="text-button" @click="search">搜索</text></view
+      ></view
+    ><scroll-view class="page-scroll" direction="vertical"
+      ><view class="page-content"
+        ><text v-if="searched" class="muted-label mb-24"
+          >“{{ submitted }}” 的搜索结果</text
+        ><text v-else class="subtitle mb-24">输入剧名，开启下一段故事。</text
+        ><Feedback
+          class="mb-24"
+          :loading="loading"
+          :error="error"
+          :empty="searched && !loading && !error && results.length === 0"
+          @retry="search"
+        /><view v-for="d in results" :key="d.id" class="list-row mb-24"
+          ><image
+            class="list-cover mr-16"
+            :src="d.coverUrl || ''"
+            mode="aspectFill"
+            @click="openDrama(d.id)" /><view
+            class="list-info mr-16"
+            @click="openDrama(d.id)"
+            ><text class="list-title mb-10">{{ d.title }}</text
+            ><text class="muted-label mb-10"
+              >{{ d.categoryName || '精选短剧' }} ·
+              {{ d.publishedCount }} 集</text
+            ><text class="search__summary" :max-lines="2">{{
+              d.summary
+            }}</text></view
+          ><view
+            class="tap-icon"
+            @click="openPlayer(d.id)"
+            role="button"
+            aria-label="立即播放"
+            ><image class="icon" src="/static/glyphs/play.png" /></view></view
+        ><button
+          v-if="cursor && !error"
+          class="secondary-button"
+          :disabled="loading"
+          @click="more"
+        >
+          加载更多
+        </button></view
+      ></scroll-view
+    ></view
+  >
+</template>
+<script setup lang="ts">
+import { ref } from 'vue';
+import { onUnload } from '@dcloudio/uni-app';
+import Feedback from '../../components/feedback.uvue';
+import { service, message, openDrama, openPlayer } from '../../common/api';
+import type { Drama } from '../../common/types';
+const q = ref(''),
+  submitted = ref(''),
+  results = ref<Drama[]>([]),
+  searched = ref(false),
+  loading = ref(false),
+  error = ref(''),
+  cursor = ref<string | null>(null);
+let request = 0;
+async function search() {
+  if (!q.value.trim()) return;
+  const n = ++request;
+  submitted.value = q.value.trim();
+  loading.value = true;
+  error.value = '';
+  searched.value = true;
+  try {
+    const r = await service.dramas(submitted.value);
+    if (n === request) {
+      results.value = r.items;
+      cursor.value = r.nextCursor;
+    }
+  } catch (e) {
+    if (n === request) error.value = message(e);
+  } finally {
+    if (n === request) loading.value = false;
+  }
+}
+async function more() {
+  if (!cursor.value || loading.value) return;
+  const n = request;
+  loading.value = true;
+  try {
+    const r = await service.dramas(submitted.value, '', cursor.value);
+    if (n === request) {
+      results.value = [...results.value, ...r.items];
+      cursor.value = r.nextCursor;
+    }
+  } catch (e) {
+    error.value = message(e);
+  } finally {
+    if (n === request) loading.value = false;
+  }
+}
+const back = () => uni.navigateBack();
+onUnload(() => request++);
+</script>
+<style>
+.search__summary {
+  color: #a5acbb;
+  font-size: 12px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+}
+</style>

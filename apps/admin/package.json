@@ -1,0 +1,22 @@
+{
+  "name": "@shortvideo/admin",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "node ../../scripts/run.mjs next dev --hostname localhost",
+    "build": "next build",
+    "start": "node ../../scripts/run.mjs next start --hostname localhost",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "next": "16.4.5",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "@shortvideo/contracts": "workspace:*",
+    "hls.js": "1.6.15"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0"
+  }
+}

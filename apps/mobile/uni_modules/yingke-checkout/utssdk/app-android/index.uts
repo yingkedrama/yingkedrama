@@ -1,0 +1,14 @@
+import Intent from 'android.content.Intent'
+import Uri from 'android.net.Uri'
+import {OpenCheckout} from '../interface.uts'
+export const openCheckout:OpenCheckout=function(url:string):boolean {
+ if(!url.startsWith('https://checkout.stripe.com/'))return false
+ const activity=UTSAndroid.getUniActivity()
+ if(activity==null)return false
+ try {
+  const intent=new Intent(Intent.ACTION_VIEW,Uri.parse(url))
+  intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+  activity.startActivity(intent)
+  return true
+ }catch(error){return false}
+}

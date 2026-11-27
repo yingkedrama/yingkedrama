@@ -1,0 +1,15 @@
+pnpm-lock.yaml
+node_modules
+.next
+dist
+unpackage
+.hbuilderx
+coverage
+.local
+.playwright-cli
+output/playwright
+.env*
+infra/docker/.env
+packages/database/migrations/*.sql
+
+**/next-env.d.ts

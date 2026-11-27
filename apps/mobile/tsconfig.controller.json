@@ -1,0 +1,14 @@
+{
+  "extends": "../../packages/config/tsconfig.base.json",
+  "compilerOptions": {
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "lib": ["es2023"]
+  },
+  "include": [
+    "common/types.ts",
+    "common/playback-controller.ts",
+    "test/*.test.ts",
+    "test/native-api.d.ts"
+  ]
+}

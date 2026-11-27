@@ -1,0 +1,183 @@
+import { spawn } from 'node:child_process';
+import { z } from 'zod';
+
+export class MediaError extends Error {
+  constructor(
+    public code: string,
+    public permanent: boolean,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+export async function command(
+  program: string,
+  args: string[],
+  timeout = 1200000,
+  signal?: AbortSignal,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(program, args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      shell: false,
+      ...(signal ? { signal, killSignal: 'SIGKILL' as const } : {}),
+    });
+    let output = '',
+      tooLarge = false;
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new MediaError('MEDIA_TIMEOUT', true, '处理超时，请检查原片时长'));
+    }, timeout);
+    child.stdout.on('data', (chunk: Buffer) => {
+      output += chunk.toString();
+      if (output.length > 1_000_000) {
+        tooLarge = true;
+        child.kill('SIGKILL');
+      }
+    });
+    child.stderr.resume();
+    child.on('error', () => {
+      clearTimeout(timer);
+      reject(
+        new MediaError(
+          'TOOL_UNAVAILABLE',
+          false,
+          '处理工具不可用，请联系管理员',
+        ),
+      );
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code === 0 && !tooLarge) resolve(output);
+      else
+        reject(
+          new MediaError(
+            'INVALID_MEDIA',
+            true,
+            '原片无法处理，请检查文件是否损坏',
+          ),
+        );
+    });
+  });
+}
+const metadata = z.object({
+  streams: z.array(
+    z.object({
+      codec_type: z.string(),
+      codec_name: z.string().optional(),
+      width: z.number().optional(),
+      height: z.number().optional(),
+    }),
+  ),
+  format: z.object({ duration: z.coerce.number().positive().max(1800) }),
+});
+export async function probe(program: string, path: string) {
+  const raw = await command(
+    program,
+    [
+      '-v',
+      'error',
+      '-protocol_whitelist',
+      'file',
+      '-format_whitelist',
+      'mov',
+      '-show_streams',
+      '-show_format',
+      '-of',
+      'json',
+      path,
+    ],
+    30000,
+  );
+  const result = metadata.safeParse(JSON.parse(raw));
+  if (!result.success)
+    throw new MediaError(
+      'UNSUPPORTED_MEDIA',
+      true,
+      '视频时长或格式不受支持，单集最长 30 分钟',
+    );
+  const video = result.data.streams.find((s) => s.codec_type === 'video');
+  if (!video?.width || !video.height)
+    throw new MediaError('NO_VIDEO', true, '文件中没有有效视频画面');
+  return {
+    width: video.width,
+    height: video.height,
+    durationMs: Math.round(result.data.format.duration * 1000),
+    videoCodec: video.codec_name ?? 'unknown',
+    audioCodec:
+      result.data.streams.find((s) => s.codec_type === 'audio')?.codec_name ??
+      null,
+  };
+}
+export const transcodeArgs = (input: string, output: string) => [
+  '-hide_banner',
+  '-loglevel',
+  'error',
+  '-nostdin',
+  '-y',
+  '-protocol_whitelist',
+  'file',
+  '-format_whitelist',
+  'mov',
+  '-i',
+  input,
+  '-map',
+  '0:v:0',
+  '-map',
+  '0:a:0?',
+  '-vf',
+  "scale=w='min(720,iw)':h='min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",
+  '-c:v',
+  'libx264',
+  '-preset',
+  'veryfast',
+  '-crf',
+  '23',
+  '-force_key_frames',
+  'expr:gte(t,n_forced*4)',
+  '-pix_fmt',
+  'yuv420p',
+  '-c:a',
+  'aac',
+  '-b:a',
+  '128k',
+  '-movflags',
+  '+faststart',
+  '-threads',
+  '2',
+  output,
+];
+
+export const hlsArgs = (
+  input: string,
+  output: string,
+  keyInfo: string,
+  segments: string,
+) => [
+  '-hide_banner',
+  '-loglevel',
+  'error',
+  '-nostdin',
+  '-y',
+  '-protocol_whitelist',
+  'file',
+  '-i',
+  input,
+  '-map',
+  '0:v:0',
+  '-map',
+  '0:a:0?',
+  '-c',
+  'copy',
+  '-hls_time',
+  '4',
+  '-hls_playlist_type',
+  'vod',
+  '-hls_flags',
+  'periodic_rekey',
+  '-hls_key_info_file',
+  keyInfo,
+  '-hls_segment_filename',
+  segments,
+  output,
+];

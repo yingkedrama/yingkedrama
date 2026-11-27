@@ -1,0 +1,103 @@
+# App 运行与验收
+
+## 适用范围
+
+`apps/mobile` 是 uni-app x 蒸汽模式工程源码，目标 Android/iOS。使用组合式 API、`.uvue` 页面、`main.uts` 入口和 TypeScript 逻辑；服务端 Zod、数据库、Redis、S3 SDK 不进入原生客户端。
+
+2026-11-26 已在当前 macOS arm64 开发机安装官方 HBuilderX `5.34.2026102909`，路径为 `/Applications/HBuilderX.app`，已验证应用签名与 CLI 版本。已完成 Android 原生云打包并下载 APK，核验包名、版本、ZIP 完整性和签名；旧包不包含本轮新增安全存储与 HLS 租约。新版编译进度见下文；尚未进行真机运行，不能宣称页面、手势、视频回调或真实支付已在两端验证。`pnpm typecheck` 检查独立播放控制器、API 会话逻辑和数据类型，`pnpm test` 验证控制器竞态、生命周期与会话刷新，不检查完整 native API。`pnpm check:mobile` 额外检查 16 个 uvue 文件的 SFC/模板/TypeScript 语法、页面注册和静态资产；该检查也不等于原生编译。
+
+## 工具链与配置
+
+根据 [DCloud 蒸汽模式说明](https://doc.dcloud.net.cn/uni-app-x/app-vapor.html)，Android 蒸汽模式需 HBuilderX 5.21+，iOS 需 5.11+，最低 Android 6.0 / iOS 15。工程启用 `uni-app-x.vapor=true`、样式隔离 2.0 和 bytecode，选用同时覆盖两端的 HBuilderX 5.21 或更新稳定版。当前 Android 云打包使用 `5.34.2026102909`；iOS 和两端真机仍需分别记录完整 HBuilderX/SDK/系统/机型验收版本。
+
+1. 在 HBuilderX 中打开 `apps/mobile`，确认识别为 uni-app x，并在 manifest 可视化界面核对蒸汽模式与最低系统版本。
+2. 当前项目已绑定开发者账号下的 DCloud AppID `__UNI__117FC0E`。本次 Android 测试包名为 `com.yingke.drama`，使用该账号的 DCloud 云端证书。后续版本需要保持 AppID、包名和签名一致；iOS 本轮使用测试 Bundle ID `com.yingke.drama`，发行证书/描述文件仍未匹配。仓库不保存签名私钥或登录凭证。
+3. 默认正式构建使用不可达占位 HTTPS origin；先执行 `pnpm mobile:configure --api https://your-domain/api/v1`。仅显式 `--development` 构建开放开发地址设置，Android 模拟器/真机 loopback 指向设备自身。
+4. 业务 API 与 `MEDIA_PUBLIC_BASE_URL` 统一媒体网关必须都能从设备访问。视频播放无需暴露 S3 endpoint；后台上传另配可达的受限签名上传入口。
+5. 正式环境使用 HTTPS。开发 HTTP 的 Android 网络配置、iOS ATS 例外只应在开发构建中处理，不能全局放宽系统安全策略或改动其他项目配置。
+6. 运行至 Android、iOS 设备；测试 release 正式包中的播放与切集。正式构建已隐藏开发连接设置，发布前应核验构建常量、填写隐私政策/用户协议和内容资质，完成商店审核要求。
+
+## 历史 Android 云打包记录与复现
+
+下述 APK 在本轮安全改动前生成，不包含新增 HLS 租约与原生安全存储。
+
+2026-11-26 重新核对后 HBuilderX 登录已生效，新版 Android 预检返回成功，0 错误/0 警告，本地发行编译通过；新云包仍排队，日志为 `.local/native-security-build.log`。安装官方 `uts-development-android` 1.4.9-2026092218 运行扩展后，移开生成插件缓存重新执行 `launch app-android --compile true`，编译成功。核对新 `index.jar` 含 `uts/sdk/modules/yingkeSecureStore/SecureCredentials.class`，新 DEX 含 AndroidKeyStore 与 AES/GCM/NoPadding 标识。该结果证明原生插件编译，不代替最终 APK 或真机行为验收。
+
+iOS 云端编译发现并修复原有收银台桥接的 `URL?` 解包错误；重试随后在发行归档因证书对应 `com.pb.package` 与测试 Bundle ID 不一致而失败，不能作为发行成功。随后使用 `--iscustom true --ios.channels simulatorArm64` 完成 arm64 模拟器基座云构建并下载，服务端返回 `terminal: true`、`result: success`。产物 `apps/mobile/unpackage/debug/Pandora_simulator_debug_vapor.app` 的平台为 `iphonesimulator`，最低 iOS 15.0；包含 `unimoduleYingkeCheckout.framework` 和 `unimoduleYingkeSecureStore.framework` 两个 arm64 Mach-O 原生库，已核对安全存储类与 Keychain service 标识存在。日志仅保存在 `.local/native-ios-simulator-artifact.json`。此调试基座不能作为发行包；正式 release 的 `ios.channels` 也不能替代匹配签名资料。本机仅有 Command Line Tools，无完整 Xcode，未运行 iOS 模拟器或真机。
+
+2026-11-26 完成正式包类型（非调试基座）的开发测试 APK。它没有经过商店发行与业务真机验收。
+
+| 项目       | 结果                                                                                    |
+| ---------- | --------------------------------------------------------------------------------------- |
+| 构建环境   | macOS arm64，HBuilderX `5.34.2026102909`                                                |
+| 应用       | 映刻，`com.yingke.drama`，`0.1.0` / `100`                                               |
+| 系统与 CPU | minSdk 23，targetSdk 36，仅 `arm64-v8a`                                                 |
+| 签名       | DCloud 云端证书；apksigner 校验 v1/v2 通过                                              |
+| APK        | `apps/mobile/unpackage/release/apk/yingke-0.1.0-android.apk`                            |
+| 文件大小   | 23,380,830 字节                                                                         |
+| SHA-256    | `cac3b658db9d0bfc5b895e62bba79fe0401fe8e6463be779d774d69697042a43`                      |
+| 本地检查   | 16 个 uvue 语法/资源检查、控制器 typecheck、7 项行为测试通过；发行编译无 CSS 错误或警告 |
+
+在仓库根目录使用当前安装版本的 CLI：
+
+```bash
+HBUILDERX_CLI=/Applications/HBuilderX.app/Contents/MacOS/cli
+"$HBUILDERX_CLI" project open --path "$PWD/apps/mobile"
+"$HBUILDERX_CLI" pack --project "$PWD/apps/mobile" \
+  --platform android --android.packagename com.yingke.drama \
+  --android.androidpacktype 3 --precheck true
+```
+
+先在 HBuilderX 登录对应账号；DCloud 若要求重新验证手机号，需由账号持有人在开发者中心完成。预检输出 `ok: true` 后，按提示核对警告，再提交：
+
+```bash
+"$HBUILDERX_CLI" pack --project "$PWD/apps/mobile" \
+  --platform android --android.packagename com.yingke.drama \
+  --android.androidpacktype 3 --ignoreWarnings true --async true --json true
+```
+
+保存返回的任务 ticket，再使用 `pack artifact --project "$PWD/apps/mobile" --ticket <ticket> --json true` 查询。`terminal: true`、`result: success` 表示完成；`artifact.remoteOnly: true` 时仍需从返回的下载地址下载 APK，并核验文件内容和签名。返回信息可能包含临时登录链接，日志仅放被忽略的 `.local/`，不要提交或公开。预检不能替代编译成功，CLI 退出码为 0 也不单独证明构建成功。
+
+本次初次安装插件时，npm 源缺少特定版本，编辑器备用地址超时；从 DCloud 官方版本索引对应的 ZIP 下载插件，匹配索引 MD5 后离线安装并重启，才完成构建。不要以任意新版本或非官方插件替代。`.hbuilderx/` 与 `unpackage/` 为本机构建生成文件，已在 Git 与格式检查中忽略。安装包、签名私钥与登录资料不提交仓库。
+
+原生兼容修正包括：用简单间距 class 与 margin 替代不支持的 `gap`；文本行数使用组件 `max-lines`；滚动方向使用 `direction`；遮罩使用四边定位，选集面板改用受支持的高度和弹性滚动区。调试编译仍提示现有 `role` / `aria-label` 在原生 view 上不支持，原生无障碍交互需单独补充验收。
+
+新安全版本先配置真实 HTTPS API 与媒体网关；开发包才可从设置切换地址。支付默认关闭，真实商户与真机仍需按专题文档验收；历史 APK 成功不能作为新安全插件编译成功的证明。
+
+## 页面与数据
+
+主导航：发现、剧场、追剧、我的。子页面：搜索、剧目详情、播放器、观看记录、播放设置、登录/注册/找回、账号与安全、购买、购买记录。分类、封面、轮播、推荐、集号、片单都来自 Hono，未上线内容通过权威播放接口拒绝。
+
+UI 沿用[设计规范](design.md)：深色背景、暖橙按钮、安全区与 44px 图标点击区域。图标复用设计源 SVG，`pnpm design:icons` 从原始矢量生成 native/tabBar 使用的 PNG，避免依赖平台对 SVG 着色的差异。
+
+游客设备 token 与正式访问/刷新会话通过 UTS 存入 Android Keystore 加密存储和 iOS Keychain，服务端保存 HMAC，不在日志打印。正式账号优先，并发刷新合并，退出后旧响应不能恢复身份；正式注册/登录可迁移游客片单。详细安全边界见[用户账号](user-auth.md)。安全插件代码已接入，最终原生包与真机验收状态见上文；缺少插件时失败关闭，不回退明文。
+
+微信/支付宝通过 `uni.requestPayment`；Stripe 与钱包通过 UTS 桥接打开系统收银台，再以服务端查单结果确认权益。原生支付模块、公开 APP ID 与签名资料需在 HBuilderX 配置。商店内购、恢复购买和 UTS 桥接真机验证尚未完成；`app_store` / `google_play` 配置拒绝外部付款，见[购买专题](commerce.md)。
+
+## 播放控制器
+
+- `PlaybackController` 隔离授权与进度，递增 generation 丢弃过期授权；每次切集停止前一个视频，页面隐藏时暂停并保存，恢复后重新授权。页面卸载阻止后续回调。
+- 页面按 generation 创建唯一视频节点，时间/结束/错误回调核对节点 ID，避免旧节点把新一集切走。
+- 每 10 秒、暂停、切集、隐藏时保存进度；服务端会话与序号防止乱序覆盖。进度是尽力保存，离线队列与网络恢复后台重放尚未实现。
+- 本集结束后按本地开关自动播放下一集；选集浮层暂停背景视频，关闭后恢复。支持上下滑动切集，列表只提供已发布集号。
+- AES-128 HLS 租约初始 180 秒，每 60 秒认证续租，绝对 2 小时；短暂续租故障在租约内退避重试，到期停止继续取片。切集、隐藏和卸载尽力释放。恢复前台重新授权并续播；相邻集预取、自适应码率和离线下载未实现。
+
+## 账号与购买验收
+
+两端验收邮箱注册/密码登录、国际区号手机号、验证码冷却与限次、重置密码、多设备撤销、账号注销；测试刷新中退出、接口切换、切后台和网络中断。支付在真实商户测试配置下核对创建/拉起/取消/返回/迟到通知、订单恢复、金额不符与全额退款，确认客户端回调不直接解锁。StoreKit / Play Billing 需要单独实现并验收购买、服务端核验与恢复。
+
+## 真机验收
+
+| 场景                                      | 预期                                               |
+| ----------------------------------------- | -------------------------------------------------- |
+| Android/iOS 首次打开                      | 安全区正确、分类/轮播/海报加载、无服务端凭证       |
+| 搜索、筛题材、追剧、历史                  | API 数据与状态一致，加载/空白/错误/分页正常        |
+| 详情开始观看、选第 31 集及最后一集        | 使用实际集号；不存在/未发布集不可播放              |
+| 快速切集和旧授权晚返回                    | 一个视频发声，新集不被旧响应或结束回调替换         |
+| 暂停、拖动、后台/前台、锁屏、系统打断     | 进度保存、隐藏时停止声音、恢复后取得新授权         |
+| 加密 HLS、拖动、续租、弱网/断网与租约到期 | 明确中断提示；重试恢复，不死循环申请               |
+| 下架后新开/切集                           | 新授权拒绝，即使首页元数据仍短暂陈旧               |
+| 字体放大、小屏、长标题、横竖屏/旋转       | 无关键控件遮挡，点击区域与文本可读                 |
+| 正式 release 包                           | 两端真机测开播、切集、内存和耗电，记录工具链与机型 |
+
+这些项目目前是待执行验收，不是已通过记录。与后端共享的行为覆盖见 [开发实现与验证](implementation.md)。

@@ -1,0 +1,123 @@
+# Merge with infra/docker/compose.yaml using the root infra:services:* commands.
+services:
+  api:
+    image: ${COMPOSE_PROJECT_NAME}/api:local
+    env_file: ../../.local/service-env/api.env
+    read_only: true
+    tmpfs: ['/tmp:rw,noexec,nosuid,size=64m']
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 128
+    stop_grace_period: 30s
+    secrets:
+      - source: api_database
+        target: database
+      - source: api_redis
+        target: redis
+      - source: api_s3
+        target: s3
+      - source: admin_password
+        target: admin-password
+      - source: session
+        target: session
+      - source: reader_s3
+        target: reader-s3
+      - source: media_keyring
+        target: media-keyring
+      - source: gateway_secret
+        target: gateway-secret
+  admin:
+    image: ${COMPOSE_PROJECT_NAME}/admin:local
+    env_file: ../../.local/service-env/admin.env
+    environment:
+      HOSTNAME: 0.0.0.0
+      PORT: 3000
+    read_only: true
+    tmpfs: ['/tmp:rw,noexec,nosuid,size=64m']
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 128
+    stop_grace_period: 20s
+    secrets:
+      - source: gateway_secret
+        target: gateway-secret
+  media-worker:
+    image: ${COMPOSE_PROJECT_NAME}/media-worker:local
+    env_file: ../../.local/service-env/worker.env
+    read_only: true
+    tmpfs: ['/tmp:rw,noexec,nosuid,size=5g']
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 6g
+    cpus: 2
+    pids_limit: 128
+    stop_grace_period: 60s
+    secrets:
+      - source: worker_database
+        target: database
+      - source: worker_redis
+        target: redis
+      - source: worker_s3
+        target: s3
+      - source: media_keyring
+        target: media-keyring
+  payments:
+    image: ${COMPOSE_PROJECT_NAME}/api:local
+    command: ['node', 'payments.mjs']
+    env_file: ../../.local/service-env/payments.env
+    read_only: true
+    tmpfs: ['/tmp:rw,noexec,nosuid,size=64m']
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    stop_grace_period: 60s
+    secrets:
+      - source: payments_database
+        target: database
+  gateway:
+    image: ${COMPOSE_PROJECT_NAME}/gateway:local
+    env_file: ../../.local/service-env/gateway.env
+    ports: ['127.0.0.1:${GATEWAY_PORT:-4087}:8080']
+    read_only: true
+    tmpfs: ['/tmp:rw,noexec,nosuid,size=192m']
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 256m
+    cpus: 1
+    pids_limit: 128
+    stop_grace_period: 20s
+    depends_on: [api, admin]
+    secrets:
+      - source: gateway_secret
+        target: gateway-secret
+secrets:
+  api_database:
+    file: ../../.local/service-secrets/api-database
+  api_redis:
+    file: ../../.local/service-secrets/api-redis
+  api_s3:
+    file: ../../.local/service-secrets/api-s3
+  worker_database:
+    file: ../../.local/service-secrets/worker-database
+  worker_redis:
+    file: ../../.local/service-secrets/worker-redis
+  worker_s3:
+    file: ../../.local/service-secrets/worker-s3
+  payments_database:
+    file: ../../.local/service-secrets/payments-database
+  admin_password:
+    file: ../../.local/service-secrets/admin-password
+  session:
+    file: ../../.local/service-secrets/session
+  reader_s3:
+    file: ../../.local/service-secrets/reader-s3
+  media_keyring:
+    file: ../../.local/service-secrets/media-keyring
+  gateway_secret:
+    file: ../../.local/service-secrets/gateway-secret

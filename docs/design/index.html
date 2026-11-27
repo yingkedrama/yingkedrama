@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>映刻 · 产品设计预览</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <link rel="stylesheet" href="preview.css" />
+  </head>
+  <body>
+    <aside class="navigator">
+      <a href="#admin-overview" class="brand"
+        ><span>▶</span> 映刻 <small>DESIGN V1</small></a
+      >
+      <p class="intro">好故事，随时入戏。</p>
+      <div class="notice">
+        设计原型 · 示例数据<br />点击页面中的导航、播放和选集入口可切换视图。没有真实登录、上传或发布操作。
+      </div>
+      <nav id="screens" aria-label="设计页面"></nav>
+      <a
+        class="figma"
+        href="https://www.figma.com/design/zHaWmwwruT4yFXkpkJRkRm"
+        target="_blank"
+        rel="noreferrer"
+        >打开 Figma 设计文件 ↗</a
+      >
+    </aside>
+    <main>
+      <header>
+        <div>
+          <div id="group" class="eyebrow">ADMIN</div>
+          <h1 id="title">工作台</h1>
+        </div>
+        <div class="tools">
+          <label for="zoom">画布比例</label
+          ><select id="zoom">
+            <option value="fit">适应窗口</option>
+            <option value="1">100%</option>
+            <option value="0.75">75%</option>
+            <option value="0.5">50%</option></select
+          ><button id="copy">复制整组 SVG</button
+          ><a id="download" href="screens/admin-overview.svg" download
+            >下载 SVG ↓</a
+          >
+        </div>
+      </header>
+      <div class="canvas" id="canvas">
+        <object
+          id="screen"
+          type="image/svg+xml"
+          data="screens/admin-overview.svg"
+          aria-label="工作台设计图"
+        ></object>
+      </div>
+      <footer>
+        <p id="description"></p>
+        <p>
+          两端总览已导入 Figma。SVG
+          保留可编辑图层；页面尚未绑定基础变量，交互跳转在此预览中演示。
+        </p>
+      </footer>
+    </main>
+    <script type="module" src="preview.js"></script>
+  </body>
+</html>

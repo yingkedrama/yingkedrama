@@ -1,0 +1,59 @@
+<template>
+  <view v-if="loading || error.length > 0 || empty" class="feedback"
+    ><text class="feedback__title mb-14">{{
+      loading
+        ? '正在寻找好故事…'
+        : error.length > 0
+          ? '暂时无法加载'
+          : '故事即将登场'
+    }}</text
+    ><text class="feedback__copy mb-14">{{
+      loading
+        ? '请稍候'
+        : error.length > 0
+          ? error
+          : '这里还没有内容，稍后再来看看吧。'
+    }}</text
+    ><button
+      v-if="error.length > 0"
+      class="feedback__button"
+      @click="$emit('retry')"
+    >
+      重新加载
+    </button></view
+  >
+</template>
+<script setup lang="ts">
+defineProps({
+  loading: { type: Boolean, default: false },
+  error: { type: String, default: '' },
+  empty: { type: Boolean, default: false },
+});
+defineEmits(['retry']);
+</script>
+<style>
+.feedback {
+  padding: 70px 24px;
+  align-items: center;
+  justify-content: center;
+}
+.feedback__title {
+  font-size: 18px;
+  color: #fff;
+  font-weight: 600;
+}
+.feedback__copy {
+  font-size: 13px;
+  line-height: 22px;
+  color: #a5acbb;
+  text-align: center;
+}
+.feedback__button {
+  background: #ff7547;
+  color: #0b0d12;
+  border-radius: 10px;
+  font-size: 14px;
+  padding: 0 24px;
+  margin-top: 12px;
+}
+</style>

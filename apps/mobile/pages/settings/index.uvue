@@ -1,0 +1,91 @@
+<template>
+  <view class="page"
+    ><view class="safe-top" /><scroll-view
+      class="page-scroll"
+      direction="vertical"
+      ><view class="page-content"
+        ><view class="row mb-24"
+          ><view class="tap-icon" @click="back" role="button" aria-label="返回"
+            ><image class="icon" src="/static/glyphs/chevron-left.png" /></view
+          ><text class="back-title">播放设置与帮助</text
+          ><view class="tap-icon" /></view
+        ><view class="settings__card mb-24"
+          ><view class="row mb-16"
+            ><text class="settings__label">自动播放下一集</text
+            ><switch
+              :checked="autoNext"
+              color="#FF7547"
+              @change="toggle" /></view
+          ><text class="muted-label"
+            >本集结束后继续下一集，可随时关闭。</text
+          ></view
+        ><view class="settings__card mb-24"
+          ><text class="section-title mb-16">播放遇到问题？</text
+          ><text class="body-copy mb-16"
+            >先检查网络连接，再点击播放器中的“重新播放”。如果剧集已下架，将无法获得新的播放授权。</text
+          ><text class="body-copy"
+            >当前提供标准 MP4
+            清晰度。播放地址到期后会重新获取授权，观看进度会定期保存。</text
+          ></view
+        ><view class="settings__card mb-24"
+          ><text class="section-title mb-16">关于映刻</text
+          ><text class="body-copy mb-16">版本 0.1.0 · 内部开发版本</text
+          ><text class="body-copy"
+            >当前为设备身份，不提供跨设备账号同步。正式隐私政策、用户协议与发行配置将在上线前完成。</text
+          ></view
+        ><view v-if="developmentBuild" class="settings__card"
+          ><text class="settings__label mb-16">开发连接配置</text
+          ><text class="muted-label mb-16"
+            >真机需使用可达的开发网关；API 与媒体网关必须同时可达。</text
+          ><input
+            v-model="base"
+            class="settings__input mb-16"
+            placeholder="https://dev.example.com/api/v1"
+          /><button class="secondary-button mb-16" @click="save">
+            保存连接地址</button
+          ><text v-if="result" class="error-copy">{{ result }}</text></view
+        ></view
+      ></scroll-view
+    ></view
+  >
+</template>
+<script setup lang="ts">
+import { developmentBuild } from '../../common/build-config';
+import { ref } from 'vue';
+import { apiBase, setApiBase, message } from '../../common/api';
+const autoNext = ref(uni.getStorageSync('yingke.autoNext') !== false),
+  base = ref(apiBase()),
+  result = ref('');
+const back = () => uni.navigateBack();
+const toggle = (e: { detail: { value: boolean } }) => {
+  autoNext.value = e.detail.value;
+  uni.setStorageSync('yingke.autoNext', autoNext.value);
+};
+function save() {
+  try {
+    setApiBase(base.value.trim());
+    result.value = '连接地址已更新，此地址将使用独立的设备身份。';
+  } catch (e) {
+    result.value = message(e);
+  }
+}
+</script>
+<style>
+.settings__card {
+  padding: 20px;
+  border-radius: 16px;
+  background: #151820;
+}
+.settings__label {
+  color: #fff;
+  font-size: 15px;
+}
+.settings__input {
+  border: 1px solid #303645;
+  border-radius: 8px;
+  padding: 12px;
+  color: #fff;
+  font-size: 12px;
+  height: 48px;
+}
+</style>

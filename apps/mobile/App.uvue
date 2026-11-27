@@ -1,0 +1,17 @@
+<script setup lang="ts">
+import { installCredentialStore } from './common/credentials';
+import { secureGet, secureSet, secureRemove } from './uni_modules/yingke-secure-store';
+import { onLaunch } from '@dcloudio/uni-app';
+onLaunch(() => {
+  installCredentialStore({get:secureGet,set:secureSet,remove:secureRemove});
+  uni.removeStorageSync('yingke.session');
+  uni.removeStorageSync('yingke.device');
+  uni.setNavigationBarColor({
+    frontColor: '#ffffff',
+    backgroundColor: '#0B0D12',
+  });
+});
+</script>
+<style>
+@import './common/theme.css';
+</style>

@@ -1,0 +1,130 @@
+import { query } from '@shortvideo/database';
+import type { Db } from '@shortvideo/database';
+import type {
+  Drama,
+  Episode,
+  Asset,
+  Banner,
+  Category,
+  Overview,
+  Recommendation,
+  Analytics,
+} from '@shortvideo/contracts';
+
+export interface DramaRow extends Drama {
+  coverBucket: string | null;
+  coverKey: string | null;
+}
+export interface AssetRow extends Asset {
+  bucket: string;
+  objectKey: string;
+}
+export interface BannerRow extends Banner {
+  bucket: string;
+  objectKey: string;
+}
+export const categories = () =>
+  query<Category>(
+    'SELECT id,name,slug FROM categories WHERE enabled ORDER BY sort_order,id LIMIT 100',
+  );
+const dramaColumns = `d.id,d.title,d.summary,d.category_id AS "categoryId",c.name AS "categoryName",d.cover_asset_id AS "coverAssetId",a.bucket AS "coverBucket",a.object_key AS "coverKey",d.status,d.row_version::text AS "rowVersion",(to_jsonb(d.created_at)#>>'{}') AS "createdAt",(to_jsonb(d.updated_at)#>>'{}') AS "updatedAt",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id) AS "episodeCount",(SELECT count(*)::int FROM episodes e JOIN media_versions v ON v.id=e.active_media_version_id WHERE e.drama_id=d.id AND v.status='ready') AS "readyCount",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND e.status='published') AS "publishedCount"`;
+export const dramaById = async (id: string, db?: Db) =>
+  (
+    await query<DramaRow>(
+      `SELECT ${dramaColumns} FROM dramas d LEFT JOIN categories c ON c.id=d.category_id LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE d.id=$1`,
+      [id],
+      db,
+    )
+  )[0];
+export async function dramas(
+  filters: {
+    limit: number;
+    cursor?: string | undefined;
+    q: string;
+    status?: string | undefined;
+    categoryId?: string | undefined;
+  },
+  published = false,
+  db?: Db,
+) {
+  return query<DramaRow>(
+    `SELECT ${dramaColumns} FROM dramas d LEFT JOIN categories c ON c.id=d.category_id LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE ($1::uuid IS NULL OR d.id<$1) AND ($2='' OR d.title ILIKE '%'||$2||'%') AND ($3::text IS NULL OR d.status=$3) AND ($4::uuid IS NULL OR d.category_id=$4) ${published ? "AND d.status='published' AND a.status='ready'" : ''} ORDER BY d.id DESC LIMIT $5`,
+    [
+      filters.cursor ?? null,
+      filters.q,
+      published ? 'published' : (filters.status ?? null),
+      filters.categoryId ?? null,
+      filters.limit + 1,
+    ],
+    db,
+  );
+}
+export async function publishedDramasByIds(ids: string[], db: Db) {
+  return query<DramaRow>(
+    `SELECT ${dramaColumns} FROM dramas d LEFT JOIN categories c ON c.id=d.category_id JOIN operation_assets a ON a.id=d.cover_asset_id WHERE d.id=ANY($1::uuid[]) AND d.status='published' AND a.status='ready' LIMIT 480`,
+    [ids.slice(0, 480)],
+    db,
+  );
+}
+export async function episodes(
+  dramaId: string | null,
+  published = false,
+  db?: Db,
+) {
+  return query<Episode>(
+    `SELECT e.id,e.drama_id AS "dramaId",d.title AS "dramaTitle",e.episode_no AS "episodeNo",e.access_policy AS "accessPolicy",e.title,e.status,e.row_version::text AS "rowVersion",e.media_asset_id AS "mediaAssetId",e.active_media_version_id AS "activeMediaVersionId",v.id AS "candidateVersionId",v.status AS "versionStatus",j.id AS "jobId",j.status AS "jobStatus",COALESCE(j.progress,0)::int AS progress,j.error_summary AS "errorSummary",m.duration_ms::float8 AS "durationMs" FROM episodes e JOIN dramas d ON d.id=e.drama_id LEFT JOIN LATERAL (SELECT * FROM media_versions mv WHERE ${published ? 'mv.id=e.active_media_version_id' : 'mv.media_asset_id=COALESCE(e.pending_media_asset_id,e.media_asset_id)'} ORDER BY version_no DESC LIMIT 1) v ON true LEFT JOIN transcode_jobs j ON j.media_version_id=v.id LEFT JOIN media_assets m ON m.id=v.media_asset_id WHERE ($1::uuid IS NULL OR e.drama_id=$1) ${published ? "AND e.status='published' AND d.status='published'" : ''} ORDER BY e.drama_id,e.episode_no LIMIT 500`,
+    [dramaId],
+    db,
+  );
+}
+export const assets = () =>
+  query<AssetRow>(
+    `SELECT a.id,a.name,a.bucket,a.object_key AS "objectKey",a.mime_type AS "mimeType",a.size_bytes::text AS "sizeBytes",a.width,a.height,a.status,a.row_version::text AS "rowVersion",(to_jsonb(a.created_at)#>>'{}') AS "createdAt",((SELECT count(*) FROM dramas WHERE cover_asset_id=a.id)+(SELECT count(*) FROM banners WHERE image_asset_id=a.id))::int AS "referenceCount" FROM operation_assets a ORDER BY a.id DESC LIMIT 100`,
+  );
+export const banners = async (db?: Db) =>
+  query<BannerRow>(
+    `SELECT b.id,b.title,b.image_asset_id AS "imageAssetId",a.bucket,a.object_key AS "objectKey",b.target_drama_id AS "targetDramaId",d.title AS "dramaTitle",b.sort_order AS "sortOrder",(to_jsonb(b.starts_at)#>>'{}') AS "startsAt",(to_jsonb(b.ends_at)#>>'{}') AS "endsAt",b.status,b.row_version::text AS "rowVersion" FROM banners b JOIN operation_assets a ON a.id=b.image_asset_id JOIN dramas d ON d.id=b.target_drama_id WHERE b.target_type='drama' ORDER BY b.sort_order,b.id LIMIT 100`,
+    [],
+    db,
+  );
+export async function overview(): Promise<Overview> {
+  const [r] = await query<Overview>(
+    `SELECT (SELECT count(*)::int FROM dramas WHERE status='published') AS published,(SELECT count(*)::int FROM episodes e JOIN media_versions v ON v.media_asset_id=COALESCE(e.pending_media_asset_id,e.media_asset_id) WHERE v.status='ready' AND (e.status='review' OR e.pending_media_asset_id IS NOT NULL)) AS review,(SELECT count(*)::int FROM transcode_jobs WHERE status IN ('pending','queued','running')) AS processing,(SELECT count(*)::int FROM transcode_jobs WHERE status='failed') AS failed,(SELECT count(*)::int FROM dramas WHERE status='draft') AS drafts`,
+  );
+  if (!r) throw new Error('Missing overview');
+  return r;
+}
+export const recommendations = async (db?: Db) =>
+  query<Recommendation>(
+    `SELECT s.id,s.title,s.enabled,s.row_version::text AS "rowVersion",COALESCE((SELECT json_agg(drama_id ORDER BY sort_order,drama_id) FROM recommendation_items WHERE slot_id=s.id),'[]') AS "dramaIds" FROM recommendation_slots s ORDER BY s.id LIMIT 20`,
+    [],
+    db,
+  );
+export async function analytics(days: number): Promise<Analytics> {
+  const [summary] = await query<{
+    plays: number;
+    viewers: number;
+    completions: number;
+  }>(
+    `SELECT count(*) FILTER(WHERE event_type='start')::int AS plays,count(DISTINCT user_id)::int AS viewers,count(*) FILTER(WHERE event_type='end')::int AS completions FROM playback_events WHERE received_at>now()-$1*interval '1 day'`,
+    [days],
+  );
+  const trend = await query<{ date: string; plays: number }>(
+    `SELECT to_char(day,'YYYY-MM-DD') AS date,count(e.id)::int AS plays FROM generate_series(current_date-($1::int-1),current_date,interval '1 day') day LEFT JOIN playback_events e ON e.received_at>=day AND e.received_at<day+interval '1 day' AND e.event_type='start' GROUP BY day ORDER BY day`,
+    [days],
+  );
+  const ranking = await query<{
+    id: string;
+    title: string;
+    plays: number;
+    viewers: number;
+  }>(
+    `SELECT d.id,d.title,count(*)::int AS plays,count(DISTINCT e.user_id)::int AS viewers FROM playback_events e JOIN dramas d ON d.id=e.drama_id WHERE e.event_type='start' AND e.received_at>now()-$1*interval '1 day' GROUP BY d.id ORDER BY plays DESC,d.id LIMIT 10`,
+    [days],
+  );
+  return {
+    ...(summary ?? { plays: 0, viewers: 0, completions: 0 }),
+    trend,
+    ranking,
+  };
+}

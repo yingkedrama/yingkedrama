@@ -1,0 +1,233 @@
+/* Vapor supports simple class selectors; no descendant selectors or browser DOM assumptions. */
+.page {
+  flex: 1;
+  background-color: #0b0d12;
+}
+.safe-top {
+  height: var(--status-bar-height);
+}
+.page-scroll {
+  flex: 1;
+}
+.page-content {
+  padding: 20px;
+}
+.row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.title {
+  color: #fff;
+  font-size: 26px;
+  font-weight: 700;
+}
+.subtitle {
+  color: #a5acbb;
+  font-size: 13px;
+  line-height: 22px;
+}
+.section-title {
+  color: #fff;
+  font-size: 20px;
+  font-weight: 650;
+}
+.section-link {
+  color: #a5acbb;
+  font-size: 12px;
+  padding: 12px 0 12px 12px;
+}
+.tap-icon {
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+}
+.icon {
+  width: 24px;
+  height: 24px;
+}
+.primary-button {
+  background: #ff7547;
+  color: #0b0d12;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0;
+  min-height: 48px;
+}
+.secondary-button {
+  background: #1e222d;
+  color: #fff;
+  border-radius: 12px;
+  font-size: 14px;
+  min-height: 48px;
+  margin: 0;
+}
+.text-button {
+  color: #ff7547;
+  font-size: 14px;
+  padding: 14px;
+  background: transparent;
+}
+.categories {
+  flex-direction: row;
+  align-items: center;
+  min-height: 44px;
+}
+.category {
+  color: #a5acbb;
+  font-size: 15px;
+  padding: 8px 0 12px;
+}
+.category-active {
+  color: #fff;
+  font-weight: 650;
+  border-bottom: 3px solid #ff7547;
+}
+.poster-grid {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.poster-grid-item {
+  width: 30.8%;
+  margin-bottom: 12px;
+}
+.body-copy {
+  color: #a5acbb;
+  font-size: 14px;
+  line-height: 25px;
+}
+.back-title {
+  color: #fff;
+  font-size: 17px;
+  font-weight: 600;
+}
+.episode-grid {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.episode {
+  margin-bottom: 12px;
+  height: 48px;
+  width: 48px;
+  border-radius: 9px;
+  background: #222632;
+  color: #fff;
+  align-items: center;
+  justify-content: center;
+}
+.episode-text {
+  color: #e2e5eb;
+  font-size: 14px;
+}
+.episode-selected {
+  background: #ff7547;
+}
+.episode-selected-text {
+  color: #0b0d12;
+  font-weight: 600;
+}
+.muted-label {
+  color: #a5acbb;
+  font-size: 12px;
+}
+.error-copy {
+  color: #ff9477;
+  font-size: 13px;
+  line-height: 22px;
+}
+.footer-space {
+  height: 24px;
+}
+.search-box {
+  height: 44px;
+  flex: 1;
+  background: #151820;
+  border-radius: 12px;
+  flex-direction: row;
+  align-items: center;
+  padding: 0 14px;
+}
+.search-field {
+  flex: 1;
+  color: #fff;
+  font-size: 14px;
+}
+.list-row {
+  flex-direction: row;
+  align-items: center;
+  padding: 16px 0;
+  border-bottom: 1px solid #252a36;
+}
+.list-cover {
+  width: 82px;
+  height: 112px;
+  border-radius: 10px;
+  background: #151820;
+}
+.list-info {
+  flex: 1;
+}
+.list-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #fff;
+}
+.pill {
+  font-size: 11px;
+  padding: 5px 10px;
+  color: #ff9477;
+  background: #36241f;
+  border-radius: 6px;
+  align-self: flex-start;
+}
+
+.body-text {
+  color: #fff;
+  font-size: 14px;
+}
+
+/* Native layout spacing uses margins because Vapor does not support gap. */
+.mb-10 {
+  margin-bottom: 10px;
+}
+.mb-12 {
+  margin-bottom: 12px;
+}
+.mb-14 {
+  margin-bottom: 14px;
+}
+.mb-16 {
+  margin-bottom: 16px;
+}
+.mb-20 {
+  margin-bottom: 20px;
+}
+.mb-24 {
+  margin-bottom: 24px;
+}
+.mb-5 {
+  margin-bottom: 5px;
+}
+.mb-6 {
+  margin-bottom: 6px;
+}
+.mb-8 {
+  margin-bottom: 8px;
+}
+.mr-10 {
+  margin-right: 10px;
+}
+.mr-12 {
+  margin-right: 12px;
+}
+.mr-16 {
+  margin-right: 16px;
+}
+.mr-18 {
+  margin-right: 18px;
+}
+.mr-28 {
+  margin-right: 28px;
+}

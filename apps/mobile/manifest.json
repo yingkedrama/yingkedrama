@@ -1,0 +1,45 @@
+{
+  "name": "映刻",
+  "appid": "__UNI__117FC0E",
+  "description": "好故事，随时入戏。",
+  "versionName": "0.1.0",
+  "versionCode": 100,
+  "vueVersion": "3",
+  "uni-app-x": {
+    "vapor": true,
+    "styleIsolationVersion": "2",
+    "vapor-render-target": "bytecode",
+    "vapor-default-script-lang": "ts"
+  },
+  "app": {
+    "defaultAppTheme": "dark",
+    "distribute": {
+      "android": {
+        "minSdkVersion": 23
+      },
+      "ios": {
+        "deploymentTarget": "15.0"
+      }
+    }
+  },
+  "app-android": {
+    "defaultAppTheme": "dark",
+    "distribute": {
+      "minSdkVersion": 23,
+      "modules": {},
+      "icons": {},
+      "splashScreens": {
+        "default": {}
+      }
+    }
+  },
+  "app-ios": {
+    "defaultAppTheme": "dark",
+    "distribute": {
+      "deploymentTarget": "15.0",
+      "modules": {},
+      "icons": {},
+      "splashScreens": {}
+    }
+  }
+}

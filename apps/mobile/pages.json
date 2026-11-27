@@ -1,0 +1,121 @@
+{
+  "pages": [
+    {
+      "path": "pages/discover/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/theater/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/library/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/profile/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/detail/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/player/index",
+      "style": {
+        "navigationStyle": "custom",
+        "disableScroll": true
+      }
+    },
+    {
+      "path": "pages/search/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/history/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/settings/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/login/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/account/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/purchase/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/purchases/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "white",
+    "navigationBarBackgroundColor": "#0B0D12",
+    "backgroundColor": "#0B0D12",
+    "backgroundTextStyle": "light"
+  },
+  "tabBar": {
+    "color": "#A5ACBB",
+    "selectedColor": "#FF7547",
+    "backgroundColor": "#0B0D12",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/discover/index",
+        "text": "发现",
+        "iconPath": "static/tabs/house.png",
+        "selectedIconPath": "static/tabs/house-active.png"
+      },
+      {
+        "pagePath": "pages/theater/index",
+        "text": "剧场",
+        "iconPath": "static/tabs/clapperboard.png",
+        "selectedIconPath": "static/tabs/clapperboard-active.png"
+      },
+      {
+        "pagePath": "pages/library/index",
+        "text": "追剧",
+        "iconPath": "static/tabs/bookmark.png",
+        "selectedIconPath": "static/tabs/bookmark-active.png"
+      },
+      {
+        "pagePath": "pages/profile/index",
+        "text": "我的",
+        "iconPath": "static/tabs/user-round.png",
+        "selectedIconPath": "static/tabs/user-round-active.png"
+      }
+    ]
+  }
+}

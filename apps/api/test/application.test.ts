@@ -1,0 +1,680 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { wrapMediaKey } from '@shortvideo/runtime/media-crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createApp } from '../src/app';
+import { initializeAuth } from '../src/services/auth';
+import {
+  connectRuntime,
+  closeRuntime,
+  env,
+  storage,
+} from '@shortvideo/runtime';
+import { query, pool } from '@shortvideo/database';
+import type {
+  Session,
+  Drama,
+  Episode,
+  UploadTicket,
+  Playback,
+} from '@shortvideo/contracts';
+const app = createApp(),
+  prefix = 'test-' + randomUUID(),
+  ids = {
+    drama: '',
+    episode: '',
+    operator: '',
+    asset: '',
+    uploads: [] as string[],
+    user: '',
+  };
+let cookie = '',
+  csrf = '';
+async function call(
+  path: string,
+  method = 'GET',
+  body?: unknown,
+  options: {
+    cookie?: string;
+    csrf?: string;
+    origin?: string;
+    idempotency?: string;
+    token?: string;
+  } = {},
+) {
+  const headers: Record<string, string> = {
+    origin: options.origin ?? env.ADMIN_ORIGIN,
+    'x-csrf-token': options.csrf ?? csrf,
+    cookie: options.cookie ?? cookie,
+    'idempotency-key': options.idempotency ?? randomUUID(),
+  };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  if (options.token) headers['authorization'] = 'Bearer ' + options.token;
+  return app.fetch(
+    new Request('http://api.local' + path, {
+      method,
+      headers,
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    }),
+    { remoteAddress: prefix },
+  );
+}
+async function login(username: string, password: string) {
+  const first = await call('/admin/api/v1/auth/csrf');
+  const c = first.headers.get('set-cookie')?.split(';')[0] ?? '';
+  const v = (await first.json()) as { csrfToken: string };
+  const response = await call(
+    '/admin/api/v1/auth/login',
+    'POST',
+    { username, password },
+    { cookie: c, csrf: v.csrfToken },
+  );
+  assert.equal(response.status, 200);
+  const session = (await response.json()) as Session;
+  return {
+    cookie: response.headers.get('set-cookie')?.split(';')[0] ?? '',
+    csrf: session.csrfToken,
+  };
+}
+async function ok<T>(response: Response, status = 200): Promise<T> {
+  const data = await response.json();
+  assert.equal(response.status, status, JSON.stringify(data));
+  return data as T;
+}
+test('application authorization, transactions, upload verification and publication playback', async (t) => {
+  await connectRuntime();
+  await initializeAuth();
+  const dir = await mkdtemp(join(tmpdir(), 'yingke-api-test-'));
+  try {
+    await t.test(
+      'write endpoints reject invalid origin and login CSRF; private endpoints need a session',
+      async () => {
+        assert.equal((await call('/admin/api/v1/dramas')).status, 401);
+        assert.equal(
+          (
+            await call(
+              '/admin/api/v1/auth/login',
+              'POST',
+              { username: env.ADMIN_USERNAME, password: env.ADMIN_PASSWORD },
+              { origin: 'https://untrusted.example' },
+            )
+          ).status,
+          403,
+        );
+        assert.equal(
+          (
+            await call('/admin/api/v1/auth/login', 'POST', {
+              username: env.ADMIN_USERNAME,
+              password: env.ADMIN_PASSWORD,
+            })
+          ).status,
+          403,
+        );
+        const session = await login(env.ADMIN_USERNAME, env.ADMIN_PASSWORD);
+        cookie = session.cookie;
+        csrf = session.csrf;
+      },
+    );
+    await t.test(
+      'concurrent create is idempotent, mismatched key conflicts and optimistic update is enforced',
+      async () => {
+        const idempotency = randomUUID(),
+          body = {
+            title: prefix,
+            summary: 'Integration fixture',
+            categoryId: null,
+            coverAssetId: null,
+          };
+        const requests = await Promise.all([
+          call('/admin/api/v1/dramas', 'POST', body, { idempotency }),
+          call('/admin/api/v1/dramas', 'POST', body, { idempotency }),
+        ]);
+        const a = await ok<{ id: string }>(requests[0] as Response, 201),
+          b = await ok<{ id: string }>(requests[1] as Response, 201);
+        assert.equal(a.id, b.id);
+        ids.drama = a.id;
+        assert.equal(
+          (
+            await call(
+              '/admin/api/v1/dramas',
+              'POST',
+              { ...body, title: 'changed' },
+              { idempotency },
+            )
+          ).status,
+          409,
+        );
+        assert.equal(
+          (
+            await call('/admin/api/v1/dramas/' + a.id, 'PATCH', {
+              ...body,
+              rowVersion: '99',
+            })
+          ).status,
+          409,
+        );
+        ids.episode = (
+          await ok<{ id: string }>(
+            await call('/admin/api/v1/dramas/' + a.id + '/episodes', 'POST', {
+              episodeNo: 1,
+              title: 'Fixture',
+            }),
+            201,
+          )
+        ).id;
+      },
+    );
+    let operatorSession: { cookie: string; csrf: string };
+    const operatorName =
+        'test_' + randomUUID().replaceAll('-', '').slice(0, 20),
+      password = randomUUID();
+    await t.test(
+      'upload-only operators cannot publish, edit content or manage accounts; revocation is immediate',
+      async () => {
+        ids.operator = (
+          await ok<{ id: string }>(
+            await call('/admin/api/v1/operators', 'POST', {
+              username: operatorName,
+              password,
+              permissions: ['media:upload'],
+            }),
+            201,
+          )
+        ).id;
+        operatorSession = await login(operatorName, password);
+        for (const path of [
+          '/commerce/products',
+          '/commerce/orders',
+          '/commerce/users',
+        ])
+          assert.equal(
+            (
+              await call(
+                '/admin/api/v1' + path,
+                'GET',
+                undefined,
+                operatorSession,
+              )
+            ).status,
+            403,
+          );
+        assert.equal(
+          (
+            await call(
+              '/admin/api/v1/commerce/orders/' + randomUUID() + '/refund',
+              'POST',
+              { reason: 'denied' },
+              operatorSession,
+            )
+          ).status,
+          403,
+        );
+        assert.equal(
+          (
+            await call(
+              '/admin/api/v1/episodes/' + ids.episode + '/publish',
+              'POST',
+              {},
+              operatorSession,
+            )
+          ).status,
+          403,
+        );
+        assert.equal(
+          (
+            await call(
+              '/admin/api/v1/operators',
+              'GET',
+              undefined,
+              operatorSession,
+            )
+          ).status,
+          403,
+        );
+        assert.equal(
+          (await call('/admin/api/v1/dramas', 'POST', {}, operatorSession))
+            .status,
+          403,
+        );
+        assert.equal(
+          (
+            await call(
+              '/admin/api/v1/uploads',
+              'POST',
+              {
+                kind: 'image',
+                name: 'x.jpg',
+                mimeType: 'image/jpeg',
+                sizeBytes: 10,
+              },
+              operatorSession,
+            )
+          ).status,
+          403,
+        );
+        await ok(
+          await call('/admin/api/v1/operators/' + ids.operator, 'PATCH', {
+            rowVersion: '1',
+            status: 'disabled',
+            permissions: ['media:upload'],
+          }),
+        );
+        assert.equal(
+          (
+            await call(
+              '/admin/api/v1/session',
+              'GET',
+              undefined,
+              operatorSession,
+            )
+          ).status,
+          401,
+        );
+      },
+    );
+    await t.test(
+      'image bytes are verified, completion is repeatable and audit commits once',
+      async () => {
+        const bytes = await readFile(
+          new URL('../../../docs/design/assets/night.jpg', import.meta.url),
+        );
+        const ticket = await ok<UploadTicket>(
+          await call('/admin/api/v1/uploads', 'POST', {
+            kind: 'image',
+            name: prefix + '.jpg',
+            mimeType: 'image/jpeg',
+            sizeBytes: bytes.length,
+          }),
+          201,
+        );
+        ids.uploads.push(ticket.id);
+        assert.ok(ticket.url);
+        const put = await fetch(ticket.url, {
+          method: 'PUT',
+          body: bytes,
+          headers: { 'Content-Type': 'image/jpeg' },
+        });
+        assert.equal(put.status, 200);
+        const [a, b] = await Promise.all([
+          call('/admin/api/v1/uploads/' + ticket.id + '/complete', 'POST', {
+            parts: [],
+          }),
+          call('/admin/api/v1/uploads/' + ticket.id + '/complete', 'POST', {
+            parts: [],
+          }),
+        ]);
+        ids.asset = (await ok<{ assetId: string }>(a)).assetId;
+        assert.equal((await ok<{ assetId: string }>(b)).assetId, ids.asset);
+        const [count] = await query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM admin_audit_logs WHERE action='upload.complete' AND resource_id=$1`,
+          [ticket.id],
+        );
+        assert.equal(count?.n, 1);
+        const broken = await ok<UploadTicket>(
+          await call('/admin/api/v1/uploads', 'POST', {
+            kind: 'image',
+            name: 'invalid.png',
+            mimeType: 'image/png',
+            sizeBytes: bytes.length,
+          }),
+          201,
+        );
+        ids.uploads.push(broken.id);
+        assert.ok(broken.url);
+        await fetch(broken.url, {
+          method: 'PUT',
+          body: bytes,
+          headers: { 'Content-Type': 'image/png' },
+        });
+        assert.equal(
+          (
+            await call(
+              '/admin/api/v1/uploads/' + broken.id + '/complete',
+              'POST',
+              { parts: [] },
+            )
+          ).status,
+          400,
+        );
+        const d = await ok<Drama>(
+          await call('/admin/api/v1/dramas/' + ids.drama),
+        );
+        await ok(
+          await call('/admin/api/v1/dramas/' + ids.drama, 'PATCH', {
+            title: prefix,
+            summary: 'Integration fixture',
+            categoryId: null,
+            coverAssetId: ids.asset,
+            rowVersion: d.rowVersion,
+          }),
+        );
+      },
+    );
+    // Generate a real output fixture; full source-to-output processing is tested in the Worker workspace.
+    await t.test(
+      'publishing requires review checks and an actual S3 output; duplicate publish is idempotent',
+      async () => {
+        const file = join(dir, 'fixture.mp4');
+        await promisify(execFile)(env.FFMPEG_PATH, [
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-y',
+          '-f',
+          'lavfi',
+          '-i',
+          'color=c=blue:s=240x426:r=24:d=1',
+          '-c:v',
+          'libx264',
+          '-threads',
+          '2',
+          '-pix_fmt',
+          'yuv420p',
+          '-movflags',
+          '+faststart',
+          file,
+        ]);
+        const outputBytes = await readFile(file);
+        const source = {
+          size_bytes: outputBytes.length,
+          duration_ms: 1000,
+          width: 240,
+          height: 426,
+          video_codec: 'h264',
+          audio_codec: null,
+        };
+        const [upload] = await query<{ id: string }>(
+          `INSERT INTO upload_sessions(kind,bucket,object_key,expected_bytes,actual_bytes,status,created_by_actor,expires_at) VALUES('video',$1,$2,1,1,'verified',$3,now()+interval '1 hour') RETURNING id`,
+          [env.S3_BUCKET_ORIGINALS, 'test/' + prefix, prefix],
+        );
+        assert.ok(upload);
+        ids.uploads.push(upload.id);
+        const [asset] = await query<{ id: string }>(
+          'INSERT INTO media_assets(upload_session_id) VALUES($1) RETURNING id',
+          [upload.id],
+        );
+        assert.ok(asset);
+        const [version] = await query<{ id: string }>(
+          `INSERT INTO media_versions(media_asset_id,version_no,template_version,status) VALUES($1,1,'test','ready') RETURNING id`,
+          [asset.id],
+        );
+        assert.ok(version);
+        // Copy output to a test-scoped key to preserve uniqueness and clean up safely.
+        const key = randomBytes(16),
+          keyFile = join(dir, 'key'),
+          keyInfo = join(dir, 'keyinfo');
+        await writeFile(keyFile, key, { mode: 0o600 });
+        await writeFile(keyInfo, 'key\n' + keyFile + '\n', { mode: 0o600 });
+        await promisify(execFile)('ffmpeg', [
+          '-y',
+          '-i',
+          file,
+          '-c',
+          'copy',
+          '-hls_time',
+          '4',
+          '-hls_playlist_type',
+          'vod',
+          '-hls_key_info_file',
+          keyInfo,
+          '-hls_segment_filename',
+          join(dir, 'seg%05d.ts'),
+          join(dir, 'index.m3u8'),
+        ]);
+        const playlist = await readFile(join(dir, 'index.m3u8'), 'utf8');
+        const objectKey = 'test/' + prefix + '/index.m3u8';
+        await query(
+          'INSERT INTO media_hls(media_version_id,wrapped_key,playlist,segment_count) VALUES($1,$2,$3,1)',
+          [version.id, JSON.stringify(wrapMediaKey(key, version.id)), playlist],
+        );
+        await storage.put(
+          env.S3_BUCKET_MEDIA,
+          'test/' + prefix + '/seg00000.ts',
+          await readFile(join(dir, 'seg00000.ts')),
+          'video/mp2t',
+        );
+        await storage.put(
+          env.S3_BUCKET_MEDIA,
+          objectKey,
+          Buffer.from(playlist),
+          'application/vnd.apple.mpegurl',
+        );
+        await query(
+          `INSERT INTO media_outputs(media_version_id,profile,format,bucket,object_key,size_bytes,duration_ms,width,height,video_codec,audio_codec) VALUES($1,'720p-hls','hls',$2,$3,$4,$5,$6,$7,$8,$9)`,
+          [
+            version.id,
+            env.S3_BUCKET_MEDIA,
+            objectKey,
+            source.size_bytes,
+            source.duration_ms,
+            source.width,
+            source.height,
+            source.video_codec,
+            source.audio_codec,
+          ],
+        );
+        await query(
+          'UPDATE episodes SET pending_media_asset_id=$2 WHERE id=$1',
+          [ids.episode, asset.id],
+        );
+        const e = (
+          await ok<Episode[]>(
+            await call('/admin/api/v1/episodes?dramaId=' + ids.drama),
+          )
+        )[0];
+        assert.ok(e);
+        const body = {
+          rowVersion: e.rowVersion,
+          versionId: version.id,
+          checks: [true, true, true, true],
+          note: 'integration verification',
+        };
+        assert.equal(
+          (
+            await call(
+              '/admin/api/v1/episodes/' + ids.episode + '/publish',
+              'POST',
+              { ...body, checks: [true, false, true, true] },
+            )
+          ).status,
+          400,
+        );
+        const idempotency = randomUUID();
+        await ok(
+          await call(
+            '/admin/api/v1/episodes/' + ids.episode + '/publish',
+            'POST',
+            body,
+            { idempotency },
+          ),
+        );
+        await ok(
+          await call(
+            '/admin/api/v1/episodes/' + ids.episode + '/publish',
+            'POST',
+            body,
+            { idempotency },
+          ),
+        );
+      },
+    );
+    await t.test(
+      'progress ignores old sequence and older sessions; offline state blocks new authorization',
+      async () => {
+        const device = await ok<{ token: string; userId: string }>(
+          await call('/api/v1/devices', 'POST', {}),
+          201,
+        );
+        ids.user = device.userId;
+        const auth = { token: device.token };
+        const a = await ok<Playback & { playbackSessionId: string }>(
+          await call('/api/v1/me/playback/' + ids.episode, 'POST', {}, auth),
+        );
+        assert.equal(
+          (
+            await ok<{ accepted: boolean }>(
+              await call(
+                '/api/v1/me/progress',
+                'PUT',
+                {
+                  playbackSessionId: a.playbackSessionId,
+                  eventSequence: 2,
+                  positionMs: 2000,
+                },
+                auth,
+              ),
+            )
+          ).accepted,
+          true,
+        );
+        assert.equal(
+          (
+            await ok<{ accepted: boolean }>(
+              await call(
+                '/api/v1/me/progress',
+                'PUT',
+                {
+                  playbackSessionId: a.playbackSessionId,
+                  eventSequence: 1,
+                  positionMs: 1000,
+                },
+                auth,
+              ),
+            )
+          ).accepted,
+          false,
+        );
+        const b = await ok<Playback & { playbackSessionId: string }>(
+          await call('/api/v1/me/playback/' + ids.episode, 'POST', {}, auth),
+        );
+        await ok(
+          await call(
+            '/api/v1/me/progress',
+            'PUT',
+            {
+              playbackSessionId: b.playbackSessionId,
+              eventSequence: 1,
+              positionMs: 3000,
+            },
+            auth,
+          ),
+        );
+        assert.equal(
+          (
+            await ok<{ accepted: boolean }>(
+              await call(
+                '/api/v1/me/progress',
+                'PUT',
+                {
+                  playbackSessionId: a.playbackSessionId,
+                  eventSequence: 3,
+                  positionMs: 4000,
+                },
+                auth,
+              ),
+            )
+          ).accepted,
+          false,
+        );
+        assert.equal(a.protocol, 'hls');
+        assert.ok(!b.url.includes('media/') || !b.url.includes('X-Amz'));
+        assert.equal((await call(new URL(a.url).pathname)).status, 401);
+        const manifest = await call(new URL(b.url).pathname);
+        assert.equal(manifest.status, 200);
+        assert.match(await manifest.text(), /^#EXTM3U/);
+        const sub = await call(
+          new URL(b.url).pathname.replace('master.m3u8', 'index.m3u8'),
+        );
+        const text = await sub.text();
+        assert.ok(!text.includes('test/' + prefix));
+        assert.ok(!text.includes('http'));
+        const keyResponse = await call(
+          new URL(b.url).pathname.replace('master.m3u8', 'key'),
+        );
+        assert.equal(keyResponse.status, 200);
+        assert.equal((await keyResponse.arrayBuffer()).byteLength, 16);
+        const d = await ok<Drama>(
+          await call('/admin/api/v1/dramas/' + ids.drama),
+        );
+        await ok(
+          await call('/admin/api/v1/dramas/' + ids.drama + '/offline', 'POST', {
+            rowVersion: d.rowVersion,
+          }),
+        );
+        assert.equal(
+          (await call('/api/v1/me/playback/' + ids.episode, 'POST', {}, auth))
+            .status,
+          404,
+        );
+      },
+    );
+    await t.test('logout removes the server session', async () => {
+      await ok(await call('/admin/api/v1/auth/logout', 'POST'));
+      assert.equal((await call('/admin/api/v1/session')).status, 401);
+    });
+  } finally {
+    // Delete only fixture records created by this test run, respecting foreign keys.
+    const objects = await query<{ bucket: string; object_key: string }>(
+      `SELECT bucket,object_key FROM upload_sessions WHERE id=ANY($1::uuid[]) UNION SELECT bucket,object_key FROM operation_assets WHERE upload_session_id=ANY($1::uuid[]) UNION SELECT o.bucket,o.object_key FROM media_outputs o JOIN media_versions v ON v.id=o.media_version_id JOIN media_assets a ON a.id=v.media_asset_id WHERE a.upload_session_id=ANY($1::uuid[])`,
+      [ids.uploads],
+    );
+    for (const o of objects) await storage.remove(o.bucket, o.object_key);
+
+    if (ids.user) await query('DELETE FROM users WHERE id=$1', [ids.user]);
+    if (ids.drama) {
+      await query('DELETE FROM playback_events WHERE drama_id=$1', [ids.drama]);
+      await query('DELETE FROM episodes WHERE drama_id=$1', [ids.drama]);
+      await query('DELETE FROM dramas WHERE id=$1', [ids.drama]);
+    }
+    await storage.remove(
+      env.S3_BUCKET_MEDIA,
+      'test/' + prefix + '/seg00000.ts',
+    );
+    await query(
+      `DELETE FROM media_preview_sessions WHERE media_version_id IN(SELECT v.id FROM media_versions v JOIN media_assets a ON a.id=v.media_asset_id WHERE a.upload_session_id=ANY($1::uuid[]))`,
+      [ids.uploads],
+    );
+    await query(
+      `DELETE FROM media_hls WHERE media_version_id IN(SELECT v.id FROM media_versions v JOIN media_assets a ON a.id=v.media_asset_id WHERE a.upload_session_id=ANY($1::uuid[]))`,
+      [ids.uploads],
+    );
+    await query(
+      `DELETE FROM media_outputs WHERE media_version_id IN(SELECT v.id FROM media_versions v JOIN media_assets a ON a.id=v.media_asset_id WHERE a.upload_session_id=ANY($1::uuid[]))`,
+      [ids.uploads],
+    );
+    await query(
+      `DELETE FROM media_versions WHERE media_asset_id IN(SELECT id FROM media_assets WHERE upload_session_id=ANY($1::uuid[]))`,
+      [ids.uploads],
+    );
+    await query(
+      'DELETE FROM media_assets WHERE upload_session_id=ANY($1::uuid[])',
+      [ids.uploads],
+    );
+    await query(
+      'DELETE FROM operation_assets WHERE upload_session_id=ANY($1::uuid[])',
+      [ids.uploads],
+    );
+    await query('DELETE FROM upload_sessions WHERE id=ANY($1::uuid[])', [
+      ids.uploads,
+    ]);
+    if (ids.operator) {
+      await query(
+        'DELETE FROM admin_audit_logs WHERE admin_user_id=$1 OR resource_id=$1::text',
+        [ids.operator],
+      );
+      await query('DELETE FROM admin_users WHERE id=$1', [ids.operator]);
+    }
+    await query(
+      'DELETE FROM admin_audit_logs WHERE resource_id=ANY($1::text[])',
+      [[ids.drama, ids.episode, ...ids.uploads]],
+    );
+    await rm(dir, { recursive: true, force: true });
+    await closeRuntime();
+    await pool.end();
+  }
+});

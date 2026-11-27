@@ -1,0 +1,201 @@
+<template>
+  <view class="page"
+    ><view class="safe-top" /><scroll-view
+      class="page-scroll"
+      direction="vertical"
+      ><view class="detail__top"
+        ><view class="tap-icon" role="button" aria-label="返回" @click="back"
+          ><image
+            class="icon"
+            src="/static/glyphs/chevron-left.png" /></view></view
+      ><Feedback :loading="loading" :error="error" @retry="load" /><template
+        v-if="detail && !loading && !error"
+        ><view class="detail__hero"
+          ><image
+            class="detail__poster"
+            :src="detail.drama.coverUrl || ''"
+            mode="aspectFill"
+          /><view class="detail__shade" /><view class="detail__hero-copy"
+            ><text class="detail__title mb-12">{{ detail.drama.title }}</text
+            ><text class="detail__meta"
+              >{{ detail.drama.categoryName || '精选短剧' }} · 已上线
+              {{ detail.episodes.length }} 集</text
+            ></view
+          ></view
+        ><view class="page-content"
+          ><view class="detail__actions mb-24"
+            ><button
+              class="detail__play primary-button mr-12"
+              :disabled="detail.episodes.length === 0"
+              @click="play('')"
+            >
+              开始观看</button
+            ><button
+              class="detail__favorite secondary-button"
+              :disabled="favoriteBusy"
+              @click="toggleFavorite"
+            >
+              {{ favorite ? '已追剧' : '+ 追剧' }}
+            </button></view
+          ><button
+            v-if="detail.episodes.some((e) => e.accessPolicy === 'paid')"
+            class="secondary-button mb-24"
+            @click="purchase"
+          >
+            购买单集 / 整剧</button
+          ><text v-if="actionError" class="error-copy mb-24">{{
+            actionError
+          }}</text
+          ><text class="section-title mb-24">剧情简介</text
+          ><text class="body-copy mb-24">{{
+            detail.drama.summary || '精彩故事，即刻开启。'
+          }}</text
+          ><view class="row mb-24"
+            ><text class="section-title">选集</text
+            ><text class="muted-label"
+              >共 {{ detail.episodes.length }} 集</text
+            ></view
+          ><view class="episode-grid mb-24"
+            ><view
+              v-for="episode in detail.episodes"
+              :key="episode.id"
+              class="episode mr-12"
+              role="button"
+              :aria-label="'播放第' + episode.episodeNo + '集'"
+              @click="play(episode.id)"
+              ><text class="episode-text"
+                >{{ episode.episodeNo
+                }}{{
+                  episode.accessPolicy === 'paid'
+                    ? whole || owned.includes(episode.id)
+                      ? '✓'
+                      : '锁'
+                    : ''
+                }}</text
+              ></view
+            ></view
+          ><view class="footer-space" /></view></template></scroll-view
+  ></view>
+</template>
+<script setup lang="ts">
+import { ref } from 'vue';
+import { onLoad, onShow } from '@dcloudio/uni-app';
+import Feedback from '../../components/feedback.uvue';
+import {
+  service,
+  message,
+  openPlayer,
+  shop,
+  accountSession,
+} from '../../common/api';
+import type { Detail } from '../../common/types';
+const whole = ref(false),
+  owned = ref<string[]>([]);
+const id = ref(''),
+  detail = ref<Detail | null>(null),
+  loading = ref(true),
+  error = ref(''),
+  favorite = ref(false),
+  favoriteBusy = ref(false),
+  actionError = ref('');
+async function load() {
+  if (!id.value) return;
+  loading.value = true;
+  error.value = '';
+  try {
+    detail.value = await service.detail(id.value);
+    await ownership();
+  } catch (e) {
+    error.value = message(e);
+  } finally {
+    loading.value = false;
+  }
+}
+async function toggleFavorite() {
+  favoriteBusy.value = true;
+  actionError.value = '';
+  try {
+    await service.favorite(id.value, !favorite.value);
+    favorite.value = !favorite.value;
+  } catch (e) {
+    actionError.value = message(e);
+  } finally {
+    favoriteBusy.value = false;
+  }
+}
+const purchase = () =>
+  uni.navigateTo({ url: '/pages/purchase/index?dramaId=' + id.value });
+async function ownership() {
+  whole.value = false;
+  owned.value = [];
+  if (accountSession() && id.value) {
+    try {
+      const e = await shop.entitlements(id.value);
+      whole.value = e.wholeDrama;
+      owned.value = e.episodeIds;
+    } catch {}
+  }
+}
+const back = () => uni.navigateBack();
+const play = (ep: string) => openPlayer(id.value, ep);
+onLoad((options) => {
+  id.value = options?.['id'] ?? '';
+  void load();
+});
+onShow(() => {
+  void ownership();
+  if (accountSession() || uni.getStorageSync('yingke.device'))
+    service
+      .library()
+      .then((items) => (favorite.value = items.some((d) => d.id === id.value)))
+      .catch(() => {});
+});
+</script>
+<style>
+.detail__top {
+  position: absolute;
+  top: var(--status-bar-height);
+  left: 12px;
+  z-index: 2;
+}
+.detail__hero {
+  height: 430px;
+  position: relative;
+}
+.detail__poster {
+  width: 100%;
+  height: 100%;
+}
+.detail__shade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 250px;
+  background: linear-gradient(to top, #0b0d12, transparent);
+}
+.detail__hero-copy {
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  bottom: 24px;
+}
+.detail__title {
+  font-size: 32px;
+  font-weight: 700;
+  color: #fff;
+}
+.detail__meta {
+  color: #c1c8d5;
+  font-size: 13px;
+}
+.detail__actions {
+  flex-direction: row;
+}
+.detail__play {
+  flex: 2;
+}
+.detail__favorite {
+  flex: 1;
+}
+</style>

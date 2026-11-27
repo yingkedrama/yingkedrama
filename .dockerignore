@@ -1,0 +1,11 @@
+.git
+**/node_modules
+**/.next
+**/dist
+**/coverage
+**/unpackage
+.local
+**/.env
+**/.env.*
+!**/.env.example
+*.log

@@ -1,0 +1,302 @@
+import { transaction, query, changed } from '@shortvideo/database';
+import type { Db } from '@shortvideo/database';
+import { storage } from '@shortvideo/runtime';
+import type { Actor, Drama, Asset, Banner } from '@shortvideo/contracts';
+import type { z } from 'zod';
+import {
+  dramaInput,
+  episodeInput,
+  bannerInput,
+  recommendationInput,
+} from '@shortvideo/contracts';
+import * as repo from '../repositories/content';
+import { audit } from '../repositories/auth';
+import { ApiError, conflict, requireRow } from '../errors';
+import { idempotent } from './idempotency';
+
+export async function signDrama(row: repo.DramaRow): Promise<Drama> {
+  const { coverBucket, coverKey, ...rest } = row;
+  return {
+    ...rest,
+    coverUrl:
+      coverBucket && coverKey
+        ? await storage.readUrl(coverBucket, coverKey)
+        : null,
+  };
+}
+export async function signAsset(row: repo.AssetRow): Promise<Asset> {
+  const { bucket, objectKey, ...rest } = row;
+  return {
+    ...rest,
+    url:
+      row.status === 'ready' ? await storage.readUrl(bucket, objectKey) : null,
+  };
+}
+export async function signBanner(row: repo.BannerRow): Promise<Banner> {
+  const { bucket, objectKey, ...rest } = row;
+  return { ...rest, imageUrl: await storage.readUrl(bucket, objectKey) };
+}
+async function verifyAssets(db: Db, coverId: string | null) {
+  if (coverId) {
+    const [a] = await query(
+      "SELECT id FROM operation_assets WHERE id=$1 AND status='ready' FOR SHARE",
+      [coverId],
+      db,
+    );
+    if (!a) throw new ApiError(400, 'INVALID_COVER', '请选择可用封面');
+  }
+}
+export async function createDrama(
+  actor: Actor,
+  requestId: string,
+  key: string,
+  input: z.infer<typeof dramaInput>,
+) {
+  return transaction((db) =>
+    idempotent(db, actor.id, 'drama.create', key, input, async () => {
+      await verifyAssets(db, input.coverAssetId);
+      const row = requireRow(
+        (
+          await query<{ id: string }>(
+            'INSERT INTO dramas(title,summary,category_id,cover_asset_id) VALUES($1,$2,$3,$4) RETURNING id',
+            [input.title, input.summary, input.categoryId, input.coverAssetId],
+            db,
+          )
+        )[0],
+      );
+      await audit(db, actor, requestId, 'drama.create', 'drama', row.id);
+      return row;
+    }),
+  );
+}
+export async function updateDrama(
+  actor: Actor,
+  requestId: string,
+  id: string,
+  version: string,
+  input: z.infer<typeof dramaInput>,
+) {
+  return transaction(async (db) => {
+    await verifyAssets(db, input.coverAssetId);
+    const [row] = await query<{ id: string }>(
+      `UPDATE dramas SET title=$2,summary=$3,category_id=$4,cover_asset_id=$5,row_version=row_version+1,updated_at=now() WHERE id=$1 AND row_version=$6 RETURNING id`,
+      [
+        id,
+        input.title,
+        input.summary,
+        input.categoryId,
+        input.coverAssetId,
+        version,
+      ],
+      db,
+    );
+    if (!row) throw conflict();
+    await changed(db, 'home', 'default');
+    await audit(db, actor, requestId, 'drama.update', 'drama', id);
+    return row;
+  });
+}
+export async function createEpisode(
+  actor: Actor,
+  requestId: string,
+  dramaId: string,
+  key: string,
+  input: z.infer<typeof episodeInput>,
+) {
+  return transaction((db) =>
+    idempotent(
+      db,
+      actor.id,
+      'episode.create:' + dramaId,
+      key,
+      input,
+      async () => {
+        const drama = await repo.dramaById(dramaId, db);
+        requireRow(drama);
+        const row = requireRow(
+          (
+            await query<{ id: string }>(
+              'INSERT INTO episodes(drama_id,episode_no,title) VALUES($1,$2,$3) RETURNING id',
+              [dramaId, input.episodeNo, input.title],
+              db,
+            )
+          )[0],
+        );
+        await audit(db, actor, requestId, 'episode.create', 'episode', row.id);
+        return row;
+      },
+    ),
+  );
+}
+export async function publishEpisode(
+  actor: Actor,
+  requestId: string,
+  id: string,
+  key: string,
+  input: {
+    rowVersion: string;
+    versionId: string;
+    checks: boolean[];
+    note: string;
+  },
+) {
+  if (input.checks.length !== 4 || input.checks.some((v) => !v))
+    throw new ApiError(400, 'REVIEW_REQUIRED', '请先完成四项验收');
+  const [output] = await query<{ bucket: string; object_key: string }>(
+    "SELECT o.bucket,o.object_key FROM media_outputs o JOIN media_hls h ON h.media_version_id=o.media_version_id WHERE o.media_version_id=$1 AND o.format='hls' LIMIT 1",
+    [input.versionId],
+  );
+  if (!output) throw new ApiError(409, 'MEDIA_NOT_READY', '成片尚未就绪');
+  await storage.head(output.bucket, output.object_key);
+  return transaction((db) =>
+    idempotent(db, actor.id, 'episode.publish:' + id, key, input, async () => {
+      const e = requireRow(
+        (
+          await query<{
+            drama_id: string;
+            row_version: string;
+            pending_media_asset_id: string | null;
+            media_asset_id: string | null;
+          }>(
+            'SELECT drama_id,row_version::text,pending_media_asset_id,media_asset_id FROM episodes WHERE id=$1 FOR UPDATE',
+            [id],
+            db,
+          )
+        )[0],
+      );
+      if (e.row_version !== input.rowVersion) throw conflict();
+      const v = requireRow(
+        (
+          await query<{ media_asset_id: string }>(
+            `SELECT v.media_asset_id FROM media_versions v JOIN media_outputs o ON o.media_version_id=v.id JOIN media_hls h ON h.media_version_id=v.id WHERE v.id=$1 AND v.status='ready' AND v.media_asset_id=$2 AND o.format='hls' FOR SHARE OF v`,
+            [input.versionId, e.pending_media_asset_id ?? e.media_asset_id],
+            db,
+          )
+        )[0],
+        '请选择当前待验收版本',
+      );
+      const d = requireRow(
+        (
+          await query<{ cover_asset_id: string | null }>(
+            'SELECT cover_asset_id FROM dramas WHERE id=$1 FOR UPDATE',
+            [e.drama_id],
+            db,
+          )
+        )[0],
+      );
+      if (!d.cover_asset_id)
+        throw new ApiError(409, 'COVER_REQUIRED', '请先为剧目设置封面');
+      await verifyAssets(db, d.cover_asset_id);
+      await db.query(
+        `UPDATE episodes SET media_asset_id=$2,active_media_version_id=$3,pending_media_asset_id=NULL,status='published',published_at=now(),row_version=row_version+1,updated_at=now() WHERE id=$1`,
+        [id, v.media_asset_id, input.versionId],
+      );
+      await db.query(
+        `UPDATE dramas SET status='published',published_at=COALESCE(published_at,now()),row_version=row_version+1,updated_at=now() WHERE id=$1`,
+        [e.drama_id],
+      );
+      await changed(db, 'home', 'default');
+      await changed(db, 'episodes', e.drama_id);
+      await audit(db, actor, requestId, 'episode.publish', 'episode', id, {
+        versionId: input.versionId,
+        note: input.note,
+      });
+      return { id };
+    }),
+  );
+}
+export async function offlineDrama(
+  actor: Actor,
+  requestId: string,
+  id: string,
+  rowVersion: string,
+) {
+  return transaction(async (db) => {
+    const [d] = await query<{ id: string }>(
+      `UPDATE dramas SET status='offline',row_version=row_version+1,updated_at=now() WHERE id=$1 AND row_version=$2 RETURNING id`,
+      [id, rowVersion],
+      db,
+    );
+    if (!d) throw conflict();
+    await changed(db, 'home', 'default');
+    await audit(db, actor, requestId, 'drama.offline', 'drama', id);
+    return d;
+  });
+}
+export async function saveBanner(
+  actor: Actor,
+  requestId: string,
+  id: string | null,
+  rowVersion: string | null,
+  input: z.infer<typeof bannerInput>,
+) {
+  return transaction(async (db) => {
+    await verifyAssets(db, input.imageAssetId);
+    const d = requireRow(await repo.dramaById(input.targetDramaId, db));
+    if (input.status === 'enabled' && d.status !== 'published')
+      throw new ApiError(
+        409,
+        'TARGET_NOT_PUBLISHED',
+        '启用轮播前请先发布目标剧目',
+      );
+    const values = [
+      input.title,
+      input.imageAssetId,
+      input.targetDramaId,
+      input.sortOrder,
+      input.startsAt,
+      input.endsAt,
+      input.status,
+    ];
+    const [b] = id
+      ? await query<{ id: string }>(
+          `UPDATE banners SET title=$1,image_asset_id=$2,target_drama_id=$3,sort_order=$4,starts_at=$5,ends_at=$6,status=$7,row_version=row_version+1,updated_at=now() WHERE id=$8 AND row_version=$9 RETURNING id`,
+          [...values, id, rowVersion],
+          db,
+        )
+      : await query<{ id: string }>(
+          `INSERT INTO banners(title,image_asset_id,target_drama_id,sort_order,starts_at,ends_at,status,placement,target_type) VALUES($1,$2,$3,$4,$5,$6,$7,'home','drama') RETURNING id`,
+          values,
+          db,
+        );
+    if (!b) throw conflict();
+    await changed(db, 'home', 'default');
+    await audit(db, actor, requestId, 'banner.save', 'banner', b.id);
+    return b;
+  });
+}
+export async function saveRecommendation(
+  actor: Actor,
+  requestId: string,
+  id: string,
+  input: z.infer<typeof recommendationInput>,
+) {
+  return transaction(async (db) => {
+    const ids = [...new Set(input.dramaIds)];
+    const valid = await query<{ id: string }>(
+      `SELECT id FROM dramas WHERE id=ANY($1::uuid[]) AND status='published' FOR SHARE`,
+      [ids],
+      db,
+    );
+    if (valid.length !== ids.length)
+      throw new ApiError(
+        400,
+        'INVALID_RECOMMENDATION',
+        '推荐项只能选择已发布剧目',
+      );
+    const [s] = await query<{ id: string }>(
+      `UPDATE recommendation_slots SET title=$2,enabled=$3,row_version=row_version+1,updated_at=now() WHERE id=$1 AND row_version=$4 RETURNING id`,
+      [id, input.title, input.enabled, input.rowVersion],
+      db,
+    );
+    if (!s) throw conflict();
+    await db.query('DELETE FROM recommendation_items WHERE slot_id=$1', [id]);
+    await db.query(
+      'INSERT INTO recommendation_items(slot_id,drama_id,sort_order) SELECT $1,id,ord-1 FROM unnest($2::uuid[]) WITH ORDINALITY AS v(id,ord)',
+      [id, ids],
+    );
+    await changed(db, 'home', 'default');
+    await audit(db, actor, requestId, 'recommendation.save', 'slot', id);
+    return s;
+  });
+}

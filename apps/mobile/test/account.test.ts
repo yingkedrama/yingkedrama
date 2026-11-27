@@ -1,0 +1,150 @@
+import { installCredentialStore } from '../common/credentials';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { service, accountSession, clearAccount, account } from '../common/api';
+import type { AccountSession } from '../common/api';
+const storage = new Map<string, unknown>();
+installCredentialStore({
+  get: (key) => String(storage.get(key) ?? ''),
+  set: (key, value) => {
+    storage.set(key, value);
+    return true;
+  },
+  remove: (key) => {
+    storage.delete(key);
+    return true;
+  },
+});
+let handler: (r: TestRequest) => void = () => {};
+globalThis.uni = {
+  getStorageSync: (key) => storage.get(key),
+  setStorageSync: (key, value) => {
+    storage.set(key, value);
+  },
+  removeStorageSync: (key) => {
+    storage.delete(key);
+  },
+  request: (r) => handler(r),
+  navigateTo: () => {},
+};
+const session = (n: string): AccountSession => ({
+  accessToken: 'access-' + n,
+  refreshToken: 'refresh-' + n,
+  expiresAt: '2099-01-01T00:00:00Z',
+  user: {
+    id: 'user',
+    displayName: '用户',
+    kind: 'registered',
+    email: 'user@example.test',
+    phone: null,
+    hasPassword: true,
+  },
+});
+test('concurrent and late 401 responses share rotation without replaying the old refresh token', async () => {
+  storage.set('yingke.session', JSON.stringify(session('old')));
+  let refreshes = 0;
+  const originals: TestRequest[] = [];
+  handler = (r) => {
+    if (r.url.endsWith('/auth/refresh')) {
+      refreshes++;
+      queueMicrotask(() =>
+        r.success({ statusCode: 200, data: session('new') }),
+      );
+    } else if (r.header.Authorization === 'Bearer access-old')
+      originals.push(r);
+    else queueMicrotask(() => r.success({ statusCode: 200, data: [] }));
+  };
+  const first = service.library(),
+    second = service.history(),
+    late = service.library();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(originals.length, 3);
+  originals[0]?.success({
+    statusCode: 401,
+    data: { error: { code: 'SESSION_EXPIRED', message: 'expired' } },
+  });
+  originals[1]?.success({
+    statusCode: 401,
+    data: { error: { code: 'SESSION_EXPIRED', message: 'expired' } },
+  });
+  await Promise.all([first, second]);
+  originals[2]?.success({
+    statusCode: 401,
+    data: { error: { code: 'SESSION_EXPIRED', message: 'expired' } },
+  });
+  await late;
+  assert.equal(refreshes, 1);
+  assert.equal(accountSession()?.refreshToken, 'refresh-new');
+});
+test('logout while refresh is pending never reinstalls a signed-in account or creates a guest silently', async () => {
+  storage.set('yingke.session', JSON.stringify(session('old')));
+  let refreshRequest: TestRequest | undefined;
+  handler = (r) => {
+    if (r.url.endsWith('/auth/refresh')) refreshRequest = r;
+    else
+      queueMicrotask(() =>
+        r.success({ statusCode: 401, data: { error: { message: 'expired' } } }),
+      );
+  };
+  const result = service.library();
+  const rejected = assert.rejects(result);
+  await new Promise((r) => setImmediate(r));
+  assert.ok(refreshRequest);
+  clearAccount();
+  refreshRequest.success({ statusCode: 200, data: session('late') });
+  await rejected;
+  assert.equal(accountSession(), null);
+  assert.equal(storage.has('yingke.device'), false);
+});
+test('a completed login cannot restore an account after local logout', async () => {
+  let loginRequest: TestRequest | undefined;
+  handler = (r) => {
+    loginRequest = r;
+  };
+  const pending = account.login('user@example.test', 'secret');
+  const rejected = assert.rejects(pending);
+  await new Promise((r) => setImmediate(r));
+  clearAccount();
+  assert.ok(loginRequest);
+  loginRequest.success({ statusCode: 200, data: session('late-login') });
+  await rejected;
+  assert.equal(accountSession(), null);
+});
+test('a temporary refresh failure preserves the recoverable session', async () => {
+  storage.set('yingke.session', JSON.stringify(session('offline')));
+  handler = (r) =>
+    queueMicrotask(() =>
+      r.success({
+        statusCode: r.url.endsWith('/auth/refresh') ? 503 : 401,
+        data: { error: { message: 'temporarily unavailable' } },
+      }),
+    );
+  await assert.rejects(service.library());
+  assert.equal(accountSession()?.refreshToken, 'refresh-offline');
+  clearAccount();
+});
+test('a late unauthorized write cannot be retried under a newly signed-in account', async () => {
+  storage.set('yingke.session', JSON.stringify(session('previous')));
+  let original: TestRequest | undefined;
+  let retried = false;
+  handler = (r) => {
+    if (r.url.endsWith('/auth/login')) {
+      queueMicrotask(() =>
+        r.success({ statusCode: 200, data: session('other') }),
+      );
+    } else if (!original) original = r;
+    else retried = true;
+  };
+  const pending = service.favorite('drama', true);
+  const rejected = assert.rejects(pending);
+  await account.login('other@example.test', 'secret');
+  assert.ok(original);
+  original.success({
+    statusCode: 401,
+    data: { error: { message: 'expired' } },
+  });
+  await rejected;
+  assert.equal(retried, false);
+  assert.equal(accountSession()?.accessToken, 'access-other');
+  clearAccount();
+});

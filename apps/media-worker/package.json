@@ -1,0 +1,19 @@
+{
+  "name": "@shortvideo/media-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node ../../scripts/run.mjs tsx watch src/index.ts",
+    "start": "node ../../scripts/run.mjs tsx src/index.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node ../../scripts/run.mjs tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@shortvideo/database": "workspace:*",
+    "@shortvideo/runtime": "workspace:*",
+    "bullmq": "6.5.0",
+    "zod": "4.6.7",
+    "@aws-sdk/client-s3": "3.1156.0"
+  }
+}

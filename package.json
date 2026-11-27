@@ -1,0 +1,58 @@
+{
+  "name": "shortvideo",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=24 <25",
+    "pnpm": ">=10 <11"
+  },
+  "scripts": {
+    "check": "pnpm format:check && node scripts/check-repository.mjs && pnpm check:mobile",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "infra:init": "node scripts/infra.mjs init",
+    "infra:check": "node scripts/infra.mjs check",
+    "infra:up": "node scripts/infra.mjs up",
+    "infra:down": "node scripts/infra.mjs down",
+    "infra:status": "node scripts/infra.mjs status",
+    "infra:ports": "node scripts/infra.mjs ports",
+    "infra:env": "node scripts/infra.mjs env",
+    "infra:bootstrap": "node scripts/infra.mjs bootstrap",
+    "infra:smoke": "node scripts/infra.mjs smoke",
+    "db:migrate": "pnpm --filter @shortvideo/database migrate",
+    "dev:api": "pnpm --filter @shortvideo/api dev",
+    "dev:admin": "pnpm --filter @shortvideo/admin dev",
+    "dev:worker": "pnpm --filter @shortvideo/media-worker dev",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test",
+    "build": "pnpm --filter @shortvideo/admin build",
+    "seed:demo": "pnpm --filter @shortvideo/api seed:demo",
+    "design:icons": "node scripts/generate-mobile-icons.mjs",
+    "check:mobile": "node scripts/check-mobile.mjs",
+    "dev:payments": "pnpm --filter @shortvideo/api worker:payments",
+    "image:build": "node scripts/infra.mjs image-build",
+    "mobile:configure": "node scripts/mobile-configure.mjs",
+    "infra:security": "node scripts/infra.mjs security",
+    "test:images": "node --test scripts/image-context.test.mjs",
+    "infra:services:check": "node scripts/infra.mjs services-check",
+    "infra:services:up": "node scripts/infra.mjs services-up",
+    "infra:services:down": "node scripts/infra.mjs services-down",
+    "media:secure": "pnpm --filter @shortvideo/api media:secure",
+    "infra:services:test": "node scripts/infra.mjs services-test"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "@vue/compiler-sfc": "3.5.22",
+    "prettier": "3.6.2",
+    "sharp": "0.35.5",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "esbuild": "0.25.12"
+  },
+  "pnpm": {
+    "overrides": {
+      "urllib": "4.9.1"
+    }
+  }
+}

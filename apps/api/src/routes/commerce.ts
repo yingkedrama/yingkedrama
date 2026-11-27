@@ -1,0 +1,360 @@
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { query, transaction } from '@shortvideo/database';
+import { audit } from '../repositories/auth';
+import { budget } from '@shortvideo/runtime/security';
+import { rateLimit, digest } from '@shortvideo/runtime';
+import { uuid, orderInput, productInput } from '@shortvideo/contracts';
+import type { Variables } from './admin';
+import { registered, identify } from '../services/identity';
+import type { Identity } from '../services/identity';
+import type { Gateways } from '../adapters/payments';
+import { commerceService, ownedOrder, publicOrder } from '../services/commerce';
+import * as repo from '../repositories/commerce';
+import { ApiError } from '../errors';
+export function commerceRoutes(gateways: Gateways) {
+  const service = commerceService(gateways);
+  const api = new Hono<{ Variables: Variables & { identity: Identity } }>();
+  api.use('*', async (c, next) => {
+    c.header('Cache-Control', 'no-store');
+    if (!(await rateLimit('commerce:ip:' + digest(c.get('remote')), 120, 60)))
+      throw new ApiError(429, 'RATE_LIMIT', '请求过于频繁');
+    await next();
+  });
+  api.get('/methods', (c) => c.json(service.methods()));
+  api.get('/products/:dramaId', async (c) => {
+    const id = uuid.parse(c.req.param('dramaId'));
+    const [d] = await query(
+      "SELECT id FROM dramas WHERE id=$1 AND status='published'",
+      [id],
+    );
+    if (!d) throw new ApiError(404, 'NOT_FOUND', '剧目不存在');
+    return c.json(
+      (await repo.products(id)).filter((p) => p.status === 'active'),
+    );
+  });
+  api.use('*', async (c, next) => {
+    c.set(
+      'identity',
+      registered(await identify(c.req.header('authorization'))),
+    );
+    await next();
+  });
+  api.get('/entitlements/:dramaId', async (c) => {
+    const id = uuid.parse(c.req.param('dramaId'));
+    const rows = await query<{ kind: string; episodeId: string | null }>(
+      `SELECT DISTINCT p.kind,p.episode_id AS "episodeId" FROM entitlement_grants g JOIN commerce_products p ON p.id=g.product_id JOIN payment_transactions t ON t.id=g.transaction_id WHERE g.user_id=$1 AND p.drama_id=$2 AND g.revoked_at IS NULL AND NOT t.refunded LIMIT 501`,
+      [c.get('identity').userId, id],
+    );
+    return c.json({
+      wholeDrama: rows.some((r) => r.kind === 'drama'),
+      episodeIds: rows.flatMap((r) => (r.episodeId ? [r.episodeId] : [])),
+    });
+  });
+  api.post('/orders', async (c) => {
+    await rateLimit(
+      'order:create:' + c.get('identity').userId,
+      Number(process.env.ORDER_CREATE_PER_MINUTE ?? 10),
+      60,
+    );
+    return c.json(
+      await service.create(
+        c.get('identity'),
+        orderInput.parse(await c.req.json()),
+        uuid.parse(c.req.header('idempotency-key')),
+      ),
+      201,
+    );
+  });
+  api.get('/orders', async (c) => {
+    const cursor = z.uuid().optional().parse(c.req.query('cursor'));
+    const rows = await query<repo.OrderRecord>(
+      `SELECT ${repo.orderColumns} FROM purchase_orders o WHERE o.user_id=$1 AND ($2::uuid IS NULL OR o.id<$2) ORDER BY o.id DESC LIMIT 21`,
+      [c.get('identity').userId, cursor ?? null],
+    );
+    return c.json({
+      items: rows.slice(0, 20).map(publicOrder),
+      nextCursor: rows.length > 20 ? rows[19]?.id : null,
+    });
+  });
+  api.get('/orders/:id', async (c) =>
+    c.json(
+      publicOrder(
+        await ownedOrder(uuid.parse(c.req.param('id')), c.get('identity')),
+      ),
+    ),
+  );
+  api.post('/orders/:id/reconcile', async (c) => {
+    const id = uuid.parse(c.req.param('id'));
+    await ownedOrder(id, c.get('identity'));
+    if (!(await rateLimit('order:query:' + id, 6, 60)))
+      throw new ApiError(429, 'QUERY_LIMIT', '请稍后再次查询');
+    return c.json(publicOrder(await service.reconcile(id)));
+  });
+  api.post('/orders/:id/checkout', async (c) =>
+    c.json(
+      await service.resume(c.get('identity'), uuid.parse(c.req.param('id'))),
+    ),
+  );
+  api.post('/orders/:id/cancel', async (c) => {
+    const id = uuid.parse(c.req.param('id'));
+    await ownedOrder(id, c.get('identity'));
+    await query(
+      "UPDATE purchase_orders SET status='cancelled' WHERE id=$1 AND status='pending'",
+      [id],
+    );
+    return c.json({ ok: true });
+  });
+  return api;
+}
+export function adminCommerceRoutes(gateways: Gateways) {
+  const api = new Hono<{ Variables: Variables }>(),
+    service = commerceService(gateways);
+  // Each subrouter is mounted after the parent admin authentication/CSRF middleware.
+  const products = new Hono<{ Variables: Variables }>();
+  products.use('*', async (c, next) => {
+    if (!c.get('session').actor.permissions.includes('commerce:write'))
+      throw new ApiError(403, 'FORBIDDEN', '需要商品管理权限');
+    await next();
+  });
+  products.get('/', async (c) => c.json(await repo.products()));
+  products.post('/', async (c) =>
+    c.json(
+      await service.setProduct(
+        c.get('session').actor,
+        c.get('requestId'),
+        productInput.parse(await c.req.json()),
+      ),
+    ),
+  );
+  products.put('/episodes/:id', async (c) => {
+    const v = z
+      .object({ policy: z.enum(['free', 'paid']) })
+      .strict()
+      .parse(await c.req.json());
+    return c.json(
+      await service.accessPolicy(
+        c.get('session').actor,
+        c.get('requestId'),
+        uuid.parse(c.req.param('id')),
+        v.policy,
+      ),
+    );
+  });
+  products.get('/capabilities', (c) => c.json(service.methods()));
+  api.route('/products', products);
+  api.get('/orders', async (c) => {
+    if (!c.get('session').actor.permissions.includes('orders:read'))
+      throw new ApiError(403, 'FORBIDDEN', '需要订单查询权限');
+    const cursor = z.uuid().optional().parse(c.req.query('cursor'));
+    const rows = await query<repo.OrderRecord>(
+      `SELECT ${repo.orderColumns} FROM purchase_orders o WHERE ($1::uuid IS NULL OR o.id<$1) ORDER BY o.id DESC LIMIT 21`,
+      [cursor ?? null],
+    );
+    return c.json({
+      items: rows.slice(0, 20).map(publicOrder),
+      nextCursor: rows.length > 20 ? rows[19]?.id : null,
+    });
+  });
+  api.post('/orders/:id/refund', async (c) => {
+    if (!c.get('session').actor.permissions.includes('refunds:write'))
+      throw new ApiError(403, 'FORBIDDEN', '需要退款权限');
+    const v = z
+      .object({ reason: z.string().trim().min(1).max(500) })
+      .strict()
+      .parse(await c.req.json());
+    return c.json(
+      await service.refund(
+        c.get('session').actor,
+        c.get('requestId'),
+        uuid.parse(c.req.param('id')),
+        v.reason,
+      ),
+    );
+  });
+  api.post('/orders/:id/reconcile', async (c) => {
+    if (!c.get('session').actor.permissions.includes('orders:read'))
+      throw new ApiError(403, 'FORBIDDEN', '需要订单查询权限');
+    return c.json(
+      publicOrder(await service.reconcile(uuid.parse(c.req.param('id')))),
+    );
+  });
+
+  const finance = new Hono<{ Variables: Variables }>();
+  finance.use('*', async (c, next) => {
+    if (!c.get('session').actor.permissions.includes('finance:reconcile'))
+      throw new ApiError(403, 'FORBIDDEN', '需要财务对账权限');
+    await next();
+  });
+  finance.get('/runs', async (c) =>
+    c.json(
+      await query(
+        `SELECT id,provider,environment,bill_date::text,status,attempts,row_count,error_code,updated_at FROM reconciliation_runs ORDER BY bill_date DESC,id DESC LIMIT 100`,
+      ),
+    ),
+  );
+  finance.get('/issues', async (c) =>
+    c.json(
+      await query(
+        `SELECT id,run_id,inbox_id,reference,code,status,created_at FROM reconciliation_issues WHERE status<>'resolved' ORDER BY created_at,id LIMIT 100`,
+      ),
+    ),
+  );
+  finance.get('/alerts', async (c) =>
+    c.json(
+      await query(
+        `SELECT id,code,reference,created_at FROM security_alerts WHERE status='open' ORDER BY created_at,id LIMIT 100`,
+      ),
+    ),
+  );
+  finance.get('/inbox', async (c) =>
+    c.json(
+      await query(
+        `SELECT id,provider,environment,status,attempts,error_code,received_at FROM payment_inbox WHERE status<>'succeeded' ORDER BY received_at,id LIMIT 100`,
+      ),
+    ),
+  );
+  finance.post('/runs', async (c) => {
+    const input = z
+      .object({
+        provider: z.enum(['stripe', 'wechat', 'alipay']),
+        date: z.iso.date(),
+      })
+      .strict()
+      .parse(await c.req.json());
+    const provider = gateways[input.provider];
+    if (!provider)
+      throw new ApiError(503, 'PAYMENT_NOT_CONFIGURED', '渠道未配置');
+    if (
+      Date.parse(input.date) > Date.now() - 86400000 ||
+      Date.parse(input.date) < Date.now() - 90 * 86400000
+    )
+      throw new ApiError(400, 'INVALID_DATE', '请选择最近九十天的完整账日');
+    await transaction(async (db) => {
+      await db.query(
+        `INSERT INTO reconciliation_runs(provider,environment,merchant_id,bill_date) VALUES($1,$2,$3,$4) ON CONFLICT(provider,environment,merchant_id,bill_date) DO UPDATE SET status='pending',attempts=0,next_attempt_at=now(),lease_token=NULL,locked_until=NULL,updated_at=now() WHERE reconciliation_runs.locked_until IS NULL OR reconciliation_runs.locked_until<=now()`,
+        [provider.name, provider.environment, provider.merchantId, input.date],
+      );
+      await audit(
+        db,
+        c.get('session').actor,
+        c.get('requestId'),
+        'finance.schedule',
+        'bill',
+        input.date,
+        { provider: provider.name },
+      );
+    });
+    return c.json({ ok: true });
+  });
+  finance.post('/retry/:kind/:id', async (c) => {
+    const kind = z.enum(['inbox', 'runs', 'issues']).parse(c.req.param('kind')),
+      id = uuid.parse(c.req.param('id'));
+    await transaction(async (db) => {
+      const table = kind === 'inbox' ? 'payment_inbox' : 'reconciliation_runs';
+      if (kind === 'issues') {
+        const [item] = await query<{
+          run_id: string | null;
+          inbox_id: string | null;
+        }>(
+          'SELECT run_id,inbox_id FROM reconciliation_issues WHERE id=$1 FOR UPDATE',
+          [id],
+          db,
+        );
+        if (!item) throw new ApiError(404, 'NOT_FOUND', '差异不存在');
+        const target = item.run_id ? 'reconciliation_runs' : 'payment_inbox';
+        await db.query(
+          `UPDATE ${target} SET status='pending',attempts=0,next_attempt_at=now(),locked_until=NULL,lease_token=NULL WHERE id=$1 AND (locked_until IS NULL OR locked_until<=now())`,
+          [item.run_id ?? item.inbox_id],
+        );
+        await db.query(
+          "UPDATE reconciliation_issues SET status='retrying',updated_at=now() WHERE id=$1",
+          [id],
+        );
+      } else
+        await db.query(
+          `UPDATE ${table} SET status='pending',attempts=0,next_attempt_at=now(),locked_until=NULL,lease_token=NULL,updated_at=now() WHERE id=$1 AND (locked_until IS NULL OR locked_until<=now())`,
+          [id],
+        );
+      await audit(
+        db,
+        c.get('session').actor,
+        c.get('requestId'),
+        'finance.retry',
+        kind,
+        id,
+        {},
+      );
+    });
+    return c.json({ ok: true });
+  });
+  api.route('/finance', finance);
+  api.get('/users', async (c) => {
+    if (!c.get('session').actor.permissions.includes('users:write'))
+      throw new ApiError(403, 'FORBIDDEN', '需要用户管理权限');
+    const cursor = z.uuid().optional().parse(c.req.query('cursor'));
+    const rows = await query(
+      `SELECT id,display_name AS "displayName",status,(to_jsonb(created_at)#>>'{}') AS "createdAt" FROM users WHERE account_kind='registered' AND ($1::uuid IS NULL OR id<$1) ORDER BY id DESC LIMIT 21`,
+      [cursor ?? null],
+    );
+    return c.json({
+      items: rows.slice(0, 20),
+      nextCursor: rows.length > 20 ? rows[19]?.id : null,
+    });
+  });
+  api.put('/users/:id', async (c) => {
+    if (!c.get('session').actor.permissions.includes('users:write'))
+      throw new ApiError(403, 'FORBIDDEN', '需要用户管理权限');
+    const input = z
+      .object({ status: z.enum(['active', 'disabled']) })
+      .strict()
+      .parse(await c.req.json());
+    const id = uuid.parse(c.req.param('id'));
+    await transaction(async (db) => {
+      const result = await db.query(
+        "UPDATE users SET status=$2,updated_at=now() WHERE id=$1 AND status<>'closed' AND account_kind='registered'",
+        [id, input.status],
+      );
+      if (!result.rowCount)
+        throw new ApiError(409, 'USER_UNAVAILABLE', '用户不存在或已注销');
+      await db.query(
+        'UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1',
+        [id],
+      );
+      await audit(
+        db,
+        c.get('session').actor,
+        c.get('requestId'),
+        'user.status',
+        'user',
+        id,
+        { status: input.status },
+      );
+    });
+    return c.json({ ok: true });
+  });
+  return api;
+}
+export function paymentHooks(gateways: Gateways) {
+  const api = new Hono<{ Variables: Variables }>(),
+    service = commerceService(gateways);
+  api.post('/:provider', async (c) =>
+    budget('payment:notify', 4, async () => {
+      const provider = z
+        .enum(['wechat', 'alipay', 'stripe'])
+        .parse(c.req.param('provider'));
+      const raw = new TextDecoder('utf-8', { fatal: true }).decode(
+        await c.req.arrayBuffer(),
+      );
+      await service.hook(provider, raw, c.req.raw.headers);
+      return provider === 'alipay'
+        ? c.text('success')
+        : c.json(
+            provider === 'wechat'
+              ? { code: 'SUCCESS', message: '成功' }
+              : { received: true },
+          );
+    }),
+  );
+  return api;
+}

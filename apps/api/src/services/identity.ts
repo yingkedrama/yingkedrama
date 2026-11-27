@@ -1,0 +1,435 @@
+import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { verify as argonVerify } from '@node-rs/argon2';
+const verify: typeof argonVerify = (hash, password, options) =>
+  budget('password', 2, () => argonVerify(hash, password, options));
+import { query, transaction } from '@shortvideo/database';
+import type { Db } from '@shortvideo/database';
+import { digest, rateLimit } from '@shortvideo/runtime';
+import { email, phone } from '@shortvideo/contracts';
+import type { UserTokens } from '@shortvideo/contracts';
+import { hashPassword } from './auth';
+import { ApiError, requireRow } from '../errors';
+import { budget } from '@shortvideo/runtime/security';
+import * as repo from '../repositories/identity';
+import type { CodeDelivery } from '../adapters/delivery';
+const token = () => randomBytes(32).toString('hex');
+const invalid = () =>
+  new ApiError(400, 'INVALID_CODE', '验证码无效、过期或已使用');
+const dummy = hashPassword(randomBytes(32).toString('hex'));
+interface Challenge {
+  id: string;
+  kind: 'email' | 'phone';
+  identifier: string;
+  purpose: string;
+  actor_id: string | null;
+  code_hash: string;
+}
+export interface Identity {
+  userId: string;
+  sessionId: string | null;
+  registered: boolean;
+}
+export async function identify(bearer: string | undefined): Promise<Identity> {
+  if (!bearer || !/^Bearer [a-f0-9]{64}$/.test(bearer))
+    throw new ApiError(401, 'LOGIN_REQUIRED', '请先登录');
+  const hash = digest(bearer.slice(7));
+  const [session] = await query<{ user_id: string; id: string }>(
+    `SELECT s.user_id,s.id FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.access_hash=$1 AND s.revoked_at IS NULL AND s.access_expires_at>now() AND s.expires_at>now() AND u.status='active' AND u.account_kind='registered'`,
+    [hash],
+  );
+  if (session)
+    return { userId: session.user_id, sessionId: session.id, registered: true };
+  const [guest] = await query<{ user_id: string }>(
+    `SELECT d.user_id FROM user_devices d JOIN users u ON u.id=d.user_id WHERE d.token_hash=$1 AND d.expires_at>now() AND u.status='active' AND u.account_kind='guest'`,
+    [hash],
+  );
+  if (!guest)
+    throw new ApiError(401, 'SESSION_EXPIRED', '登录已过期，请重新登录');
+  return { userId: guest.user_id, sessionId: null, registered: false };
+}
+export function registered(identity: Identity) {
+  if (!identity.registered)
+    throw new ApiError(401, 'ACCOUNT_REQUIRED', '请登录正式账号');
+  return identity;
+}
+async function limited(remote: string, name: string, max = 10) {
+  if (
+    !(await rateLimit('user:ip:' + digest(remote), 40, 600)) ||
+    !(await rateLimit('user:subject:' + digest(name), max, 600))
+  )
+    throw new ApiError(429, 'AUTH_LIMIT', '操作过于频繁，请稍后重试');
+}
+export function identityService(delivery: CodeDelivery) {
+  return {
+    async challenge(
+      input: { kind: 'email' | 'phone'; identifier: string; purpose: string },
+      remote: string,
+      actor?: Identity,
+    ) {
+      const identifier = (input.kind === 'email' ? email : phone).parse(
+        input.identifier,
+      );
+      if (
+        (input.purpose === 'register' || input.purpose === 'reset') &&
+        input.kind !== 'email'
+      )
+        throw new ApiError(
+          400,
+          'INVALID_PURPOSE',
+          '邮箱用于注册或密码找回，手机号使用验证码登录',
+        );
+      if (input.purpose === 'login' && input.kind !== 'phone')
+        throw new ApiError(400, 'INVALID_PURPOSE', '邮箱请使用密码登录');
+      if (['bind', 'close'].includes(input.purpose))
+        registered(requireRow(actor));
+      if (input.purpose === 'close') {
+        const [own] = await query(
+          'SELECT id FROM user_identities WHERE user_id=$1 AND kind=$2 AND identifier=$3',
+          [actor?.userId, input.kind, identifier],
+        );
+        if (!own)
+          throw new ApiError(
+            400,
+            'INVALID_IDENTITY',
+            '请使用当前账号绑定的邮箱或手机号',
+          );
+      }
+      await limited(remote, identifier, 8);
+      if (!(await rateLimit('user:send:' + digest(identifier), 1, 60)))
+        throw new ApiError(429, 'CODE_COOLDOWN', '请在一分钟后重试');
+      const code = String(randomInt(0, 1000000)).padStart(6, '0');
+      const [row] = await query<{ id: string }>(
+        `INSERT INTO identity_challenges(kind,identifier,purpose,actor_id,code_hash) VALUES($1,$2,$3,$4,$5) RETURNING id`,
+        [
+          input.kind,
+          identifier,
+          input.purpose,
+          actor?.userId ?? null,
+          digest(identifier + ':' + input.purpose + ':' + code),
+        ],
+      );
+      const id = requireRow(row).id;
+      try {
+        await delivery.send(input.kind, identifier, code);
+        await query(
+          "UPDATE identity_challenges SET state='ready' WHERE id=$1",
+          [id],
+        );
+      } catch {
+        await query(
+          "UPDATE identity_challenges SET state='failed' WHERE id=$1",
+          [id],
+        );
+        throw new ApiError(
+          503,
+          'DELIVERY_UNAVAILABLE',
+          '验证码暂时无法发送，请稍后重试',
+        );
+      }
+      return { challengeId: id, expiresIn: 600 };
+    },
+    async register(input: {
+      challengeId: string;
+      code: string;
+      password: string;
+      displayName: string;
+      deviceLabel: string;
+      guestToken?: string | undefined;
+    }) {
+      const proof = await consume(input.challengeId, input.code, 'register');
+      const hash = await hashPassword(input.password);
+      return transaction(async (db) => {
+        const [u] = await query<{ id: string }>(
+          `INSERT INTO users(display_name,account_kind,password_hash) VALUES($1,'registered',$2) RETURNING id`,
+          [input.displayName, hash],
+          db,
+        );
+        const id = requireRow(u).id;
+        await db.query(
+          "INSERT INTO user_identities(user_id,kind,identifier) VALUES($1,'email',$2)",
+          [id, proof.identifier],
+        );
+        await repo.mergeGuest(db, id, input.guestToken);
+        return session(db, id, input.deviceLabel);
+      });
+    },
+    async login(
+      input: {
+        email: string;
+        password: string;
+        deviceLabel: string;
+        guestToken?: string | undefined;
+      },
+      remote: string,
+    ) {
+      await limited(remote, input.email);
+      const [u] = await query<{ id: string; password_hash: string | null }>(
+        `SELECT u.id,u.password_hash FROM users u JOIN user_identities i ON i.user_id=u.id WHERE i.kind='email' AND i.identifier=$1 AND u.status='active'`,
+        [input.email],
+      );
+      const valid = await verify(
+        u?.password_hash ?? (await dummy),
+        input.password,
+      );
+      if (!valid || !u?.password_hash)
+        throw new ApiError(401, 'INVALID_LOGIN', '邮箱或密码不正确');
+      return transaction(async (db) => {
+        const [current] = await query<{ password_hash: string }>(
+          `SELECT password_hash FROM users WHERE id=$1 AND status='active' FOR UPDATE`,
+          [u.id],
+          db,
+        );
+        if (current?.password_hash !== u.password_hash)
+          throw new ApiError(
+            401,
+            'LOGIN_CHANGED',
+            '账号状态发生变化，请重新登录',
+          );
+        await repo.mergeGuest(db, u.id, input.guestToken);
+        return session(db, u.id, input.deviceLabel);
+      });
+    },
+    async phoneLogin(input: {
+      challengeId: string;
+      code: string;
+      deviceLabel: string;
+      guestToken?: string | undefined;
+    }) {
+      const proof = await consume(input.challengeId, input.code, 'login');
+      return transaction(async (db) => {
+        await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+          'phone:' + proof.identifier,
+        ]);
+        let [u] = await query<{ id: string; status: string }>(
+          'SELECT u.id,u.status FROM users u JOIN user_identities i ON i.user_id=u.id WHERE i.kind=$1 AND i.identifier=$2 FOR UPDATE OF u',
+          [proof.kind, proof.identifier],
+          db,
+        );
+        if (!u) {
+          const [newUser] = await query<{ id: string; status: string }>(
+            `INSERT INTO users(display_name,account_kind) VALUES('故事收藏家','registered') RETURNING id,status`,
+            [],
+            db,
+          );
+          u = requireRow(newUser);
+          await db.query(
+            "INSERT INTO user_identities(user_id,kind,identifier) VALUES($1,'phone',$2)",
+            [u.id, proof.identifier],
+          );
+        }
+        if (u.status !== 'active')
+          throw new ApiError(403, 'ACCOUNT_DISABLED', '账号当前不可用');
+        await repo.mergeGuest(db, u.id, input.guestToken);
+        return session(db, u.id, input.deviceLabel);
+      });
+    },
+    async reset(input: {
+      challengeId: string;
+      code: string;
+      password: string;
+    }) {
+      const proof = await consume(input.challengeId, input.code, 'reset');
+      const hash = await hashPassword(input.password);
+      await transaction(async (db) => {
+        const [u] = await query<{ id: string }>(
+          `SELECT u.id FROM users u JOIN user_identities i ON i.user_id=u.id WHERE i.kind='email' AND i.identifier=$1 AND u.status='active' FOR UPDATE OF u`,
+          [proof.identifier],
+          db,
+        );
+        if (u) {
+          await db.query(
+            'UPDATE users SET password_hash=$2,updated_at=now() WHERE id=$1',
+            [u.id, hash],
+          );
+          await db.query(
+            'UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1',
+            [u.id],
+          );
+        }
+      });
+      return { ok: true };
+    },
+    async bind(actor: Identity, input: { challengeId: string; code: string }) {
+      const proof = await consume(
+        input.challengeId,
+        input.code,
+        'bind',
+        actor.userId,
+      );
+      await transaction(async (db) => {
+        await lockUser(db, actor.userId);
+        await db.query(
+          'INSERT INTO user_identities(user_id,kind,identifier) VALUES($1,$2,$3)',
+          [actor.userId, proof.kind, proof.identifier],
+        );
+      });
+      return { ok: true };
+    },
+    async changePassword(
+      actor: Identity,
+      input: { oldPassword: string; password: string },
+    ) {
+      const [u] = await query<{ password_hash: string | null }>(
+        'SELECT password_hash FROM users WHERE id=$1',
+        [actor.userId],
+      );
+      if (
+        !u?.password_hash ||
+        !(await verify(u.password_hash, input.oldPassword))
+      )
+        throw new ApiError(
+          401,
+          'INVALID_LOGIN',
+          '原密码不正确；未设置密码请先通过邮箱找回设置',
+        );
+      const hash = await hashPassword(input.password);
+      await transaction(async (db) => {
+        await lockUser(db, actor.userId);
+        const result = await db.query(
+          'UPDATE users SET password_hash=$2 WHERE id=$1 AND password_hash=$3',
+          [actor.userId, hash, u.password_hash],
+        );
+        if (!result.rowCount)
+          throw new ApiError(409, 'PASSWORD_CHANGED', '密码已变更，请重新登录');
+        await db.query(
+          'UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1',
+          [actor.userId],
+        );
+      });
+      return { ok: true };
+    },
+    async close(actor: Identity, input: { challengeId: string; code: string }) {
+      await consume(input.challengeId, input.code, 'close', actor.userId);
+      await transaction(async (db) => {
+        await lockUser(db, actor.userId);
+        const [pending] = await query(
+          `SELECT id FROM purchase_orders WHERE user_id=$1 AND status='pending' AND expires_at>now() LIMIT 1`,
+          [actor.userId],
+          db,
+        );
+        if (pending)
+          throw new ApiError(409, 'ORDER_PENDING', '请先完成或取消待付款订单');
+        await db.query(
+          "UPDATE users SET status='closed',closed_at=now(),display_name='已注销用户',password_hash=NULL,updated_at=now() WHERE id=$1",
+          [actor.userId],
+        );
+        await db.query('DELETE FROM user_identities WHERE user_id=$1', [
+          actor.userId,
+        ]);
+        await db.query(
+          'UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1',
+          [actor.userId],
+        );
+        await db.query('DELETE FROM favorites WHERE user_id=$1', [
+          actor.userId,
+        ]);
+        await db.query('DELETE FROM watch_progress WHERE user_id=$1', [
+          actor.userId,
+        ]);
+        await db.query('DELETE FROM identity_challenges WHERE actor_id=$1', [
+          actor.userId,
+        ]);
+      });
+      return { ok: true };
+    },
+  };
+}
+async function lockUser(db: Db, id: string) {
+  const [u] = await query(
+    "SELECT id FROM users WHERE id=$1 AND status='active' AND account_kind='registered' FOR UPDATE",
+    [id],
+    db,
+  );
+  if (!u) throw new ApiError(401, 'ACCOUNT_DISABLED', '账号当前不可用');
+}
+async function consume(
+  id: string,
+  code: string,
+  purpose: string,
+  actorId?: string,
+): Promise<Challenge> {
+  const result = await transaction(async (db) => {
+    const [row] = await query<Challenge>(
+      `SELECT id,kind,identifier,purpose,actor_id,code_hash FROM identity_challenges WHERE id=$1 AND state='ready' AND attempts<5 AND expires_at>now() FOR UPDATE`,
+      [id],
+      db,
+    );
+    if (!row) return null;
+    const actual = digest(row.identifier + ':' + row.purpose + ':' + code);
+    const valid =
+      row.purpose === purpose &&
+      (actorId === undefined || row.actor_id === actorId) &&
+      timingSafeEqual(Buffer.from(actual), Buffer.from(row.code_hash));
+    await db.query(
+      `UPDATE identity_challenges SET attempts=attempts+1,state=CASE WHEN $2 THEN 'used' ELSE state END WHERE id=$1`,
+      [id, valid],
+    );
+    return valid ? row : null;
+  });
+  if (!result) throw invalid();
+  return result;
+}
+async function session(db: Db, id: string, label: string): Promise<UserTokens> {
+  await lockUser(db, id);
+  const accessToken = token(),
+    refreshToken = token();
+  const expiresAt = new Date(Date.now() + 900000).toISOString();
+  await db.query(
+    `INSERT INTO user_sessions(user_id,access_hash,refresh_hash,label,access_expires_at,expires_at) VALUES($1,$2,$3,$4,$5,now()+interval '30 days')`,
+    [id, digest(accessToken), digest(refreshToken), label, expiresAt],
+  );
+  await db.query(
+    `UPDATE user_sessions SET revoked_at=now() WHERE id IN (SELECT id FROM user_sessions WHERE user_id=$1 AND revoked_at IS NULL ORDER BY created_at DESC,id DESC OFFSET 10)`,
+    [id],
+  );
+  return {
+    accessToken,
+    refreshToken,
+    expiresAt,
+    user: requireRow(await repo.profile(id, db)),
+  };
+}
+export async function refresh(refreshToken: string): Promise<UserTokens> {
+  const result = await transaction(async (db) => {
+    const [old] = await query<{
+      id: string;
+      user_id: string;
+      expires_at: Date;
+      revoked_at: Date | null;
+    }>(
+      `SELECT s.id,s.user_id,s.expires_at,s.revoked_at FROM user_sessions s WHERE s.refresh_hash=$1 OR s.id=(SELECT session_id FROM user_refresh_uses WHERE token_hash=$1) FOR UPDATE`,
+      [digest(refreshToken)],
+      db,
+    );
+    if (!old || old.revoked_at || old.expires_at.getTime() < Date.now())
+      return null;
+    const [replayed] = await query(
+      'SELECT token_hash FROM user_refresh_uses WHERE token_hash=$1',
+      [digest(refreshToken)],
+      db,
+    );
+    if (replayed) {
+      await db.query('UPDATE user_sessions SET revoked_at=now() WHERE id=$1', [
+        old.id,
+      ]);
+      return null;
+    }
+    const user = await repo.profile(old.user_id, db);
+    if (!user || user.kind !== 'registered') return null;
+    const accessToken = token(),
+      newRefresh = token(),
+      expiresAt = new Date(Date.now() + 900000).toISOString();
+    await db.query(
+      'INSERT INTO user_refresh_uses(token_hash,session_id) VALUES($1,$2)',
+      [digest(refreshToken), old.id],
+    );
+    await db.query(
+      'UPDATE user_sessions SET access_hash=$2,refresh_hash=$3,access_expires_at=$4,last_seen_at=now() WHERE id=$1',
+      [old.id, digest(accessToken), digest(newRefresh), expiresAt],
+    );
+    return { accessToken, refreshToken: newRefresh, expiresAt, user };
+  });
+  if (!result)
+    throw new ApiError(401, 'REFRESH_EXPIRED', '登录已过期，请重新登录');
+  return result;
+}

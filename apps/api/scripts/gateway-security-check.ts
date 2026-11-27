@@ -1,0 +1,278 @@
+// Run only through pnpm infra:services:test against this checkout's isolated local stack.
+import assert from 'node:assert/strict';
+import { randomUUID, randomBytes, createCipheriv } from 'node:crypto';
+import { query, pool } from '@shortvideo/database';
+import {
+  env,
+  digest,
+  storage,
+  redis,
+  key,
+  connectRuntime,
+  closeRuntime,
+} from '@shortvideo/runtime';
+import { wrapMediaKey } from '@shortvideo/runtime/media-crypto';
+import { createPlayback } from '../src/services/media';
+const origin = 'http://127.0.0.1:' + (process.env.GATEWAY_PORT ?? '4087');
+const prefix = 'gateway-check-' + randomUUID();
+const ids = {
+  otherUser: randomUUID(),
+  otherSession: randomUUID(),
+  user: randomUUID(),
+  session: randomUUID(),
+  asset: randomUUID(),
+  drama: randomUUID(),
+  upload: randomUUID(),
+  media: randomUUID(),
+  version: randomUUID(),
+  episode: randomUUID(),
+};
+const bearer = randomBytes(32).toString('hex');
+const encryptionKey = randomBytes(16);
+const bucket = env.S3_BUCKET_MEDIA,
+  objectPrefix = 'videos/' + prefix + '/';
+const cipher = createCipheriv('aes-128-cbc', encryptionKey, Buffer.alloc(16));
+const segment = Buffer.concat([
+  cipher.update(Buffer.alloc(188 * 4, 0x47)),
+  cipher.final(),
+]);
+const cleanResponse = async (response: Response) => {
+  const text = await response.text();
+  const headerValues: string[] = [];
+  response.headers.forEach((value, name) =>
+    headerValues.push(name + ':' + value),
+  );
+  const headers = headerValues.join('\n');
+  for (const secret of [
+    objectPrefix,
+    bucket + '/',
+    'X-Amz-',
+    'minio:',
+    'X-Media-Upstream',
+  ]) {
+    assert.equal(
+      (text + headers).toLowerCase().includes(secret.toLowerCase()),
+      false,
+      'Origin detail escaped',
+    );
+  }
+  return text;
+};
+let rateKey: string | undefined;
+await connectRuntime();
+try {
+  assert.equal((await fetch(origin + '/health')).status, 200);
+  const nonces = new Set<string>();
+  for (let count = 0; count < 2; count++) {
+    const page = await fetch(origin + '/');
+    assert.equal(page.status, 200);
+    const policy = page.headers.get('content-security-policy') ?? '';
+    const nonce = /'nonce-([^']+)'/.exec(policy)?.[1];
+    assert.ok(nonce, 'Administrator page requires a nonce CSP');
+    assert.ok(policy.includes("'strict-dynamic'"));
+    const html = await page.text();
+    const scripts = html.match(/<script\b[^>]*>/g) ?? [];
+    assert.ok(scripts.length > 0);
+    assert.ok(scripts.every((tag) => tag.includes('nonce="' + nonce + '"')));
+    nonces.add(nonce);
+  }
+  assert.equal(nonces.size, 2, 'Administrator nonce must change per response');
+  for (const spoof of ['203.0.113.9', '2001:db8::1234']) {
+    const forgedKey = key('rate:public:' + digest(spoof));
+    const before = await redis.get(forgedKey);
+    assert.equal(
+      (
+        await fetch(origin + '/api/app/categories', {
+          headers: { 'x-forwarded-for': spoof, 'x-gateway-secret': 'forged' },
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      await redis.get(forgedKey),
+      before,
+      'Forwarded client headers cannot choose the rate-limit identity',
+    );
+  }
+  await query(
+    "INSERT INTO users(id,account_kind,display_name) VALUES($1,'registered','gateway check')",
+    [ids.user],
+  );
+  await query(
+    "INSERT INTO user_sessions(id,user_id,access_hash,refresh_hash,label,access_expires_at,expires_at) VALUES($1,$2,$3,$4,'gateway check',now()+interval '15 minutes',now()+interval '1 day')",
+    [ids.session, ids.user, digest(bearer), digest(randomUUID())],
+  );
+  await query(
+    "INSERT INTO operation_assets(id,source,bucket,object_key,mime_type,size_bytes,width,height,created_by_actor,name) VALUES($1,'generated','test',$2,'image/png',1,1,1,'test','test')",
+    [ids.asset, prefix],
+  );
+  await query(
+    "INSERT INTO dramas(id,title,cover_asset_id,status,published_at) VALUES($1,$2,$3,'published',now())",
+    [ids.drama, prefix, ids.asset],
+  );
+  await query(
+    "INSERT INTO upload_sessions(id,kind,bucket,object_key,expected_bytes,created_by_actor,expires_at) VALUES($1,'video','test',$2,1,'test',now()+interval '1 hour')",
+    [ids.upload, prefix],
+  );
+  await query('INSERT INTO media_assets(id,upload_session_id) VALUES($1,$2)', [
+    ids.media,
+    ids.upload,
+  ]);
+  await query(
+    "INSERT INTO media_versions(id,media_asset_id,version_no,template_version,status) VALUES($1,$2,1,'test','ready')",
+    [ids.version, ids.media],
+  );
+  await query(
+    "INSERT INTO media_outputs(media_version_id,profile,format,bucket,object_key,size_bytes,duration_ms,width,height,video_codec) VALUES($1,'hls','hls',$3,$2,100,9000,240,426,'h264')",
+    [ids.version, objectPrefix + 'index.m3u8', bucket],
+  );
+  await query(
+    `INSERT INTO media_hls(media_version_id,wrapped_key,playlist,segment_count) VALUES($1,$2,'#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="key"\n#EXTINF:4,\nseg00000.ts\n#EXTINF:4,\nseg00001.ts\n#EXT-X-ENDLIST',2)`,
+    [ids.version, JSON.stringify(wrapMediaKey(encryptionKey, ids.version))],
+  );
+  await query(
+    "INSERT INTO episodes(id,drama_id,episode_no,title,media_asset_id,active_media_version_id,status,published_at,access_policy) VALUES($1,$2,1,'test',$3,$4,'published',now(),'free')",
+    [ids.episode, ids.drama, ids.media, ids.version],
+  );
+
+  await storage.put(
+    bucket,
+    objectPrefix + 'seg00000.ts',
+    segment,
+    'video/mp2t',
+  );
+  const playback = await createPlayback(
+    { userId: ids.user, sessionId: ids.session, registered: true },
+    'Bearer ' + bearer,
+    ids.episode,
+  );
+  const path = new URL(playback.url).pathname.replace('master.m3u8', '');
+  for (const name of ['master.m3u8', 'index.m3u8']) {
+    const response = await fetch(origin + path + name);
+    assert.equal(response.status, 200);
+    await cleanResponse(response);
+  }
+  const keyResponse = await fetch(origin + path + 'key');
+  assert.equal(keyResponse.status, 200);
+  assert.deepEqual(Buffer.from(await keyResponse.arrayBuffer()), encryptionKey);
+  const first = await fetch(origin + path + 'seg00000.ts');
+  assert.equal(first.status, 200);
+  assert.deepEqual(Buffer.from(await first.arrayBuffer()), segment);
+  await storage.remove(bucket, objectPrefix + 'seg00000.ts');
+  const hit = await fetch(origin + path + 'seg00000.ts');
+  assert.equal(
+    hit.status,
+    200,
+    'Previously cached segment should survive origin removal',
+  );
+  assert.deepEqual(Buffer.from(await hit.arrayBuffer()), segment);
+  const missing = await fetch(origin + path + 'seg00001.ts');
+  assert.equal(missing.status, 503);
+  await cleanResponse(missing);
+  const range = await fetch(origin + path + 'seg00000.ts', {
+    headers: { range: 'bytes=0-1,3-4' },
+  });
+  assert.equal(range.status, 400);
+  rateKey = key('rate:media:segment:' + playback.playbackSessionId);
+  await redis.set(rateKey, '240', 'EX', 60);
+  const limited = await fetch(origin + path + 'seg00000.ts');
+  assert.equal(limited.status, 429);
+  assert.ok(Number(limited.headers.get('retry-after')) > 0);
+  await cleanResponse(limited);
+  await redis.del(rateKey);
+  await query('UPDATE user_sessions SET revoked_at=now() WHERE id=$1', [
+    ids.session,
+  ]);
+  const denied = await fetch(origin + path + 'seg00000.ts');
+  assert.equal(denied.status, 403, 'Cache hit must recheck session revocation');
+  await cleanResponse(denied);
+  assert.equal((await fetch(origin + path + 'key')).status, 401);
+  assert.equal((await fetch(origin + '/internal/media/authorize')).status, 404);
+  await query('UPDATE user_sessions SET revoked_at=NULL WHERE id=$1', [
+    ids.session,
+  ]);
+
+  const otherToken = randomBytes(32).toString('hex');
+  await query(
+    "INSERT INTO users(id,account_kind,display_name) VALUES($1,'registered','gateway other')",
+    [ids.otherUser],
+  );
+  await query(
+    "INSERT INTO user_sessions(id,user_id,access_hash,refresh_hash,label,access_expires_at,expires_at) VALUES($1,$2,$3,$4,'gateway other',now()+interval '15 minutes',now()+interval '1 day')",
+    [ids.otherSession, ids.otherUser, digest(otherToken), digest(randomUUID())],
+  );
+  const playKey = key('rate:play:' + ids.user);
+  await redis.set(playKey, '60', 'EX', 60);
+  try {
+    assert.equal(
+      (
+        await fetch(origin + '/api/app/me/playback/' + ids.episode, {
+          method: 'POST',
+          headers: { authorization: 'Bearer ' + bearer },
+        })
+      ).status,
+      429,
+    );
+    assert.equal(
+      (
+        await fetch(origin + '/api/app/me/playback/' + ids.episode, {
+          method: 'POST',
+          headers: { authorization: 'Bearer ' + otherToken },
+        })
+      ).status,
+      200,
+      'BFF preserves separate account budgets',
+    );
+  } finally {
+    await redis.del(playKey);
+  }
+
+  await query('UPDATE user_sessions SET revoked_at=NULL WHERE id=$1', [
+    ids.session,
+  ]);
+  const fresh = await createPlayback(
+    { userId: ids.user, sessionId: ids.session, registered: true },
+    'Bearer ' + bearer,
+    ids.episode,
+  );
+  assert.equal(
+    (
+      await fetch(
+        origin + '/api/app/me/playback-sessions/' + fresh.playbackSessionId,
+        { method: 'DELETE', headers: { authorization: 'Bearer ' + bearer } },
+      )
+    ).status,
+    200,
+  );
+  const released = await fetch(origin + new URL(fresh.url).pathname);
+  assert.equal(released.status, 401);
+  const anonymous = await fetch(
+    env.S3_PUBLIC_ENDPOINT + '/' + bucket + '/' + objectPrefix + 'seg00000.ts',
+  );
+  assert.ok([403, 404].includes(anonymous.status));
+  console.log(
+    'Gateway integration passed: encrypted bytes, private key, cache reauthorization, rate Retry-After, revocation, origin errors, ranges, private origin.',
+  );
+} finally {
+  if (rateKey) await redis.del(rateKey);
+  await storage.remove(bucket, objectPrefix + 'seg00000.ts');
+  await query('DELETE FROM playback_sessions WHERE user_id=ANY($1::uuid[])', [
+    [ids.user, ids.otherUser],
+  ]);
+  await query('DELETE FROM episodes WHERE id=$1', [ids.episode]);
+  await query('DELETE FROM dramas WHERE id=$1', [ids.drama]);
+  await query('DELETE FROM media_hls WHERE media_version_id=$1', [ids.version]);
+  await query('DELETE FROM media_outputs WHERE media_version_id=$1', [
+    ids.version,
+  ]);
+  await query('DELETE FROM media_versions WHERE id=$1', [ids.version]);
+  await query('DELETE FROM media_assets WHERE id=$1', [ids.media]);
+  await query('DELETE FROM upload_sessions WHERE id=$1', [ids.upload]);
+  await query('DELETE FROM operation_assets WHERE id=$1', [ids.asset]);
+  await query('DELETE FROM users WHERE id=ANY($1::uuid[])', [
+    [ids.user, ids.otherUser],
+  ]);
+  encryptionKey.fill(0);
+  await closeRuntime();
+  await pool.end();
+}

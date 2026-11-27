@@ -1,0 +1,16 @@
+import {SecureGet,SecureSet,SecureRemove} from '../interface.uts'
+export const secureGet:SecureGet=function(name:string):string {
+ const context=UTSAndroid.getAppContext()
+ if(context==null)throw new Error('安全存储不可用')
+ return SecureCredentials.read(context,name)
+}
+export const secureSet:SecureSet=function(name:string,value:string):boolean {
+ const context=UTSAndroid.getAppContext()
+ if(context==null)return false
+ return SecureCredentials.write(context,name,value)
+}
+export const secureRemove:SecureRemove=function(name:string):boolean {
+ const context=UTSAndroid.getAppContext()
+ if(context==null)return false
+ return SecureCredentials.remove(context,name)
+}

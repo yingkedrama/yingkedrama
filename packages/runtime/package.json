@@ -1,0 +1,24 @@
+{
+  "name": "@shortvideo/runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./cache": "./src/cache.ts",
+    "./security": "./src/security.ts",
+    "./media-crypto": "./src/media-crypto.ts"
+  },
+  "dependencies": {
+    "@shortvideo/database": "workspace:*",
+    "@aws-sdk/client-s3": "3.1156.0",
+    "@aws-sdk/s3-request-presigner": "3.1156.0",
+    "ioredis": "6.0.0",
+    "bullmq": "6.5.0",
+    "zod": "4.6.7"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node ../../scripts/run.mjs tsx --test test/*.test.ts"
+  }
+}

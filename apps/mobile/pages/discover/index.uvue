@@ -1,0 +1,237 @@
+<template>
+  <view class="page"
+    ><view class="safe-top" /><scroll-view
+      class="page-scroll"
+      direction="vertical"
+      ><view class="page-content"
+        ><view class="row mb-24"
+          ><view class="discover__brand"
+            ><text class="title mr-10">映刻</text
+            ><text class="discover__tagline">好故事，随时入戏。</text></view
+          ><view
+            class="tap-icon"
+            role="button"
+            aria-label="搜索短剧"
+            @click="search"
+            ><image class="icon" src="/static/glyphs/search.png" /></view></view
+        ><scroll-view class="mb-24" direction="horizontal"
+          ><view class="categories"
+            ><text class="category category-active mr-28">推荐</text
+            ><text class="category mr-28" @click="theater">新剧</text
+            ><text
+              v-for="c in categories"
+              :key="c.id"
+              class="category mr-28"
+              @click="chooseCategory(c.id)"
+              >{{ c.name }}</text
+            ></view
+          ></scroll-view
+        ><Feedback
+          class="mb-24"
+          :loading="loading"
+          :error="error"
+          :empty="!loading && !error && dramas.length === 0"
+          @retry="load" /><template v-if="!loading && !error"
+          ><swiper
+            v-if="heroes.length > 0"
+            class="discover__swiper mb-24"
+            :autoplay="true"
+            :circular="true"
+            :indicator-dots="heroes.length > 1"
+            :interval="5000"
+            ><swiper-item v-for="hero in heroes" :key="hero.id"
+              ><view
+                class="discover__hero"
+                @click="openDrama(hero.targetDramaId)"
+                ><image
+                  class="discover__hero-image"
+                  :src="hero.imageUrl || ''"
+                  mode="aspectFill"
+                /><view class="discover__shade" /><text class="discover__badge"
+                  >本周精选</text
+                ><view class="discover__hero-copy"
+                  ><text class="discover__hero-title mb-8" :max-lines="1">{{
+                    hero.title
+                  }}</text
+                  ><text class="discover__hero-summary mb-8" :max-lines="1"
+                    >好故事，值得即刻入戏</text
+                  ><view class="row"
+                    ><text class="discover__hero-meta">编辑精选 · 立即开播</text
+                    ><button
+                      class="discover__hero-button"
+                      @click.stop="play(hero.targetDramaId)"
+                    >
+                      立即观看
+                    </button></view
+                  ></view
+                ></view
+              ></swiper-item
+            ></swiper
+          ><template v-else-if="dramas.length > 0"
+            ><view class="discover__hero mb-24" @click="openDrama(dramas[0].id)"
+              ><image
+                class="discover__hero-image"
+                :src="dramas[0].coverUrl || ''"
+                mode="aspectFill"
+              /><view class="discover__shade" /><text class="discover__badge"
+                >编辑精选</text
+              ><view class="discover__hero-copy"
+                ><text class="discover__hero-title mb-8" :max-lines="1">{{
+                  dramas[0].title
+                }}</text
+                ><text class="discover__hero-summary mb-8" :max-lines="1">{{
+                  dramas[0].summary
+                }}</text
+                ><view class="row"
+                  ><text class="discover__hero-meta"
+                    >{{ dramas[0].categoryName }} · 已上线
+                    {{ dramas[0].publishedCount }} 集</text
+                  ><button
+                    class="discover__hero-button"
+                    @click.stop="play(dramas[0].id)"
+                  >
+                    立即观看
+                  </button></view
+                ></view
+              ></view
+            ></template
+          ><view class="row mb-24"
+            ><text class="section-title">{{ slotTitle }}</text
+            ><text class="section-link" @click="theater">更多 ›</text></view
+          ><view class="poster-grid"
+            ><view
+              class="poster-grid-item mr-12"
+              v-for="d in featured"
+              :key="d.id"
+              ><PosterCard
+                :drama="d"
+                @open="
+                  openDrama(d.id)
+                " /></view></view></template></view></scroll-view
+  ></view>
+</template>
+<script setup lang="ts">
+import { ref, computed } from 'vue';
+import { onShow } from '@dcloudio/uni-app';
+import Feedback from '../../components/feedback.uvue';
+import PosterCard from '../../components/poster-card.uvue';
+import { service, message, openDrama, openPlayer } from '../../common/api';
+import type { Drama, Category, Banner, Slot } from '../../common/types';
+const loading = ref(true),
+  error = ref(''),
+  dramas = ref<Drama[]>([]),
+  categories = ref<Category[]>([]),
+  heroes = ref<Banner[]>([]),
+  slots = ref<Slot[]>([]);
+let request = 0;
+const slotTitle = computed(() => slots.value[0]?.title ?? '为你精选');
+const featured = computed(() => {
+  const ids = slots.value[0]?.dramaIds ?? [];
+  return ids.length
+    ? ids
+        .map((id) => dramas.value.find((d) => d.id === id))
+        .filter((d): d is Drama => d !== undefined)
+    : dramas.value.slice(0, 9);
+});
+async function load() {
+  const n = ++request;
+  loading.value = true;
+  error.value = '';
+  try {
+    const [home, cats] = await Promise.all([
+      service.home(),
+      service.categories(),
+    ]);
+    if (n !== request) return;
+    dramas.value = home.dramas;
+    heroes.value = home.banners;
+    slots.value = home.slots;
+    categories.value = cats;
+  } catch (e) {
+    if (n === request) error.value = message(e);
+  } finally {
+    if (n === request) loading.value = false;
+  }
+}
+const search = () => uni.navigateTo({ url: '/pages/search/index' });
+const theater = () => uni.switchTab({ url: '/pages/theater/index' });
+const chooseCategory = (id: string) => {
+  uni.setStorageSync('yingke.category', id);
+  theater();
+};
+const play = (id: string) => openPlayer(id);
+onShow(load);
+</script>
+<style>
+.discover__brand {
+  flex-direction: row;
+  align-items: center;
+}
+.discover__tagline {
+  color: #a5acbb;
+  font-size: 10px;
+  margin-top: 5px;
+}
+.discover__swiper {
+  height: 320px;
+}
+.discover__hero {
+  height: 320px;
+  border-radius: 22px;
+  overflow: hidden;
+  position: relative;
+  background: #151820;
+}
+.discover__hero-image {
+  width: 100%;
+  height: 100%;
+}
+.discover__shade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 210px;
+  background: linear-gradient(to top, #0b0d12, transparent);
+}
+.discover__badge {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  background: #ff7547;
+  color: #0b0d12;
+  border-radius: 7px;
+  padding: 6px 12px;
+  font-weight: 600;
+  font-size: 11px;
+}
+.discover__hero-copy {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  bottom: 20px;
+}
+.discover__hero-title {
+  color: #fff;
+  font-size: 30px;
+  font-weight: 700;
+}
+.discover__hero-summary {
+  color: #e0e5ec;
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+.discover__hero-meta {
+  color: #a5acbb;
+  font-size: 11px;
+}
+.discover__hero-button {
+  margin: 0;
+  background: #ff7547;
+  color: #0b0d12;
+  border-radius: 12px;
+  font-size: 14px;
+  padding: 0 22px;
+  font-weight: 650;
+}
+</style>

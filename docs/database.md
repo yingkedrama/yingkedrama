@@ -1,0 +1,98 @@
+# 数据库模型与访问规范
+
+## 事实来源与迁移
+
+使用 PostgreSQL 17，业务 schema 为 `app`。初始结构见 [0001_initial.sql](../packages/database/migrations/0001_initial.sql)，迁移由 [database 工作区](../packages/database/README.md) 执行。SQL 是当前结构的权威定义，后续 ORM 只能映射已有约束，不能另建一套隐式 schema。
+
+数据库持久化用户、内容、权限、资源版本、任务和事务事件；Redis 丢失不能抹掉内容与任务事实。已实现服务接口及新增 [0002_application.sql](../packages/database/migrations/0002_application.sql)：上传名称/MIME/分集、待验收原片、幂等记录、设备身份、播放会话与进度会话时间。迁移只能新增修正，不编辑已应用文件。
+
+新增 [0003_identity_commerce.sql](../packages/database/migrations/0003_identity_commerce.sql) 与 [0004_payment_reconciliation.sql](../packages/database/migrations/0004_payment_reconciliation.sql)，已在本项目开发库应用。包含正式用户身份、验证码、轮换会话、商品、价格版本、订单、交易、成功核对通知去重、来源权益、退款和补偿租约。细节见[用户账号](user-auth.md)与[购买专题](commerce.md)；尚未实现商店内购。
+
+新增 [0005](../packages/database/migrations/0005_security.sql)—[0007](../packages/database/migrations/0007_financial_consistency.sql)：加密媒体元数据、摘要播放租约、支付 inbox、任务领取令牌、账单/差异/告警与延迟财务一致性约束。订单价格/商户快照不可变；提交时确保付款事实、订单与来源权益匹配。测试数据删除同样应在一个事务内按引用顺序处理。
+
+## 建模规则
+
+- 主键 UUID，默认 `gen_random_uuid()`；时间 `timestamptz`，数据库连接统一 UTC。
+- 表/字段使用 `snake_case`。状态采用具名 `CHECK` 约束，修改状态集合通过新迁移完成。
+- 业务唯一性、非负数、外键和跨字段状态由数据库约束保证；应用做更友好的错误提示。
+- 视频和图片字节不入数据库，只存受控 bucket/key、校验值、尺寸等元数据；不保存短期签名 URL。
+- 剧目与分集、原片与成片版本、上传与转码任务分别建模。
+- 不存可以直接推导的集数/收藏数作为权威值；后续计数投影必须注明最终一致性。
+- 可变业务记录使用 `row_version` 乐观锁。更新时显式设置 `updated_at = now()` 和递增版本；数据库不隐式代替应用维护版本。
+- 业务内容采用状态归档/下架。已有引用的素材与视频禁止直接物理删除，清理通过引用核验与延迟回收执行。
+- 暂无多租户需求，不引入伪租户字段。运营权限是平台级能力，不等同于行级数据隔离。
+
+## 主要关系
+
+```mermaid
+erDiagram
+    categories ||--o{ dramas : classifies
+    dramas ||--o{ episodes : contains
+    upload_sessions ||--o| media_assets : source
+    media_assets ||--o{ media_versions : versions
+    media_versions ||--o{ media_outputs : outputs
+    media_versions ||--o| transcode_jobs : processing
+    media_assets ||--o{ episodes : binds
+    operation_assets ||--o{ banners : image
+    operation_assets ||--o{ dramas : cover
+    recommendation_slots ||--o{ recommendation_items : entries
+    dramas ||--o{ recommendation_items : recommended
+    users ||--o{ favorites : collects
+    users ||--o{ watch_progress : watches
+    admin_users ||--o{ admin_user_permissions : grants
+```
+
+`episodes.active_media_version_id` 与 `media_asset_id` 使用组合外键，避免分集误引用另一原片的成片版本。发布事务仍须验证版本 `ready`、输出存在、剧目条件满足；这些跨行状态不能仅依赖普通 CHECK。
+
+环境变量超级管理员不存入 `admin_users`。审计使用 `actor_type` 和可空 `admin_user_id`，能表达系统管理员、运营账号和系统任务，禁止伪造数据库运营账号来代替系统管理员。
+
+## 查询与索引
+
+剧目列表默认 `limit=20`、最大 100，当前以 UUID `id DESC` 做稳定游标；它不表示严格按创建时间排序。轮播按 `(sort_order,id)` 排序。素材/片单等有限列表上限见 [实现说明](implementation.md)，增长后补齐游标和服务端搜索。批量查关联，禁止逐行查分集/封面。
+
+初始迁移覆盖：账号大小写无关唯一索引、剧内集号唯一、发布内容列表部分索引、有效轮播位置/排序索引、待补偿任务/事件部分索引、用户收藏/进度主键、关键外键查询索引。
+
+索引随真实查询增补。发布前对热点 SQL 使用 `EXPLAIN (ANALYZE, BUFFERS)`，检查扫描量、排序、返回行数和锁等待。时间条件 `now()` 不能写进要求 immutable 的部分索引谓词。
+
+播放埋点为追加型数据，不为每个事件创建大量外键和索引；先设保留期并批量写入，量大时再分区/迁出。业务表不承担无限期原始分析数据存储。
+
+## 事务边界
+
+| 操作             | 同一事务内                     | 事务外                           |
+| ---------------- | ------------------------------ | -------------------------------- |
+| 发布/下架        | 内容版本、审计、outbox         | 缓存失效、CDN 相关操作           |
+| 上传核验后建任务 | 资源版本、唯一转码任务         | 队列投递，失败由扫描补投         |
+| 转码完成         | 条件更新任务、版本和输出元数据 | 上传对象，先校验对象再提交成功   |
+| 修改运营权限     | 权限记录、账号版本、审计       | 清理已有会话；请求仍校验权威版本 |
+
+注册/登录的游客迁移与会话创建在同一事务；验证码消费独立提交，失败尝试不能因后续业务失败回滚。订单用账号行锁与用户/商品 advisory lock 合并并发；渠道/环境/交易号唯一，支付核验后的订单、交易、来源权益一次提交，退款撤销只影响对应来源。外部调用放事务外，未知结果用相同业务请求号补偿。
+
+绝不持有数据库事务等待 FFmpeg、对象存储传输、CDN 或外部支付。
+
+任务更新要验证当前状态/尝试标识，旧 Worker 不能覆盖已重跑任务的新结果。并发后台编辑使用 `WHERE id = $id AND row_version = $expected`，更新零行返回 `409`。
+
+## 连接与超时
+
+初始建议：每个 API 实例连接池最大 10，Worker 最大 3，迁移单连接。全局预算：
+
+```text
+API 实例数 × API 池上限
++ Worker 实例数 × Worker 池上限
++ 后台维护/迁移连接
++ 运维和故障预留
+< PostgreSQL 可分配连接数
+```
+
+SQL 设置连接等待、`statement_timeout`、`lock_timeout` 和 `idle_in_transaction_session_timeout`，数值根据交互查询/后台任务分开配置。数据库繁忙时拒绝新增工作或受控等待，不无限堆积 Promise。
+
+Redis 故障时的数据库回源受 [缓存规范](cache.md) 的并发和速率上限限制。生产使用 API/Worker/支付分别使用限定表权限的 DML 账号，与迁移 DDL 账号分离；开发账号可拥有 `app` schema，不能拥有超级用户/创建数据库/创建角色权限。
+
+## 迁移、备份和验证
+
+- 迁移按编号排序、事务执行，用 advisory lock 防并发，用 SHA-256 检查已执行文件未被篡改。
+- 默认仅接受生成的本项目数据库目标；外部/生产数据库需显式设置 `DB_MIGRATION_TARGET=external`，避免继承其他项目的环境变量误操作。
+- 已应用迁移不可修改。破坏性变化采用扩展 → 数据回填 → 切换 → 后续清理。
+- 生产迁移和恢复先在隔离环境验证；不能对在线大表直接执行长时间阻塞 DDL。
+- 已处理 outbox、终态任务和原始埋点配置有限保留期；未处理事件与仍有引用的资源不能按时间直接删除。
+- 开发 Docker 卷不是备份。生产定期备份数据库并演练恢复；对象存储版本/生命周期策略单独管理。
+- 新约束验证至少覆盖非法状态、重复集号、错误成片归属、重复任务和无效轮播目标。

@@ -1,0 +1,17 @@
+{
+  "id": "yingke-secure-store",
+  "displayName": "映刻设备凭据",
+  "version": "0.1.0",
+  "description": "Android Keystore AES-GCM / iOS device-only Keychain",
+  "engines": {
+    "HBuilderX": "^5.21",
+    "uni-app-x": "^5.21"
+  },
+  "dcloudext": {
+    "type": "uts"
+  },
+  "uni_modules": {
+    "dependencies": [],
+    "encrypt": []
+  }
+}

@@ -1,0 +1,477 @@
+import { Hono } from 'hono';
+import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
+import { z } from 'zod';
+import { transaction, query } from '@shortvideo/database';
+import { env, rateLimit, storage } from '@shortvideo/runtime';
+import { createMiddleware } from 'hono/factory';
+import {
+  permissions,
+  uuid,
+  rowVersion,
+  pageQuery,
+  loginInput,
+  operatorInput,
+  operatorUpdate,
+  dramaInput,
+  episodeInput,
+  uploadInput,
+  completedParts,
+  bannerInput,
+  recommendationInput,
+} from '@shortvideo/contracts';
+import type { Session, Permission } from '@shortvideo/contracts';
+import { createPreview } from '../services/media';
+import * as auth from '../services/auth';
+import * as operators from '../repositories/auth';
+import * as repo from '../repositories/content';
+import * as content from '../services/content';
+import * as uploads from '../services/uploads';
+import { ApiError, conflict } from '../errors';
+import { randomBytes } from 'node:crypto';
+import { adminCommerceRoutes } from './commerce';
+import type { Gateways } from '../adapters/payments';
+
+export type Variables = { session: Session; requestId: string; remote: string };
+export function admin(gateways: Gateways) {
+  const admin = new Hono<{ Variables: Variables }>();
+  const cookieOptions = {
+    httpOnly: true,
+    secure: env.NODE_ENV === 'production',
+    sameSite: 'Lax' as const,
+    path: '/',
+    maxAge: 43200,
+  };
+  const id = (value: string) => uuid.parse(value);
+  const writes = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
+  admin.use('*', async (c, next) => {
+    c.header('Cache-Control', 'no-store');
+    if (writes.has(c.req.method) && c.req.header('origin') !== env.ADMIN_ORIGIN)
+      throw new ApiError(403, 'ORIGIN_INVALID', '请求来源不受信任');
+    await next();
+  });
+  admin.get('/auth/csrf', (c) => {
+    const token = randomBytes(32).toString('hex');
+    setCookie(c, 'yk_login_csrf', token, { ...cookieOptions, maxAge: 600 });
+    return c.json({ csrfToken: token });
+  });
+  admin.post('/auth/login', async (c) => {
+    const csrf = getCookie(c, 'yk_login_csrf');
+    if (!csrf) throw new ApiError(403, 'CSRF_INVALID', '请刷新登录页面');
+    auth.verifyCsrf(c.req.header('x-csrf-token'), csrf);
+    const input = loginInput.parse(await c.req.json());
+    const result = await auth.login(
+      input.username,
+      input.password,
+      c.get('remote'),
+    );
+    setCookie(c, 'yk_admin', result.token, cookieOptions);
+    deleteCookie(c, 'yk_login_csrf', { path: '/' });
+    return c.json(result.session);
+  });
+  admin.use('*', async (c, next) => {
+    const session = await auth.authenticate(getCookie(c, 'yk_admin'));
+    c.set('session', session);
+    if (writes.has(c.req.method))
+      auth.verifyCsrf(c.req.header('x-csrf-token'), session.csrfToken);
+    if (!(await rateLimit('admin:' + session.actor.id, 180, 60)))
+      throw new ApiError(429, 'RATE_LIMIT', '操作过于频繁，请稍后重试');
+    await next();
+  });
+  const permit = (...required: Permission[]) =>
+    createMiddleware<{ Variables: Variables }>(async (c, next) => {
+      if (!required.some((p) => c.get('session').actor.permissions.includes(p)))
+        throw new ApiError(403, 'FORBIDDEN', '当前账号没有此操作权限');
+      await next();
+    });
+  // A system administrator is not an assignable operator permission.
+  admin.use('/operators/*', async (c, next) => {
+    if (c.get('session').actor.role !== 'system_admin')
+      throw new ApiError(
+        403,
+        'SYSTEM_ADMIN_REQUIRED',
+        '仅系统管理员可管理账号',
+      );
+    await next();
+  });
+  admin.use('/operators', async (c, next) => {
+    if (c.get('session').actor.role !== 'system_admin')
+      throw new ApiError(
+        403,
+        'SYSTEM_ADMIN_REQUIRED',
+        '仅系统管理员可管理账号',
+      );
+    await next();
+  });
+  admin.get('/session', (c) => c.json(c.get('session')));
+  admin.post('/auth/logout', async (c) => {
+    const token = getCookie(c, 'yk_admin');
+    if (token) await auth.logout(token);
+    deleteCookie(c, 'yk_admin', { path: '/' });
+    return c.json({ ok: true });
+  });
+  admin.get('/categories', async (c) => c.json(await repo.categories()));
+  admin.get('/overview', async (c) => c.json(await repo.overview()));
+  admin.get(
+    '/dramas',
+    permit(
+      'content:write',
+      'content:publish',
+      'media:upload',
+      'banner:write',
+      'recommendation:write',
+    ),
+    async (c) => {
+      const filters = pageQuery.parse(c.req.query());
+      const rows = await repo.dramas(filters);
+      const more = rows.length > filters.limit;
+      const items = rows.slice(0, filters.limit);
+      return c.json({
+        items: await Promise.all(items.map(content.signDrama)),
+        nextCursor: more ? (items.at(-1)?.id ?? null) : null,
+      });
+    },
+  );
+  admin.get(
+    '/dramas/:id',
+    permit('content:write', 'content:publish', 'media:upload'),
+    async (c) => {
+      const row = await repo.dramaById(id(c.req.param('id')));
+      if (!row) throw new ApiError(404, 'NOT_FOUND', '剧目不存在');
+      return c.json(await content.signDrama(row));
+    },
+  );
+  admin.post('/dramas', permit('content:write'), async (c) =>
+    c.json(
+      await content.createDrama(
+        c.get('session').actor,
+        c.get('requestId'),
+        id(c.req.header('idempotency-key') ?? ''),
+        dramaInput.parse(await c.req.json()),
+      ),
+      201,
+    ),
+  );
+  admin.patch('/dramas/:id', permit('content:write'), async (c) => {
+    const input = dramaInput.extend({ rowVersion }).parse(await c.req.json());
+    return c.json(
+      await content.updateDrama(
+        c.get('session').actor,
+        c.get('requestId'),
+        id(c.req.param('id')),
+        input.rowVersion,
+        dramaInput.parse({
+          title: input.title,
+          summary: input.summary,
+          categoryId: input.categoryId,
+          coverAssetId: input.coverAssetId,
+        }),
+      ),
+    );
+  });
+  admin.post('/dramas/:id/offline', permit('content:publish'), async (c) => {
+    const input = z
+      .object({ rowVersion })
+      .strict()
+      .parse(await c.req.json());
+    return c.json(
+      await content.offlineDrama(
+        c.get('session').actor,
+        c.get('requestId'),
+        id(c.req.param('id')),
+        input.rowVersion,
+      ),
+    );
+  });
+  admin.get(
+    '/episodes',
+    permit('media:upload', 'content:write', 'content:publish'),
+    async (c) => {
+      const dramaId = c.req.query('dramaId');
+      return c.json(await repo.episodes(dramaId ? id(dramaId) : null));
+    },
+  );
+  admin.get(
+    '/versions/:id/preview',
+    permit('media:upload', 'content:publish'),
+    async (c) => {
+      const versionId = id(c.req.param('id'));
+      return c.json(
+        await createPreview(
+          c.get('session').actor,
+          getCookie(c, 'yk_admin') ?? '',
+          versionId,
+        ),
+      );
+    },
+  );
+  admin.post('/dramas/:id/episodes', permit('content:write'), async (c) =>
+    c.json(
+      await content.createEpisode(
+        c.get('session').actor,
+        c.get('requestId'),
+        id(c.req.param('id')),
+        id(c.req.header('idempotency-key') ?? ''),
+        episodeInput.parse(await c.req.json()),
+      ),
+      201,
+    ),
+  );
+  admin.post('/episodes/:id/publish', permit('content:publish'), async (c) => {
+    const input = z
+      .object({
+        rowVersion,
+        versionId: uuid,
+        checks: z.array(z.boolean()).length(4),
+        note: z.string().max(1000),
+      })
+      .strict()
+      .parse(await c.req.json());
+    return c.json(
+      await content.publishEpisode(
+        c.get('session').actor,
+        c.get('requestId'),
+        id(c.req.param('id')),
+        id(c.req.header('idempotency-key') ?? ''),
+        input,
+      ),
+    );
+  });
+  admin.post('/jobs/:id/retry', permit('media:upload'), async (c) => {
+    const jobId = id(c.req.param('id'));
+    await transaction(async (db) => {
+      const [j] = await query<{ media_version_id: string }>(
+        `UPDATE transcode_jobs SET status='pending',max_attempts=attempts+3,attempt_token=NULL,locked_until=NULL,progress=0,error_code=NULL,error_summary=NULL,next_attempt_at=now(),updated_at=now() WHERE id=$1 AND status='failed' RETURNING media_version_id`,
+        [jobId],
+        db,
+      );
+      if (!j)
+        throw new ApiError(409, 'JOB_NOT_FAILED', '只有失败的任务可以重试');
+      await db.query(
+        `UPDATE media_versions SET status='pending',updated_at=now() WHERE id=$1`,
+        [j.media_version_id],
+      );
+      await operators.audit(
+        db,
+        c.get('session').actor,
+        c.get('requestId'),
+        'job.retry',
+        'job',
+        jobId,
+      );
+    });
+    return c.json({ ok: true });
+  });
+  admin.post('/uploads', async (c) => {
+    const input = uploadInput.parse(await c.req.json());
+    const p = input.kind === 'image' ? 'asset:write' : 'media:upload';
+    if (!c.get('session').actor.permissions.includes(p))
+      throw new ApiError(403, 'FORBIDDEN', '没有该资源的上传权限');
+    return c.json(
+      await uploads.ticket(
+        c.get('session').actor,
+        c.get('requestId'),
+        id(c.req.header('idempotency-key') ?? ''),
+        input,
+      ),
+      201,
+    );
+  });
+  admin.get('/uploads/:id/parts/:part', permit('media:upload'), async (c) =>
+    c.json(
+      await uploads.part(
+        c.get('session').actor,
+        id(c.req.param('id')),
+        z.coerce.number().int().min(1).max(205).parse(c.req.param('part')),
+      ),
+    ),
+  );
+  admin.post('/uploads/:id/complete', async (c) => {
+    const uploadId = id(c.req.param('id'));
+    const [u] = await query<{ kind: string }>(
+      'SELECT kind FROM upload_sessions WHERE id=$1',
+      [uploadId],
+    );
+    if (!u) throw new ApiError(404, 'NOT_FOUND', '上传不存在');
+    if (
+      !c
+        .get('session')
+        .actor.permissions.includes(
+          u.kind === 'image' ? 'asset:write' : 'media:upload',
+        )
+    )
+      throw new ApiError(403, 'FORBIDDEN', '上传权限不足');
+    return c.json(
+      await uploads.complete(
+        c.get('session').actor,
+        c.get('requestId'),
+        uploadId,
+        id(c.req.header('idempotency-key') ?? ''),
+        completedParts.parse(await c.req.json()),
+      ),
+    );
+  });
+  admin.get(
+    '/assets',
+    permit('asset:write', 'content:write', 'content:publish', 'banner:write'),
+    async (c) =>
+      c.json(await Promise.all((await repo.assets()).map(content.signAsset))),
+  );
+  admin.post('/assets/:id/archive', permit('asset:write'), async (c) => {
+    const assetId = id(c.req.param('id'));
+    const input = z
+      .object({ rowVersion })
+      .strict()
+      .parse(await c.req.json());
+    await transaction(async (db) => {
+      const [a] = await query(
+        `UPDATE operation_assets a SET status='archived',row_version=row_version+1,updated_at=now() WHERE id=$1 AND row_version=$2 AND NOT EXISTS(SELECT 1 FROM dramas WHERE cover_asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM banners WHERE image_asset_id=a.id) RETURNING id`,
+        [assetId, input.rowVersion],
+        db,
+      );
+      if (!a)
+        throw new ApiError(
+          409,
+          'ASSET_IN_USE',
+          '素材已变化或仍被引用，请先替换引用',
+        );
+      await operators.audit(
+        db,
+        c.get('session').actor,
+        c.get('requestId'),
+        'asset.archive',
+        'asset',
+        assetId,
+      );
+    });
+    return c.json({ ok: true });
+  });
+  admin.get('/banners', permit('banner:write'), async (c) =>
+    c.json(await Promise.all((await repo.banners()).map(content.signBanner))),
+  );
+  admin.post('/banners', permit('banner:write'), async (c) =>
+    c.json(
+      await content.saveBanner(
+        c.get('session').actor,
+        c.get('requestId'),
+        null,
+        null,
+        bannerInput.parse(await c.req.json()),
+      ),
+      201,
+    ),
+  );
+  admin.patch('/banners/:id', permit('banner:write'), async (c) => {
+    const { rowVersion: version, ...input } = bannerInput
+      .extend({ rowVersion })
+      .parse(await c.req.json());
+    return c.json(
+      await content.saveBanner(
+        c.get('session').actor,
+        c.get('requestId'),
+        id(c.req.param('id')),
+        version,
+        input,
+      ),
+    );
+  });
+  admin.get('/recommendations', permit('recommendation:write'), async (c) =>
+    c.json(await repo.recommendations()),
+  );
+  admin.patch(
+    '/recommendations/:id',
+    permit('recommendation:write'),
+    async (c) =>
+      c.json(
+        await content.saveRecommendation(
+          c.get('session').actor,
+          c.get('requestId'),
+          id(c.req.param('id')),
+          recommendationInput.parse(await c.req.json()),
+        ),
+      ),
+  );
+  admin.get('/analytics', permit('analytics:read'), async (c) =>
+    c.json(
+      await repo.analytics(
+        z.coerce
+          .number()
+          .int()
+          .min(1)
+          .max(30)
+          .default(7)
+          .parse(c.req.query('days')),
+      ),
+    ),
+  );
+  admin.get('/operators', async (c) => c.json(await operators.operators()));
+  admin.post('/operators', async (c) => {
+    const input = operatorInput.parse(await c.req.json());
+    if (input.username.toLowerCase() === env.ADMIN_USERNAME.toLowerCase())
+      throw new ApiError(409, 'RESERVED_USERNAME', '此账号名已保留');
+    const passwordHash = await auth.hashPassword(input.password);
+    const result = await transaction(async (db) => {
+      const row = (
+        await query<{ id: string }>(
+          `INSERT INTO admin_users(username,password_hash) VALUES($1,$2) RETURNING id`,
+          [input.username, passwordHash],
+          db,
+        )
+      )[0];
+      if (!row) throw new Error('Missing operator');
+      await operators.grant(db, row.id, input.permissions);
+      await operators.audit(
+        db,
+        c.get('session').actor,
+        c.get('requestId'),
+        'operator.create',
+        'operator',
+        row.id,
+        { permissions: input.permissions },
+      );
+      return row;
+    });
+    return c.json(result, 201);
+  });
+  admin.patch('/operators/:id', async (c) => {
+    const operatorId = id(c.req.param('id'));
+    const input = operatorUpdate.parse(await c.req.json());
+    const passwordHash = input.password
+      ? await auth.hashPassword(input.password)
+      : null;
+    await transaction(async (db) => {
+      const [row] = await query(
+        `UPDATE admin_users SET status=$2,password_hash=COALESCE($3,password_hash),token_version=token_version+1,row_version=row_version+1,updated_at=now() WHERE id=$1 AND row_version=$4 RETURNING id`,
+        [operatorId, input.status, passwordHash, input.rowVersion],
+        db,
+      );
+      if (!row) throw conflict();
+      await operators.grant(db, operatorId, input.permissions);
+      await operators.audit(
+        db,
+        c.get('session').actor,
+        c.get('requestId'),
+        'operator.update',
+        'operator',
+        operatorId,
+        {
+          status: input.status,
+          permissions: input.permissions,
+          passwordReset: Boolean(passwordHash),
+        },
+      );
+    });
+    return c.json({ ok: true });
+  });
+  admin.get('/audit', async (c) => {
+    if (c.get('session').actor.role !== 'system_admin')
+      throw new ApiError(403, 'FORBIDDEN', '无权查看审计');
+    return c.json(
+      await query(
+        'SELECT id,actor_type,action,resource_type,resource_id,changes,created_at FROM admin_audit_logs ORDER BY created_at DESC,id DESC LIMIT 100',
+      ),
+    );
+  });
+
+  admin.route('/commerce', adminCommerceRoutes(gateways));
+  return admin;
+}

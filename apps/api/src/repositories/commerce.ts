@@ -1,0 +1,45 @@
+import { query } from '@shortvideo/database';
+import type { Db } from '@shortvideo/database';
+import type { Product, PurchaseOrder, Checkout } from '@shortvideo/contracts';
+export interface OrderRecord extends PurchaseOrder {
+  provider: string | null;
+  providerEnvironment: string | null;
+  merchantId: string | null;
+  priceId: string;
+  checkout: Checkout | null;
+  snapshot: {
+    kind: 'episode' | 'drama';
+    dramaId: string;
+    episodeId: string | null;
+    title: string;
+  };
+}
+export const orderColumns = `o.provider,o.provider_environment AS "providerEnvironment",o.merchant_id AS "merchantId",o.id,o.user_id AS "userId",o.product_id AS "productId",o.price_id AS "priceId",o.method,o.amount_minor AS "amountMinor",o.currency,o.status,o.snapshot,o.snapshot->>'title' AS title,o.checkout,(to_jsonb(o.created_at)#>>'{}') AS "createdAt",(to_jsonb(o.expires_at)#>>'{}') AS "expiresAt"`;
+export const order = async (id: string, db?: Db, lock = false) =>
+  (
+    await query<OrderRecord>(
+      `SELECT ${orderColumns} FROM purchase_orders o WHERE o.id=$1${lock ? ' FOR UPDATE' : ''}`,
+      [id],
+      db,
+    )
+  )[0];
+export function products(dramaId?: string, db?: Db) {
+  return query<Product>(
+    `SELECT p.id,p.kind,p.drama_id AS "dramaId",p.episode_id AS "episodeId",d.title||CASE WHEN e.id IS NULL THEN ' · 整剧' ELSE ' · 第 '||e.episode_no||' 集' END AS title,p.status,p.row_version::text AS "rowVersion",COALESCE((SELECT json_agg(json_build_object('id',r.id,'amountMinor',r.amount_minor,'currency',r.currency) ORDER BY r.currency) FROM product_prices r WHERE r.product_id=p.id AND r.active),'[]') AS prices FROM commerce_products p JOIN dramas d ON d.id=p.drama_id LEFT JOIN episodes e ON e.id=p.episode_id ${dramaId ? 'WHERE p.drama_id=$1' : ''} ORDER BY p.id DESC LIMIT 100`,
+    dramaId ? [dramaId] : [],
+    db,
+  );
+}
+export async function hasEntitlement(
+  userId: string,
+  dramaId: string,
+  episodeId: string | null,
+  db?: Db,
+) {
+  const [row] = await query(
+    `SELECT g.id FROM entitlement_grants g JOIN commerce_products p ON p.id=g.product_id JOIN payment_transactions t ON t.id=g.transaction_id WHERE g.user_id=$1 AND g.revoked_at IS NULL AND NOT t.refunded AND p.drama_id=$2 AND (p.kind='drama' OR p.episode_id=$3) LIMIT 1`,
+    [userId, dramaId, episodeId],
+    db,
+  );
+  return !!row;
+}

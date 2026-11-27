@@ -1,0 +1,79 @@
+<template>
+  <view
+    class="poster"
+    @click="$emit('open')"
+    role="button"
+    :aria-label="drama.title"
+    ><view class="poster__picture mb-6"
+      ><image
+        v-if="drama.coverUrl"
+        class="poster__image"
+        :src="drama.coverUrl"
+        mode="aspectFill"
+      /><view v-else class="poster__missing"
+        ><text class="poster__missing-text">映刻</text></view
+      ><view class="poster__scrim" /><text class="poster__count"
+        >{{ drama.publishedCount }} 集</text
+      ></view
+    ><text class="poster__title mb-6" :max-lines="1">{{ drama.title }}</text
+    ><text class="poster__category">{{
+      drama.categoryName || '精选短剧'
+    }}</text></view
+  >
+</template>
+<script setup lang="ts">
+import type { Drama } from '../common/types';
+defineProps<{ drama: Drama }>();
+defineEmits(['open']);
+</script>
+<style>
+.poster {
+  width: 100%;
+}
+.poster__picture {
+  width: 100%;
+  height: 180px;
+  border-radius: 12px;
+  overflow: hidden;
+  position: relative;
+  background: #151820;
+}
+.poster__image {
+  width: 100%;
+  height: 100%;
+}
+.poster__scrim {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 60px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.8), transparent);
+}
+.poster__count {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  color: #fff;
+  font-size: 11px;
+}
+.poster__title {
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+.poster__category {
+  color: #a5acbb;
+  font-size: 11px;
+}
+.poster__missing {
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+}
+.poster__missing-text {
+  color: #a5acbb;
+  font-size: 20px;
+}
+</style>

@@ -1,0 +1,194 @@
+<template>
+  <view class="page"
+    ><view class="safe-top" /><scroll-view
+      class="page-scroll"
+      direction="vertical"
+      ><view class="page-content"
+        ><view class="row mb-24"
+          ><text class="text-button" @click="back">返回</text
+          ><text class="section-title">购买观看</text></view
+        ><text class="muted-label mb-24"
+          >单集解锁对应分集，整剧解锁本剧当前与后续更新。已购单集暂不抵扣整剧价格。</text
+        ><text v-if="error" class="purchase__error mb-24">{{ error }}</text
+        ><text v-if="notice" class="muted-label mb-24">{{ notice }}</text
+        ><button v-if="!loggedIn" class="primary-button mb-24" @click="login">
+          登录后购买</button
+        ><text v-if="!products.length" class="muted-label mb-24"
+          >当前没有可售商品，请稍后再试。</text
+        ><view v-for="p in products" :key="p.id" class="purchase__card mb-24"
+          ><text class="section-title mb-14">{{ p.title }}</text
+          ><text v-if="owned(p)" class="muted-label mb-14"
+            >已拥有，无需重复购买</text
+          ><view
+            v-for="price in p.prices"
+            :key="price.id"
+            class="purchase__price mb-14"
+            @click="choose(p, price.id)"
+            ><text class="body-text">{{
+              formatPrice(price.amountMinor, price.currency)
+            }}</text
+            ><text class="text-button">{{
+              selected?.id === p.id && priceId === price.id
+                ? '已选择'
+                : '选择购买'
+            }}</text></view
+          ></view
+        ><text class="section-title mb-24">支付方式</text
+        ><text v-if="!methods.length" class="muted-label mb-24"
+          >当前暂未开放购买，请稍后再试。</text
+        ><view
+          v-for="m in methods"
+          :key="m"
+          class="purchase__method mb-24"
+          @click="
+            method = m;
+            key = requestKey();
+          "
+          ><text class="body-text">{{ paymentLabels[m] || m }}</text
+          ><text class="text-button">{{
+            method === m ? '已选择' : '选择'
+          }}</text></view
+        ><text class="muted-label mb-24"
+          >Apple Pay / Google Pay 将在系统浏览器的 Stripe
+          收银台按设备、地区和商户资格显示；若钱包不可用，可选择银行卡。</text
+        ><button
+          class="primary-button mb-24"
+          :disabled="busy || !loggedIn || !selected || !method"
+          @click="buy"
+        >
+          {{ busy ? '处理中…' : '确认购买' }}</button
+        ><text class="muted-label mb-24"
+          >支付返回不代表已解锁，以服务端查单结果为准。不会因自动切集而自动扣款。</text
+        ><button class="secondary-button" @click="orders">
+          我的订单
+        </button></view
+      ></scroll-view
+    ></view
+  >
+</template>
+<script setup lang="ts">
+import { ref } from 'vue';
+import { onLoad, onShow } from '@dcloudio/uni-app';
+import { shop, accountSession, message } from '../../common/api';
+import type { ShopProduct } from '../../common/api';
+import {
+  launchCheckout,
+  formatPrice,
+  paymentLabels,
+  requestKey,
+} from '../../common/payment';
+const dramaId = ref(''),
+  episodeId = ref(''),
+  products = ref<ShopProduct[]>([]),
+  methods = ref<string[]>([]),
+  selected = ref<ShopProduct | null>(null),
+  priceId = ref(''),
+  method = ref(''),
+  key = ref(requestKey()),
+  loggedIn = ref(false),
+  busy = ref(false),
+  error = ref(''),
+  notice = ref(''),
+  whole = ref(false),
+  episodeIds = ref<string[]>([]);
+let pendingOrder = '';
+const back = () => uni.navigateBack(),
+  login = () => uni.navigateTo({ url: '/pages/login/index' }),
+  orders = () => uni.navigateTo({ url: '/pages/purchases/index' });
+const owned = (p: ShopProduct) =>
+  whole.value ||
+  (p.kind === 'episode' &&
+    p.episodeId !== null &&
+    episodeIds.value.includes(p.episodeId));
+function choose(p: ShopProduct, id: string) {
+  if (owned(p)) return;
+  selected.value = p;
+  priceId.value = id;
+  key.value = requestKey();
+}
+async function load() {
+  loggedIn.value = !!accountSession();
+  try {
+    products.value = (await shop.products(dramaId.value)).filter(
+      (p) =>
+        p.kind === 'drama' ||
+        !episodeId.value ||
+        p.episodeId === episodeId.value,
+    );
+    methods.value = (await shop.methods()).methods;
+    if (loggedIn.value) {
+      const e = await shop.entitlements(dramaId.value);
+      whole.value = e.wholeDrama;
+      episodeIds.value = e.episodeIds;
+    }
+  } catch (e) {
+    error.value = message(e);
+  }
+}
+async function buy() {
+  if (!selected.value) return;
+  busy.value = true;
+  error.value = '';
+  try {
+    const result = await shop.create(
+      selected.value.id,
+      priceId.value,
+      method.value,
+      key.value,
+    );
+    pendingOrder = result.order.id;
+    if (result.checkout) await launchCheckout(result.checkout);
+    notice.value = '请返回后查看订单确认结果。';
+    await check();
+  } catch (e) {
+    error.value = message(e);
+  } finally {
+    busy.value = false;
+  }
+}
+async function check() {
+  if (!pendingOrder) return;
+  const order = await shop.reconcile(pendingOrder);
+  if (order.status === 'paid') {
+    notice.value = '购买成功，返回播放器即可继续观看。';
+    pendingOrder = '';
+    await load();
+  } else notice.value = '支付结果尚未确认，可在我的订单中刷新。';
+}
+onLoad((q) => {
+  dramaId.value = String(q?.dramaId || '');
+  episodeId.value = String(q?.episodeId || '');
+  void load();
+});
+onShow(() => {
+  if (dramaId.value) void load();
+  if (pendingOrder)
+    void check().catch((e) => {
+      error.value = message(e);
+    });
+});
+</script>
+<style>
+.purchase__card {
+  background: #151820;
+  border-radius: 14px;
+  padding: 18px;
+}
+.purchase__price {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 0;
+}
+.purchase__method {
+  flex-direction: row;
+  justify-content: space-between;
+  background: #151820;
+  border-radius: 12px;
+  padding: 16px;
+}
+.purchase__error {
+  color: #ff8a80;
+  font-size: 13px;
+}
+</style>

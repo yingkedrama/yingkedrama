@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1000" viewBox="0 0 1440 1000" role="img" aria-labelledby="title desc"><title id="title">发布权限不足</title><desc id="desc">无发布权限状态：帮助运营者继续已有工作；真实授权仍必须由 Hono 执行。</desc><defs></defs><g font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif"><rect x="0" y="0" width="1440" height="1000" rx="0" fill="#F6F7F9" opacity="1"/><rect x="0" y="0" width="224" height="1000" rx="0" fill="#FFFFFF" opacity="1"/><path d="M224 0 L224 1000" fill="none" stroke="#E4E7EC" stroke-width="1"/><rect x="24" y="24" width="40" height="40" rx="12" fill="#C7431C" opacity="1"/><g transform="translate(34 34) scale(0.8333333333333334)" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- @license lucide-static v0.468.0 - ISC -->
+
+  <polygon points="6 3 20 12 6 21 6 3" />
+
+</g><text x="76" y="44.0" font-size="23" fill="#101828" font-weight="700" text-anchor="start">映刻</text><text x="76" y="62.0" font-size="10" fill="#667085" font-weight="400" text-anchor="start">运营管理平台</text><text x="28" y="115.0" font-size="11" fill="#667085" font-weight="600" text-anchor="start">内容工作区</text><g transform="translate(30 150) scale(0.8333333333333334)" fill="none" stroke="#667085" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- @license lucide-static v0.468.0 - ISC -->
+
+  <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
+  <path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+
+</g><text x="62" y="166.0" font-size="14" fill="#667085" font-weight="400" text-anchor="start">工作台</text><a href="../index.html#admin-overview" target="_top" aria-label="工作台"><rect x="16" y="138" width="192" height="44" fill="transparent"/></a><g transform="translate(30 206) scale(0.8333333333333334)" fill="none" stroke="#667085" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- @license lucide-static v0.468.0 - ISC -->
+
+  <path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z" />
+  <path d="m6.2 5.3 3.1 3.9" />
+  <path d="m12.4 3.4 3.1 4" />
+  <path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+
+</g><text x="62" y="222.0" font-size="14" fill="#667085" font-weight="400" text-anchor="start">剧集管理</text><a href="../index.html#admin-library" target="_top" aria-label="剧集管理"><rect x="16" y="194" width="192" height="44" fill="transparent"/></a><g transform="translate(30 262) scale(0.8333333333333334)" fill="none" stroke="#667085" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- @license lucide-static v0.468.0 - ISC -->
+
+  <path d="M12 13v8" />
+  <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" />
+  <path d="m8 17 4-4 4 4" />
+
+</g><text x="62" y="278.0" font-size="14" fill="#667085" font-weight="400" text-anchor="start">上传与处理</text><a href="../index.html#admin-upload" target="_top" aria-label="上传与处理"><rect x="16" y="250" width="192" height="44" fill="transparent"/></a><rect x="16" y="306" width="192" height="44" rx="8" fill="#FFF1E8" opacity="1"/><g transform="translate(30 318) scale(0.8333333333333334)" fill="none" stroke="#C7431C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- @license lucide-static v0.468.0 - ISC -->
+
+  <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
+  <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+  <path d="m9 14 2 2 4-4" />
+
+</g><text x="62" y="334.0" font-size="14" fill="#C7431C" font-weight="600" text-anchor="start">验收发布</text><rect x="168" y="318" width="24" height="22" rx="6" fill="#FFF1E8" opacity="1"/><text x="180" y="334.0" font-size="11" fill="#C7431C" font-weight="600" text-anchor="middle">8</text><a href="../index.html#admin-review" target="_top" aria-label="验收发布"><rect x="16" y="306" width="192" height="44" fill="transparent"/></a><g transform="translate(30 374) scale(0.8333333333333334)" fill="none" stroke="#667085" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- @license lucide-static v0.468.0 - ISC -->
+
+  <path d="M18 22H4a2 2 0 0 1-2-2V6" />
+  <path d="m22 13-1.296-1.296a2.41 2.41 0 0 0-3.408 0L11 18" />
+  <circle cx="12" cy="8" r="2" />
+  <rect width="16" height="16" x="6" y="2" rx="2" />
+
+</g><text x="62" y="390.0" font-size="14" fill="#667085" font-weight="400" text-anchor="start">运营资源</text><a href="../index.html#admin-operations" target="_top" aria-label="运营资源"><rect x="16" y="362" width="192" height="44" fill="transparent"/></a><g transform="translate(30 430) scale(0.8333333333333334)" fill="none" stroke="#667085" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- @license lucide-static v0.468.0 - ISC -->
+
+  <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+  <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+  <path d="m10 11 5 3-5 3v-6Z" />
+
+</g><text x="62" y="446.0" font-size="14" fill="#667085" font-weight="400" text-anchor="start">素材库</text><a href="../index.html#admin-assets" target="_top" aria-label="素材库"><rect x="16" y="418" width="192" height="44" fill="transparent"/></a><g transform="translate(30 486) scale(0.8333333333333334)" fill="none" stroke="#667085" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- @license lucide-static v0.468.0 - ISC -->
+
+  <path d="M12 16v5" />
+  <path d="M16 14v7" />
+  <path d="M20 10v11" />
+  <path d="m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15" />
+  <path d="M4 18v3" />
+  <path d="M8 14v7" />
+
+</g><text x="62" y="502.0" font-size="14" fill="#667085" font-weight="400" text-anchor="start">数据分析</text><a href="../index.html#admin-analytics" target="_top" aria-label="数据分析"><rect x="16" y="474" width="192" height="44" fill="transparent"/></a><g transform="translate(30 542) scale(0.8333333333333334)" fill="none" stroke="#667085" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- @license lucide-static v0.468.0 - ISC -->
+
+  <path d="M18 21a8 8 0 0 0-16 0" />
+  <circle cx="10" cy="8" r="5" />
+  <path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3" />
+
+</g><text x="62" y="558.0" font-size="14" fill="#667085" font-weight="400" text-anchor="start">账号与权限</text><a href="../index.html#admin-accounts" target="_top" aria-label="账号与权限"><rect x="16" y="530" width="192" height="44" fill="transparent"/></a><rect x="16" y="778" width="192" height="104" rx="16" fill="#FFFFFF" opacity="1" stroke="#E4E7EC"/><text x="32" y="808.0" font-size="13" fill="#101828" font-weight="600" text-anchor="start">内容发布须知</text><text x="32" y="834.0" font-size="12" fill="#667085" font-weight="400" text-anchor="start">上传完成后需先验收，</text><text x="32" y="854.0" font-size="12" fill="#667085" font-weight="400" text-anchor="start">确认无误再发布。</text><path d="M16 918 L208 918" fill="none" stroke="#E4E7EC" stroke-width="1"/><rect x="28" y="942" width="32" height="32" rx="16" fill="#FFF1E8" opacity="1"/><text x="44" y="964.0" font-size="14" fill="#C7431C" font-weight="600" text-anchor="middle">管</text><text x="72" y="955.0" font-size="13" fill="#101828" font-weight="600" text-anchor="start">系统管理员</text><text x="72" y="975.0" font-size="11" fill="#667085" font-weight="400" text-anchor="start">全部管理权限</text><g transform="translate(180 948) scale(0.75)" fill="none" stroke="#667085" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- @license lucide-static v0.468.0 - ISC -->
+
+  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+  <polyline points="16 17 21 12 16 7" />
+  <line x1="21" x2="9" y1="12" y2="12" />
+
+</g><a href="../index.html#admin-login" target="_top" aria-label="退出登录"><rect x="172" y="936" width="36" height="44" fill="transparent"/></a><rect x="225" y="0" width="1215" height="72" rx="0" fill="#FFFFFF" opacity="1"/><path d="M224 72 L1440 72" fill="none" stroke="#E4E7EC" stroke-width="1"/><text x="264" y="43.0" font-size="13" fill="#667085" font-weight="400" text-anchor="start">内容工作区</text><g transform="translate(348 28) scale(0.6666666666666666)" fill="none" stroke="#667085" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- @license lucide-static v0.468.0 - ISC -->
+
+  <path d="m9 18 6-6-6-6" />
+
+</g><text x="376" y="43.0" font-size="13" fill="#101828" font-weight="500" text-anchor="start">发布权限不足</text><rect x="1136" y="22" width="76" height="28" rx="6" fill="#EFF1F4" opacity="1"/><text x="1174" y="41.0" font-size="11" fill="#667085" font-weight="400" text-anchor="middle">演示数据</text><g transform="translate(1240 26) scale(0.8333333333333334)" fill="none" stroke="#667085" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- @license lucide-static v0.468.0 - ISC -->
+
+  <path d="M10.268 21a2 2 0 0 0 3.464 0" />
+  <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" />
+
+</g><path d="M1280 24 L1280 48" fill="none" stroke="#E4E7EC" stroke-width="1"/><text x="1300" y="43.0" font-size="13" fill="#101828" font-weight="400" text-anchor="start">管理员</text><g transform="translate(1374 28) scale(0.6666666666666666)" fill="none" stroke="#667085" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- @license lucide-static v0.468.0 - ISC -->
+
+  <path d="m6 9 6 6 6-6" />
+
+</g><text x="264" y="134.0" font-size="28" fill="#101828" font-weight="700" text-anchor="start">发布权限不足</text><text x="264" y="166.0" font-size="14" fill="#667085" font-weight="400" text-anchor="start">当前账号：林晓 · 内容运营</text><rect x="264" y="202" width="1136" height="690" rx="16" fill="#FFFFFF" opacity="1" stroke="#E4E7EC"/><rect x="768" y="338" width="96" height="96" rx="48" fill="#FFF1E8" opacity="1"/><g transform="translate(800 370) scale(1.3333333333333333)" fill="none" stroke="#C7431C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- @license lucide-static v0.468.0 - ISC -->
+
+  <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+  <path d="m9 12 2 2 4-4" />
+
+</g><text x="832" y="492.0" font-size="28" fill="#101828" font-weight="700" text-anchor="middle">你还没有发布权限</text><text x="832" y="536.0" font-size="15" fill="#667085" font-weight="400" text-anchor="middle">原片上传和编辑已保留。请联系系统管理员分配发布权限，</text><text x="832" y="563.0" font-size="15" fill="#667085" font-weight="400" text-anchor="middle">或由有权限的同事完成验收发布。</text><rect x="688" y="608" width="288" height="40" rx="8" fill="#C7431C" opacity="1"/><text x="832.0" y="633.0" font-size="14" fill="#FFFFFF" font-weight="600" text-anchor="middle">返回上传列表</text><a href="../index.html#admin-upload" target="_top" aria-label="返回上传列表"><rect x="688" y="608" width="288" height="40" fill="transparent"/></a><text x="832" y="688.0" font-size="12" fill="#667085" font-weight="400" text-anchor="middle">无法访问的操作不会因直接打开链接而获得授权。</text></g></svg>

@@ -1,0 +1,4 @@
+import {SecureGet,SecureSet,SecureRemove} from '../interface.uts'
+export const secureGet:SecureGet=function(name:string):string {return SecureCredentials.read(name)}
+export const secureSet:SecureSet=function(name:string,value:string):boolean {return SecureCredentials.write(name,value)}
+export const secureRemove:SecureRemove=function(name:string):boolean {return SecureCredentials.remove(name)}

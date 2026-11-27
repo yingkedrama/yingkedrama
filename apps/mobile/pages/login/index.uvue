@@ -1,0 +1,197 @@
+<template>
+  <view class="page"
+    ><view class="safe-top" /><scroll-view
+      class="page-scroll"
+      direction="vertical"
+      ><view class="page-content"
+        ><view class="row mb-24"
+          ><text class="text-button" @click="back">返回</text
+          ><text class="section-title">登录映刻</text></view
+        ><text class="title mb-24">好故事，随时续看</text
+        ><text class="muted-label mb-24"
+          >登录后可在不同设备同步购买、追剧与观看记录。</text
+        ><view class="login__tabs mb-24"
+          ><text class="text-button mr-28" @click="change('login')"
+            >邮箱登录</text
+          ><text class="text-button" @click="change('phone')"
+            >手机号登录</text
+          ></view
+        ><text class="section-title mb-24">{{ titles[mode] }}</text
+        ><input
+          class="login__input mb-24"
+          v-model="identifier"
+          :placeholder="
+            mode === 'phone' ? '手机号（含国际区号，如 +86138…）' : '邮箱地址'
+          "
+          :maxlength="254"
+          :disabled="busy"
+          @input="invalidate"
+        /><input
+          v-if="mode === 'register'"
+          class="login__input mb-24"
+          v-model="name"
+          placeholder="昵称"
+          :maxlength="80"
+        /><input
+          v-if="mode !== 'phone'"
+          class="login__input mb-24"
+          v-model="password"
+          :password="true"
+          :placeholder="mode === 'login' ? '密码' : '密码至少 12 位'"
+          :maxlength="128"
+        /><view v-if="mode !== 'login'" class="row mb-24"
+          ><input
+            class="login__code"
+            v-model="code"
+            placeholder="六位验证码"
+            type="number"
+            :maxlength="6"
+          /><button
+            class="secondary-button"
+            :disabled="busy || cooldown > 0"
+            @click="send"
+          >
+            {{ cooldown > 0 ? cooldown + '秒后重发' : '发送验证码' }}
+          </button></view
+        ><text v-if="error" class="login__error mb-24">{{ error }}</text
+        ><text v-if="notice" class="muted-label mb-24">{{ notice }}</text
+        ><button class="primary-button mb-24" :disabled="busy" @click="submit">
+          {{ busy ? '处理中…' : titles[mode] }}</button
+        ><view class="login__tabs mb-24"
+          ><text class="text-button mr-28" @click="change('register')"
+            >注册邮箱账号</text
+          ><text class="text-button" @click="change('reset')"
+            >忘记密码</text
+          ></view
+        ><text class="muted-label"
+          >手机号首次验证后自动注册。验证码仅用于本次操作，请勿透露给他人。</text
+        ></view
+      ></scroll-view
+    ></view
+  >
+</template>
+<script setup lang="ts">
+import { ref } from 'vue';
+import { onUnload } from '@dcloudio/uni-app';
+import { account, message } from '../../common/api';
+const mode = ref<'login' | 'register' | 'reset' | 'phone'>('login'),
+  identifier = ref(''),
+  password = ref(''),
+  name = ref('故事收藏家'),
+  code = ref(''),
+  challenge = ref(''),
+  busy = ref(false),
+  error = ref(''),
+  notice = ref(''),
+  cooldown = ref(0);
+const titles = {
+  login: '邮箱密码登录',
+  register: '注册并登录',
+  reset: '重置密码',
+  phone: '验证码登录',
+};
+let timer: ReturnType<typeof setInterval> | null = null;
+const back = () => uni.navigateBack();
+const invalidate = () => {
+  challenge.value = '';
+};
+function change(next: 'login' | 'register' | 'reset' | 'phone') {
+  mode.value = next;
+  identifier.value = '';
+  password.value = '';
+  code.value = '';
+  challenge.value = '';
+  error.value = '';
+  notice.value = '';
+}
+async function send() {
+  busy.value = true;
+  error.value = '';
+  try {
+    const purpose = mode.value === 'phone' ? 'login' : mode.value;
+    const response = await account.challenge(
+      mode.value === 'phone' ? 'phone' : 'email',
+      identifier.value.trim(),
+      purpose,
+    );
+    challenge.value = response.challengeId;
+    notice.value = '验证码已发送，10 分钟内有效。';
+    cooldown.value = 60;
+    if (timer) clearInterval(timer);
+    timer = setInterval(() => {
+      cooldown.value--;
+      if (cooldown.value <= 0 && timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    }, 1000);
+  } catch (e) {
+    error.value = message(e);
+  } finally {
+    busy.value = false;
+  }
+}
+async function submit() {
+  busy.value = true;
+  error.value = '';
+  try {
+    if (mode.value === 'login')
+      await account.login(
+        identifier.value.trim().toLowerCase(),
+        password.value,
+      );
+    else {
+      if (!challenge.value) throw new Error('请先获取验证码');
+      if (mode.value === 'register')
+        await account.register(
+          challenge.value,
+          code.value,
+          password.value,
+          name.value,
+        );
+      else if (mode.value === 'phone')
+        await account.phone(challenge.value, code.value);
+      else {
+        await account.reset(challenge.value, code.value, password.value);
+        change('login');
+        notice.value = '密码已更新，请重新登录。';
+        return;
+      }
+    }
+    uni.navigateBack();
+  } catch (e) {
+    error.value = message(e);
+  } finally {
+    busy.value = false;
+  }
+}
+onUnload(() => {
+  if (timer) clearInterval(timer);
+});
+</script>
+<style>
+.login__tabs {
+  flex-direction: row;
+  justify-content: space-between;
+  padding: 12px 0;
+}
+.login__input {
+  background: #151820;
+  color: #fff;
+  height: 52px;
+  padding: 0 16px;
+  border-radius: 12px;
+}
+.login__code {
+  flex: 1;
+  background: #151820;
+  color: #fff;
+  height: 48px;
+  padding: 0 12px;
+  border-radius: 10px;
+}
+.login__error {
+  color: #ff8a80;
+  font-size: 13px;
+}
+</style>

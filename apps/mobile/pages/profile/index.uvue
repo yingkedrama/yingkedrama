@@ -1,0 +1,180 @@
+<template>
+  <view class="page"
+    ><view class="safe-top" /><scroll-view
+      class="page-scroll"
+      direction="vertical"
+      ><view class="page-content"
+        ><view class="row mb-24"
+          ><text class="title">我的</text
+          ><view
+            class="tap-icon"
+            role="button"
+            aria-label="设置"
+            @click="settings"
+            ><image
+              class="icon"
+              src="/static/glyphs/settings.png" /></view></view
+        ><view class="profile__identity mb-24"
+          ><view class="profile__avatar mr-18"
+            ><image
+              class="profile__avatar-icon"
+              src="/static/glyphs/user-round.png" /></view
+          ><view class="list-info"
+            ><text class="profile__name mb-10" @click="manageAccount">{{
+              displayName
+            }}</text
+            ><text class="muted-label">好故事，随时入戏。</text></view
+          ></view
+        ><view class="profile__stats mb-24"
+          ><view class="profile__stat" @click="library"
+            ><text class="profile__number mb-5">{{
+              count === null ? '—' : count
+            }}</text
+            ><text class="muted-label">我的追剧</text></view
+          ><view class="profile__stat" @click="history"
+            ><text class="profile__number mb-5">{{
+              historyCount === null ? '—' : historyCount
+            }}</text
+            ><text class="muted-label">观看记录</text></view
+          ></view
+        ><view class="profile__menu mb-24"
+          ><view class="profile__menu-row" @click="library"
+            ><image class="icon mr-16" src="/static/glyphs/bookmark.png" /><text
+              class="profile__menu-label mr-16"
+              >我的追剧</text
+            ><image class="icon" src="/static/glyphs/chevron-right.png" /></view
+          ><view class="profile__menu-row" @click="history"
+            ><image class="icon mr-16" src="/static/glyphs/history.png" /><text
+              class="profile__menu-label mr-16"
+              >观看记录</text
+            ><image class="icon" src="/static/glyphs/chevron-right.png" /></view
+          ><view class="profile__menu-row" @click="settings"
+            ><image class="icon mr-16" src="/static/glyphs/settings.png" /><text
+              class="profile__menu-label mr-16"
+              >播放设置与帮助</text
+            ><image
+              class="icon"
+              src="/static/glyphs/chevron-right.png" /></view></view
+        ><text class="profile__notice mb-24">{{
+          loggedIn
+            ? '已登录，购买权益随账号保存。'
+            : '当前为游客，登录后同步购买、追剧与观看记录。'
+        }}</text
+        ><button class="secondary-button mb-24" @click="manageAccount">
+          {{ loggedIn ? '账号与安全' : '登录 / 注册' }}</button
+        ><button class="secondary-button mb-24" @click="purchases">
+          我的购买</button
+        ><text class="profile__footer">映刻 YINGKE · 让好故事被看见</text></view
+      ></scroll-view
+    ></view
+  >
+</template>
+<script setup lang="ts">
+import { ref } from 'vue';
+import { onShow } from '@dcloudio/uni-app';
+import { service, account, accountSession } from '../../common/api';
+const loggedIn = ref(false),
+  displayName = ref('点击登录映刻');
+const manageAccount = () =>
+  uni.navigateTo({
+    url: loggedIn.value ? '/pages/account/index' : '/pages/login/index',
+  });
+const purchases = () => uni.navigateTo({ url: '/pages/purchases/index' });
+const count = ref<number | null>(null),
+  historyCount = ref<number | null>(null);
+const library = () => uni.switchTab({ url: '/pages/library/index' });
+const history = () => uni.navigateTo({ url: '/pages/history/index' });
+const settings = () => uni.navigateTo({ url: '/pages/settings/index' });
+onShow(() => {
+  loggedIn.value = !!accountSession();
+  displayName.value = loggedIn.value
+    ? (accountSession()?.user.displayName ?? '故事收藏家')
+    : '点击登录映刻';
+  if (loggedIn.value)
+    void account
+      .profile()
+      .then((p) => {
+        displayName.value = p.displayName;
+      })
+      .catch(() => {});
+  count.value = null;
+  historyCount.value = null;
+  if (loggedIn.value || uni.getStorageSync('yingke.device')) {
+    service
+      .library()
+      .then((r) => (count.value = r.length))
+      .catch(() => {});
+    service
+      .history()
+      .then((r) => (historyCount.value = r.length))
+      .catch(() => {});
+  }
+});
+</script>
+<style>
+.profile__identity {
+  flex-direction: row;
+  align-items: center;
+  margin-top: 20px;
+}
+.profile__avatar {
+  width: 72px;
+  height: 72px;
+  border-radius: 36px;
+  align-items: center;
+  justify-content: center;
+  background: #28212a;
+}
+.profile__avatar-icon {
+  width: 34px;
+  height: 34px;
+}
+.profile__name {
+  color: #fff;
+  font-size: 22px;
+  font-weight: 650;
+}
+.profile__stats {
+  flex-direction: row;
+  padding: 24px;
+  background: #151820;
+  border-radius: 18px;
+  margin-top: 10px;
+}
+.profile__stat {
+  flex: 1;
+  align-items: center;
+}
+.profile__number {
+  color: #fff;
+  font-size: 26px;
+  font-weight: 650;
+}
+.profile__menu {
+  background: #151820;
+  padding: 8px 20px;
+  border-radius: 18px;
+}
+.profile__menu-row {
+  flex-direction: row;
+  align-items: center;
+  padding: 20px 0;
+}
+.profile__menu-label {
+  color: #fff;
+  font-size: 14px;
+  flex: 1;
+}
+.profile__notice {
+  color: #a5acbb;
+  font-size: 12px;
+  line-height: 22px;
+}
+.profile__footer {
+  color: #6b7280;
+  font-size: 11px;
+  text-align: center;
+  margin-top: 60px;
+  letter-spacing: 1px;
+}
+</style>

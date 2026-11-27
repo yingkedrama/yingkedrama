@@ -1,0 +1,178 @@
+[
+  {
+    "id": "admin-overview",
+    "title": "工作台",
+    "group": "Admin",
+    "width": 1440,
+    "height": 1000,
+    "description": "工作台：关键数据、验收待办、失败任务与常用入口。数据均为示意。"
+  },
+  {
+    "id": "admin-library",
+    "title": "剧集管理",
+    "group": "Admin",
+    "width": 1440,
+    "height": 1000,
+    "description": "剧目列表：搜索、内容状态、负责人、分集准备进度。创建与管理入口展示设计流程。"
+  },
+  {
+    "id": "admin-upload",
+    "title": "上传与处理",
+    "group": "Admin",
+    "width": 1440,
+    "height": 1000,
+    "description": "上传与处理：批量匹配、分离上传和处理状态、失败重试；上传并不代表发布。"
+  },
+  {
+    "id": "admin-review",
+    "title": "验收发布",
+    "group": "Admin",
+    "width": 1440,
+    "height": 1000,
+    "description": "验收工作台：分集队列、私有预览、逐项检查和发布前确认。发布权限单独授予。"
+  },
+  {
+    "id": "admin-publish-confirm",
+    "title": "确认发布 · 对话框",
+    "group": "Admin",
+    "width": 1440,
+    "height": 1000,
+    "description": "发布确认状态。原型仅导航，不提交任何真实发布操作。"
+  },
+  {
+    "id": "admin-operations",
+    "title": "运营资源",
+    "group": "Admin",
+    "width": 1440,
+    "height": 1000,
+    "description": "轮播资源：排序、排期、启停和 App 预览；推荐位使用同类资源编辑模式。"
+  },
+  {
+    "id": "admin-assets",
+    "title": "素材库",
+    "group": "Admin",
+    "width": 1440,
+    "height": 1000,
+    "description": "图片资产列表：用途、尺寸、上传者和引用状态。展示图片均为示意。"
+  },
+  {
+    "id": "admin-accounts",
+    "title": "账号与权限",
+    "group": "Admin",
+    "width": 1440,
+    "height": 1000,
+    "description": "系统管理员视角：运营账号、独立权限清单及撤销会话提示。原型不保存权限。"
+  },
+  {
+    "id": "admin-permission-denied",
+    "title": "发布权限不足",
+    "group": "Admin",
+    "width": 1440,
+    "height": 1000,
+    "description": "无发布权限状态：帮助运营者继续已有工作；真实授权仍必须由 Hono 执行。"
+  },
+  {
+    "id": "admin-analytics",
+    "title": "数据分析",
+    "group": "Admin",
+    "width": 1440,
+    "height": 1000,
+    "description": "分析页：时间范围、趋势和内容排行。示意数据不代表已实现埋点或统计接口。"
+  },
+  {
+    "id": "admin-login",
+    "title": "后台登录",
+    "group": "Admin",
+    "width": 1440,
+    "height": 1000,
+    "description": "后台登录设计。按钮仅进入演示工作台，不验证或存储凭证。"
+  },
+  {
+    "id": "app-discover",
+    "title": "发现 · 首页",
+    "group": "App",
+    "width": 393,
+    "height": 852,
+    "description": "App 发现页：分类、编辑精选、剧目海报和底部导航。"
+  },
+  {
+    "id": "app-detail",
+    "title": "剧目详情",
+    "group": "App",
+    "width": 393,
+    "height": 852,
+    "description": "剧目详情：简介、完结状态、选集、追剧和开始播放入口。"
+  },
+  {
+    "id": "app-player",
+    "title": "沉浸播放",
+    "group": "App",
+    "width": 393,
+    "height": 852,
+    "description": "竖屏播放设计：追剧、选集、进度和自动清晰度；原型不包含真实视频。"
+  },
+  {
+    "id": "app-episodes-more",
+    "title": "全部选集 · 最后六集",
+    "group": "App",
+    "width": 393,
+    "height": 852,
+    "description": "选集列表的尾部状态，确保最后六集可访问。"
+  },
+  {
+    "id": "app-theater",
+    "title": "剧场 · 分类浏览",
+    "group": "App",
+    "width": 393,
+    "height": 852,
+    "description": "剧场：题材筛选、排序与多列海报浏览。筛选为视觉状态。"
+  },
+  {
+    "id": "app-search",
+    "title": "搜索短剧",
+    "group": "App",
+    "width": 393,
+    "height": 852,
+    "description": "搜索结果：剧名匹配、直接播放和推荐内容；搜索输入为示意。"
+  },
+  {
+    "id": "app-library",
+    "title": "追剧 · 我的片单",
+    "group": "App",
+    "width": 393,
+    "height": 852,
+    "description": "追剧：继续观看和收藏片单，观看记录独立可达。"
+  },
+  {
+    "id": "app-history",
+    "title": "观看记录",
+    "group": "App",
+    "width": 393,
+    "height": 852,
+    "description": "观看记录：集号、进度、继续观看；原型使用固定示例进度。"
+  },
+  {
+    "id": "app-profile",
+    "title": "我的 · 个人中心",
+    "group": "App",
+    "width": 393,
+    "height": 852,
+    "description": "个人中心：追剧、历史、播放设置和帮助入口；登录和隐私协议内容后续单独设计。"
+  },
+  {
+    "id": "app-episodes",
+    "title": "播放 · 选集",
+    "group": "App",
+    "width": 393,
+    "height": 852,
+    "description": "选集浮层：当前集高亮、剧集编号和关闭入口。"
+  },
+  {
+    "id": "app-playback-error",
+    "title": "播放异常",
+    "group": "App",
+    "width": 393,
+    "height": 852,
+    "description": "播放失败状态：重试恢复位置与返回剧目。"
+  }
+]

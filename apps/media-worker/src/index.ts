@@ -1,0 +1,152 @@
+import { validateRuntime } from '@shortvideo/runtime';
+import { randomUUID } from 'node:crypto';
+import { Worker } from 'bullmq';
+import { z } from 'zod';
+import { query, pool } from '@shortvideo/database';
+import {
+  env,
+  redis,
+  key,
+  queueConnection,
+  transcodes,
+  connectRuntime,
+  closeRuntime,
+  storage,
+} from '@shortvideo/runtime';
+import { processTask } from './pipeline';
+
+validateRuntime('worker');
+await connectRuntime();
+await pool.query('SELECT 1');
+const worker = new Worker(
+  'transcodes',
+  async (job) => {
+    const data = z
+      .object({ schemaVersion: z.literal(1), taskId: z.uuid() })
+      .strict()
+      .parse(job.data);
+    await processTask(data.taskId);
+  },
+  { connection: queueConnection, prefix: env.BULLMQ_PREFIX, concurrency: 1 },
+);
+worker.on('error', () => console.error('Media queue temporarily unavailable.'));
+worker.on('failed', () =>
+  console.error('Media queue delivery failed; database recovery will retry.'),
+);
+let busy = false;
+async function maintain() {
+  if (busy) return;
+  busy = true;
+  try {
+    // Exhausted leases become visible failures rather than remaining in running forever.
+    await query(
+      `WITH failed AS(UPDATE transcode_jobs SET status='failed',error_code='LEASE_EXPIRED',error_summary='处理进程中断，请重试',locked_until=NULL,updated_at=now() WHERE status='running' AND locked_until<now() AND attempts>=max_attempts RETURNING media_version_id) UPDATE media_versions SET status='failed',updated_at=now() WHERE id IN(SELECT media_version_id FROM failed)`,
+    );
+    const jobs = await query<{ id: string; attempts: number }>(
+      `SELECT id,attempts FROM transcode_jobs WHERE next_attempt_at<=now() AND attempts<max_attempts AND (status IN('pending','queued') OR(status='running' AND locked_until<now())) ORDER BY next_attempt_at,id LIMIT 20`,
+    );
+    for (const job of jobs) {
+      const jobId = `${job.id}-${job.attempts}`;
+      const existing = await transcodes.getJob(jobId);
+      if (
+        existing &&
+        ((await existing.isCompleted()) || (await existing.isFailed()))
+      )
+        await existing.remove();
+      await transcodes.add(
+        'transcode',
+        { schemaVersion: 1, taskId: job.id },
+        { jobId },
+      );
+      await query(
+        `UPDATE transcode_jobs SET status='queued',updated_at=now() WHERE id=$1 AND status='pending'`,
+        [job.id],
+      );
+    }
+    const events = await query<{
+      id: string;
+      aggregate_type: string;
+      aggregate_id: string;
+      aggregate_revision: string;
+    }>(
+      `SELECT id,aggregate_type,aggregate_id,aggregate_revision::text FROM outbox_events WHERE attempts<max_attempts AND next_attempt_at<=now() AND(status IN('pending','failed') OR(status='processing' AND locked_until<now())) ORDER BY created_at,id LIMIT 50`,
+    );
+    for (const e of events) {
+      const token = randomUUID();
+      const claimed = await query(
+        `UPDATE outbox_events SET status='processing',attempts=attempts+1,attempt_token=$2,locked_until=now()+interval '30 seconds' WHERE id=$1 AND attempts<max_attempts AND(status IN('pending','failed') OR(status='processing' AND locked_until<now())) RETURNING id`,
+        [e.id, token],
+      );
+      if (!claimed.length) continue;
+      try {
+        const base =
+          e.aggregate_type === 'home'
+            ? 'home:default'
+            : e.aggregate_type === 'episodes'
+              ? 'episodes:' + e.aggregate_id
+              : null;
+        if (base)
+          await redis.eval(
+            "local old=redis.call('GET',KEYS[1]);local new=ARGV[1];if not old or string.len(new)>string.len(old) or(string.len(new)==string.len(old) and new>old) then redis.call('SET',KEYS[1],new,'EX',300) end;return 1",
+            1,
+            key(base + ':revision'),
+            e.aggregate_revision,
+          );
+        await query(
+          `UPDATE outbox_events SET status='processed',processed_at=now(),locked_until=NULL WHERE id=$1 AND attempt_token=$2`,
+          [e.id, token],
+        );
+      } catch {
+        await query(
+          `UPDATE outbox_events SET status='failed',locked_until=NULL,next_attempt_at=now()+LEAST(300,power(2,attempts)::int)*interval '1 second' WHERE id=$1 AND attempt_token=$2`,
+          [e.id, token],
+        );
+      }
+    }
+    const expired = await query<{
+      id: string;
+      bucket: string;
+      object_key: string;
+      multipart_upload_id: string | null;
+    }>(
+      `SELECT id,bucket,object_key,multipart_upload_id FROM upload_sessions WHERE status IN('uploading','uploaded') AND expires_at<now() ORDER BY expires_at,id LIMIT 10`,
+    );
+    for (const u of expired) {
+      if (u.multipart_upload_id)
+        await storage
+          .abort(u.bucket, u.object_key, u.multipart_upload_id)
+          .catch(() => {});
+      await query(
+        `UPDATE upload_sessions SET status='expired',updated_at=now() WHERE id=$1 AND status IN('uploading','uploaded')`,
+        [u.id],
+      );
+    }
+    await query(
+      `DELETE FROM idempotency_records WHERE created_at<now()-interval '7 days'`,
+    );
+    await query(`DELETE FROM user_devices WHERE expires_at<now()`);
+    await query(`DELETE FROM playback_sessions WHERE expires_at<now()`);
+    await query(
+      `DELETE FROM playback_events WHERE received_at<now()-interval '30 days'`,
+    );
+  } catch {
+    console.error('Media maintenance paused; will retry.');
+  } finally {
+    busy = false;
+  }
+}
+await maintain();
+const timer = setInterval(() => {
+  void maintain();
+}, 3000);
+console.log('Media worker ready (concurrency 1).');
+for (const signal of ['SIGINT', 'SIGTERM'])
+  process.on(signal, () => {
+    clearInterval(timer);
+    void worker.close().then(async () => {
+      while (busy) await new Promise((r) => setTimeout(r, 100));
+      await closeRuntime();
+      await pool.end();
+      process.exit(0);
+    });
+  });

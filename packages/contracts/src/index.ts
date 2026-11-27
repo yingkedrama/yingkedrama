@@ -1,0 +1,281 @@
+import { z } from 'zod';
+
+export const permissions = [
+  'media:upload',
+  'content:write',
+  'content:publish',
+  'banner:write',
+  'asset:write',
+  'recommendation:write',
+  'analytics:read',
+  'commerce:write',
+  'orders:read',
+  'refunds:write',
+  'users:write',
+  'finance:reconcile',
+] as const;
+export type Permission = (typeof permissions)[number];
+export const permissionLabels: Record<Permission, string> = {
+  'finance:reconcile': '执行财务核对与失败重试',
+  'media:upload': '上传原片与查看处理状态',
+  'content:write': '创建、编辑剧目与分集',
+  'content:publish': '验收、发布与下架内容',
+  'banner:write': '管理首页轮播',
+  'asset:write': '上传与管理运营图片',
+  'recommendation:write': '管理推荐位',
+  'analytics:read': '查看运营数据',
+  'commerce:write': '管理商品和价格',
+  'orders:read': '查看订单与交易',
+  'refunds:write': '申请和查询退款',
+  'users:write': '管理用户状态',
+};
+export const uuid = z.uuid();
+export const rowVersion = z.string().regex(/^[1-9]\d{0,17}$/);
+export const contentStatus = z.enum([
+  'draft',
+  'review',
+  'published',
+  'offline',
+]);
+export const pageQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  cursor: uuid.optional(),
+  q: z.string().max(100).default(''),
+  status: contentStatus.optional(),
+  categoryId: uuid.optional(),
+});
+export const dramaInput = z
+  .object({
+    title: z.string().trim().min(1).max(150),
+    summary: z.string().max(5000).default(''),
+    categoryId: uuid.nullable().default(null),
+    coverAssetId: uuid.nullable().default(null),
+  })
+  .strict();
+export const episodeInput = z
+  .object({
+    episodeNo: z.number().int().min(1).max(10000),
+    title: z.string().trim().min(1).max(150),
+  })
+  .strict();
+export const loginInput = z
+  .object({
+    username: z.string().min(1).max(64),
+    password: z.string().min(1).max(128),
+  })
+  .strict();
+export const operatorInput = z
+  .object({
+    username: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{2,63}$/),
+    password: z.string().min(12).max(128),
+    permissions: z.array(z.enum(permissions)).max(permissions.length),
+  })
+  .strict();
+export const operatorUpdate = z
+  .object({
+    rowVersion,
+    status: z.enum(['active', 'disabled']),
+    permissions: z.array(z.enum(permissions)).max(permissions.length),
+    password: z.string().min(12).max(128).optional(),
+  })
+  .strict();
+export const uploadInput = z
+  .object({
+    kind: z.enum(['image', 'video']),
+    name: z.string().min(1).max(200),
+    mimeType: z.enum([
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'video/mp4',
+      'video/quicktime',
+    ]),
+    sizeBytes: z.number().int().min(1).max(2_147_483_648),
+    episodeId: uuid.optional(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (
+      v.kind === 'video' &&
+      (!v.episodeId || !v.mimeType.startsWith('video/'))
+    )
+      ctx.addIssue({ code: 'custom', message: '请选择分集和支持的视频类型' });
+    if (
+      v.kind === 'image' &&
+      (!v.mimeType.startsWith('image/') ||
+        v.sizeBytes > 20_971_520 ||
+        v.episodeId)
+    )
+      ctx.addIssue({
+        code: 'custom',
+        message: '图片最大 20 MB，支持 JPG / PNG / WebP',
+      });
+  });
+export const completedParts = z
+  .object({
+    parts: z
+      .array(
+        z
+          .object({
+            partNumber: z.number().int().min(1).max(205),
+            etag: z.string().min(1).max(200),
+          })
+          .strict(),
+      )
+      .max(205)
+      .default([]),
+  })
+  .strict();
+export const bannerInput = z
+  .object({
+    title: z.string().trim().min(1).max(150),
+    imageAssetId: uuid,
+    targetDramaId: uuid,
+    placement: z.enum(['home']).default('home'),
+    sortOrder: z.number().int().min(0).max(999),
+    startsAt: z.iso.datetime().nullable(),
+    endsAt: z.iso.datetime().nullable(),
+    status: z.enum(['draft', 'enabled', 'disabled']),
+  })
+  .strict()
+  .refine((v) => !v.startsAt || !v.endsAt || v.endsAt > v.startsAt, {
+    message: '结束时间须晚于开始时间',
+  });
+export const recommendationInput = z
+  .object({
+    title: z.string().trim().min(1).max(150),
+    enabled: z.boolean(),
+    dramaIds: z.array(uuid).max(24),
+    rowVersion,
+  })
+  .strict();
+export interface Actor {
+  id: string;
+  username: string;
+  role: 'system_admin' | 'operator';
+  permissions: Permission[];
+}
+export interface Session {
+  actor: Actor;
+  csrfToken: string;
+}
+export interface Category {
+  id: string;
+  name: string;
+  slug: string;
+}
+export interface Drama {
+  id: string;
+  title: string;
+  summary: string;
+  categoryId: string | null;
+  categoryName: string | null;
+  coverAssetId: string | null;
+  coverUrl: string | null;
+  status: z.infer<typeof contentStatus>;
+  rowVersion: string;
+  episodeCount: number;
+  readyCount: number;
+  publishedCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface Episode {
+  id: string;
+  dramaId: string;
+  dramaTitle: string;
+  episodeNo: number;
+  title: string;
+  status: z.infer<typeof contentStatus>;
+  rowVersion: string;
+  mediaAssetId: string | null;
+  activeMediaVersionId: string | null;
+  candidateVersionId: string | null;
+  versionStatus: string | null;
+  jobId: string | null;
+  jobStatus: string | null;
+  progress: number;
+  errorSummary: string | null;
+  durationMs: number | null;
+  accessPolicy: 'free' | 'paid';
+}
+export interface Asset {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: string;
+  width: number;
+  height: number;
+  status: string;
+  rowVersion: string;
+  createdAt: string;
+  url: string | null;
+  referenceCount: number;
+}
+export interface Operator {
+  id: string;
+  username: string;
+  status: 'active' | 'disabled';
+  permissions: Permission[];
+  rowVersion: string;
+  updatedAt: string;
+}
+export interface Banner {
+  id: string;
+  title: string;
+  imageAssetId: string;
+  imageUrl: string | null;
+  targetDramaId: string;
+  dramaTitle: string;
+  sortOrder: number;
+  startsAt: string | null;
+  endsAt: string | null;
+  status: 'draft' | 'enabled' | 'disabled';
+  rowVersion: string;
+}
+export interface Recommendation {
+  id: string;
+  title: string;
+  enabled: boolean;
+  rowVersion: string;
+  dramaIds: string[];
+}
+export interface Playback {
+  protocol: 'hls';
+  renewAfterSeconds: number;
+  url: string;
+  expiresAt: string;
+  episodeId: string;
+  versionId: string;
+  durationMs: number;
+}
+export interface Page<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+export interface Overview {
+  published: number;
+  review: number;
+  processing: number;
+  failed: number;
+  drafts: number;
+}
+export interface Analytics {
+  plays: number;
+  viewers: number;
+  completions: number;
+  trend: { date: string; plays: number }[];
+  ranking: { id: string; title: string; plays: number; viewers: number }[];
+}
+export interface UploadTicket {
+  id: string;
+  method: 'PUT' | 'MULTIPART';
+  url: string | null;
+  chunkBytes: number;
+  partCount: number;
+}
+export interface ApiErrorBody {
+  error: { code: string; message: string };
+  requestId: string;
+}
+export * from './commerce';

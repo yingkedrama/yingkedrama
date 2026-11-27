@@ -1,0 +1,253 @@
+<template>
+  <view class="page"
+    ><view class="safe-top" /><scroll-view
+      class="page-scroll"
+      direction="vertical"
+      ><view class="page-content"
+        ><view class="row mb-24"
+          ><text class="text-button" @click="back">返回</text
+          ><text class="section-title">账号与安全</text></view
+        ><text v-if="error" class="account__error mb-24">{{ error }}</text
+        ><text v-if="notice" class="muted-label mb-24">{{ notice }}</text
+        ><text class="section-title mb-24">{{ profile?.displayName }}</text
+        ><text class="muted-label mb-24"
+          >邮箱：{{ profile?.email || '未绑定' }} · 手机：{{
+            profile?.phone || '未绑定'
+          }}</text
+        ><input
+          class="account__input mb-24"
+          v-model="name"
+          placeholder="昵称"
+          :maxlength="80"
+        /><button
+          class="secondary-button mb-24"
+          :disabled="busy"
+          @click="saveName"
+        >
+          保存昵称</button
+        ><text class="section-title mb-24">绑定登录方式</text
+        ><view class="row mb-24"
+          ><text
+            class="text-button"
+            @click="
+              bindKind = 'email';
+              challenge = '';
+            "
+            >邮箱</text
+          ><text
+            class="text-button"
+            @click="
+              bindKind = 'phone';
+              challenge = '';
+            "
+            >手机号</text
+          ></view
+        ><input
+          class="account__input mb-24"
+          v-model="identifier"
+          :placeholder="
+            bindKind === 'email'
+              ? '新邮箱（尚未绑定时）'
+              : '新手机号（含国际区号）'
+          "
+          @input="challenge = ''"
+        /><button
+          class="secondary-button mb-24"
+          :disabled="busy"
+          @click="sendBind"
+        >
+          发送绑定验证码</button
+        ><input
+          class="account__input mb-24"
+          v-model="code"
+          placeholder="验证码"
+          :maxlength="6"
+        /><button class="secondary-button mb-24" :disabled="busy" @click="bind">
+          确认绑定</button
+        ><text class="section-title mb-24">修改密码</text
+        ><text class="muted-label mb-24"
+          >手机号注册用户请先绑定邮箱，再从登录页找回密码设置。</text
+        ><input
+          class="account__input mb-24"
+          v-model="oldPassword"
+          :password="true"
+          placeholder="原密码"
+        /><input
+          class="account__input mb-24"
+          v-model="password"
+          :password="true"
+          placeholder="新密码（至少 12 位）"
+        /><button
+          class="secondary-button mb-24"
+          :disabled="busy"
+          @click="changePassword"
+        >
+          修改并退出全部设备</button
+        ><text class="section-title mb-24">登录设备</text
+        ><view v-for="d in devices" :key="d.id" class="account__device mb-24"
+          ><text class="body-text mb-8"
+            >{{ d.label }} {{ d.current ? '（当前设备）' : '' }}</text
+          ><text class="muted-label mb-8">{{ d.lastSeenAt }}</text
+          ><text class="text-button" @click="revoke(d)">退出此设备</text></view
+        ><button
+          class="secondary-button mb-24"
+          :disabled="busy"
+          @click="logout(false)"
+        >
+          退出登录</button
+        ><button
+          class="secondary-button mb-24"
+          :disabled="busy"
+          @click="logout(true)"
+        >
+          退出全部设备</button
+        ><text class="section-title mb-24">注销账号</text
+        ><text class="muted-label mb-24"
+          >注销会删除昵称、登录方式、追剧与进度，购买权益将无法找回。订单与退款记录按财务要求保留。请先完成或取消待付款订单。</text
+        ><button
+          class="secondary-button mb-24"
+          :disabled="busy"
+          @click="sendClose"
+        >
+          向已绑定登录方式发送注销验证码</button
+        ><input
+          class="account__input mb-24"
+          v-model="closeCode"
+          placeholder="注销验证码"
+          :maxlength="6"
+        /><button class="secondary-button" :disabled="busy" @click="close">
+          确认注销账号
+        </button></view
+      ></scroll-view
+    ></view
+  >
+</template>
+<script setup lang="ts">
+import { ref } from 'vue';
+import { onShow } from '@dcloudio/uni-app';
+import {
+  account,
+  accountSession,
+  clearAccount,
+  message,
+} from '../../common/api';
+import type { AccountProfile, SessionDevice } from '../../common/api';
+const profile = ref<AccountProfile | null>(null),
+  devices = ref<SessionDevice[]>([]),
+  name = ref(''),
+  bindKind = ref('email'),
+  identifier = ref(''),
+  code = ref(''),
+  challenge = ref(''),
+  closeChallenge = ref(''),
+  closeCode = ref(''),
+  oldPassword = ref(''),
+  password = ref(''),
+  busy = ref(false),
+  error = ref(''),
+  notice = ref('');
+const back = () => uni.navigateBack();
+async function run(work: () => Promise<void>) {
+  busy.value = true;
+  error.value = '';
+  notice.value = '';
+  try {
+    await work();
+  } catch (e) {
+    error.value = message(e);
+  } finally {
+    busy.value = false;
+  }
+}
+async function load() {
+  if (!accountSession()) {
+    uni.redirectTo({ url: '/pages/login/index' });
+    return;
+  }
+  await run(async () => {
+    profile.value = await account.profile();
+    name.value = profile.value.displayName;
+    devices.value = await account.sessions();
+  });
+}
+const saveName = () =>
+  run(async () => {
+    await account.name(name.value);
+    notice.value = '昵称已更新';
+  });
+const sendBind = () =>
+  run(async () => {
+    challenge.value = (
+      await account.challenge(bindKind.value, identifier.value.trim(), 'bind')
+    ).challengeId;
+    notice.value = '验证码已发送';
+  });
+const bind = () =>
+  run(async () => {
+    if (!challenge.value) throw new Error('请先获取绑定验证码');
+    await account.bind(challenge.value, code.value);
+    profile.value = await account.profile();
+    notice.value = '绑定成功';
+  });
+const changePassword = () =>
+  run(async () => {
+    await account.password(oldPassword.value, password.value);
+    clearAccount();
+    uni.redirectTo({ url: '/pages/login/index' });
+  });
+const logout = (all: boolean) =>
+  run(async () => {
+    await account.logout(all);
+    uni.navigateBack();
+  });
+const revoke = (d: SessionDevice) =>
+  run(async () => {
+    await account.revoke(d.id);
+    if (d.current) {
+      clearAccount();
+      uni.redirectTo({ url: '/pages/login/index' });
+    } else devices.value = await account.sessions();
+  });
+const sendClose = () =>
+  run(async () => {
+    const p = profile.value;
+    if (!p) throw new Error('请先加载账号');
+    const kind = p.email ? 'email' : 'phone';
+    closeChallenge.value = (
+      await account.challenge(kind, p.email || p.phone || '', 'close')
+    ).challengeId;
+    notice.value = '注销验证码已发送至已绑定的' + (p.email ? '邮箱' : '手机号');
+  });
+function close() {
+  uni.showModal({
+    title: '确认注销账号？',
+    content: '账号资料和购买入口将无法恢复。此操作不能撤销。',
+    success: (r) => {
+      if (r.confirm)
+        void run(async () => {
+          await account.close(closeChallenge.value, closeCode.value);
+          uni.navigateBack();
+        });
+    },
+  });
+}
+onShow(() => void load());
+</script>
+<style>
+.account__input {
+  height: 48px;
+  border-radius: 10px;
+  background: #151820;
+  color: #fff;
+  padding: 0 14px;
+}
+.account__device {
+  background: #151820;
+  padding: 16px;
+  border-radius: 12px;
+}
+.account__error {
+  color: #ff8a80;
+  font-size: 13px;
+}
+</style>
