@@ -56,3 +56,5 @@ scripts/              项目级基础设施和校验工具
 ```
 
 从 [文档索引](docs/README.md) 阅读架构。AI 开发以 [AGENT.md](AGENT.md) 为统一规范，[AGENTS.md](AGENTS.md) 是自动发现入口。
+
+GitHub 公开仓库和 Vercel 分应用部署见[部署说明](docs/vercel-deployment.md)。admin/API 提供独立项目入口，Worker 可生成隔离的 Vercel Daemon 上下文；云部署及生产配置需单独验收。

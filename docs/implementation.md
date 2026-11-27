@@ -86,14 +86,14 @@ pnpm seed:demo
 
 创建剧目/分集、申请/完成上传、发布请求携带 UUID `Idempotency-Key`；同一 actor/scope/key 在数据库 advisory lock 下合并，输入哈希变化返回 409。记录保留 7 天。账号/轮播创建仍依赖唯一约束或界面禁用重复提交，不能声称所有写操作都已通用幂等。
 
-| App 入口 `/api/v1`                                               | 用途                                                               |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `GET /home`、`GET /categories`、`GET /dramas`、`GET /dramas/:id` | 公共展示与有界搜索                                                 |
-| `POST /devices`                                                  | 创建设备会话；客户端持久保存随机 token                             |
-| `GET /me/library`、`PUT /me/favorites/:id`、`GET /me/history`    | 收藏与续看                                                         |
-| `POST /me/playback/:episodeId`                                   | 权威验证后返回私有 S3 地址、到期时间、版本、播放会话与续播位置     |
-| `PUT /me/progress`                                               | 同会话序号递增；不同会话按服务端创建时间比较，旧会话不能覆盖新会话 |
-| `POST /me/events`                                                | 每批最多 20 条，按事件 UUID 去重，限制本人会话及时间窗口           |
+| App 入口 `/api/v1`                                               | 用途                                                                      |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `GET /home`、`GET /categories`、`GET /dramas`、`GET /dramas/:id` | 公共展示与有界搜索                                                        |
+| `POST /devices`                                                  | 创建设备会话；客户端持久保存随机 token                                    |
+| `GET /me/library`、`PUT /me/favorites/:id`、`GET /me/history`    | 收藏与续看                                                                |
+| `POST /me/playback/:episodeId`                                   | 权威验证后返回不透明加密 HLS 网关地址、到期时间、版本、播放会话与续播位置 |
+| `PUT /me/progress`                                               | 同会话序号递增；不同会话按服务端创建时间比较，旧会话不能覆盖新会话        |
+| `POST /me/events`                                                | 每批最多 20 条，按事件 UUID 去重，限制本人会话及时间窗口                  |
 
 账号 `/api/v1/auth/*`、消费端 `/api/v1/commerce/*`、管理 `/admin/api/v1/commerce/*` 与三渠道通知 `/payments/hooks/*` 的详细接口、权限和状态边界见[用户账号](user-auth.md)与[购买专题](commerce.md)。通知使用原始字节验签，没有公开标记已支付接口。
 
@@ -135,4 +135,6 @@ pnpm infra:smoke
 
 已增加加密 HLS、每次分片鉴权、两设备租约、可信代理 IP、原子限流、请求/并发预算、持久支付 inbox、领取令牌、日账单对账、财务待处理和延迟财务约束。镜像构建使用每服务白名单上下文、编译产物、逐层内容审计与只读非 root 启动检查，支付维护复用 API 镜像独立入口。详细配置、迁移和验证见[安全部署](security-deployment.md)与[安全验收记录](security-report.md)。
 
-旧 Android APK 不包含本轮改动。新安全存储插件的 HBuilderX 预检因账号未登录受阻，两端真机、真实商户账单和生产发布仍待验收。当前旧演示视频未批量转码/重新发布，HLS 覆盖率检查失败会阻止把统一切换写成已完成。
+旧 Android APK 不包含本轮改动。新安全存储插件已通过 Android 原生编译和 iOS arm64 模拟器基座云构建；两端真机、真实商户账单和生产发布仍待验收。当前旧演示视频未批量转码/重新发布，HLS 覆盖率检查失败会阻止把统一切换写成已完成。
+
+2026-11-27 补充公开 GitHub 发布检查和 Vercel API/BFF/Daemon 部署适配，配置及验证边界见[部署说明](vercel-deployment.md)。

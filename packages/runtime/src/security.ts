@@ -73,6 +73,26 @@ export function clientIp(
     current = chain[i] ?? remote;
   return current;
 }
+// Vercel overwrites its own client-IP header. Cross-project proxies use a
+// separate address authenticated by our runtime secret, never a public XFF chain.
+export function vercelClientIp(headers: Headers, secret: string): string {
+  if (process.env.VERCEL !== '1')
+    throw new Error('Vercel ingress is not active');
+  const proxied = headers.get('x-gateway-client-ip');
+  if (
+    proxied &&
+    secret.length >= 32 &&
+    secretEqual(headers.get('x-gateway-secret') ?? '', secret)
+  ) {
+    const address = normalizeIp(proxied);
+    if (!address) throw new Error('Invalid authenticated client address');
+    return address;
+  }
+  const address = normalizeIp(headers.get('x-vercel-forwarded-for') ?? '');
+  if (!address) throw new Error('Missing Vercel client address');
+  return address;
+}
+
 export class CapacityError extends Error {
   constructor() {
     super('服务繁忙，请稍后重试');

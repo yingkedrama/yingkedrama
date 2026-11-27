@@ -358,6 +358,9 @@ try {
       });
       break;
     }
+    case 'vercel-prepare':
+      await import('./vercel-prepare.mjs');
+      break;
     case 'image-build':
       await import('./image-build.mjs');
       break;

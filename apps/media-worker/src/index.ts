@@ -1,3 +1,4 @@
+import { materializePlatformSecrets } from '@shortvideo/runtime/platform-secrets';
 import { validateRuntime } from '@shortvideo/runtime';
 import { randomUUID } from 'node:crypto';
 import { Worker } from 'bullmq';
@@ -15,6 +16,7 @@ import {
 } from '@shortvideo/runtime';
 import { processTask } from './pipeline';
 
+materializePlatformSecrets('worker');
 validateRuntime('worker');
 await connectRuntime();
 await pool.query('SELECT 1');

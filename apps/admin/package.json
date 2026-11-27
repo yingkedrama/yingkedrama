@@ -6,7 +6,8 @@
     "dev": "node ../../scripts/run.mjs next dev --hostname localhost",
     "build": "next build",
     "start": "node ../../scripts/run.mjs next start --hostname localhost",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node ../../scripts/run.mjs tsx --test test/*.test.ts"
   },
   "dependencies": {
     "next": "16.4.5",

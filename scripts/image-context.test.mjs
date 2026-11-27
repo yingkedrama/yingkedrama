@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createContext } from './image-context.mjs';
+import { createVercelDaemonContext } from './vercel-context.mjs';
 const root = resolve(new URL('../', import.meta.url).pathname);
 test('every service context excludes other applications and credentials; source symlinks are rejected', async () => {
   const temp = await mkdtemp(join(tmpdir(), 'sv-context-'));
@@ -89,6 +90,44 @@ for label,entries in [('safe',[('app/api.mjs',b'console.log("ready")')]),('secre
       if (label === 'secret') assert.ok(audit.violations.includes('app/.env'));
       if (label === 'marker')
         assert.ok(audit.violations.includes('tmp/unused.txt:sentinel'));
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
+test('Vercel daemons build from the selected service whitelist without build secret arguments', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'sv-vercel-'));
+  try {
+    for (const service of ['media-worker', 'payments']) {
+      const destination = join(temp, service);
+      const report = await createVercelDaemonContext(
+        root,
+        destination,
+        service,
+      );
+      const config = JSON.parse(
+        await readFile(join(destination, 'vercel.json'), 'utf8'),
+      );
+      const daemon = config.daemons[service];
+      assert.equal(daemon.root, 'worker');
+      assert.equal(daemon.entrypoint, 'Dockerfile');
+      assert.equal(daemon.instances.iad1, 1);
+      const app = service === 'payments' ? 'api' : service;
+      assert.ok(
+        report.files.every(
+          (p) => !p.startsWith('apps/') || p.startsWith('apps/' + app + '/'),
+        ),
+      );
+      const dockerfile = await readFile(
+        join(destination, 'worker/Dockerfile'),
+        'utf8',
+      );
+      assert.doesNotMatch(dockerfile, /^ARG /m);
+      assert.match(dockerfile, /RUNTIME_SECRETS_FROM_ENV=vercel/);
+      if (service === 'payments')
+        assert.match(dockerfile, /CMD \["node","payments.mjs"\]/);
+      else assert.match(dockerfile, /ffmpeg=7:5.1.9-0\+deb12u1/);
     }
   } finally {
     await rm(temp, { recursive: true, force: true });

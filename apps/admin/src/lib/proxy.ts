@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import type { NextRequest } from 'next/server';
 
@@ -33,7 +34,8 @@ export async function proxy(
       createHash('sha256').update(secret).digest(),
       createHash('sha256').update(supplied).digest(),
     );
-  if (process.env.NODE_ENV === 'production' && !authentic)
+  const vercel = process.env.VERCEL === '1';
+  if (process.env.NODE_ENV === 'production' && !authentic && !vercel)
     return Response.json(
       { error: { code: 'UNTRUSTED_PROXY', message: '请求来源无效' } },
       { status: 403 },
@@ -42,6 +44,16 @@ export async function proxy(
   if (!origin)
     return Response.json(
       { error: { code: 'API_NOT_CONFIGURED', message: '业务服务尚未配置' } },
+      { status: 503 },
+    );
+  if (vercel && !/^https:\/\/[^/]+$/.test(origin))
+    return Response.json(
+      {
+        error: {
+          code: 'API_NOT_CONFIGURED',
+          message: '业务服务必须使用 HTTPS origin',
+        },
+      },
       { status: 503 },
     );
   const upstream = new URL(
@@ -60,7 +72,20 @@ export async function proxy(
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  if (authentic) {
+  if (vercel) {
+    const client = authentic
+      ? (request.headers.get('x-gateway-client-ip') ??
+        request.headers.get('x-vercel-forwarded-for') ??
+        '')
+      : (request.headers.get('x-vercel-forwarded-for') ?? '');
+    if (secret.length < 32 || !isIP(client))
+      return Response.json(
+        { error: { code: 'UNTRUSTED_PROXY', message: '请求来源无效' } },
+        { status: 503 },
+      );
+    headers.set('x-gateway-secret', secret);
+    headers.set('x-gateway-client-ip', client);
+  } else if (authentic) {
     headers.set('x-gateway-secret', secret);
     headers.set(
       'x-forwarded-for',

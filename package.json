@@ -39,7 +39,9 @@
     "infra:services:up": "node scripts/infra.mjs services-up",
     "infra:services:down": "node scripts/infra.mjs services-down",
     "media:secure": "pnpm --filter @shortvideo/api media:secure",
-    "infra:services:test": "node scripts/infra.mjs services-test"
+    "infra:services:test": "node scripts/infra.mjs services-test",
+    "infra:vercel": "node scripts/infra.mjs vercel-prepare",
+    "publish:check": "node scripts/check-publish.mjs"
   },
   "devDependencies": {
     "@types/node": "24.19.2",

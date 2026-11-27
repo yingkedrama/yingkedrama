@@ -82,3 +82,5 @@ pnpm media:secure --check
 检查未覆盖返回非零；enqueue 每批最多 20 个待转换版本，保留当前引用，不自动发布。当前开发演示视频尚未重转码，不将其假装为已完成生产迁移。回滚只退到仍受网关鉴权的加密版本，保留主密钥、数据库新表和事务事实，不恢复公开源站或明文用户授权。
 
 新增原生安全存储插件后必须重新经 HBuilderX 编译；旧 APK 无效。Android/iOS 真机记录机型、系统、HBuilderX/SDK、HTTPS、加密 HLS、拖动、租约续期、两设备/第三设备、弱网、后台恢复、注销及安全存储行为，见 [App 验收](mobile.md)。
+
+Vercel 分应用项目、托管运行时秘密文件适配与隔离 Daemon 构建见[GitHub 与 Vercel 部署](vercel-deployment.md)。自建 Docker 继续优先使用运行时文件挂载。
