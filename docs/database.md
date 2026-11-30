@@ -73,6 +73,8 @@ erDiagram
 
 ## 连接与超时
 
+直连默认 `DB_POOL_MODE=direct`；Neon/PgBouncer 事务池设置 `DB_POOL_MODE=transaction`，不发送其拒绝的 `search_path`/超时启动参数。数据库包在同一事务内先 `SET LOCAL` schema、UTC、语句/锁/空闲事务超时，再执行调用方 SQL；单条 `query()` 同样领取连接、开启短事务，已有事务传入的连接不嵌套事务。5 秒服务端语句上限保持生效，客户端另设 8 秒等待上限。连接配置与托管池行为仍需真实部署验收，不能只验证不带业务配置的 `SELECT 1`。
+
 初始建议：每个 API 实例连接池最大 10，Worker 最大 3，迁移单连接。全局预算：
 
 ```text

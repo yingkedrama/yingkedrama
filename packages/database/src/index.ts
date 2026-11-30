@@ -4,6 +4,10 @@ const max = Number(
   process.env.DB_POOL_MAX ??
     (['worker', 'payments'].includes(process.env.SERVICE_ROLE ?? '') ? 3 : 10),
 );
+const poolMode = process.env.DB_POOL_MODE ?? 'direct';
+if (!['direct', 'transaction'].includes(poolMode))
+  throw new Error('Invalid database pooling mode');
+const transactionPooling = poolMode === 'transaction';
 const instances = Number(process.env.SERVICE_MAX_INSTANCES ?? 1),
   allocation = Number(process.env.DB_CONNECTION_ALLOCATION ?? 40);
 if (
@@ -27,9 +31,14 @@ export const pool = new pg.Pool({
   max,
   connectionTimeoutMillis: 3000,
   idleTimeoutMillis: 30000,
-  statement_timeout: 5000,
-  options:
-    '-c search_path=app,public -c timezone=UTC -c lock_timeout=3000 -c idle_in_transaction_session_timeout=10000',
+  query_timeout: 8000,
+  ...(transactionPooling
+    ? {}
+    : {
+        statement_timeout: 5000,
+        options:
+          '-c search_path=app,public -c timezone=UTC -c lock_timeout=3000 -c idle_in_transaction_session_timeout=10000',
+      }),
   application_name: 'shortvideo-' + (process.env.SERVICE_ROLE ?? 'api'),
 });
 pool.on('error', () => console.error('Database idle connection failed.'));
@@ -39,12 +48,20 @@ export async function query<T extends QueryResultRow = Record<string, unknown>>(
   values: unknown[] = [],
   db: Db = pool,
 ): Promise<T[]> {
+  // Transaction poolers reject startup options and may change backend between queries.
+  // Keep schema/timeouts scoped to the same transaction as the protected statement.
+  if (transactionPooling && db === pool)
+    return transaction((client) => query<T>(sql, values, client));
   return (await db.query<T>(sql, values)).rows;
 }
 export async function transaction<T>(work: (db: Db) => Promise<T>): Promise<T> {
   const db = await pool.connect();
   try {
     await db.query('BEGIN');
+    if (transactionPooling)
+      await db.query(
+        "SET LOCAL search_path TO app,public; SET LOCAL timezone TO 'UTC'; SET LOCAL statement_timeout=5000; SET LOCAL lock_timeout=3000; SET LOCAL idle_in_transaction_session_timeout=10000",
+      );
     const result = await work(db);
     await db.query('COMMIT');
     return result;

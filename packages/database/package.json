@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "node ../../scripts/run.mjs tsx --test test/*.test.ts",
     "migrate": "node scripts/migrate.mjs",
     "smoke": "node scripts/smoke.mjs",
     "typecheck": "tsc -p tsconfig.json"

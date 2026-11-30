@@ -95,9 +95,6 @@ export async function createVercelGatewayContext(
   );
   const config = {
     $schema: 'https://openapi.vercel.sh/vercel.json',
-    framework: null,
-    installCommand: '',
-    buildCommand: '',
     regions: [region],
     env: { PORT: '8080' },
     services: {

@@ -195,6 +195,8 @@ test('Vercel HTTP gateway uploads only the gateway context and keeps auth in Ngi
     );
     assert.equal(config.services.gateway.runtime, 'container');
     assert.equal(config.services.gateway.root, 'gateway');
+    assert.equal(config.installCommand, undefined);
+    assert.equal(config.buildCommand, undefined);
     assert.equal(config.env.PORT, '8080');
     assert.deepEqual(config.rewrites, [
       { source: '/(.*)', destination: { service: 'gateway' } },

@@ -24,7 +24,7 @@ pnpm image:build --service all
 
 每服务先复制白名单文件到独立临时上下文：对应应用、必需共享包和指定构建配置。禁止符号链接，排除其他应用、工作区外路径、环境文件、私钥、测试和开发产物，并限制可复制扩展名。不是把整个工作区交给 Docker 再删文件。构建上下文和 build stage 含该应用源码，因此也应保护构建机和 BuildKit 缓存；最终运行镜像只携带运行产物。镜像持有者仍可读取运行 JavaScript。
 
-Node 固定 `24.22.3-bookworm-slim` digest，Nginx 固定 `1.30.2-alpine` digest，Worker FFmpeg 固定 Debian 包 `7:5.1.9-0+deb12u1`。API/Worker esbuild 编译，后台 Next.js standalone，冻结 lockfile并校验部署依赖版本。运行镜像删除项目 TypeScript、源码映射、测试、第一方包源码和 npm/yarn 工具；镜像逐层扫描包括被后续删除的文件。基础镜像自身历史层不属于本项目源码。当前无需构建凭证；今后私有依赖只使用 BuildKit `--secret`，不得通过 ARG/ENV/COPY 放入镜像层。
+Node 固定 `24.22.3-bookworm-slim` digest，Nginx 固定 `1.30.2-alpine` digest，Worker FFmpeg 固定 Debian 包 `7:5.1.9-0+deb12u1`，服务端基础层固定 CA 证书包 `20250419~deb12u2`，以支持云平台系统 CA 加载。API/Worker esbuild 编译，后台 Next.js standalone，冻结 lockfile并校验部署依赖版本。运行镜像删除项目 TypeScript、源码映射、测试、第一方包源码和 npm/yarn 工具；镜像逐层扫描包括被后续删除的文件。基础镜像自身历史层不属于本项目源码。当前无需构建凭证；今后私有依赖只使用 BuildKit `--secret`，不得通过 ARG/ENV/COPY 放入镜像层。
 
 报告位于 `.local/image-reports/<UTC 时间>/`：每服务 context 清单、image ID/可用 RepoDigests、运行依赖和 audit。未推送的本地镜像可能没有 RepoDigest，此时以 image ID（配置摘要）及构建日志中的 manifest digest 标识，不能虚构仓库摘要。内容扫描不是完整操作系统 CVE 扫描。
 

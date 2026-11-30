@@ -47,7 +47,7 @@ Neon 主业务分支已应用并重复核验 0001–0007；`pnpm infra:cloud-db`
 
 API 的 `server.ts` 导出 Hono 应用，按实例合并初始化、失败后允许重试，接入 `attachDatabasePool`；业务模块在运行配置校验后加载，不调用 Node 监听器，不启动支付或转码循环。支付通知的冷启动验签及 inbox 提交不依赖 Redis；认证、下单和新播放仍在限流依赖失败时关闭。原 `src/index.ts` 继续供 Docker/本地服务使用。`/health` 只反映进程入口存活，不查询数据库，也不证明商户或存储已就绪。
 
-所有部署环境都使用隔离的 PostgreSQL、Redis 和 S3，不能将 Preview 连到生产数据库、BullMQ 前缀或支付商户。PostgreSQL 建议使用兼容事务及 `search_path` 的外部连接池，API `DB_POOL_MAX` 初始为 2；用数据库池服务的实际 server connection 上限限制自动扩容总连接，而非把 `SERVICE_MAX_INSTANCES` 声明当成 Vercel 的扩容开关。Redis 必须支持 TCP/TLS、Lua 和 BullMQ，队列实例禁止淘汰；HTTP-only Redis 接口不能直接替代当前适配器。
+所有部署环境都使用隔离的 PostgreSQL、Redis 和 S3，不能将 Preview 连到生产数据库、BullMQ 前缀或支付商户。Neon API 使用 pooled URL、`DB_POOL_MODE=transaction` 和 `DB_POOL_MAX=2`；由于 PgBouncer 拒绝 schema/超时启动参数，每次独立语句也包在短事务内，使用 `SET LOCAL` 固定 `app,public`、UTC、5 秒语句、3 秒锁及 10 秒空闲事务超时。设置不会泄漏到池中下一事务，失败先回滚。Worker 使用 direct URL 和默认 `DB_POOL_MODE=direct`；API 区域固定 `iad1` 接近资源。用数据库池服务的实际 server connection 上限限制自动扩容总连接，而非把 `SERVICE_MAX_INSTANCES` 声明当成 Vercel 的扩容开关。Redis 必须支持 TCP/TLS、Lua 和 BullMQ，队列实例禁止淘汰；HTTP-only Redis 接口不能直接替代当前适配器。
 
 运行配置至少包括：
 
