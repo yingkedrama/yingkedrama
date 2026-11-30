@@ -6,7 +6,15 @@
 
 GitHub 推送权限、Git 提交作者、Vercel 项目账号和 Vercel GitHub App 安装授权分别配置。仓库所有者应将 Vercel GitHub App 的访问限制为本仓库，导入 `yingkedrama/yingkedrama`。公开仓库不需要伪造作者绕过部署限制；若 Vercel 仍要求作者授权，在目标团队中正确关联 otoTree 的 GitHub 身份并按平台提示处理。不能把修改 `user.name` 当作获得 GitHub 或 Vercel 权限。
 
-2026-11-27 提交部署入口、生成工具和本地验证结果时尚未执行云部署。2026-12-01 已在 `yingkedrama` Hobby 账号创建 `yingkedrama-admin` 和 `yingkedrama-api`，分别导入应用根目录。后台云构建通过，正式域名 `https://yingkedrama-admin.vercel.app` 可打开登录页面，但尚未配置业务服务，不能登录运营。API 首次发布发现共享包的 TypeScript 运行引用缺失，正在按下述预打包方式修正并重新验收。当前账号 Storage 无已有资源、Daemons 无实例；没有上传开发凭证、创建数据库或升级套餐。数据库、Redis、S3、媒体网关、实际业务和 Worker 仍待配置验收。
+2026-11-27 提交部署入口、生成工具和本地验证结果时尚未执行云部署。2026-12-01 已在 `yingkedrama` Hobby 账号创建 `yingkedrama-admin` 和 `yingkedrama-api`，分别导入应用根目录。修复并推送 `ad7ac39` 后，确认 `otoTree` 的推送能自动触发两个项目的生产构建，无需改提交作者。当前结果：
+
+| 服务                         | 云端结果                                                                                                                    | 业务边界                                                                                                                             |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| admin                        | `https://yingkedrama-admin.vercel.app` 登录页面可打开；部署 `JCqYR94sVDEvLoukv28MMuErA9gu` 为 Ready                         | 已保存 Production `API_INTERNAL_URL` 并重新发布；网关秘密与 API 生产资源尚未配置，BFF 拒绝代理，页面提示“请求来源无效”，不能登录运营 |
+| API                          | 部署 `Yrc6RjUAxHg8xCcDpQ9Ltv7VoYSZ` 为 Ready；浏览器访问 `https://yingkedrama-api.vercel.app/health` 返回 `{"status":"ok"}` | 生产变量尚未填写，分类接口返回 `SERVICE_UNAVAILABLE`；健康响应不证明数据库、存储或购买可用                                           |
+| Worker / 支付维护 / 媒体网关 | 未部署                                                                                                                      | 没有配置云端资源或凭证，媒体 Worker 的 4 GiB 配置超过当前 Hobby 实例上限                                                             |
+
+API 首次发布发现共享包的 TypeScript 运行引用缺失，已按下述预打包方式修复，并验证云端冷启动正常。当前账号 Storage 无已有资源、Daemons 无实例；没有上传开发凭证、创建数据库或升级套餐。数据库、Redis、S3、媒体网关、实际业务和 Worker 仍待配置验收。此次类型检查、仓库检查、产物测试、平台 IP/通知持久化回归测试及 396 个 Git 索引文件的公开仓库扫描通过；本地测试前通过 `pnpm infra:env` 更新隔离基础设施端点。终端 curl 在本机网络中连接被重置，线上页面与 JSON 结果通过已登录浏览器验收。
 
 ## admin 与 API
 
