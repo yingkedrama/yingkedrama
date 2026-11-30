@@ -5,8 +5,7 @@ import { pool } from '@shortvideo/database';
 import { connectRuntime, redis, validateRuntime } from '@shortvideo/runtime';
 import { materializePlatformSecrets } from '@shortvideo/runtime/platform-secrets';
 import { vercelClientIp } from '@shortvideo/runtime/security';
-import { createApp } from './src/app';
-import { initializeAuth } from './src/services/auth';
+import type { createApp } from './src/app';
 
 // Separate from src/index.ts: Functions export fetch and never listen or start loops.
 materializePlatformSecrets('api');
@@ -16,6 +15,8 @@ async function application() {
   if (!ready) {
     ready = (async () => {
       validateRuntime('api');
+      const { createApp } = await import('./src/app');
+      const { initializeAuth } = await import('./src/services/auth');
       await initializeAuth();
       return createApp();
     })().catch((error: unknown) => {

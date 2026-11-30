@@ -6,18 +6,20 @@
 
 GitHub 推送权限、Git 提交作者、Vercel 项目账号和 Vercel GitHub App 安装授权分别配置。仓库所有者应将 Vercel GitHub App 的访问限制为本仓库，导入 `yingkedrama/yingkedrama`。公开仓库不需要伪造作者绕过部署限制；若 Vercel 仍要求作者授权，在目标团队中正确关联 otoTree 的 GitHub 身份并按平台提示处理。不能把修改 `user.name` 当作获得 GitHub 或 Vercel 权限。
 
-本轮提交部署入口、生成工具和本地验证结果；没有在 Vercel 创建项目、上传生产秘密或执行云部署。云构建、网络连通、额度与生产验收仍需在目标团队确认。
+2026-11-27 提交部署入口、生成工具和本地验证结果时尚未执行云部署。2026-12-01 已在 `yingkedrama` Hobby 账号创建 `yingkedrama-admin` 和 `yingkedrama-api`，分别导入应用根目录。后台云构建通过，正式域名 `https://yingkedrama-admin.vercel.app` 可打开登录页面，但尚未配置业务服务，不能登录运营。API 首次发布发现共享包的 TypeScript 运行引用缺失，正在按下述预打包方式修正并重新验收。当前账号 Storage 无已有资源、Daemons 无实例；没有上传开发凭证、创建数据库或升级套餐。数据库、Redis、S3、媒体网关、实际业务和 Worker 仍待配置验收。
 
 ## admin 与 API
 
 同一 Git 仓库导入两个 Vercel 项目，Node.js 使用 24.x，启用 monorepo 的项目根目录外共享源码访问。分别设置：
 
-| 项目 | Root Directory | Framework | 配置                                              |
-| ---- | -------------- | --------- | ------------------------------------------------- |
-| 后台 | `apps/admin`   | Next.js   | `apps/admin/vercel.json`，冻结安装与 `pnpm build` |
-| API  | `apps/api`     | Hono      | `apps/api/vercel.json`，自动构建根 `server.ts`    |
+| 项目 | Root Directory | Framework | 配置                                               |
+| ---- | -------------- | --------- | -------------------------------------------------- |
+| 后台 | `apps/admin`   | Next.js   | `apps/admin/vercel.json`，冻结安装与 `pnpm build`  |
+| API  | `apps/api`     | Hono      | `apps/api/vercel.json`，预打包为 `dist/server.mjs` |
 
-API 的 `server.ts` 导出 Hono 应用，按实例合并初始化、失败后允许重试，接入 `attachDatabasePool`；不调用 Node 监听器，不启动支付或转码循环。支付通知的冷启动验签及 inbox 提交不依赖 Redis；认证、下单和新播放仍在限流依赖失败时关闭。原 `src/index.ts` 继续供 Docker/本地服务使用。`/health` 只反映进程入口存活，不查询数据库，也不证明商户或存储已就绪。
+两个应用 manifest 与项目设置均固定 Node.js 24.x，避免平台默认版本变化。API 的 `pnpm build:vercel` 用 esbuild 将 `server.ts` 与必要共享包代码打包为 `dist/server.mjs`，第三方依赖显式列于 API manifest，Vercel 从 `dist` 发现 Hono 入口并追踪运行依赖；不依赖部署后保留 workspace TypeScript 源码。构建元数据保存在忽略的 `.local/vercel-api-build-meta.json`，不进入公开产物。`pnpm test:vercel` 验证共享源码已打包、无跨应用输入，以及无生产配置时使用普通 Node 导入产物后的健康检查与业务拒绝行为。
+
+API 的 `server.ts` 导出 Hono 应用，按实例合并初始化、失败后允许重试，接入 `attachDatabasePool`；业务模块在运行配置校验后加载，不调用 Node 监听器，不启动支付或转码循环。支付通知的冷启动验签及 inbox 提交不依赖 Redis；认证、下单和新播放仍在限流依赖失败时关闭。原 `src/index.ts` 继续供 Docker/本地服务使用。`/health` 只反映进程入口存活，不查询数据库，也不证明商户或存储已就绪。
 
 所有部署环境都使用隔离的 PostgreSQL、Redis 和 S3，不能将 Preview 连到生产数据库、BullMQ 前缀或支付商户。PostgreSQL 建议使用兼容事务及 `search_path` 的外部连接池，API `DB_POOL_MAX` 初始为 2；用数据库池服务的实际 server connection 上限限制自动扩容总连接，而非把 `SERVICE_MAX_INSTANCES` 声明当成 Vercel 的扩容开关。Redis 必须支持 TCP/TLS、Lua 和 BullMQ，队列实例禁止淘汰；HTTP-only Redis 接口不能直接替代当前适配器。
 

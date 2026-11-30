@@ -2,7 +2,9 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "hono",
   "installCommand": "pnpm install --frozen-lockfile",
+  "buildCommand": "pnpm build:vercel",
+  "outputDirectory": "dist",
   "functions": {
-    "server.ts": { "maxDuration": 30 }
+    "dist/server.mjs": { "maxDuration": 30 }
   }
 }

@@ -2,6 +2,9 @@
   "name": "@shortvideo/admin",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "node ../../scripts/run.mjs next dev --hostname localhost",
     "build": "next build",
