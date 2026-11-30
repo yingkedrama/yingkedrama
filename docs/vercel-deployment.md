@@ -18,7 +18,7 @@ GitHub 推送权限、Git 提交作者、Vercel 项目账号和 Vercel GitHub Ap
 
 API 首次发布发现共享包的 TypeScript 运行引用缺失，已按下述预打包方式修复。后续实际接入发现 Neon PgBouncer 拒绝旧启动参数（08P01），现已使用下述事务模式并在线验证业务读写；API 固定 iad1。没有上传开发凭证或升级套餐。早期构建和本地验收与后续云接入应分开理解，以下记录保留具体边界。
 
-同日继续按免费范围开通，用户确认 Marketplace 条款及数据共享后，已创建 Neon Free PostgreSQL（iad1，1 GB、100 CU 小时/月）、Redis Cloud Free（30 MB、100 操作/秒、30 连接、5 GB 流量/月、无持久化/高可用），供应商控制台确认 Redis TLS 开启且策略为 `noeviction`。完成 Neon 邮箱激活，并创建原片、成片两个 Private S3 兼容桶；没有另建 Blob，没有绑卡或升级。资源创建不等于业务接入：Vercel CLI 的本机持久授权仍待用户确认，生产变量、受限数据库角色、迁移、CORS、存储签名/匿名拒绝与云端实际上传转码尚未验收。Hobby Worker 与网关生成目录仅保存在被忽略的 `.local/vercel/`，没有上传。Neon 当前凭证文档按 branch 的 `storage:read` / `storage:write` 授权，不能把它描述成已经具备桶/前缀级 IAM；正式启用前仍须完成角色隔离设计与拒绝写入验证。免费资源用于开发验收，不能据此宣称已经达到生产支付与视频安全目标。
+同日继续按免费范围开通，用户确认 Marketplace 条款及数据共享后，已创建 Neon Free PostgreSQL（iad1，1 GB、100 CU 小时/月）、Redis Cloud Free（30 MB、100 操作/秒、30 连接、5 GB 流量/月、无持久化/高可用），供应商控制台确认 Redis TLS 开启且策略为 `noeviction`。完成 Neon 邮箱激活，并创建原片、成片两个 Private S3 兼容桶；没有另建 Blob，没有绑卡或升级。资源开通阶段尚未接入业务，随后已完成 CLI 授权、受限数据库角色、迁移与四服务部署，最新验收见下节。Neon 当前凭证文档按 branch 的 `storage:read` / `storage:write` 授权，不能把它描述成已经具备桶/前缀级 IAM；已按两个同级分支隔离存储身份，真实存储拒绝矩阵仍待入口问题恢复后验证。免费资源用于开发验收，不能据此宣称已经达到生产支付与视频安全目标。
 
 本次准备代码的本地验收：类型及仓库检查、5 项上下文/逐层审计测试、`FFMPEG_THREADS=1` 下 5 项真实媒体测试通过。网关镜像重新构建、逐层审计及只读非 root 启动通过；分别验证文件秘密的 Docker 模式和运行时环境秘密的 Vercel 模式，后者覆盖缺失平台 IP、伪造普通转发头、非法地址、多地址链、IPv4、IPv6 与映射地址。完整隔离容器检查通过：分片逐次鉴权、缓存后撤权、Range、源站错误隐藏、真实加密 HLS 及序号 IV 解密、独立支付身份。报告在 `.local/image-reports/2026-11-30T21-48-37-000Z/`（目录为 UTC 时间）。生成的 Hobby Worker 与 HTTP 网关配置经当前 Vercel schema 校验通过；没有因此执行云部署。
 
@@ -34,13 +34,13 @@ Neon 主业务分支已应用并重复核验 0001–0007；`pnpm infra:cloud-db`
 
 `S3_MEDIA_ENDPOINT` 显式指定成片 origin 时必须同时配置独立 `S3_MEDIA_ACCESS_KEY_ID` 及 `S3_MEDIA_SECRET_ACCESS_KEY` 或秘密文件。`videos/` 的读写和流式分片输出走该 origin/身份；原片及运营素材走上传 origin/身份。成片失败不能回退到上传写身份。Worker 设置 `WORKER_UPLOAD_CLEANUP=false`，保留原片只读；API 的 `/internal/maintenance/uploads` 由独立 `CRON_SECRET` Bearer 验证，每次最多处理 5 个过期上传、每个 S3 abort 最多 2 秒，失败保留持久记录供重试，不持事务等待 S3。Hobby Cron 每天 UTC 02:00（北京时间 10:00）执行，单日清理吞吐有限；有积压时运维可在一小时预算后认证调用，不能假设它能清理无限上传攻击。网关不公开内部维护入口。
 
-`pnpm infra:cloud-storage` 从 `.local/cloud/storage-layout.json` 和各服务已下载的私有凭证文件读取受控配置，验证读写、同级分支、匿名拒绝、流式输出、签名 PUT 与 multipart，并将上传桶 CORS 限为指定后台 HTTPS origin。只操作随机测试对象，结束清理自身对象，不开放桶匿名权限。当前本机对实际存储入口的直连及代理请求均得到 ALB HTML 403，尚未完成存储读写、CORS 和上传转码云验收；不能将这个结果写成权限验证通过。托管 Redis 已实测验证 TLS PING 与 Lua；角色连接、11 项 runtime 测试及完整 62 项本地行为测试通过。
+`pnpm infra:cloud-storage` 从 `.local/cloud/storage-layout.json` 和各服务已下载的私有凭证文件读取受控配置，验证读写、同级分支、匿名拒绝、流式输出、签名 PUT 与 multipart，并将上传桶 CORS 限为指定后台 HTTPS origin。只操作随机测试对象，结束清理自身对象，不开放桶匿名权限。当前本机对实际存储入口的直连及代理请求均得到 ALB HTML 403，尚未完成存储读写、CORS 和上传转码云验收；不能将这个结果写成权限验证通过。托管 Redis 已实测验证 TLS PING 与 Lua；角色连接、11 项 runtime 测试及完整 64 项本地行为测试通过（新增事务池与受控 CORS 初始化行为）。
 
 云初始化产生的 owner/BOOTSTRAP Development 集成变量仅用于受控迁移和取回配置，已解除两项资源临时关联并确认 API Development 无环境变量。运行服务不使用 owner。凭证和运行主密钥只保存在忽略且权限 0600 的文件及对应 Vercel Secret 环境变量中。管理员登录信息单独保存在本机 `.local/cloud/admin/access.txt`，不要分享包含主密钥的汇总文件。
 
-手动初始化精确 CORS 使用 `POST /internal/maintenance/storage/cors`，同样要求独立 `CRON_SECRET` Bearer 和 Redis 每分钟一次预算。只读取服务端 `ADMIN_ORIGIN` 与两个上传分支桶配置，忽略请求体提供的 origin、bucket 或 URL；网关仍封锁整个 `/internal/`。该操作不开放匿名读取，不将 Worker 的媒体写凭证放入 API。
+手动初始化精确 CORS 使用 `POST /internal/maintenance/storage/cors`，同样要求独立 `CRON_SECRET` Bearer 和 Redis 每分钟一次预算。只读取服务端 `ADMIN_ORIGIN` 与两个上传分支桶配置，忽略请求体提供的 origin、bucket 或 URL；网关仍封锁整个 `/internal/`。该操作不开放匿名读取，不将 Worker 的媒体写凭证放入 API。真实云端调用已到达存储服务，但返回 `NoSuchBucket`，因此 CORS 初始化尚未成功；不能把接口存在写成 CORS 已配置。
 
-实际云端 multipart 初始化成功，但本机原片 PUT、ListBuckets、匿名探测及 CDN 固定源站转发均得到 ALB HTML 403，且 Neon 业务日志只有云端成功请求，没有这些拒绝记录。当前证据说明本机到存储入口仍有网络/供应商入口阻断，不能归咎于 CORS、密钥或直接认定某个地区被禁止。临时 CDN 转发试验已撤回，生产网关只保留经 Nginx 鉴权的媒体路由。上传转码、浏览器预览、真实存储四身份拒绝矩阵尚未完成；不能将资源创建、启动日志或本地媒体测试替代完整云验收。
+实际云端 multipart 初始化成功，但本机原片 PUT、ListBuckets、匿名探测及 CDN 固定源站转发均得到 ALB HTML 403，且 Neon 业务日志只有云端成功请求，没有这些拒绝记录。当前证据说明本机到存储入口仍有网络/供应商入口阻断，不能归咎于 CORS、密钥或直接认定某个地区被禁止。临时 CDN 转发试验已撤回，生产网关只保留经 Nginx 鉴权的媒体路由。两个验收 multipart 已由云端认证维护接口成功终止（expired=2、pending=0），测试草稿、分集与上传记录已清理，审计记录保留。上传转码、浏览器预览、真实存储四身份拒绝矩阵尚未完成；不能将资源创建、启动日志或本地媒体测试替代完整云验收。
 
 同一 Git 仓库导入两个 Vercel 项目，Node.js 使用 24.x，启用 monorepo 的项目根目录外共享源码访问。分别设置：
 
@@ -122,3 +122,9 @@ pnpm infra:vercel --service media-worker --region iad1 --profile hobby
 2026-11-27 本轮本地结果：`pnpm typecheck`、`pnpm check`、后台生产构建通过；60 项业务行为测试和 3 项构建/审计测试通过；生产依赖各级审计告警为 0。四个服务及迁移镜像均重新构建、逐层审计和启动通过，报告位于 `.local/image-reports/2026-11-27T15-51-31-779Z/`；更新后的网关、实际容器转码和受限支付进程集成检查通过。生成的配置按 Vercel 发布 schema 的约束校验通过（该 schema 声明 draft-04 但使用 draft-07 关键字，本地校验器按 draft-07 语义处理）。这不是 Vercel 云构建或线上验收；本项目业务测试容器已停止，基础设施和数据保留。
 
 官方依据：[Hono](https://vercel.com/docs/frameworks/backend/hono)、[可信平台请求头](https://vercel.com/docs/headers/request-headers)、[数据库连接生命周期](https://vercel.com/docs/functions/functions-api-reference/vercel-functions-package)、[Daemons](https://vercel.com/docs/daemons)、[Daemon 配置](https://vercel.com/docs/daemons/config-reference)、[Daemon 限制](https://vercel.com/docs/daemons/limits)、[Git 协作与提交归属](https://vercel.com/docs/deployments/troubleshoot-project-collaboration)。
+
+## 本次收尾验证
+
+本地 `pnpm check`、`pnpm typecheck`、64 项业务行为、`test:vercel`、5 项镜像边界测试与 `infra:check` 通过。最新 API/迁移镜像报告位于 `.local/image-reports/2026-11-30T22-50-01-776Z/`，媒体 Worker 报告位于 `.local/image-reports/2026-11-30T22-50-24-291Z/`，均包含白名单上下文、依赖、逐层审计和启动结果。业务测试容器已停止；开发 PostgreSQL、Redis、MinIO 与数据卷保留。
+
+Vercel 平台请求日志实测保留媒体请求路径（验收使用无效占位凭证）。应用与 Nginx 不记录凭证不代表平台日志也已脱敏；生产媒体切换前必须落实平台日志的路径处理、访问控制和保留期，并完成实际授权播放、撤销与跨域验收。此次四服务部署是免费开发验收环境，不是已完成真实支付、原生视频或整套生产安全验收。
