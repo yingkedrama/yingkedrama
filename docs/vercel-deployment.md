@@ -12,9 +12,13 @@ GitHub 推送权限、Git 提交作者、Vercel 项目账号和 Vercel GitHub Ap
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | admin                        | `https://yingkedrama-admin.vercel.app` 登录页面可打开；部署 `JCqYR94sVDEvLoukv28MMuErA9gu` 为 Ready                         | 已保存 Production `API_INTERNAL_URL` 并重新发布；网关秘密与 API 生产资源尚未配置，BFF 拒绝代理，页面提示“请求来源无效”，不能登录运营 |
 | API                          | 部署 `Yrc6RjUAxHg8xCcDpQ9Ltv7VoYSZ` 为 Ready；浏览器访问 `https://yingkedrama-api.vercel.app/health` 返回 `{"status":"ok"}` | 生产变量尚未填写，分类接口返回 `SERVICE_UNAVAILABLE`；健康响应不证明数据库、存储或购买可用                                           |
-| Worker / 支付维护 / 媒体网关 | 未部署                                                                                                                      | 没有配置云端资源或凭证，媒体 Worker 的 4 GiB 配置超过当前 Hobby 实例上限                                                             |
+| Worker / 支付维护 / 媒体网关 | 未部署                                                                                                                      | 已补媒体 Worker Hobby 2 GiB 配置和网关 HTTP 容器上下文，仍待生产凭证及云端运行验收                                                   |
 
-API 首次发布发现共享包的 TypeScript 运行引用缺失，已按下述预打包方式修复，并验证云端冷启动正常。当前账号 Storage 无已有资源、Daemons 无实例；没有上传开发凭证、创建数据库或升级套餐。数据库、Redis、S3、媒体网关、实际业务和 Worker 仍待配置验收。此次类型检查、仓库检查、产物测试、平台 IP/通知持久化回归测试及 396 个 Git 索引文件的公开仓库扫描通过；本地测试前通过 `pnpm infra:env` 更新隔离基础设施端点。终端 curl 在本机网络中连接被重置，线上页面与 JSON 结果通过已登录浏览器验收。
+API 首次发布发现共享包的 TypeScript 运行引用缺失，已按下述预打包方式修复，并验证云端冷启动正常。这次发布验收时尚未创建云端资源，Daemons 无实例；没有上传开发凭证或升级套餐。此次类型检查、仓库检查、产物测试、平台 IP/通知持久化回归测试及 396 个 Git 索引文件的公开仓库扫描通过；本地测试前通过 `pnpm infra:env` 更新隔离基础设施端点。终端 curl 在本机网络中连接被重置，线上页面与 JSON 结果通过已登录浏览器验收。
+
+同日继续按免费范围开通，用户确认 Marketplace 条款及数据共享后，已创建 Neon Free PostgreSQL（iad1，1 GB、100 CU 小时/月）、Redis Cloud Free（30 MB、100 操作/秒、30 连接、5 GB 流量/月、无持久化/高可用），供应商控制台确认 Redis TLS 开启且策略为 `noeviction`。完成 Neon 邮箱激活，并创建原片、成片两个 Private S3 兼容桶；没有另建 Blob，没有绑卡或升级。资源创建不等于业务接入：Vercel CLI 的本机持久授权仍待用户确认，生产变量、受限数据库角色、迁移、CORS、存储签名/匿名拒绝与云端实际上传转码尚未验收。Hobby Worker 与网关生成目录仅保存在被忽略的 `.local/vercel/`，没有上传。Neon 当前凭证文档按 branch 的 `storage:read` / `storage:write` 授权，不能把它描述成已经具备桶/前缀级 IAM；正式启用前仍须完成角色隔离设计与拒绝写入验证。免费资源用于开发验收，不能据此宣称已经达到生产支付与视频安全目标。
+
+本次准备代码的本地验收：类型及仓库检查、5 项上下文/逐层审计测试、`FFMPEG_THREADS=1` 下 5 项真实媒体测试通过。网关镜像重新构建、逐层审计及只读非 root 启动通过；分别验证文件秘密的 Docker 模式和运行时环境秘密的 Vercel 模式，后者覆盖缺失平台 IP、伪造普通转发头、非法地址、多地址链、IPv4、IPv6 与映射地址。完整隔离容器检查通过：分片逐次鉴权、缓存后撤权、Range、源站错误隐藏、真实加密 HLS 及序号 IV 解密、独立支付身份。报告在 `.local/image-reports/2026-11-30T21-48-37-000Z/`（目录为 UTC 时间）。生成的 Hobby Worker 与 HTTP 网关配置经当前 Vercel schema 校验通过；没有因此执行云部署。
 
 ## admin 与 API
 
@@ -58,7 +62,15 @@ ADMIN_UPSTREAM_PORT=443
 ADMIN_UPSTREAM_SCHEME=https
 ```
 
-这些是运行时配置，只有纯主机名和端口；不接受任意请求参数作为回源目标。媒体域名解析到网关，`MEDIA_PUBLIC_BASE_URL` 指向它；API/BFF 直接访问各自 Vercel 域名。网关运行时秘密文件与 API/BFF 共享网关秘密。默认回源仍是隔离 Compose 的 `api:4017` 和 `admin:3000`。网关不能作为 Daemon 运行，因为 Daemons 不接收入站 HTTP/TCP；可以保留自建网关，后续再单独评估 Vercel HTTP 容器 Services。
+这些是运行时配置，只有纯主机名和端口；不接受任意请求参数作为回源目标。媒体域名解析到网关，`MEDIA_PUBLIC_BASE_URL` 指向它；API/BFF 直接访问各自 Vercel 域名。网关运行时秘密文件与 API/BFF 共享网关秘密。默认回源仍是隔离 Compose 的 `api:4017` 和 `admin:3000`。网关不能作为 Daemon 运行，因为 Daemons 不接收入站 HTTP/TCP；现可生成独立 HTTP 容器 Services 上下文：
+
+```bash
+pnpm infra:vercel --service gateway --region iad1
+```
+
+生成目录的 `services.gateway` 仅构建 `gateway/` 白名单目录，监听 8080，由顶层 rewrite 接收请求，保持 Nginx `auth_request` 与私有分片缓存。HTTP 容器沿用 Functions 的请求生命周期及临时磁盘，实例缩容后缓存可丢失；不能以缓存作为授权来源。使用平台默认的 2 GB 内存，不启动常驻 Daemon。配置依据见官方 [Container Runtime](https://vercel.com/docs/functions/runtimes/container) 和 [Services routing](https://vercel.com/docs/services/routing)。本地镜像验证不能替代真实云端头覆盖、网络、TLS 和取片验收。
+
+该上下文显式设置 `GATEWAY_PLATFORM=vercel`、`RUNTIME_SECRETS_FROM_ENV=vercel`，运行时还必须有 Vercel 设置的 `VERCEL=1`。仅在此模式接收平台覆盖的 `x-vercel-forwarded-for`，通过 Nginx 地址解析器校验 IPv4/IPv6，用同一地址限流及转发给 API；缺失/异常时除 `/health` 外返回 503。普通 XFF 或 `X-Gateway-Client-IP` 不能替代。自建 Docker 默认 `GATEWAY_PLATFORM=docker`，继续只信 TCP 对端。不要在可绕过 Vercel 入口的容器上启用平台模式。DNS 从容器自身 `/etc/resolv.conf` 读取，不硬编码 Docker 内部 DNS。秘密文件优先；只有 Vercel 环境允许读取运行时 `GATEWAY_AUTH_SECRET`，配置渲染到权限 0600 的临时文件后从 Nginx 进程环境移除，不能通过构建参数注入。
 
 ## 媒体与支付 Worker：Daemons
 
@@ -69,6 +81,8 @@ ADMIN_UPSTREAM_SCHEME=https
 ```bash
 pnpm infra:vercel --service media-worker --region iad1
 pnpm infra:vercel --service payments --region iad1
+# Hobby 免费档：媒体 2 GiB，FFmpeg 解码/滤镜/编码各限制为 1 线程
+pnpm infra:vercel --service media-worker --region iad1 --profile hobby
 ```
 
 区域应选择接近数据库/存储的位置；`iad1` 只是默认值。每次生成新的 `.local/vercel/<service>-<随机后缀>/`，工具仅准备源码，不上传或部署。目录包含顶层 `vercel.json`、无秘密的静态占位页，以及 `worker/` 白名单构建上下文；daemon 的 `root` 固定为该 `worker` 子目录，Docker 不会收到整个 monorepo。API/后台 Git 导入不会自动发布这些生成目录。核对报告后，可以在该目录通过 Vercel CLI 67.0.0 或更新兼容版本关联专用项目，配置该角色的 Production 环境变量，再显式生产部署。
@@ -77,7 +91,7 @@ pnpm infra:vercel --service payments --region iad1
 
 生成配置默认单区域单实例，媒体 4 GiB/支付 1 GiB，60 秒退出宽限；Daemon 构建目标是 Linux amd64。没有声明秘密 `ARG` 或将秘密写入 `ENV`；平台即使将部署变量传为 build arguments，Dockerfile 也不得引用它们。运行时媒体密钥文件由进程生成，工作文件只放临时盘。重新部署、崩溃或超出退出期限由持久任务及领取令牌恢复，不能假设本地盘持久。
 
-媒体配置需要支持 4 GiB 实例的套餐。Hobby 只支持 1/2 GiB 且有月度 CPU/预留内存额度，长期空闲也占内存额度，耗尽会停止 Daemon；不作为持续生产转码或支付恢复保证。公测当前不支持 Preview、自动扩容和持久盘。确认资源/临时磁盘/转码时间及费用后再部署生产；未在本轮自动购买或升级套餐。
+默认 `standard` 配置需要支持 4 GiB 实例的套餐；`--profile hobby` 生成媒体 2 GiB/支付 1 GiB 的独立配置，不升级套餐。Hobby 仅支持 1/2 GiB，团队每月共享 5 CPU 小时、420 GiB 小时；长期空闲也占内存额度。单个 2 GiB 媒体实例即使空闲也只够约 210 小时（8.75 天），耗尽会停止 Daemon，不能作为全月持续生产转码或支付恢复保证。免费档适合有额度监测的开发验证与按需运行。公测当前不支持 Preview、自动扩容和持久盘；仍须实测临时磁盘、内存和实际原片。限制依据见官方 [Daemon 限制](https://vercel.com/docs/daemons/limits)。
 
 ## 验证与发布顺序
 

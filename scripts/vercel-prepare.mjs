@@ -1,33 +1,57 @@
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve, join } from 'node:path';
-import { createVercelDaemonContext } from './vercel-context.mjs';
+import {
+  createVercelDaemonContext,
+  createVercelGatewayContext,
+} from './vercel-context.mjs';
 const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
 const args = process.argv.slice(3).filter((value) => value !== '--');
-const service = args[0] === '--service' ? args[1] : undefined;
-const region = args[2] === '--region' ? args[3] : 'iad1';
+const options = new Map();
+for (let i = 0; i < args.length; i += 2) {
+  const name = args[i],
+    value = args[i + 1];
+  if (
+    !['--service', '--region', '--profile'].includes(name) ||
+    !value ||
+    value.startsWith('--') ||
+    options.has(name)
+  )
+    throw new Error('Invalid or duplicate Vercel preparation option');
+  options.set(name, value);
+}
+const service = options.get('--service');
+const region = options.get('--region') ?? 'iad1';
+const profile = options.get('--profile') ?? 'standard';
 if (
-  !['media-worker', 'payments'].includes(service) ||
-  ![2, 4].includes(args.length) ||
-  (args.length === 4 && args[2] !== '--region')
+  !['media-worker', 'payments', 'gateway'].includes(service) ||
+  !['standard', 'hobby'].includes(profile)
 )
   throw new Error(
-    'Usage: pnpm infra:vercel --service media-worker|payments [--region iad1]',
+    'Usage: pnpm infra:vercel --service media-worker|payments|gateway [--region iad1] [--profile standard|hobby]',
   );
 const parent = join(root, '.local/vercel');
 await mkdir(parent, { recursive: true, mode: 0o700 });
 const directory = await mkdtemp(join(parent, service + '-'));
-const report = await createVercelDaemonContext(
-  root,
-  directory,
-  service,
-  region,
-);
+const report =
+  service === 'gateway'
+    ? await createVercelGatewayContext(root, directory, region)
+    : await createVercelDaemonContext(
+        root,
+        directory,
+        service,
+        region,
+        profile,
+      );
 await writeFile(
   join(directory, 'context-report.json'),
   JSON.stringify(report, null, 2),
 );
-console.log('Prepared isolated Vercel daemon source: ' + directory);
+console.log('Prepared isolated Vercel service source: ' + directory);
+if (profile === 'hobby' && service !== 'gateway')
+  console.log(
+    'Hobby quotas apply across the team; idle daemons consume memory-hours and stop when the free quota is exhausted.',
+  );
 console.log(
   'No upload, deployment or infrastructure mutation was performed. Configure this project’s runtime secrets before deploying.',
 );

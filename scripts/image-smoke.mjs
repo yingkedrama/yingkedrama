@@ -2,7 +2,13 @@ import { spawnSync } from 'node:child_process';
 import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-export async function smokeImage({ root, project, service, image }) {
+export async function smokeImage({
+  root,
+  project,
+  service,
+  image,
+  platformIngress = false,
+}) {
   if (
     !['api', 'admin', 'media-worker', 'gateway', 'migration'].includes(
       service,
@@ -139,13 +145,20 @@ export async function smokeImage({ root, project, service, image }) {
     if (['gateway', 'api', 'media-worker'].includes(service)) {
       const ingress = process.env.GATEWAY_AUTH_SECRET_FILE;
       if (!ingress) throw new Error('Run pnpm infra:env');
-      const copy = join(temporary, 'gateway-secret');
-      await writeFile(copy, await readFile(ingress), { mode: 0o444 });
-      args.push(
-        '--mount',
-        'type=bind,src=' + copy + ',dst=/run/secrets/gateway-secret,readonly',
-      );
-      env.GATEWAY_AUTH_SECRET_FILE = '/run/secrets/gateway-secret';
+      if (service === 'gateway' && platformIngress) {
+        env.VERCEL = '1';
+        env.GATEWAY_PLATFORM = 'vercel';
+        env.RUNTIME_SECRETS_FROM_ENV = 'vercel';
+        env.GATEWAY_AUTH_SECRET = (await readFile(ingress, 'utf8')).trim();
+      } else {
+        const copy = join(temporary, 'gateway-secret');
+        await writeFile(copy, await readFile(ingress), { mode: 0o444 });
+        args.push(
+          '--mount',
+          'type=bind,src=' + copy + ',dst=/run/secrets/gateway-secret,readonly',
+        );
+        env.GATEWAY_AUTH_SECRET_FILE = '/run/secrets/gateway-secret';
+      }
     }
     if (service === 'api' || service === 'media-worker') {
       const keyring = process.env.MEDIA_KEYRING_FILE;
@@ -220,6 +233,36 @@ export async function smokeImage({ root, project, service, image }) {
       await new Promise((r) => setTimeout(r, 500));
     }
     if (!ready) throw new Error('Image startup did not become ready');
+    if (service === 'gateway' && platformIngress) {
+      const mapping = docker(['port', name, '8080'], true);
+      if (!/^127\.0\.0\.1:\d+$/.test(mapping))
+        throw new Error('Unexpected gateway mapping');
+      const target = 'http://' + mapping + '/internal/probe';
+      const cases = [
+        [{}, 503],
+        [
+          {
+            'x-forwarded-for': '192.0.2.1',
+            'x-gateway-client-ip': '192.0.2.1',
+          },
+          503,
+        ],
+        [{ 'x-vercel-forwarded-for': '999.1.2.3' }, 503],
+        [{ 'x-vercel-forwarded-for': '192.0.2.1, 192.0.2.2' }, 503],
+        [{ 'x-vercel-forwarded-for': '192.0.2.1' }, 404],
+        [{ 'x-vercel-forwarded-for': '2001:db8::' }, 404],
+        [{ 'x-vercel-forwarded-for': '::ffff:192.0.2.1' }, 404],
+      ];
+      for (const [headers, expected] of cases) {
+        const response = await fetch(target, {
+          headers,
+          signal: AbortSignal.timeout(1000),
+        });
+        await response.body?.cancel();
+        if (response.status !== expected)
+          throw new Error('Platform ingress IP validation failed');
+      }
+    }
   } finally {
     if (created) {
       docker(['stop', '--time', '15', name], true);
@@ -227,4 +270,6 @@ export async function smokeImage({ root, project, service, image }) {
     }
     await rm(temporary, { recursive: true, force: true });
   }
+  if (service === 'gateway' && !platformIngress)
+    await smokeImage({ root, project, service, image, platformIngress: true });
 }

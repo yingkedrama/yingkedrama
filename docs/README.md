@@ -4,7 +4,7 @@
 
 | 文档                                          | 内容                                                 |
 | --------------------------------------------- | ---------------------------------------------------- |
-| [GitHub 与 Vercel 部署](vercel-deployment.md) | 公开仓库、账号归属、API/BFF 入口与隔离 Daemon 部署   |
+| [GitHub 与 Vercel 部署](vercel-deployment.md) | 免费资源、API/BFF、隔离 Daemon 与 HTTP 媒体网关配置  |
 | [安全部署与镜像](security-deployment.md)      | 加密视频、可信入口、支付恢复、密钥、镜像和切换       |
 | [安全验收记录](security-report.md)            | 本轮实测、发布阻断与安全边界                         |
 | [系统架构](architecture.md)                   | 技术选型、组件关系、业务边界、部署与演进             |

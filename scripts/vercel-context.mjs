@@ -7,12 +7,14 @@ export async function createVercelDaemonContext(
   destination,
   service,
   region = 'iad1',
+  profile = 'standard',
 ) {
   if (
     !['media-worker', 'payments'].includes(service) ||
-    !/^[a-z]{3}[1-9]$/.test(region)
+    !/^[a-z]{3}[1-9]$/.test(region) ||
+    !['standard', 'hobby'].includes(profile)
   )
-    throw new Error('Invalid daemon service or region');
+    throw new Error('Invalid daemon service, region or profile');
   const context = join(destination, 'worker');
   const files = await createContext(
     root,
@@ -28,6 +30,8 @@ export async function createVercelDaemonContext(
     (service === 'payments' ? 'payments' : 'worker') +
     '\n';
   if (service === 'payments') dockerfile += 'CMD ["node","payments.mjs"]\n';
+  if (service === 'media-worker' && profile === 'hobby')
+    dockerfile += 'ENV FFMPEG_THREADS=1\n';
   await writeFile(join(context, 'Dockerfile'), dockerfile);
   const name = service === 'payments' ? 'payments' : 'media-worker';
   const config = {
@@ -42,7 +46,14 @@ export async function createVercelDaemonContext(
         entrypoint: 'Dockerfile',
         instances: { [region]: 1 },
         resources: {
-          requests: { memory: service === 'payments' ? '1Gi' : '4Gi' },
+          requests: {
+            memory:
+              service === 'payments'
+                ? '1Gi'
+                : profile === 'hobby'
+                  ? '2Gi'
+                  : '4Gi',
+          },
         },
         terminationGracePeriodSeconds: 60,
       },
@@ -61,5 +72,50 @@ export async function createVercelDaemonContext(
     join(destination, '.vercelignore'),
     '.env*\n**/*.pem\n**/*.key\n**/node_modules\n**/.git\n**/*.map\n',
   );
-  return { service, region, files };
+  return { service, region, profile, files };
+}
+
+export async function createVercelGatewayContext(
+  root,
+  destination,
+  region = 'iad1',
+) {
+  if (!/^[a-z]{3}[1-9]$/.test(region))
+    throw new Error('Invalid service region');
+  const context = join(destination, 'gateway');
+  const files = await createContext(root, context, 'gateway');
+  const dockerfile = await readFile(
+    join(context, 'infra/images/gateway.Dockerfile'),
+    'utf8',
+  );
+  await writeFile(
+    join(context, 'Dockerfile'),
+    dockerfile +
+      '\nENV GATEWAY_PLATFORM=vercel RUNTIME_SECRETS_FROM_ENV=vercel\n',
+  );
+  const config = {
+    $schema: 'https://openapi.vercel.sh/vercel.json',
+    framework: null,
+    installCommand: '',
+    buildCommand: '',
+    regions: [region],
+    env: { PORT: '8080' },
+    services: {
+      gateway: {
+        root: 'gateway',
+        runtime: 'container',
+        entrypoint: 'Dockerfile',
+      },
+    },
+    rewrites: [{ source: '/(.*)', destination: { service: 'gateway' } }],
+  };
+  await writeFile(
+    join(destination, 'vercel.json'),
+    JSON.stringify(config, null, 2) + '\n',
+  );
+  await writeFile(
+    join(destination, '.vercelignore'),
+    '.env*\n**/*.pem\n**/*.key\n**/node_modules\n**/.git\n**/*.map\n',
+  );
+  return { service: 'gateway', region, files };
 }

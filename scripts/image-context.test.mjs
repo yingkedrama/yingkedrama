@@ -12,7 +12,10 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createContext } from './image-context.mjs';
-import { createVercelDaemonContext } from './vercel-context.mjs';
+import {
+  createVercelDaemonContext,
+  createVercelGatewayContext,
+} from './vercel-context.mjs';
 const root = resolve(new URL('../', import.meta.url).pathname);
 test('every service context excludes other applications and credentials; source symlinks are rejected', async () => {
   const temp = await mkdtemp(join(tmpdir(), 'sv-context-'));
@@ -113,6 +116,10 @@ test('Vercel daemons build from the selected service whitelist without build sec
       assert.equal(daemon.root, 'worker');
       assert.equal(daemon.entrypoint, 'Dockerfile');
       assert.equal(daemon.instances.iad1, 1);
+      assert.equal(
+        daemon.resources.requests.memory,
+        service === 'payments' ? '1Gi' : '4Gi',
+      );
       const app = service === 'payments' ? 'api' : service;
       assert.ok(
         report.files.every(
@@ -129,6 +136,77 @@ test('Vercel daemons build from the selected service whitelist without build sec
         assert.match(dockerfile, /CMD \["node","payments.mjs"\]/);
       else assert.match(dockerfile, /ffmpeg=7:5.1.9-0\+deb12u1/);
     }
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
+test('Hobby contexts fit the free instance limit and preserve role isolation', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'sv-vercel-hobby-'));
+  try {
+    for (const service of ['media-worker', 'payments']) {
+      const destination = join(temp, service);
+      await createVercelDaemonContext(
+        root,
+        destination,
+        service,
+        'iad1',
+        'hobby',
+      );
+      const config = JSON.parse(
+        await readFile(join(destination, 'vercel.json'), 'utf8'),
+      );
+      assert.equal(
+        config.daemons[service].resources.requests.memory,
+        service === 'payments' ? '1Gi' : '2Gi',
+      );
+      const dockerfile = await readFile(
+        join(destination, 'worker/Dockerfile'),
+        'utf8',
+      );
+      if (service === 'media-worker')
+        assert.match(dockerfile, /ENV FFMPEG_THREADS=1/);
+      else assert.doesNotMatch(dockerfile, /FFMPEG_THREADS/);
+    }
+    await assert.rejects(
+      createVercelDaemonContext(
+        root,
+        join(temp, 'invalid'),
+        'media-worker',
+        'iad1',
+        'unknown',
+      ),
+      /profile/,
+    );
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
+test('Vercel HTTP gateway uploads only the gateway context and keeps auth in Nginx', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'sv-vercel-gateway-'));
+  try {
+    const report = await createVercelGatewayContext(root, temp);
+    assert.ok(
+      report.files.every((file) => file.startsWith('infra/images/gateway')),
+    );
+    const config = JSON.parse(
+      await readFile(join(temp, 'vercel.json'), 'utf8'),
+    );
+    assert.equal(config.services.gateway.runtime, 'container');
+    assert.equal(config.services.gateway.root, 'gateway');
+    assert.equal(config.env.PORT, '8080');
+    assert.deepEqual(config.rewrites, [
+      { source: '/(.*)', destination: { service: 'gateway' } },
+    ]);
+    const nginx = await readFile(
+      join(temp, 'gateway/infra/images/gateway/nginx.conf'),
+      'utf8',
+    );
+    assert.match(nginx, /auth_request \/_media_auth/);
+    const dockerfile = await readFile(join(temp, 'gateway/Dockerfile'), 'utf8');
+    assert.doesNotMatch(dockerfile, /^ARG /m);
+    assert.match(dockerfile, /GATEWAY_PLATFORM=vercel/);
   } finally {
     await rm(temp, { recursive: true, force: true });
   }

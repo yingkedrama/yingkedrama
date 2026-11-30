@@ -83,4 +83,4 @@ pnpm media:secure --check
 
 新增原生安全存储插件后必须重新经 HBuilderX 编译；旧 APK 无效。Android/iOS 真机记录机型、系统、HBuilderX/SDK、HTTPS、加密 HLS、拖动、租约续期、两设备/第三设备、弱网、后台恢复、注销及安全存储行为，见 [App 验收](mobile.md)。
 
-Vercel 分应用项目、托管运行时秘密文件适配与隔离 Daemon 构建见[GitHub 与 Vercel 部署](vercel-deployment.md)。自建 Docker 继续优先使用运行时文件挂载。
+Vercel 分应用项目、托管运行时秘密文件适配、隔离 Daemon 免费档及 HTTP 网关构建见[GitHub 与 Vercel 部署](vercel-deployment.md)。自建 Docker 继续优先使用运行时文件挂载；网关的 Vercel 平台头信任模式不能用于可被公网绕过的自建入口。

@@ -109,44 +109,59 @@ export async function probe(program: string, path: string) {
       null,
   };
 }
-export const transcodeArgs = (input: string, output: string) => [
-  '-hide_banner',
-  '-loglevel',
-  'error',
-  '-nostdin',
-  '-y',
-  '-protocol_whitelist',
-  'file',
-  '-format_whitelist',
-  'mov',
-  '-i',
-  input,
-  '-map',
-  '0:v:0',
-  '-map',
-  '0:a:0?',
-  '-vf',
-  "scale=w='min(720,iw)':h='min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",
-  '-c:v',
-  'libx264',
-  '-preset',
-  'veryfast',
-  '-crf',
-  '23',
-  '-force_key_frames',
-  'expr:gte(t,n_forced*4)',
-  '-pix_fmt',
-  'yuv420p',
-  '-c:a',
-  'aac',
-  '-b:a',
-  '128k',
-  '-movflags',
-  '+faststart',
-  '-threads',
-  '2',
-  output,
-];
+export const transcodeArgs = (input: string, output: string) => {
+  const threads = String(
+    z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(8)
+      .default(2)
+      .parse(process.env.FFMPEG_THREADS),
+  );
+  return [
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-nostdin',
+    '-y',
+    '-protocol_whitelist',
+    'file',
+    '-format_whitelist',
+    'mov',
+    '-threads',
+    threads,
+    '-filter_threads',
+    threads,
+    '-i',
+    input,
+    '-map',
+    '0:v:0',
+    '-map',
+    '0:a:0?',
+    '-vf',
+    "scale=w='min(720,iw)':h='min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",
+    '-c:v',
+    'libx264',
+    '-preset',
+    'veryfast',
+    '-crf',
+    '23',
+    '-force_key_frames',
+    'expr:gte(t,n_forced*4)',
+    '-pix_fmt',
+    'yuv420p',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '128k',
+    '-movflags',
+    '+faststart',
+    '-threads',
+    threads,
+    output,
+  ];
+};
 
 export const hlsArgs = (
   input: string,
