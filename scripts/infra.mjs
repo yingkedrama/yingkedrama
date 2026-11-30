@@ -361,6 +361,15 @@ try {
     case 'vercel-prepare':
       await import('./vercel-prepare.mjs');
       break;
+    case 'cloud':
+      await import('./cloud.mjs');
+      break;
+    case 'cloud-database':
+      await import('./cloud-database.mjs');
+      break;
+    case 'cloud-storage':
+      await import('./cloud-storage.mjs');
+      break;
     case 'image-build':
       await import('./image-build.mjs');
       break;

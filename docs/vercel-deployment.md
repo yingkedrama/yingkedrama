@@ -22,6 +22,20 @@ API 首次发布发现共享包的 TypeScript 运行引用缺失，已按下述�
 
 ## admin 与 API
 
+### 免费资源接入维护（2026-12-01）
+
+本机 Vercel CLI 67.0.0 已获得 `yingkedrama` 授权。所有云操作通过根命令 `pnpm infra:cloud --service api|admin|media-worker|gateway ...`；默认目录是 `.local/cloud/<service>`，只保存项目关联元数据。API/后台从 Git 构建；本地 `deploy` 必须显式提供 `--context .local/vercel/<对应服务>-<后缀>`，禁止上传整个工作区。CLI 的 `env add --environment production --sensitive --force --yes` 通过 stdin 接收秘密，不把值放进参数或日志。需要本机网络代理时仅对本次命令设置标准代理环境变量，不改变系统配置或关闭 TLS 校验。
+
+Neon 主业务分支已应用并重复核验 0001–0007；`pnpm infra:cloud-db` 校验当前迁移文件 SHA-256 后创建或复核 API、媒体、支付三个独立数据库角色。它读取忽略目录中单独的云迁移配置，不加载开发 Docker 环境。API 连接池为 2，媒体角色不能访问订单，支付角色不能访问媒体，三者均无 schema CREATE 或迁移表权限。API 自动扩容仍须由托管数据库的实际连接预算约束，`SERVICE_MAX_INSTANCES` 只做配置一致性校验。
+
+存储使用两个同级 Neon 分支隔离原片/素材与成片，不能使用共同祖先分支的凭证。经用户确认创建四枚 90 天凭证：API 上传读写、API 成片只读、Worker 原片只读、Worker 成片读写；Neon 写权限隐含读取，不提供桶/前缀级 IAM。凭证于 2027-03-01 过期，生产管理员需在过期前按同范围更新对应服务并验证。首次创建遇到浏览器中断的一枚未使用写凭证已撤销，用同范围、同期限凭证替换。
+
+`S3_MEDIA_ENDPOINT` 显式指定成片 origin 时必须同时配置独立 `S3_MEDIA_ACCESS_KEY_ID` 及 `S3_MEDIA_SECRET_ACCESS_KEY` 或秘密文件。`videos/` 的读写和流式分片输出走该 origin/身份；原片及运营素材走上传 origin/身份。成片失败不能回退到上传写身份。Worker 设置 `WORKER_UPLOAD_CLEANUP=false`，保留原片只读；API 的 `/internal/maintenance/uploads` 由独立 `CRON_SECRET` Bearer 验证，每次最多处理 5 个过期上传、每个 S3 abort 最多 2 秒，失败保留持久记录供重试，不持事务等待 S3。Hobby Cron 每天 UTC 02:00（北京时间 10:00）执行，单日清理吞吐有限；有积压时运维可在一小时预算后认证调用，不能假设它能清理无限上传攻击。网关不公开内部维护入口。
+
+`pnpm infra:cloud-storage` 从 `.local/cloud/storage-layout.json` 和各服务已下载的私有凭证文件读取受控配置，验证读写、同级分支、匿名拒绝、流式输出、签名 PUT 与 multipart，并将上传桶 CORS 限为指定后台 HTTPS origin。只操作随机测试对象，结束清理自身对象，不开放桶匿名权限。当前本机对实际存储入口的直连及代理请求均得到 ALB HTML 403，尚未完成存储读写、CORS 和上传转码云验收；不能将这个结果写成权限验证通过。托管 Redis 已实测验证 TLS PING 与 Lua；角色连接、11 项 runtime 测试及完整 62 项本地行为测试通过。
+
+云初始化产生的 owner/BOOTSTRAP Development 集成变量仅用于受控迁移和取回配置，运行服务不得使用 owner；接入完成后解除临时关联。凭证和运行主密钥只保存在忽略且权限 0600 的文件及对应 Vercel Secret 环境变量中。Worker/gateway 项目已创建，实际部署和最终业务验收结果以本文后续记录为准。
+
 同一 Git 仓库导入两个 Vercel 项目，Node.js 使用 24.x，启用 monorepo 的项目根目录外共享源码访问。分别设置：
 
 | 项目 | Root Directory | Framework | 配置                                               |

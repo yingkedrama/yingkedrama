@@ -1,0 +1,71 @@
+import { mkdir, readFile, realpath } from 'node:fs/promises';
+import { join, resolve, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+
+const root = await realpath(fileURLToPath(new URL('../', import.meta.url)));
+const args = process.argv.slice(3).filter((arg) => arg !== '--');
+const service = args[0] === '--service' ? args[1] : undefined;
+if (!['api', 'admin', 'media-worker', 'gateway'].includes(service))
+  throw new Error('Expected --service api|admin|media-worker|gateway');
+let position = 2;
+let directory = join(root, '.local/cloud', service);
+if (args[position] === '--context') {
+  directory = resolve(root, args[position + 1] ?? '');
+  position += 2;
+  const actual = await realpath(directory);
+  if (!relative(join(root, '.local/vercel'), actual).startsWith(service + '-'))
+    throw new Error('Context is outside this service whitelist');
+  directory = actual;
+  const config = JSON.parse(
+    await readFile(join(directory, 'vercel.json'), 'utf8'),
+  );
+  if (
+    !(service === 'gateway'
+      ? config.services?.gateway
+      : config.daemons?.['media-worker'])
+  )
+    throw new Error('Wrong deployment context');
+}
+const command = args.slice(position);
+if (
+  ![
+    'link',
+    'env',
+    'redeploy',
+    'inspect',
+    'list',
+    'logs',
+    'deploy',
+    'project',
+    'integration',
+    'api',
+  ].includes(command[0])
+)
+  throw new Error('Unsupported cloud operation');
+if (command.some((arg) => /^(?:--cwd|--scope|-S)(?:=|$)/.test(arg)))
+  throw new Error('Cloud scope and directory are fixed by this checkout');
+if (
+  command[0] === 'deploy' &&
+  !directory.startsWith(join(root, '.local/vercel/'))
+)
+  throw new Error('Deployment requires an isolated generated context');
+await mkdir(directory, { recursive: true, mode: 0o700 });
+const result = spawnSync(
+  'pnpm',
+  [
+    'dlx',
+    'vercel@67.0.0',
+    ...command,
+    '--cwd',
+    directory,
+    '--scope',
+    'yingkedrama',
+  ],
+  {
+    cwd: root,
+    stdio: 'inherit',
+    env: { ...process.env, VERCEL_TELEMETRY_DISABLED: '1' },
+  },
+);
+if (result.status !== 0) throw new Error('Scoped cloud operation failed');

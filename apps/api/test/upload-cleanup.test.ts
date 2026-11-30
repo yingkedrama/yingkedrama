@@ -1,0 +1,83 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { query, pool } from '@shortvideo/database';
+import {
+  storage,
+  redis,
+  key,
+  connectRuntime,
+  closeRuntime,
+} from '@shortvideo/runtime';
+import { createApp } from '../src/app';
+
+test('maintenance rejects untrusted requests and retries failed aborts without losing durable upload state', async (t) => {
+  await connectRuntime();
+  const ids = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  const previous = process.env.CRON_SECRET;
+  process.env.CRON_SECRET = randomUUID() + randomUUID();
+  const counter = key('rate:maintenance:uploads');
+  await redis.del(counter);
+  const abort = t.mock.method(
+    storage,
+    'abort',
+    async (_bucket: string, _path: string, upload: string) => {
+      if (upload === ids[1]) {
+        const error = new Error('NoSuchUpload');
+        error.name = 'NoSuchUpload';
+        throw error;
+      }
+      if (upload === ids[2]) throw new Error('Network failure');
+      return {};
+    },
+  );
+  try {
+    for (let i = 0; i < ids.length; i++)
+      await query(
+        "INSERT INTO upload_sessions(id,kind,bucket,object_key,expected_bytes,created_by_actor,created_at,expires_at,multipart_upload_id) VALUES($1::uuid,'video','test',$1::text,1,'test',now()-interval '2 days',now()-interval '1 day',$2)",
+        [ids[i], i === 3 ? null : ids[i]],
+      );
+    const app = createApp();
+    const target = '/internal/maintenance/uploads';
+    assert.equal((await app.request(target)).status, 403);
+    assert.equal(
+      (
+        await app.request(target, {
+          headers: { authorization: 'Bearer invalid' },
+        })
+      ).status,
+      403,
+    );
+    assert.equal(abort.mock.callCount(), 0);
+    const headers = { authorization: 'Bearer ' + process.env.CRON_SECRET };
+    const report = await app.request(target, { headers });
+    assert.equal(report.status, 503);
+    const statuses = await query<{ id: string; status: string }>(
+      'SELECT id,status FROM upload_sessions WHERE id=ANY($1::uuid[])',
+      [ids],
+    );
+    for (const row of statuses)
+      assert.equal(row.status, row.id === ids[2] ? 'uploading' : 'expired');
+    assert.equal((await app.request(target, { headers })).status, 429);
+    await redis.del(counter);
+    abort.mock.mockImplementation(async () => ({}));
+    assert.equal((await app.request(target, { headers })).status, 200);
+    assert.equal(
+      (
+        await query<{ status: string }>(
+          'SELECT status FROM upload_sessions WHERE id=$1',
+          [ids[2]],
+        )
+      )[0]?.status,
+      'expired',
+    );
+  } finally {
+    abort.mock.restore();
+    if (previous === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = previous;
+    await query('DELETE FROM upload_sessions WHERE id=ANY($1::uuid[])', [ids]);
+    await redis.del(counter);
+    await closeRuntime();
+    await pool.end();
+  }
+});

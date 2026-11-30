@@ -111,7 +111,8 @@ async function maintain() {
       object_key: string;
       multipart_upload_id: string | null;
     }>(
-      `SELECT id,bucket,object_key,multipart_upload_id FROM upload_sessions WHERE status IN('uploading','uploaded') AND expires_at<now() ORDER BY expires_at,id LIMIT 10`,
+      `SELECT id,bucket,object_key,multipart_upload_id FROM upload_sessions WHERE status IN('uploading','uploaded') AND expires_at<now() AND ($1 OR multipart_upload_id IS NULL) ORDER BY expires_at,id LIMIT 10`,
+      [env.WORKER_UPLOAD_CLEANUP === 'true'],
     );
     for (const u of expired) {
       if (u.multipart_upload_id)

@@ -12,9 +12,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { query, transaction } from '@shortvideo/database';
-import { storage, s3, env } from '@shortvideo/runtime';
+import { storage, env } from '@shortvideo/runtime';
 import { wrapMediaKey } from '@shortvideo/runtime/media-crypto';
 import { MediaError, command, probe, transcodeArgs, hlsArgs } from './process';
 
@@ -150,14 +149,12 @@ export async function processTask(taskId: string) {
       totalBytes += size;
       if (totalBytes > 2_147_483_648)
         throw new MediaError('OUTPUT_TOO_LARGE', true, '成片过大');
-      await s3.send(
-        new PutObjectCommand({
-          Bucket: env.S3_BUCKET_MEDIA,
-          Key: prefix + '/' + name,
-          Body: createReadStream(path),
-          ContentLength: size,
-          ContentType: 'video/mp2t',
-        }),
+      await storage.putStream(
+        env.S3_BUCKET_MEDIA,
+        prefix + '/' + name,
+        createReadStream(path),
+        size,
+        'video/mp2t',
       );
       await storage.head(env.S3_BUCKET_MEDIA, prefix + '/' + name);
     }

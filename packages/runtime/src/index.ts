@@ -1,6 +1,7 @@
 import { validateMediaKeyring } from './media-crypto';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import type { Readable } from 'node:stream';
 import { Redis } from 'ioredis';
 import {
   S3Client,
@@ -24,6 +25,10 @@ const environmentSchema = z.object({
   BULLMQ_PREFIX: z.string().min(5),
   S3_ENDPOINT: z.url(),
   S3_PUBLIC_ENDPOINT: z.url(),
+  S3_MEDIA_ENDPOINT: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.url().optional(),
+  ),
   S3_REGION: z.string(),
   S3_ACCESS_KEY_ID: z.string(),
   S3_SECRET_ACCESS_KEY: z.string(),
@@ -41,6 +46,7 @@ const environmentSchema = z.object({
   FFMPEG_PATH: z.string().default('ffmpeg'),
   FFPROBE_PATH: z.string().default('ffprobe'),
   S3_FORCE_PATH_STYLE: z.string().default('true'),
+  WORKER_UPLOAD_CLEANUP: z.enum(['true', 'false']).default('true'),
 });
 type Environment = z.infer<typeof environmentSchema>;
 // Validate only the configuration this process actually uses. Never require API credentials in workers.
@@ -137,7 +143,7 @@ const mediaS3 = lazy(
   () =>
     new S3Client({
       ...s3Options(),
-      endpoint: env.S3_ENDPOINT,
+      endpoint: env.S3_MEDIA_ENDPOINT ?? env.S3_ENDPOINT,
       credentials: {
         accessKeyId: process.env.S3_MEDIA_ACCESS_KEY_ID ?? env.S3_ACCESS_KEY_ID,
         secretAccessKey: process.env.S3_MEDIA_SECRET_KEY_FILE
@@ -147,6 +153,12 @@ const mediaS3 = lazy(
       },
     }),
 );
+const objectClient = (bucket: string, objectKey: string, browser = false) =>
+  bucket === env.S3_BUCKET_MEDIA && objectKey.startsWith('videos/')
+    ? mediaS3
+    : browser
+      ? publicS3
+      : s3;
 export const storage = {
   internalReadUrl: async (bucket: string, objectKey: string) =>
     getSignedUrl(
@@ -155,21 +167,24 @@ export const storage = {
       { expiresIn: 30 },
     ),
   remove: async (bucket: string, objectKey: string) =>
-    s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: objectKey })),
+    objectClient(bucket, objectKey).send(
+      new DeleteObjectCommand({ Bucket: bucket, Key: objectKey }),
+    ),
   get: async (bucket: string, objectKey: string) =>
-    s3.send(new GetObjectCommand({ Bucket: bucket, Key: objectKey })),
+    objectClient(bucket, objectKey).send(
+      new GetObjectCommand({ Bucket: bucket, Key: objectKey }),
+    ),
   head: async (bucket: string, objectKey: string) =>
-    (bucket === env.S3_BUCKET_MEDIA && objectKey.startsWith('videos/')
-      ? mediaS3
-      : s3
-    ).send(new HeadObjectCommand({ Bucket: bucket, Key: objectKey })),
+    objectClient(bucket, objectKey).send(
+      new HeadObjectCommand({ Bucket: bucket, Key: objectKey }),
+    ),
   put: async (
     bucket: string,
     objectKey: string,
     body: Uint8Array,
     mimeType: string,
   ) =>
-    s3.send(
+    objectClient(bucket, objectKey).send(
       new PutObjectCommand({
         Bucket: bucket,
         Key: objectKey,
@@ -177,15 +192,31 @@ export const storage = {
         ContentType: mimeType,
       }),
     ),
+  putStream: async (
+    bucket: string,
+    objectKey: string,
+    body: Readable,
+    sizeBytes: number,
+    mimeType: string,
+  ) =>
+    objectClient(bucket, objectKey).send(
+      new PutObjectCommand({
+        Bucket: bucket,
+        Key: objectKey,
+        Body: body,
+        ContentLength: sizeBytes,
+        ContentType: mimeType,
+      }),
+    ),
   readUrl: async (bucket: string, objectKey: string) =>
     getSignedUrl(
-      publicS3,
+      objectClient(bucket, objectKey, true),
       new GetObjectCommand({ Bucket: bucket, Key: objectKey }),
       { expiresIn: 300 },
     ),
   putUrl: async (bucket: string, objectKey: string, mimeType: string) =>
     getSignedUrl(
-      publicS3,
+      objectClient(bucket, objectKey, true),
       new PutObjectCommand({
         Bucket: bucket,
         Key: objectKey,
@@ -194,7 +225,7 @@ export const storage = {
       { expiresIn: 900 },
     ),
   multipart: async (bucket: string, objectKey: string, mimeType: string) =>
-    s3.send(
+    objectClient(bucket, objectKey).send(
       new CreateMultipartUploadCommand({
         Bucket: bucket,
         Key: objectKey,
@@ -208,7 +239,7 @@ export const storage = {
     partNumber: number,
   ) =>
     getSignedUrl(
-      publicS3,
+      objectClient(bucket, objectKey, true),
       new UploadPartCommand({
         Bucket: bucket,
         Key: objectKey,
@@ -223,7 +254,7 @@ export const storage = {
     uploadId: string,
     parts: { partNumber: number; etag: string }[],
   ) =>
-    s3.send(
+    objectClient(bucket, objectKey).send(
       new CompleteMultipartUploadCommand({
         Bucket: bucket,
         Key: objectKey,
@@ -233,13 +264,19 @@ export const storage = {
         },
       }),
     ),
-  abort: async (bucket: string, objectKey: string, uploadId: string) =>
-    s3.send(
+  abort: async (
+    bucket: string,
+    objectKey: string,
+    uploadId: string,
+    signal?: AbortSignal,
+  ) =>
+    objectClient(bucket, objectKey).send(
       new AbortMultipartUploadCommand({
         Bucket: bucket,
         Key: objectKey,
         UploadId: uploadId,
       }),
+      ...(signal ? [{ abortSignal: signal }] : []),
     ),
 };
 export class RateLimitError extends Error {
@@ -297,6 +334,7 @@ export function validateRuntime(role: 'api' | 'worker' | 'payments') {
             'S3_SECRET_ACCESS_KEY',
             'S3_BUCKET_ORIGINALS',
             'S3_BUCKET_MEDIA',
+            'WORKER_UPLOAD_CLEANUP',
           ]
         : [
             'DATABASE_URL',
@@ -316,6 +354,16 @@ export function validateRuntime(role: 'api' | 'worker' | 'payments') {
             'S3_BUCKET_MEDIA',
           ];
   for (const field of required) void env[field];
+  if (
+    role !== 'payments' &&
+    env.S3_MEDIA_ENDPOINT &&
+    (!process.env.S3_MEDIA_ACCESS_KEY_ID ||
+      (!process.env.S3_MEDIA_SECRET_ACCESS_KEY &&
+        !process.env.S3_MEDIA_SECRET_KEY_FILE))
+  )
+    throw new Error(
+      'Separate media endpoint requires explicit media credentials',
+    );
   if (role !== 'payments') validateMediaKeyring();
   if (role !== 'payments' && !process.env.MEDIA_KEYRING_FILE)
     throw new Error('Missing media keyring file');

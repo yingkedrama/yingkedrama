@@ -1,0 +1,210 @@
+import { readFile, writeFile, chmod, readdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { randomBytes, createHash } from 'node:crypto';
+import { parseEnv } from 'node:util';
+
+// This checkout's managed database only. Never load the local Docker environment.
+const folder = new URL('../.local/cloud/api/', import.meta.url);
+const pg = createRequire(
+  new URL('../packages/database/package.json', import.meta.url),
+)('pg');
+const values = parseEnv(
+  await readFile(new URL('initialization.env', folder), 'utf8'),
+);
+const ownerUrl = new URL(
+  await readFile(new URL('migration-database', folder), 'utf8'),
+);
+if (
+  !ownerUrl.hostname.endsWith('.neon.tech') ||
+  ownerUrl.username !== values.MIGRATION_PGUSER ||
+  ownerUrl.hostname !== values.MIGRATION_PGHOST_UNPOOLED ||
+  ownerUrl.searchParams.get('sslmode') !== 'verify-full'
+)
+  throw new Error(
+    'Managed migration target does not match the provisioned resource',
+  );
+const record = new URL('database-identities.json', folder);
+let identities;
+try {
+  identities = JSON.parse(await readFile(record, 'utf8'));
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+  identities = Object.fromEntries(
+    ['api', 'worker', 'payments'].map((name) => [
+      name,
+      { role: 'yingke_' + name, password: randomBytes(24).toString('hex') },
+    ]),
+  );
+  await writeFile(record, JSON.stringify(identities), {
+    mode: 0o600,
+    flag: 'wx',
+  });
+}
+await chmod(record, 0o600);
+const workerTables = [
+  'transcode_jobs',
+  'media_versions',
+  'media_assets',
+  'media_outputs',
+  'media_hls',
+  'episodes',
+  'upload_sessions',
+  'outbox_events',
+  'idempotency_records',
+  'user_devices',
+  'playback_sessions',
+  'playback_events',
+];
+const paymentTables = [
+  'purchase_orders',
+  'payment_transactions',
+  'entitlement_grants',
+  'refunds',
+  'payment_events',
+  'payment_inbox',
+  'reconciliation_runs',
+  'reconciliation_issues',
+  'security_alerts',
+  'admin_audit_logs',
+];
+const owner = new pg.Client({
+  connectionString: ownerUrl.href,
+  connectionTimeoutMillis: 7000,
+  statement_timeout: 15000,
+});
+let transaction = false;
+try {
+  await owner.connect();
+  const check = (
+    await owner.query(
+      'SELECT current_database()=$1 AS database_ok,current_user=$2 AS owner_ok',
+      [values.MIGRATION_PGDATABASE, values.MIGRATION_PGUSER],
+    )
+  ).rows[0];
+  if (!check?.database_ok || !check.owner_ok)
+    throw new Error('Database identity mismatch');
+  const directory = new URL(
+    '../packages/database/migrations/',
+    import.meta.url,
+  );
+  const files = (await readdir(directory))
+    .filter((name) => /^\d{4}_[a-z0-9_]+\.sql$/.test(name))
+    .sort();
+  const migrations = await owner.query(
+    'SELECT name,sha256 FROM app.schema_migrations',
+  );
+  const applied = new Map(migrations.rows.map((row) => [row.name, row.sha256]));
+  if (!files.length || applied.size !== files.length)
+    throw new Error('Apply verified migrations before provisioning');
+  for (const name of files) {
+    const sql = await readFile(new URL(name, directory), 'utf8');
+    if (applied.get(name) !== createHash('sha256').update(sql).digest('hex'))
+      throw new Error('Migration integrity check failed');
+  }
+  await owner.query('BEGIN');
+  transaction = true;
+  for (const name of ['api', 'worker', 'payments']) {
+    const identity = identities[name];
+    if (
+      identity.role !== 'yingke_' + name ||
+      !/^[a-f0-9]{48}$/.test(identity.password)
+    )
+      throw new Error('Invalid role record');
+    const role = pg.escapeIdentifier(identity.role);
+    const existing = await owner.query(
+      'SELECT rolsuper,rolcreatedb,rolcreaterole,rolreplication FROM pg_roles WHERE rolname=$1',
+      [identity.role],
+    );
+    if (!existing.rowCount)
+      await owner.query(
+        `CREATE ROLE ${role} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD ${pg.escapeLiteral(identity.password)}`,
+      );
+    else if (Object.values(existing.rows[0]).some(Boolean))
+      throw new Error('Runtime role has elevated privileges');
+    await owner.query(
+      `GRANT CONNECT ON DATABASE ${pg.escapeIdentifier(values.MIGRATION_PGDATABASE)} TO ${role}`,
+    );
+    await owner.query(`GRANT USAGE ON SCHEMA app TO ${role}`);
+    await owner.query(`ALTER ROLE ${role} SET search_path TO app,public`);
+    const tables =
+      name === 'worker'
+        ? workerTables
+        : name === 'payments'
+          ? paymentTables
+          : null;
+    if (tables)
+      await owner.query(
+        `GRANT SELECT,INSERT,UPDATE,DELETE ON ${tables.map((t) => 'app.' + pg.escapeIdentifier(t)).join(',')} TO ${role}`,
+      );
+    else {
+      await owner.query(
+        `GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA app TO ${role}`,
+      );
+      await owner.query(`REVOKE ALL ON app.schema_migrations FROM ${role}`);
+    }
+    if (name === 'payments') {
+      await owner.query(
+        `GRANT SELECT ON app.users,app.commerce_products,app.product_prices TO ${role}`,
+      );
+      await owner.query(
+        `GRANT SELECT,DELETE ON app.identity_challenges,app.user_sessions,app.media_preview_sessions TO ${role}`,
+      );
+    }
+  }
+  await owner.query('COMMIT');
+  transaction = false;
+  for (const name of ['api', 'worker', 'payments']) {
+    const identity = identities[name];
+    const u = new URL(
+      name === 'api' ? values.MIGRATION_DATABASE_URL : ownerUrl.href,
+    );
+    u.username = identity.role;
+    u.password = identity.password;
+    u.searchParams.set('sslmode', 'verify-full');
+    const client = new pg.Client({
+      connectionString: u.href,
+      connectionTimeoutMillis: 7000,
+      statement_timeout: 7000,
+    });
+    try {
+      await client.connect();
+      const result = (
+        await client.query(
+          "SELECT has_schema_privilege(current_user,'app','CREATE') AS ddl, has_table_privilege(current_user,'app.schema_migrations','SELECT') AS migrations, has_table_privilege(current_user,'app.media_hls','SELECT') AS media,has_table_privilege(current_user,'app.purchase_orders','SELECT') AS commerce",
+        )
+      ).rows[0];
+      if (
+        result.ddl ||
+        result.migrations ||
+        (name === 'worker' && result.commerce) ||
+        (name === 'payments' && result.media)
+      )
+        throw new Error('Runtime database privilege isolation failed');
+      await client.query(
+        'SELECT 1 FROM app.' +
+          (name === 'worker'
+            ? 'transcode_jobs'
+            : name === 'payments'
+              ? 'payment_inbox'
+              : 'categories') +
+          ' LIMIT 1',
+      );
+      await writeFile(new URL(name + '-database', folder), u.href, {
+        mode: 0o600,
+      });
+      console.log('Verified restricted database role: ' + name);
+    } finally {
+      await client.end();
+    }
+  }
+} catch (error) {
+  if (transaction) await owner.query('ROLLBACK').catch(() => {});
+  console.error(
+    'Managed database provisioning failed (' +
+      (error.code ?? 'validation') +
+      '); credentials were not printed.',
+  );
+  process.exitCode = 1;
+} finally {
+  await owner.end();
+}

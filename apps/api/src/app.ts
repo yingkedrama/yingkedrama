@@ -22,6 +22,7 @@ import { commerceRoutes, paymentHooks } from './routes/commerce';
 import { delivery } from './adapters/delivery';
 import type { CodeDelivery } from './adapters/delivery';
 import { createGateways } from './adapters/payments';
+import { maintenance } from './routes/maintenance';
 import type { Gateways } from './adapters/payments';
 
 export function createApp(
@@ -99,6 +100,7 @@ export function createApp(
   app.route('/api/v1', publicApi);
   app.route('/media', mediaRoutes);
   app.route('/internal/media', internalMedia);
+  app.route('/internal/maintenance', maintenance);
   app.notFound((c) =>
     c.json(
       {

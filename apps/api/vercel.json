@@ -4,6 +4,9 @@
   "installCommand": "pnpm install --frozen-lockfile",
   "buildCommand": "pnpm build:vercel",
   "outputDirectory": "dist",
+  "crons": [
+    { "path": "/internal/maintenance/uploads", "schedule": "0 2 * * *" }
+  ],
   "functions": {
     "dist/server.mjs": { "maxDuration": 30 }
   }
