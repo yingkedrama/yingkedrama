@@ -13,6 +13,7 @@ import {
   CompleteMultipartUploadCommand,
   AbortMultipartUploadCommand,
   DeleteObjectCommand,
+  PutBucketCorsCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Queue } from 'bullmq';
@@ -160,6 +161,38 @@ const objectClient = (bucket: string, objectKey: string, browser = false) =>
       ? publicS3
       : s3;
 export const storage = {
+  configureUploadCors: async (origin: string) => {
+    const url = new URL(origin);
+    if (
+      url.origin !== origin ||
+      url.username ||
+      url.password ||
+      url.protocol !== 'https:'
+    )
+      throw new Error(
+        'Upload CORS requires an exact HTTPS administrator origin',
+      );
+    for (const Bucket of new Set([
+      env.S3_BUCKET_ORIGINALS,
+      env.S3_BUCKET_MEDIA,
+    ]))
+      await s3.send(
+        new PutBucketCorsCommand({
+          Bucket,
+          CORSConfiguration: {
+            CORSRules: [
+              {
+                AllowedOrigins: [origin],
+                AllowedMethods: ['GET', 'HEAD', 'PUT'],
+                AllowedHeaders: ['content-type', 'range', 'x-amz-*'],
+                ExposeHeaders: ['ETag', 'Content-Length', 'Content-Range'],
+                MaxAgeSeconds: 300,
+              },
+            ],
+          },
+        }),
+      );
+  },
   internalReadUrl: async (bucket: string, objectKey: string) =>
     getSignedUrl(
       mediaS3,

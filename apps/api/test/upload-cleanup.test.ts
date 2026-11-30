@@ -81,3 +81,51 @@ test('maintenance rejects untrusted requests and retries failed aborts without l
     await pool.end();
   }
 });
+
+test('storage maintenance authenticates before changing CORS and accepts only the configured administrator origin', async (t) => {
+  await connectRuntime();
+  const previous = process.env.CRON_SECRET;
+  process.env.CRON_SECRET = randomUUID() + randomUUID();
+  const counter = key('rate:maintenance:storage');
+  const calls: string[] = [];
+  const configure = t.mock.method(
+    storage,
+    'configureUploadCors',
+    async (origin: string) => {
+      calls.push(origin);
+    },
+  );
+  try {
+    await redis.del(counter);
+    const app = createApp();
+    const target = '/internal/maintenance/storage/cors';
+    assert.equal((await app.request(target, { method: 'POST' })).status, 403);
+    assert.deepEqual(calls, []);
+    const headers = { authorization: 'Bearer ' + process.env.CRON_SECRET };
+    assert.equal(
+      (
+        await app.request(target, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            origin: 'https://attacker.invalid',
+            bucket: 'other',
+          }),
+        })
+      ).status,
+      200,
+    );
+    assert.deepEqual(calls, [process.env.ADMIN_ORIGIN]);
+    assert.equal(
+      (await app.request(target, { method: 'POST', headers })).status,
+      429,
+    );
+  } finally {
+    configure.mock.restore();
+    if (previous === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = previous;
+    await redis.del(counter);
+    await closeRuntime();
+    // The preceding test closes the shared pg pool; this handler performs no database work.
+  }
+});

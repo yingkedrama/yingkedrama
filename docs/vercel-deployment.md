@@ -8,13 +8,15 @@ GitHub 推送权限、Git 提交作者、Vercel 项目账号和 Vercel GitHub Ap
 
 2026-11-27 提交部署入口、生成工具和本地验证结果时尚未执行云部署。2026-12-01 已在 `yingkedrama` Hobby 账号创建 `yingkedrama-admin` 和 `yingkedrama-api`，分别导入应用根目录。修复并推送 `ad7ac39` 后，确认 `otoTree` 的推送能自动触发两个项目的生产构建，无需改提交作者。当前结果：
 
-| 服务                         | 云端结果                                                                                                                    | 业务边界                                                                                                                             |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| admin                        | `https://yingkedrama-admin.vercel.app` 登录页面可打开；部署 `JCqYR94sVDEvLoukv28MMuErA9gu` 为 Ready                         | 已保存 Production `API_INTERNAL_URL` 并重新发布；网关秘密与 API 生产资源尚未配置，BFF 拒绝代理，页面提示“请求来源无效”，不能登录运营 |
-| API                          | 部署 `Yrc6RjUAxHg8xCcDpQ9Ltv7VoYSZ` 为 Ready；浏览器访问 `https://yingkedrama-api.vercel.app/health` 返回 `{"status":"ok"}` | 生产变量尚未填写，分类接口返回 `SERVICE_UNAVAILABLE`；健康响应不证明数据库、存储或购买可用                                           |
-| Worker / 支付维护 / 媒体网关 | 未部署                                                                                                                      | 已补媒体 Worker Hobby 2 GiB 配置和网关 HTTP 容器上下文，仍待生产凭证及云端运行验收                                                   |
+| 服务        | 云端结果                                 | 业务边界                                                                                                          |
+| ----------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| admin       | `https://yingkedrama-admin.vercel.app`   | 已配置独立生产秘密；实际登录、会话、分类与运营账号查询返回 200                                                    |
+| API         | `https://yingkedrama-api.vercel.app`     | 已连接受限 Neon 事务池和 TLS Redis；分类、测试剧目/分集写入及云端 multipart 初始化成功；支付保持关闭              |
+| 媒体 Worker | Hobby 2 GiB Daemon 已部署                | 运行日志确认 `Media worker ready (concurrency 1).`，CA 证书包补齐后无旧证书目录告警；实际视频闭环仍待上传网络恢复 |
+| 媒体网关    | `https://yingkedrama-gateway.vercel.app` | 健康 200、公共 API 200、无凭证列表 401 / 分片 403、内部路径 404；没有重定向源站                                   |
+| 支付维护    | 未部署                                   | 免费阶段不启用真实支付；不会以已部署媒体 Worker 代替支付恢复进程                                                  |
 
-API 首次发布发现共享包的 TypeScript 运行引用缺失，已按下述预打包方式修复，并验证云端冷启动正常。这次发布验收时尚未创建云端资源，Daemons 无实例；没有上传开发凭证或升级套餐。此次类型检查、仓库检查、产物测试、平台 IP/通知持久化回归测试及 396 个 Git 索引文件的公开仓库扫描通过；本地测试前通过 `pnpm infra:env` 更新隔离基础设施端点。终端 curl 在本机网络中连接被重置，线上页面与 JSON 结果通过已登录浏览器验收。
+API 首次发布发现共享包的 TypeScript 运行引用缺失，已按下述预打包方式修复。后续实际接入发现 Neon PgBouncer 拒绝旧启动参数（08P01），现已使用下述事务模式并在线验证业务读写；API 固定 iad1。没有上传开发凭证或升级套餐。早期构建和本地验收与后续云接入应分开理解，以下记录保留具体边界。
 
 同日继续按免费范围开通，用户确认 Marketplace 条款及数据共享后，已创建 Neon Free PostgreSQL（iad1，1 GB、100 CU 小时/月）、Redis Cloud Free（30 MB、100 操作/秒、30 连接、5 GB 流量/月、无持久化/高可用），供应商控制台确认 Redis TLS 开启且策略为 `noeviction`。完成 Neon 邮箱激活，并创建原片、成片两个 Private S3 兼容桶；没有另建 Blob，没有绑卡或升级。资源创建不等于业务接入：Vercel CLI 的本机持久授权仍待用户确认，生产变量、受限数据库角色、迁移、CORS、存储签名/匿名拒绝与云端实际上传转码尚未验收。Hobby Worker 与网关生成目录仅保存在被忽略的 `.local/vercel/`，没有上传。Neon 当前凭证文档按 branch 的 `storage:read` / `storage:write` 授权，不能把它描述成已经具备桶/前缀级 IAM；正式启用前仍须完成角色隔离设计与拒绝写入验证。免费资源用于开发验收，不能据此宣称已经达到生产支付与视频安全目标。
 
@@ -34,7 +36,11 @@ Neon 主业务分支已应用并重复核验 0001–0007；`pnpm infra:cloud-db`
 
 `pnpm infra:cloud-storage` 从 `.local/cloud/storage-layout.json` 和各服务已下载的私有凭证文件读取受控配置，验证读写、同级分支、匿名拒绝、流式输出、签名 PUT 与 multipart，并将上传桶 CORS 限为指定后台 HTTPS origin。只操作随机测试对象，结束清理自身对象，不开放桶匿名权限。当前本机对实际存储入口的直连及代理请求均得到 ALB HTML 403，尚未完成存储读写、CORS 和上传转码云验收；不能将这个结果写成权限验证通过。托管 Redis 已实测验证 TLS PING 与 Lua；角色连接、11 项 runtime 测试及完整 62 项本地行为测试通过。
 
-云初始化产生的 owner/BOOTSTRAP Development 集成变量仅用于受控迁移和取回配置，运行服务不得使用 owner；接入完成后解除临时关联。凭证和运行主密钥只保存在忽略且权限 0600 的文件及对应 Vercel Secret 环境变量中。Worker/gateway 项目已创建，实际部署和最终业务验收结果以本文后续记录为准。
+云初始化产生的 owner/BOOTSTRAP Development 集成变量仅用于受控迁移和取回配置，已解除两项资源临时关联并确认 API Development 无环境变量。运行服务不使用 owner。凭证和运行主密钥只保存在忽略且权限 0600 的文件及对应 Vercel Secret 环境变量中。管理员登录信息单独保存在本机 `.local/cloud/admin/access.txt`，不要分享包含主密钥的汇总文件。
+
+手动初始化精确 CORS 使用 `POST /internal/maintenance/storage/cors`，同样要求独立 `CRON_SECRET` Bearer 和 Redis 每分钟一次预算。只读取服务端 `ADMIN_ORIGIN` 与两个上传分支桶配置，忽略请求体提供的 origin、bucket 或 URL；网关仍封锁整个 `/internal/`。该操作不开放匿名读取，不将 Worker 的媒体写凭证放入 API。
+
+实际云端 multipart 初始化成功，但本机原片 PUT、ListBuckets、匿名探测及 CDN 固定源站转发均得到 ALB HTML 403，且 Neon 业务日志只有云端成功请求，没有这些拒绝记录。当前证据说明本机到存储入口仍有网络/供应商入口阻断，不能归咎于 CORS、密钥或直接认定某个地区被禁止。临时 CDN 转发试验已撤回，生产网关只保留经 Nginx 鉴权的媒体路由。上传转码、浏览器预览、真实存储四身份拒绝矩阵尚未完成；不能将资源创建、启动日志或本地媒体测试替代完整云验收。
 
 同一 Git 仓库导入两个 Vercel 项目，Node.js 使用 24.x，启用 monorepo 的项目根目录外共享源码访问。分别设置：
 

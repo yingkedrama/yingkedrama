@@ -1,11 +1,11 @@
 import { Hono } from 'hono';
-import { rateLimit } from '@shortvideo/runtime';
+import { rateLimit, storage, env } from '@shortvideo/runtime';
 import { secretEqual } from '@shortvideo/runtime/security';
 import { ApiError } from '../errors';
 import { cleanupExpiredUploads } from '../services/upload-cleanup';
 
 export const maintenance = new Hono();
-maintenance.get('/uploads', async (c) => {
+maintenance.use('*', async (c, next) => {
   c.header('Cache-Control', 'no-store');
   const secret = process.env.CRON_SECRET ?? '';
   if (
@@ -13,6 +13,15 @@ maintenance.get('/uploads', async (c) => {
     !secretEqual(c.req.header('authorization') ?? '', 'Bearer ' + secret)
   )
     throw new ApiError(403, 'FORBIDDEN', '无权访问');
+  await next();
+});
+maintenance.post('/storage/cors', async (c) => {
+  await rateLimit('maintenance:storage', 1, 60);
+  // No caller-provided origin, bucket, credential or URL is accepted.
+  await storage.configureUploadCors(env.ADMIN_ORIGIN);
+  return c.json({ ok: true });
+});
+maintenance.get('/uploads', async (c) => {
   await rateLimit('maintenance:uploads', 1, 3600);
   const report = await cleanupExpiredUploads();
   return c.json(report, report.pending ? 503 : 200);
