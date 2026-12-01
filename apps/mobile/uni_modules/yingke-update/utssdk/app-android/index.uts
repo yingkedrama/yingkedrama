@@ -1,0 +1,6 @@
+import {UpdateCall} from '../interface.uts'
+export const updateCall:UpdateCall=function(request:string,callback:(result:string)=>void):void {
+ const activity=UTSAndroid.getUniActivity()
+ if(activity==null){callback('{"error":"UPDATE_UNAVAILABLE"}');return}
+ AppUpdates.call(activity,request,callback)
+}

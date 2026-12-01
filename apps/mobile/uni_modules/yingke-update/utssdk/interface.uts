@@ -1,0 +1,1 @@
+export type UpdateCall = (request:string,callback:(result:string)=>void)=>void

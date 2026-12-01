@@ -132,3 +132,11 @@ ZPAY 接入的本地验证记录见 [ZPAY 专题](zpay.md)：2026-12-01 Android 
 本轮 Android Kotlin 文件已用 HBuilderX 内置 Kotlin/JDK、android.jar 与官方 Billing AAR 独立编译；Android/iOS 云打包预检均为 0 错误/0 警告。完整 HBuilderX Android 本地编译首次因未配置 Gradle 依赖解析而缺 Billing 类，不能算通过。云端原生编译结果需另行记录；无两端真机验收。
 
 2026-12-01 商店插件 Android 自定义调试基座云构建已成功并下载，核验 APK 包含 BillingClient、`yingkeStore/StorePurchases`、账号绑定调用与 UTS `index.jar`。恢复分批后的 Kotlin 源码另经同一官方 AAR 独立编译；最新整包重编译仍走免费队列。iOS 源文件通过 Swift 语法解析，完整原生云构建仍排队，不能记为 iOS 编译通过。两端均未进行真实商店或真机验收。
+
+## Android 应用更新
+
+后台应用版本管理、服务端 APK 核验、App 自动/手动检查与下载校验安装已编写，使用既有 Vercel API 与媒体网关，详见 [Android 应用内更新](app-updates.md)。新安装包版本为 0.1.2（102）；0.1.1 无升级入口，需先手动安装一次。原生云包、线上接入及真机验收结果须分别记录。
+
+### Android 0.1.2 更新组件构建（2026-12-01）
+
+完整 Android 云构建已成功，非调试基座，HBuilderX 5.34 发行编译通过。APK 为 `apps/mobile/unpackage/release/apk/yingke-0.1.2-android.apk`，版本 0.1.2（102），24,122,616 字节，SHA-256 `ee39b343c94c6e04725b5e7eee671fbc5c14cf7872d66952dad05111cf5ed0f9`。签名与 0.1.1 相同，包内确认含 `yingkeUpdate/AppUpdates`、安装权限及 Vercel API，未含旧占位地址或保存连接入口；完整性与签名校验通过。没有连接 Android 设备，未执行真机安装。报告在忽略目录 `.local/android-012-verification.json`。

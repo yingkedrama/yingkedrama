@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { rateLimit, storage, env } from '@shortvideo/runtime';
 import { secretEqual } from '@shortvideo/runtime/security';
 import { ApiError } from '../errors';
+import { cleanupAppReleases } from '../services/app-release-cleanup';
 import { cleanupExpiredUploads } from '../services/upload-cleanup';
 
 export const maintenance = new Hono();
@@ -28,5 +29,9 @@ maintenance.post('/storage/cors', async (c) => {
 maintenance.get('/uploads', async (c) => {
   await rateLimit('maintenance:uploads', 1, 3600);
   const report = await cleanupExpiredUploads();
-  return c.json(report, report.pending ? 503 : 200);
+  const releases = await cleanupAppReleases();
+  return c.json(
+    { ...report, releases },
+    report.pending || releases.pending ? 503 : 200,
+  );
 });

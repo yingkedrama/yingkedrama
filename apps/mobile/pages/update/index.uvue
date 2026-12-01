@@ -1,0 +1,34 @@
+<template>
+ <view class="page"><view class="safe-top"/><scroll-view class="page-scroll" direction="vertical"><view class="page-content">
+ <view class="row mb-24"><text class="back-title">应用更新</text></view>
+ <view class="update__card mb-24"><text class="section-title mb-16">{{ state.update ? '发现新版本 '+state.update.versionName : '检查新版本' }}</text>
+ <text v-if="state.info" class="muted-label mb-16">当前版本 {{state.info.versionName}}</text>
+ <text v-if="state.phase==='checking'" class="body-copy mb-16">正在检查更新…</text>
+ <text v-if="state.phase==='current'" class="body-copy mb-16">当前已是最新版本</text>
+ <text v-if="state.update" class="body-copy mb-16">{{state.update.notes}}</text>
+ <text v-if="state.update" class="muted-label mb-16">安装包 {{Math.round(state.update.sizeBytes/1048576*10)/10}} MiB · {{state.update.required?'此版本需要升级后继续使用':'可稍后更新'}}</text>
+ <text v-if="state.phase==='downloading'" class="body-copy mb-16">下载进度 {{state.progress}}% · 下载后将自动校验</text>
+ <text v-if="state.phase==='downloaded'" class="body-copy mb-16">安装包校验通过，请确认安装。</text>
+ <text v-if="state.error" class="error-copy mb-16">{{state.error}}</text>
+ <button v-if="state.phase==='available'" class="primary-button mb-16" @click="download">下载更新</button>
+ <button v-if="state.phase==='downloaded'" class="primary-button mb-16" @click="install">安装更新</button>
+ <button v-if="state.phase==='downloading'" class="secondary-button mb-16" @click="cancel">取消下载</button>
+ <button v-if="state.phase==='error'||state.phase==='current'||state.phase==='idle'" class="secondary-button mb-16" @click="check">重新检查</button>
+ <button v-if="!state.update?.required&&state.phase!=='installing'" class="secondary-button" @click="back">返回</button>
+ </view><text class="muted-label">更新通过映刻服务下载，安装由 Android 系统确认。请勿卸载旧版，以保留本机数据。</text>
+ </view></scroll-view></view>
+</template>
+<script setup lang="ts">
+import {onLoad,onBackPress} from '@dcloudio/uni-app';
+import {updateState as state,updater} from '../../common/updates';
+onLoad(()=>{if(!state.update)void updater.check();});
+onBackPress(()=>state.update?.required===true);
+const check=()=>{void updater.check();};
+const download=()=>{void updater.download();};
+const install=()=>{void updater.install();};
+const cancel=()=>updater.cancel();
+const back=()=>{if(state.phase==='downloading')updater.cancel();uni.navigateBack();};
+</script>
+<style>
+.update__card {padding:20px;border-radius:16px;background:#151820;}
+</style>

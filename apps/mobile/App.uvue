@@ -7,8 +7,11 @@ import {
   secureSet,
   secureRemove,
 } from './uni_modules/yingke-secure-store';
-import { onLaunch } from '@dcloudio/uni-app';
+import { updateCall } from './uni_modules/yingke-update';
+import { installUpdateBridge,checkUpdateOnResume } from './common/updates';
+import { onLaunch,onShow } from '@dcloudio/uni-app';
 onLaunch(() => {
+  installUpdateBridge(updateCall);
   installStoreBridge({ provider: storePlatform, call: storeCall });
   installCredentialStore({
     get: secureGet,
@@ -23,6 +26,7 @@ onLaunch(() => {
     backgroundColor: '#0B0D12',
   });
 });
+onShow(()=>{setTimeout(()=>{void checkUpdateOnResume();},500);});
 </script>
 <style>
 @import './common/theme.css';

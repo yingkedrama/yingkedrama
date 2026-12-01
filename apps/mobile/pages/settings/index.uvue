@@ -27,8 +27,10 @@
             >视频使用加密 HLS 播放，授权会自动续期，观看进度会定期保存。</text
           ></view
         ><view class="settings__card mb-24"
+          ><button class="secondary-button" @click="updates">检查更新</button></view
+        ><view class="settings__card mb-24"
           ><text class="section-title mb-16">关于映刻</text
-          ><text class="body-copy mb-16">版本 0.1.1 · 内部测试版本</text
+          ><text class="body-copy mb-16">版本 0.1.2 · 内部测试版本</text
           ><text class="body-copy"
             >登录后可同步追剧与观看记录。正式隐私政策、用户协议与发行配置将在上线前完成。</text
           ></view
@@ -40,6 +42,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 const autoNext = ref(uni.getStorageSync('yingke.autoNext') !== false);
+const updates=()=>uni.navigateTo({url:'/pages/update/index'});
 const back = () => uni.navigateBack();
 const toggle = (e: { detail: { value: boolean } }) => {
   autoNext.value = e.detail.value;

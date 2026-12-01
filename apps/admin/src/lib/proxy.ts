@@ -107,7 +107,11 @@ export async function proxy(
       ...(bytes ? { body: bytes } : {}),
       cache: 'no-store',
       redirect: 'error',
-      signal: AbortSignal.timeout(30000),
+      signal: AbortSignal.timeout(
+        admin && /^app-releases\/[a-f0-9-]{36}\/complete$/.test(path.join('/'))
+          ? 55000
+          : 30000,
+      ),
     });
     const resultHeaders = new Headers({
       'Cache-Control': 'no-store',

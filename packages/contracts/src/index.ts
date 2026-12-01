@@ -288,3 +288,5 @@ export interface ApiErrorBody {
 export * from './commerce';
 export * from './creators';
 export * from './store';
+
+export * from './app-releases';

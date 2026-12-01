@@ -7,6 +7,7 @@ import { api, setSession, errorText } from '../lib/client';
 import { Button, Icon, Notice, State } from './ui';
 import { Dashboard, Dramas, DramaEditor } from './pages/content';
 import { Uploads, Review, Assets } from './pages/media';
+import { AppReleases } from './pages/app-releases';
 import { PaymentSettings } from './pages/payment-channels';
 import { Operations, Accounts, Analytics } from './pages/operations';
 import {
@@ -90,6 +91,12 @@ const navigation: {
     permissions: ['users:write'],
   },
   {
+    path: '/app-releases',
+    label: '应用版本',
+    icon: 'cloud-upload',
+    permissions: [],
+  },
+  {
     path: '/accounts',
     label: '账号与权限',
     icon: 'users-round',
@@ -131,7 +138,7 @@ export function AdminApp() {
   if (!session) return <Login onLogin={loggedIn} initialError={error} />;
   const visible = navigation.filter(
     (n) =>
-      (!['/accounts', '/payment-settings'].includes(n.path) ||
+      (!['/accounts', '/payment-settings', '/app-releases'].includes(n.path) ||
         session.actor.role === 'system_admin') &&
       (!n.permissions.length || n.permissions.some((p) => can(session, p))),
   );
@@ -140,7 +147,9 @@ export function AdminApp() {
   );
   const allowed =
     current &&
-    (!['/accounts', '/payment-settings'].includes(current.path) ||
+    (!['/accounts', '/payment-settings', '/app-releases'].includes(
+      current.path,
+    ) ||
       session.actor.role === 'system_admin') &&
     (!current.permissions.length ||
       current.permissions.some((p) => can(session, p)));
@@ -173,6 +182,9 @@ export function AdminApp() {
         ) : (
           <Dramas session={session} />
         );
+        break;
+      case '/app-releases':
+        page = <AppReleases />;
         break;
       case '/uploads':
         page = <Uploads />;

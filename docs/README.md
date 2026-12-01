@@ -23,5 +23,6 @@
 | [产品界面设计](design.md)                     | Figma、后台与 App 视图、视觉规范与设计源稿             |
 | [开发实现与验证](implementation.md)           | 当前完成范围、启动、接口、测试与限制                   |
 | [App 运行与验收](mobile.md)                   | Vercel 默认直连、Android 0.1.1 云打包与发行验收        |
+| [Android 应用内更新](app-updates.md)          | 后台版本发布、APK 校验、自动检测与安装更新             |
 
 AI 开发统一遵循 [AGENT.md](../AGENT.md)。

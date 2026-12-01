@@ -16,6 +16,7 @@ import { admin } from './routes/admin';
 import type { Variables } from './routes/admin';
 import { mediaRoutes, internalMedia } from './routes/media';
 import { publicApi } from './routes/public';
+import { appUpdateRoutes } from './routes/app-releases';
 import { ApiError } from './errors';
 import { identityRoutes } from './routes/identity';
 import { creatorRoutes } from './routes/creators';
@@ -110,6 +111,7 @@ export function createApp(
       '<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>返回映刻</title><body><h1>请返回映刻查看订单</h1><p>支付状态以服务端核验结果为准，可在“我的订单”中刷新确认。</p></body></html>',
     ),
   );
+  app.route('/api/v1/app-updates', appUpdateRoutes);
   app.route('/api/v1', publicApi);
   app.route('/media', mediaRoutes);
   app.route('/internal/media', internalMedia);

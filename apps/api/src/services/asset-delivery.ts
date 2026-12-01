@@ -3,6 +3,7 @@ import { digest, storage } from '@shortvideo/runtime';
 import { secretEqual } from '@shortvideo/runtime/security';
 import { ApiError } from '../errors';
 import { mediaOrigin } from './media';
+import { authorizeReleaseDownload } from './app-releases';
 
 const lifetimeSeconds = 300;
 const signature = (id: string, expires: number) =>
@@ -18,6 +19,7 @@ export async function assetUrl(id: string, bucket: string, objectKey: string) {
 // Only a server-issued asset ID can select a ready, validated operation image.
 // The capability has the same short lifetime as the former signed S3 image URL.
 export async function authorizeAsset(path: string) {
+  if (path.startsWith('/app-downloads/')) return authorizeReleaseDownload(path);
   const match = /^\/assets\/([a-f0-9-]{36})\/(\d{10})\/([a-f0-9]{64})$/.exec(
     path,
   );

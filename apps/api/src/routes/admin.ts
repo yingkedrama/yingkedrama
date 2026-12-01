@@ -32,6 +32,7 @@ import { uploadRelayUrl } from '../services/upload-relay';
 import { ApiError, conflict } from '../errors';
 import { randomBytes } from 'node:crypto';
 import { adminCommerceRoutes } from './commerce';
+import { adminAppReleases } from './app-releases';
 import type { GatewaySource } from '../adapters/payments';
 
 export type Variables = { session: Session; requestId: string; remote: string };
@@ -105,6 +106,7 @@ export function admin(gateways: GatewaySource) {
       );
     await next();
   });
+  admin.route('/app-releases', adminAppReleases);
   admin.get('/session', (c) => c.json(c.get('session')));
   admin.post('/auth/logout', async (c) => {
     const token = getCookie(c, 'yk_admin');

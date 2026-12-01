@@ -246,6 +246,8 @@ export function provisionSecurity({
       values.ADMIN_UPLOAD_ORIGINS = process.env.S3_PUBLIC_ENDPOINT;
     if (name === 'api') {
       values.ADMIN_USERNAME = config.ADMIN_USERNAME;
+      values.APP_ANDROID_PACKAGE_NAME = process.env.APP_ANDROID_PACKAGE_NAME;
+      values.APP_ANDROID_CERT_SHA256 = process.env.APP_ANDROID_CERT_SHA256;
       for (const [key, value] of [
         ['admin-password', config.ADMIN_PASSWORD],
         ['session', process.env.SESSION_SECRET],

@@ -1,0 +1,17 @@
+{
+  "id": "yingke-update",
+  "displayName": "映刻 Android 更新",
+  "version": "0.1.0",
+  "description": "受限下载、安装包摘要与当前签名校验",
+  "engines": {
+    "HBuilderX": "^5.34",
+    "uni-app-x": "^5.21"
+  },
+  "dcloudext": {
+    "type": "uts"
+  },
+  "uni_modules": {
+    "dependencies": [],
+    "encrypt": []
+  }
+}

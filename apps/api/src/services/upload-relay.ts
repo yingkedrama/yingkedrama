@@ -4,12 +4,14 @@ import { redis, key, digest, env, rateLimit } from '@shortvideo/runtime';
 import { uuid } from '@shortvideo/contracts';
 import { authenticateHash } from './auth';
 import { relayTarget } from './uploads';
+import { releaseUploadTarget } from './app-releases';
 import { ApiError } from '../errors';
 
 const hash = (token: string) =>
   createHash('sha256').update(token).digest('hex');
 const record = z
   .object({
+    scope: z.enum(['media', 'app']).default('media'),
     sessionHash: z.string().regex(/^[a-f0-9]{64}$/),
     uploadId: uuid,
     partNumber: z.number().int().min(1).max(10000).nullable(),
@@ -21,6 +23,7 @@ export async function uploadRelayUrl(
   adminToken: string,
   uploadId: string,
   partNumber: number | null,
+  scope: 'media' | 'app' = 'media',
 ) {
   const value = process.env.UPLOAD_RELAY_PUBLIC_BASE_URL;
   if (!value) return null;
@@ -35,6 +38,7 @@ export async function uploadRelayUrl(
     throw new ApiError(401, 'UNAUTHENTICATED', '请先登录');
   const token = randomBytes(32).toString('hex');
   const data = record.parse({
+    scope,
     sessionHash: digest(adminToken),
     uploadId,
     partNumber,
@@ -65,11 +69,9 @@ export async function authorizeUploadRelay(
     throw new ApiError(401, 'UPLOAD_EXPIRED', '上传凭证已过期');
   const session = await authenticateHash(data.sessionHash);
   await rateLimit('upload-relay:' + session.actor.id, 120, 60);
-  const target = await relayTarget(
-    session.actor,
-    data.uploadId,
-    data.partNumber,
-  );
+  const target = await (
+    data.scope === 'app' ? releaseUploadTarget : relayTarget
+  )(session.actor, data.uploadId, data.partNumber);
   if (
     target.sizeBytes !== Number(length) ||
     target.sizeBytes > 20 * 1024 * 1024
