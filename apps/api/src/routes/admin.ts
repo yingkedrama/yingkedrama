@@ -28,6 +28,7 @@ import * as repo from '../repositories/content';
 import { creatorOptions } from '../repositories/creators';
 import * as content from '../services/content';
 import * as uploads from '../services/uploads';
+import { uploadRelayUrl } from '../services/upload-relay';
 import { ApiError, conflict } from '../errors';
 import { randomBytes } from 'node:crypto';
 import { adminCommerceRoutes } from './commerce';
@@ -278,25 +279,36 @@ export function admin(gateways: GatewaySource) {
     const p = input.kind === 'image' ? 'asset:write' : 'media:upload';
     if (!c.get('session').actor.permissions.includes(p))
       throw new ApiError(403, 'FORBIDDEN', '没有该资源的上传权限');
-    return c.json(
-      await uploads.ticket(
-        c.get('session').actor,
-        c.get('requestId'),
-        id(c.req.header('idempotency-key') ?? ''),
-        input,
-      ),
-      201,
+    const ticket = await uploads.ticket(
+      c.get('session').actor,
+      c.get('requestId'),
+      id(c.req.header('idempotency-key') ?? ''),
+      input,
     );
+    if (ticket.method === 'PUT' && ticket.url)
+      ticket.url =
+        (await uploadRelayUrl(
+          getCookie(c, 'yk_admin') ?? '',
+          ticket.id,
+          null,
+        )) ?? ticket.url;
+    return c.json(ticket, 201);
   });
-  admin.get('/uploads/:id/parts/:part', permit('media:upload'), async (c) =>
-    c.json(
-      await uploads.part(
-        c.get('session').actor,
-        id(c.req.param('id')),
-        z.coerce.number().int().min(1).max(205).parse(c.req.param('part')),
-      ),
-    ),
-  );
+  admin.get('/uploads/:id/parts/:part', permit('media:upload'), async (c) => {
+    const target = await uploads.part(
+      c.get('session').actor,
+      id(c.req.param('id')),
+      z.coerce.number().int().min(1).max(1024).parse(c.req.param('part')),
+    );
+    return c.json({
+      url:
+        (await uploadRelayUrl(
+          getCookie(c, 'yk_admin') ?? '',
+          id(c.req.param('id')),
+          Number(c.req.param('part')),
+        )) ?? target.url,
+    });
+  });
   admin.post('/uploads/:id/complete', async (c) => {
     const uploadId = id(c.req.param('id'));
     const [u] = await query<{ kind: string }>(

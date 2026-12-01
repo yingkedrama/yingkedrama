@@ -13,6 +13,8 @@ import {
 } from '@shortvideo/runtime';
 import { wrapMediaKey } from '@shortvideo/runtime/media-crypto';
 import { createPlayback } from '../src/services/media';
+import { uploadRelayUrl } from '../src/services/upload-relay';
+import { initializeAuth, login, logout } from '../src/services/auth';
 const origin = 'http://127.0.0.1:' + (process.env.GATEWAY_PORT ?? '4087');
 const prefix = 'gateway-check-' + randomUUID();
 const ids = {
@@ -26,6 +28,7 @@ const ids = {
   media: randomUUID(),
   version: randomUUID(),
   episode: randomUUID(),
+  relayUpload: randomUUID(),
 };
 const bearer = randomBytes(32).toString('hex');
 const encryptionKey = randomBytes(16);
@@ -59,6 +62,8 @@ const cleanResponse = async (response: Response) => {
   return text;
 };
 let rateKey: string | undefined;
+let relayAdminToken = '';
+let relayCapability = '';
 await connectRuntime();
 try {
   assert.equal((await fetch(origin + '/health')).status, 200);
@@ -94,6 +99,83 @@ try {
       'Forwarded client headers cannot choose the rate-limit identity',
     );
   }
+  await initializeAuth();
+  relayAdminToken = (
+    await login(env.ADMIN_USERNAME, env.ADMIN_PASSWORD, prefix)
+  ).token;
+  await query(
+    "INSERT INTO upload_sessions(id,kind,bucket,object_key,expected_bytes,created_by_actor,expires_at,mime_type) VALUES($1,'image',$2,$3,4,'system_admin',now()+interval '1 hour','image/png')",
+    [ids.relayUpload, bucket, 'assets/' + ids.relayUpload + '/image'],
+  );
+  const previousRelayOrigin = process.env.UPLOAD_RELAY_PUBLIC_BASE_URL;
+  process.env.UPLOAD_RELAY_PUBLIC_BASE_URL = origin;
+  const relay = await uploadRelayUrl(relayAdminToken, ids.relayUpload, null);
+  if (previousRelayOrigin === undefined)
+    delete process.env.UPLOAD_RELAY_PUBLIC_BASE_URL;
+  else process.env.UPLOAD_RELAY_PUBLIC_BASE_URL = previousRelayOrigin;
+  assert.ok(relay);
+  relayCapability = new URL(relay).pathname.split('/')[2] ?? '';
+  const preflight = await fetch(relay, {
+    method: 'OPTIONS',
+    headers: {
+      Origin: env.ADMIN_ORIGIN,
+      'Access-Control-Request-Method': 'PUT',
+    },
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(
+    preflight.headers.get('access-control-allow-origin'),
+    env.ADMIN_ORIGIN,
+  );
+  assert.equal(
+    (
+      await fetch(relay, {
+        method: 'PUT',
+        headers: { Origin: 'https://attacker.invalid' },
+        body: 'test',
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await fetch(relay, {
+        method: 'PUT',
+        headers: { Origin: env.ADMIN_ORIGIN },
+        body: 'wrong',
+      })
+    ).status,
+    403,
+  );
+  const uploaded = await fetch(relay, {
+    method: 'PUT',
+    headers: { Origin: env.ADMIN_ORIGIN, 'content-type': 'image/png' },
+    body: 'test',
+  });
+  assert.equal(uploaded.status, 200);
+  assert.ok(uploaded.headers.get('etag'));
+  await cleanResponse(uploaded);
+  assert.equal(
+    await (
+      await storage.get(bucket, 'assets/' + ids.relayUpload + '/image')
+    ).Body?.transformToString(),
+    'test',
+  );
+  await logout(relayAdminToken);
+  assert.equal(
+    (
+      await fetch(relay, {
+        method: 'PUT',
+        headers: { Origin: env.ADMIN_ORIGIN },
+        body: 'test',
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (await fetch(origin + '/internal/uploads/authorize')).status,
+    404,
+  );
   await query(
     "INSERT INTO users(id,account_kind,display_name) VALUES($1,'registered','gateway check')",
     [ids.user],
@@ -254,6 +336,19 @@ try {
     'Gateway integration passed: encrypted bytes, private key, cache reauthorization, rate Retry-After, revocation, origin errors, ranges, private origin.',
   );
 } finally {
+  if (relayAdminToken) await logout(relayAdminToken);
+  if (relayCapability)
+    await redis.del(
+      key(
+        'upload-relay:' +
+          (await import('node:crypto'))
+            .createHash('sha256')
+            .update(relayCapability)
+            .digest('hex'),
+      ),
+    );
+  await storage.remove(bucket, 'assets/' + ids.relayUpload + '/image');
+  await query('DELETE FROM upload_sessions WHERE id=$1', [ids.relayUpload]);
   if (rateKey) await redis.del(rateKey);
   await storage.remove(bucket, objectPrefix + 'seg00000.ts');
   await query('DELETE FROM playback_sessions WHERE user_id=ANY($1::uuid[])', [

@@ -126,6 +126,7 @@ export const transcodes = lazy(
 );
 const s3Options = () => ({
   region: env.S3_REGION,
+  requestChecksumCalculation: 'WHEN_REQUIRED' as const,
   forcePathStyle: env.S3_FORCE_PATH_STYLE === 'true',
   credentials: {
     accessKeyId: env.S3_ACCESS_KEY_ID,
@@ -163,9 +164,13 @@ const objectClient = (bucket: string, objectKey: string, browser = false) =>
       : s3;
 export const storage = {
   inspect: async () => ({
-    originals: await inspectBucket(s3, env.S3_BUCKET_ORIGINALS),
-    assets: await inspectBucket(s3, env.S3_BUCKET_MEDIA),
-    media: await inspectBucket(mediaS3, env.S3_BUCKET_MEDIA),
+    originals: await inspectBucket(
+      s3,
+      env.S3_BUCKET_ORIGINALS,
+      env.ADMIN_ORIGIN,
+    ),
+    assets: await inspectBucket(s3, env.S3_BUCKET_MEDIA, env.ADMIN_ORIGIN),
+    media: await inspectBucket(mediaS3, env.S3_BUCKET_MEDIA, env.ADMIN_ORIGIN),
     uploadOriginsMatch: env.S3_ENDPOINT === env.S3_PUBLIC_ENDPOINT,
   }),
   configureUploadCors: async (origin: string) => {
@@ -183,20 +188,15 @@ export const storage = {
       env.S3_BUCKET_ORIGINALS,
       env.S3_BUCKET_MEDIA,
     ]))
-      await configureBucketCors(
-        s3,
-        Bucket,
-        [
-          {
-            AllowedOrigins: [origin],
-            AllowedMethods: ['GET', 'HEAD', 'PUT'],
-            AllowedHeaders: ['content-type', 'range', 'x-amz-*'],
-            ExposeHeaders: ['ETag', 'Content-Length', 'Content-Range'],
-            MaxAgeSeconds: 300,
-          },
-        ],
-        new URL(env.S3_ENDPOINT).hostname.endsWith('.aws.neon.tech'),
-      );
+      await configureBucketCors(s3, Bucket, [
+        {
+          AllowedOrigins: [origin],
+          AllowedMethods: ['GET', 'HEAD', 'PUT'],
+          AllowedHeaders: ['content-type', 'range', 'x-amz-*'],
+          ExposeHeaders: ['ETag', 'Content-Length', 'Content-Range'],
+          MaxAgeSeconds: 300,
+        },
+      ]);
   },
   internalReadUrl: async (bucket: string, objectKey: string) =>
     getSignedUrl(
@@ -252,9 +252,14 @@ export const storage = {
       new GetObjectCommand({ Bucket: bucket, Key: objectKey }),
       { expiresIn: 300 },
     ),
-  putUrl: async (bucket: string, objectKey: string, mimeType: string) =>
+  putUrl: async (
+    bucket: string,
+    objectKey: string,
+    mimeType: string,
+    internal = false,
+  ) =>
     getSignedUrl(
-      objectClient(bucket, objectKey, true),
+      objectClient(bucket, objectKey, !internal),
       new PutObjectCommand({
         Bucket: bucket,
         Key: objectKey,
@@ -275,9 +280,10 @@ export const storage = {
     objectKey: string,
     uploadId: string,
     partNumber: number,
+    internal = false,
   ) =>
     getSignedUrl(
-      objectClient(bucket, objectKey, true),
+      objectClient(bucket, objectKey, !internal),
       new UploadPartCommand({
         Bucket: bucket,
         Key: objectKey,

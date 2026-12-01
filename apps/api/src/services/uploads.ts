@@ -11,7 +11,8 @@ import { episodeCreator } from '../repositories/content';
 import { idempotent } from './idempotency';
 import { ApiError, requireRow } from '../errors';
 
-const CHUNK = 10 * 1024 * 1024;
+const DIRECT_CHUNK = 10 * 1024 * 1024;
+const RELAY_CHUNK = 3 * 1024 * 1024;
 interface UploadRow {
   id: string;
   kind: 'image' | 'video';
@@ -25,6 +26,7 @@ interface UploadRow {
   episode_id: string | null;
   mime_type: string;
   original_name: string;
+  chunk_bytes: number;
 }
 async function requireUploadCreator(episodeId: string, db?: Db) {
   const { creatorUserId } = requireRow(await episodeCreator(episodeId, db));
@@ -55,9 +57,27 @@ export async function ticket(
   key: string,
   input: z.infer<typeof uploadInput>,
 ): Promise<UploadTicket> {
+  const configuredChunk = Number(
+    process.env.UPLOAD_RELAY_CHUNK_BYTES ?? DIRECT_CHUNK,
+  );
+  if (![DIRECT_CHUNK, RELAY_CHUNK].includes(configuredChunk))
+    throw new ApiError(503, 'UPLOAD_RELAY_CONFIGURATION', '上传分片配置无效');
+  const chunk = process.env.UPLOAD_RELAY_PUBLIC_BASE_URL
+    ? configuredChunk
+    : DIRECT_CHUNK;
   const { id } = await transaction((db) =>
     idempotent(db, actor.id, 'upload.create', key, input, async () => {
       if (input.episodeId) await requireUploadCreator(input.episodeId, db);
+      if (
+        input.kind === 'image' &&
+        chunk === RELAY_CHUNK &&
+        input.sizeBytes > RELAY_CHUNK
+      )
+        throw new ApiError(
+          413,
+          'IMAGE_TOO_LARGE',
+          '当前上传入口单张图片最大 3 MiB，请压缩后上传',
+        );
       const id = randomUUID(),
         bucket =
           input.kind === 'video'
@@ -68,7 +88,7 @@ export async function ticket(
           ? `originals/${id}/source`
           : `assets/${id}/image`;
       await db.query(
-        `INSERT INTO upload_sessions(id,kind,bucket,object_key,expected_bytes,created_by_actor,expires_at,episode_id,mime_type,original_name) VALUES($1,$2,$3,$4,$5,$6,now()+interval '24 hours',$7,$8,$9)`,
+        `INSERT INTO upload_sessions(id,kind,bucket,object_key,expected_bytes,created_by_actor,expires_at,episode_id,mime_type,original_name,chunk_bytes) VALUES($1,$2,$3,$4,$5,$6,now()+interval '24 hours',$7,$8,$9,$10)`,
         [
           id,
           input.kind,
@@ -79,6 +99,7 @@ export async function ticket(
           input.episodeId ?? null,
           input.mimeType,
           input.name,
+          chunk,
         ],
       );
       await audit(db, actor, requestId, 'upload.create', 'upload', id);
@@ -91,8 +112,8 @@ export async function ticket(
       id,
       method: input.kind === 'image' ? 'PUT' : 'MULTIPART',
       url: null,
-      chunkBytes: CHUNK,
-      partCount: Math.ceil(input.sizeBytes / CHUNK),
+      chunkBytes: u.chunk_bytes,
+      partCount: Math.ceil(Number(u.expected_bytes) / u.chunk_bytes),
     };
   if (u.kind === 'video' && !u.multipart_upload_id) {
     const created = await storage.multipart(
@@ -116,8 +137,8 @@ export async function ticket(
       u.kind === 'image'
         ? await storage.putUrl(u.bucket, u.object_key, u.mime_type)
         : null,
-    chunkBytes: CHUNK,
-    partCount: Math.ceil(Number(u.expected_bytes) / CHUNK),
+    chunkBytes: u.chunk_bytes,
+    partCount: Math.ceil(Number(u.expected_bytes) / u.chunk_bytes),
   };
 }
 export async function part(actor: Actor, id: string, partNumber: number) {
@@ -125,7 +146,55 @@ export async function part(actor: Actor, id: string, partNumber: number) {
   if (
     !u.multipart_upload_id ||
     u.status === 'verified' ||
-    partNumber > Math.ceil(Number(u.expected_bytes) / CHUNK)
+    partNumber > Math.ceil(Number(u.expected_bytes) / u.chunk_bytes)
+  )
+    throw new ApiError(400, 'INVALID_PART', '无效的上传分段');
+  if (
+    process.env.UPLOAD_RELAY_PUBLIC_BASE_URL &&
+    process.env.UPLOAD_RELAY_CHUNK_BYTES === String(RELAY_CHUNK) &&
+    u.chunk_bytes > RELAY_CHUNK &&
+    Number(u.expected_bytes) > RELAY_CHUNK
+  )
+    throw new ApiError(
+      409,
+      'UPLOAD_RESTART_REQUIRED',
+      '上传入口已更新，请重新选择文件开始上传',
+    );
+  return {
+    url: await storage.partUrl(
+      u.bucket,
+      u.object_key,
+      u.multipart_upload_id,
+      partNumber,
+    ),
+  };
+}
+export async function relayTarget(
+  actor: Actor,
+  id: string,
+  partNumber: number | null,
+) {
+  const u = await owned(actor, id);
+  if (u.status === 'verified' || !['uploading', 'uploaded'].includes(u.status))
+    throw new ApiError(409, 'UPLOAD_FINISHED', '上传已结束');
+  const permission = u.kind === 'video' ? 'media:upload' : 'asset:write';
+  if (!actor.permissions.includes(permission))
+    throw new ApiError(403, 'FORBIDDEN', '没有上传权限');
+  if (u.kind === 'image') {
+    if (partNumber !== null)
+      throw new ApiError(400, 'INVALID_PART', '无效的上传分段');
+    return {
+      url: await storage.putUrl(u.bucket, u.object_key, u.mime_type, true),
+      sizeBytes: Number(u.expected_bytes),
+      contentType: u.mime_type,
+    };
+  }
+  if (
+    !partNumber ||
+    !Number.isSafeInteger(partNumber) ||
+    partNumber < 1 ||
+    !u.multipart_upload_id ||
+    partNumber > Math.ceil(Number(u.expected_bytes) / u.chunk_bytes)
   )
     throw new ApiError(400, 'INVALID_PART', '无效的上传分段');
   return {
@@ -134,7 +203,13 @@ export async function part(actor: Actor, id: string, partNumber: number) {
       u.object_key,
       u.multipart_upload_id,
       partNumber,
+      true,
     ),
+    sizeBytes: Math.min(
+      u.chunk_bytes,
+      Number(u.expected_bytes) - (partNumber - 1) * u.chunk_bytes,
+    ),
+    contentType: 'application/octet-stream',
   };
 }
 export async function complete(
@@ -148,7 +223,7 @@ export async function complete(
   if (u.status !== 'verified' && u.kind === 'video') {
     const parts = [...input.parts].sort((a, b) => a.partNumber - b.partNumber);
     if (
-      parts.length !== Math.ceil(Number(u.expected_bytes) / CHUNK) ||
+      parts.length !== Math.ceil(Number(u.expected_bytes) / u.chunk_bytes) ||
       parts.some((p, i) => p.partNumber !== i + 1) ||
       !u.multipart_upload_id
     )
@@ -161,6 +236,12 @@ export async function complete(
         parts,
       );
     } catch (error) {
+      if (error instanceof Error && error.name === 'EntityTooSmall')
+        throw new ApiError(
+          409,
+          'UPLOAD_PART_TOO_SMALL',
+          '存储服务不支持当前分片大小',
+        );
       if (!(error instanceof Error) || error.name !== 'NoSuchUpload')
         throw error;
     }

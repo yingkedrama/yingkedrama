@@ -103,6 +103,30 @@ test('video reads and writes use a separate origin and identity without falling 
       await storage.internalReadUrl('media', 'videos/test/segment.ts'),
     );
     assert.equal(readUrl.origin, origins[1]);
+    process.env.S3_PUBLIC_ENDPOINT = 'https://browser.example.test';
+    assert.equal(
+      new URL(await storage.putUrl('media', 'assets/new/image', 'image/png'))
+        .origin,
+      'https://browser.example.test',
+    );
+    assert.equal(
+      new URL(
+        await storage.putUrl('media', 'assets/new/image', 'image/png', true),
+      ).origin,
+      origins[0],
+    );
+    assert.equal(
+      new URL(
+        await storage.partUrl(
+          'originals',
+          'originals/new/source',
+          'fixture',
+          1,
+          true,
+        ),
+      ).origin,
+      origins[0],
+    );
     await closeRuntime();
     process.env.S3_MEDIA_ACCESS_KEY_ID = 'media_writer';
     await storage.putStream(

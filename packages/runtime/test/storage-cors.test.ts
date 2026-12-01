@@ -4,20 +4,18 @@ import { createServer } from 'node:http';
 import { S3Client } from '@aws-sdk/client-s3';
 import { configureBucketCors } from '../src/storage-cors';
 
-test('bucket CORS compatibility is signed before sending and requires confirmed exact rules', async () => {
-  const requests: { method: string; path: string }[] = [];
-  let deny = false;
+test('bucket CORS maintenance confirms exact rules and rejects empty or denied responses', async () => {
+  const requests: string[] = [];
+  let mode = 'valid';
   const server = createServer((req, res) => {
     req.resume();
-    requests.push({ method: req.method ?? '', path: req.url ?? '' });
+    requests.push(req.method ?? '');
     res.setHeader('Content-Type', 'application/xml');
-    if (deny) {
+    if (mode === 'denied') {
       res.writeHead(403);
       res.end('<Error><Code>AccessDenied</Code></Error>');
-    } else if (req.url !== '/private?cors=true') {
-      res.writeHead(404);
-      res.end('<Error><Code>NoSuchBucket</Code></Error>');
     } else if (req.method === 'PUT') res.end();
+    else if (mode === 'empty') res.end('<ListBucketResult/>');
     else
       res.end(
         '<CORSConfiguration><CORSRule><AllowedMethod>PUT</AllowedMethod><AllowedOrigin>https://admin.example.test</AllowedOrigin><MaxAgeSeconds>300</MaxAgeSeconds></CORSRule></CORSConfiguration>',
@@ -41,19 +39,19 @@ test('bucket CORS compatibility is signed before sending and requires confirmed 
     },
   ];
   try {
-    await configureBucketCors(client, 'private', rules, true);
-    assert.deepEqual(requests, [
-      { method: 'PUT', path: '/private/?cors=' },
-      { method: 'PUT', path: '/private?cors=' },
-      { method: 'PUT', path: '/private?cors=true' },
-      { method: 'GET', path: '/private?cors=true' },
-    ]);
+    await configureBucketCors(client, 'private', rules);
+    assert.deepEqual(requests, ['PUT', 'GET']);
+    mode = 'empty';
+    await assert.rejects(
+      configureBucketCors(client, 'private', rules),
+      /STORAGE_CORS_NOT_CONFIRMED/,
+    );
     requests.length = 0;
-    deny = true;
-    await assert.rejects(configureBucketCors(client, 'private', rules, true), {
+    mode = 'denied';
+    await assert.rejects(configureBucketCors(client, 'private', rules), {
       name: 'AccessDenied',
     });
-    assert.equal(requests.length, 1);
+    assert.deepEqual(requests, ['PUT']);
   } finally {
     client.destroy();
     server.closeAllConnections();

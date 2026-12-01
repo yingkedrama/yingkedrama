@@ -6,7 +6,11 @@ import {
 import type { S3Client } from '@aws-sdk/client-s3';
 
 // Operational status only: never return provider messages, addresses or credentials.
-export async function inspectBucket(client: S3Client, bucket: string) {
+export async function inspectBucket(
+  client: S3Client,
+  bucket: string,
+  expectedOrigin?: string,
+) {
   async function check(operation: () => Promise<unknown>) {
     try {
       await operation();
@@ -32,6 +36,8 @@ export async function inspectBucket(client: S3Client, bucket: string) {
   const options = () => ({ abortSignal: AbortSignal.timeout(3000) });
   let listed = false;
   let corsConfigured = false;
+  let corsExactOrigin = false;
+  let corsExposesEtag = false;
   const list = await check(async () => {
     const result = await client.send(new ListBucketsCommand({}), options());
     listed = result.Buckets?.some((entry) => entry.Name === bucket) ?? false;
@@ -45,6 +51,27 @@ export async function inspectBucket(client: S3Client, bucket: string) {
       options(),
     );
     corsConfigured = !!result.CORSRules?.length;
+    corsExactOrigin =
+      corsConfigured &&
+      !!expectedOrigin &&
+      !!result.CORSRules?.every(
+        (rule) =>
+          rule.AllowedOrigins?.length === 1 &&
+          rule.AllowedOrigins[0] === expectedOrigin,
+      );
+    corsExposesEtag = !!result.CORSRules?.some((rule) =>
+      rule.ExposeHeaders?.some((header) =>
+        ['etag', '*'].includes(header.toLowerCase()),
+      ),
+    );
   });
-  return { list, listed, head, cors, corsConfigured };
+  return {
+    list,
+    listed,
+    head,
+    cors,
+    corsConfigured,
+    corsExactOrigin,
+    corsExposesEtag,
+  };
 }

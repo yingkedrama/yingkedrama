@@ -14,6 +14,8 @@
 
 新增 [0010_payment_channel_settings.sql](../packages/database/migrations/0010_payment_channel_settings.sql)：直连渠道配置及不可变的加密版本，订单/inbox/账单绑定配置版本；约束、权限与恢复见 [后台支付渠道管理](payment-settings.md)。
 
+新增 [0011_upload_chunk_bytes.sql](../packages/database/migrations/0011_upload_chunk_bytes.sql)：上传会话持久化 3 MiB/10 MiB 分片大小，已有上传保留原先 10 MiB 规则，见[媒体流水线](media-pipeline.md)。
+
 ## 建模规则
 
 - 主键 UUID，默认 `gen_random_uuid()`；时间 `timestamptz`，数据库连接统一 UTC。

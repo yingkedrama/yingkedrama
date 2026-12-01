@@ -556,7 +556,8 @@ export function Assets() {
         </Notice>
       )}
       <p className="muted">
-        支持 JPG / PNG / WebP，最大 20 MB。仅未被引用的素材可归档。
+        支持 JPG / PNG / WebP，建议压缩到 3 MB
+        以内以适配当前上传入口。仅未被引用的素材可归档。
       </p>
       <State
         loading={list.loading}
