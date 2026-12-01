@@ -28,7 +28,7 @@
           ></view
         ><view class="settings__card mb-24"
           ><text class="section-title mb-16">关于映刻</text
-          ><text class="body-copy mb-16">版本 0.1.0 · 内部开发版本</text
+          ><text class="body-copy mb-16">版本 0.1.1 · 内部测试版本</text
           ><text class="body-copy"
             >登录后可同步追剧与观看记录。正式隐私政策、用户协议与发行配置将在上线前完成。</text
           ></view

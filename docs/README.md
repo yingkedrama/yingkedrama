@@ -2,26 +2,26 @@
 
 本目录描述已确定的架构与开发规范；实际完成范围、验证和限制以 [开发实现与验证](implementation.md) 为准。Android 云打包和 APK 核验已完成；真机运行、iOS 编译与商店发行仍待验收。
 
-| 文档                                          | 内容                                                    |
-| --------------------------------------------- | ------------------------------------------------------- |
-| [GitHub 与 Vercel 部署](vercel-deployment.md) | 免费接入、创作者独立部署、受限身份与上传验收边界        |
-| [安全部署与镜像](security-deployment.md)      | 加密视频、可信入口、支付恢复、密钥、镜像和切换          |
-| [安全验收记录](security-report.md)            | 本轮实测、发布阻断与安全边界                            |
-| [系统架构](architecture.md)                   | 技术选型、组件关系、业务边界、部署与演进                |
-| [数据库规范](database.md)                     | 关系模型、约束、事务、索引、迁移与连接预算              |
-| [缓存与高并发](cache.md)                      | 防穿透、防击穿、防雪崩、失效与受控回源                  |
-| [媒体流水线](media-pipeline.md)               | 私有存储、免费入口分块、图片网关、FFmpeg 与加密播放     |
-| [管理后台与权限](admin-security.md)           | Next.js、环境变量管理员、运营账号与资源控制             |
-| [单集与整剧购买](commerce.md)                 | 价格、订单、权益、渠道适配、退款与发行限制              |
-| [后台支付渠道管理](payment-settings.md)       | 微信、支付宝、Stripe、钱包与 ZPAY 的统一配置和历史版本  |
-| [商店内购与恢复](store-purchases.md)          | StoreKit / Play Billing、SKU、核验与恢复边界            |
-| [ZPAY 与后台配置](zpay.md)                    | 商户密钥、收银台、通知查单、退款恢复与验收              |
-| [用户账号与登录](user-auth.md)                | 邮箱/手机号、会话、恢复、注销与原生验收边界             |
-| [创作者平台与作品数据](creators.md)           | 独立网页、账号开通、作品归属与统计                      |
-| [开发与 monorepo](development.md)             | 工作区边界、接口约定、代码规范与实施顺序                |
-| [基础设施手册](infrastructure.md)             | Docker 隔离、MinIO、PostgreSQL、Redis 与运维            |
-| [产品界面设计](design.md)                     | Figma、后台与 App 视图、视觉规范与设计源稿              |
-| [开发实现与验证](implementation.md)           | 当前完成范围、启动、接口、测试与限制                    |
-| [App 运行与验收](mobile.md)                   | Vercel 默认直连、蒸汽模式配置、Android 云打包与发行验收 |
+| 文档                                          | 内容                                                   |
+| --------------------------------------------- | ------------------------------------------------------ |
+| [GitHub 与 Vercel 部署](vercel-deployment.md) | 免费接入、创作者独立部署、受限身份与上传验收边界       |
+| [安全部署与镜像](security-deployment.md)      | 加密视频、可信入口、支付恢复、密钥、镜像和切换         |
+| [安全验收记录](security-report.md)            | 本轮实测、发布阻断与安全边界                           |
+| [系统架构](architecture.md)                   | 技术选型、组件关系、业务边界、部署与演进               |
+| [数据库规范](database.md)                     | 关系模型、约束、事务、索引、迁移与连接预算             |
+| [缓存与高并发](cache.md)                      | 防穿透、防击穿、防雪崩、失效与受控回源                 |
+| [媒体流水线](media-pipeline.md)               | 私有存储、免费入口分块、图片网关、FFmpeg 与加密播放    |
+| [管理后台与权限](admin-security.md)           | Next.js、环境变量管理员、运营账号与资源控制            |
+| [单集与整剧购买](commerce.md)                 | 价格、订单、权益、渠道适配、退款与发行限制             |
+| [后台支付渠道管理](payment-settings.md)       | 微信、支付宝、Stripe、钱包与 ZPAY 的统一配置和历史版本 |
+| [商店内购与恢复](store-purchases.md)          | StoreKit / Play Billing、SKU、核验与恢复边界           |
+| [ZPAY 与后台配置](zpay.md)                    | 商户密钥、收银台、通知查单、退款恢复与验收             |
+| [用户账号与登录](user-auth.md)                | 邮箱/手机号、会话、恢复、注销与原生验收边界            |
+| [创作者平台与作品数据](creators.md)           | 独立网页、账号开通、作品归属与统计                     |
+| [开发与 monorepo](development.md)             | 工作区边界、接口约定、代码规范与实施顺序               |
+| [基础设施手册](infrastructure.md)             | Docker 隔离、MinIO、PostgreSQL、Redis 与运维           |
+| [产品界面设计](design.md)                     | Figma、后台与 App 视图、视觉规范与设计源稿             |
+| [开发实现与验证](implementation.md)           | 当前完成范围、启动、接口、测试与限制                   |
+| [App 运行与验收](mobile.md)                   | Vercel 默认直连、Android 0.1.1 云打包与发行验收        |
 
 AI 开发统一遵循 [AGENT.md](../AGENT.md)。

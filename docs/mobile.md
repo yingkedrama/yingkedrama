@@ -4,7 +4,7 @@
 
 `apps/mobile` 是 uni-app x 蒸汽模式工程源码，目标 Android/iOS。使用组合式 API、`.uvue` 页面、`main.uts` 入口和 TypeScript 逻辑；服务端 Zod、数据库、Redis、S3 SDK 不进入原生客户端。
 
-2026-11-26 已在当前 macOS arm64 开发机安装官方 HBuilderX `5.34.2026102909`，路径为 `/Applications/HBuilderX.app`，已验证应用签名与 CLI 版本。已完成 Android 原生云打包并下载 APK，核验包名、版本、ZIP 完整性和签名；旧包不包含本轮新增安全存储与 HLS 租约。新版编译进度见下文；尚未进行真机运行，不能宣称页面、手势、视频回调或真实支付已在两端验证。`pnpm typecheck` 检查独立播放控制器、API 会话逻辑和数据类型，`pnpm test` 验证控制器竞态、生命周期与会话刷新，不检查完整 native API。`pnpm check:mobile` 额外检查 16 个 uvue 文件的 SFC/模板/TypeScript 语法、页面注册和静态资产；该检查也不等于原生编译。
+2026-11-26 已在当前 macOS arm64 开发机安装官方 HBuilderX `5.34.2026102909`，路径为 `/Applications/HBuilderX.app`，已验证应用签名与 CLI 版本。2026-12-01 最新 Android 0.1.1 已完成完整安装包云构建、下载及包内容/签名核验，包含默认直连 Vercel、安全存储、HLS 租约和商店插件；记录见下文。尚未进行真机运行，不能宣称页面、手势、视频回调或真实支付已在两端验证。`pnpm typecheck` 检查独立播放控制器、API 会话逻辑和数据类型，`pnpm test` 验证控制器竞态、生命周期与会话刷新，不检查完整 native API。`pnpm check:mobile` 额外检查 17 个 uvue 文件的 SFC/模板/TypeScript 语法、页面注册和静态资产；该检查也不等于原生编译。
 
 ## 工具链与配置
 
@@ -18,6 +18,23 @@
 6. 运行至 Android、iOS 设备；测试 release 正式包中的播放与切集。App 已移除开发连接设置，发布前应核验构建常量、填写隐私政策/用户协议和内容资质，完成商店审核要求。
 
 ## 历史 Android 云打包记录与复现
+
+### Android 0.1.1 完整安装包（2026-12-01）
+
+本次使用免费云队列、既有包名和 DCloud 云端证书，仅打 Android，`iscustom=false`、`sourceMap=false`，不启用广告。预检 0 错误/0 警告，HBuilderX 发行编译成功，云任务终态 `OK/success`。CLI 最初仅返回远端产物，随后下载并核验 APK；没有升级付费打包计划。
+
+| 项目       | 结果                                                                                                 |
+| ---------- | ---------------------------------------------------------------------------------------------------- |
+| 版本与包名 | `0.1.1` / `101`，`com.yingke.drama`                                                                  |
+| APK        | `apps/mobile/unpackage/release/apk/yingke-0.1.1-android.apk`（忽略，不提交 Git）                     |
+| 大小       | 24,101,373 字节                                                                                      |
+| SHA-256    | `f4ce4aa9b7ada38c5e57779646fdbf41b5a00d4bb8b11bebc52b2508d519f3c0`                                   |
+| 签名       | apksigner 校验通过，证书 SHA-256 与旧包一致                                                          |
+| 包内容     | 直连 Vercel API；无占位 API、无保存连接地址入口；含收银台、安全存储、商店桥接和 BillingClient 原生类 |
+
+15 项移动行为测试、移动类型检查、全仓格式/仓库/uvue 检查通过。产物核验报告保存在忽略目录 `.local/android-011-verification.json`，云状态日志包含临时下载链接，禁止公开。包内验证不能替代真机启动、更新安装、登录和 HLS 播放验收；真实支付仍关闭。
+
+### 先前构建记录
 
 2026-12-01 App 默认连接已改为现有 Vercel API，移除所有构建中的地址输入/保存入口和本地地址覆盖。15 项移动行为测试、8 项隔离构建配置用例、全仓类型检查、格式/仓库/17 个 uvue 静态检查通过；线上 `/health`、分类、首页与支付方式查询均返回 200，支付仍关闭。Android 新一轮预检被 `tasks.repeated-submission` 拒绝（同一 App 的旧云打包任务仍进行中），未生成含本次连接改动的新安装包，真机直连仍待验收。
 
