@@ -51,6 +51,7 @@
 
 - `pnpm build:creator` 生成独立 Next.js standalone 产物，`pnpm start:creator` 在本机启动该产物，默认监听 `localhost:3001`。
 - 生产为创作者平台配置独立 HTTPS 域名，并设置精确的 `CREATOR_WEB_ORIGIN`。其服务端上游使用 `CREATOR_API_INTERNAL_URL`，可复用已有 `API_INTERNAL_URL`。两端使用同一个网关秘密。Vercel 将 `apps/creator` 作为单独项目根目录，配置 HTTPS API origin、`GATEWAY_AUTH_SECRET` 和上述公开 origin。
+- 当前免费云验收入口为 `https://yingkedrama-creator.vercel.app`，2026-12-01 已部署并通过网页会话、作品/概览、身份停用与退出撤销的接口验收。云部署与存储限制见[部署记录](vercel-deployment.md)。
 - 自建 HTTPS 入口只将已认证的网关请求送进 standalone 服务，覆盖外部传入的 `X-Gateway-Secret` 与 `X-Forwarded-For`。Hono 在接收转发地址时核验网关秘密与可信代理网段。配置详见[安全部署](security-deployment.md)。现有业务 Compose 继续提供现有服务，创作者站按独立进程部署。
 
 ## 验证

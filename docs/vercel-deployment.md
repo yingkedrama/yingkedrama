@@ -11,6 +11,7 @@ GitHub 推送权限、Git 提交作者、Vercel 项目账号和 Vercel GitHub Ap
 | 服务        | 云端结果                                 | 业务边界                                                                                                          |
 | ----------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | admin       | `https://yingkedrama-admin.vercel.app`   | 已配置独立生产秘密；实际登录、会话、分类与运营账号查询返回 200                                                    |
+| 创作者网站  | `https://yingkedrama-creator.vercel.app` | 独立 Next.js；网页登录、作品与概览查询、关闭身份和退出撤销实测通过                                                |
 | API         | `https://yingkedrama-api.vercel.app`     | 已连接受限 Neon 事务池和 TLS Redis；分类、测试剧目/分集写入及云端 multipart 初始化成功；支付保持关闭              |
 | 媒体 Worker | Hobby 2 GiB Daemon 已部署                | 运行日志确认 `Media worker ready (concurrency 1).`，CA 证书包补齐后无旧证书目录告警；实际视频闭环仍待上传网络恢复 |
 | 媒体网关    | `https://yingkedrama-gateway.vercel.app` | 健康 200、公共 API 200、无凭证列表 401 / 分片 403、内部路径 404；没有重定向源站                                   |
@@ -33,6 +34,21 @@ API 首次发布发现共享包的 TypeScript 运行引用缺失，已按下述�
 创作者网站使用独立项目 `yingkedrama-creator`，项目根目录 `apps/creator`，Node.js 24、iad1 和冻结依赖构建。通过 Git 获取源码，构建允许读取必要共享包；不通过 CLI 上传本地工作区。运行环境仅包含 `CREATOR_WEB_ORIGIN`、`CREATOR_API_INTERNAL_URL` 和 `GATEWAY_AUTH_SECRET`，没有数据库、支付或存储长期凭证。正式入口配置为 `https://yingkedrama-creator.vercel.app`，会话和 POST 来源验证见[创作者专题](creators.md)。
 
 本次服务更新需要依次执行云数据库 0008–0010 加法迁移、受限角色重新授权、API/后台/创作者网站发布和媒体 Worker 更新。迁移前已在本机忽略目录保存一致性事务读取的加密逻辑快照，包含旧表记录和序列值；这不是 `pg_dump` 完整恢复演练。独立备份密钥与数据均不进入 Git 或构建上下文。API 新增独立生产 `PAYMENT_CONFIG_ENCRYPTION_KEY`，供后台加密保存商户配置；不复用本地开发主密钥。真实收款总开关继续关闭，支付维护进程仍不部署。
+
+2026-12-01 更新已发布，Git 业务版本为 `9e5f1c7`。上述云迁移已应用并重复核验，三个受限角色复核通过。API、后台、创作者网站均为 Ready；Worker 使用新生成的独立上下文 `.local/vercel/media-worker-tABIsK` 发布，Daemon 日志确认 `Media worker ready (concurrency 1).`。现有网关保留，重新验证公共 API 与拒绝无凭证媒体请求。
+
+| 服务        | 本次部署 ID                        |
+| ----------- | ---------------------------------- |
+| API         | `dpl_2WveYZqvB6uqTV2ZHpRgEuMK72pA` |
+| 后台        | `dpl_APXLmuj3px3gxX4LeTwdCf5DSaKu` |
+| 创作者网站  | `dpl_Fco9yqXqPXVrrnrEJxPV7PX6SkiE` |
+| 媒体 Worker | `dpl_9fQwNismL2ndRKHmSo53oYsnCgV5` |
+
+线上验收覆盖后台登录、会话、新增创作者搜索/用户列表、支付渠道与 ZPAY 配置读取；确认加密主密钥就绪、支付总开关关闭、可用支付方式为空。创作者网站首页 200、匿名会话 401、跨站登录 403；临时正式创作者账号登录与概览/作品查询 200，Cookie 为域名专用 HttpOnly/Secure/SameSite=Lax，响应不含访问令牌且禁止缓存。网页凭证调用普通 App 账号接口返回 401；关闭创作者身份后查询 403；退出后原会话 401。测试账号及其会话已删除，管理员测试会话已退出。记录位于忽略目录 `.local/cloud/update-acceptance.json`。
+
+本地 76 项行为测试、类型、格式/仓库/uvue、隔离基础设施 smoke、基础与业务 Compose 检查、5 项镜像边界测试、Vercel API 打包测试、两个 Next.js 生产构建通过。API/迁移镜像报告在 `.local/image-reports/2026-12-01T05-49-40-904Z/`，Worker 在 `.local/image-reports/2026-12-01T05-47-53-227Z/`，均完成构建、逐层审计和无源码挂载启动检查。Git 暂存 447 个文件经发布扫描，并与当前云秘密比对通过。API 集成测试文件改为串行，避免全局 inbox 扫描互相领取测试任务，测试内的并发断言保留。
+
+这次更新未解除原有 Neon S3 入口/CORS 阻断，未完成浏览器原片直传、云转码到 HLS 播放、真实商户或 Android/iOS 真机验收。创作者账号仍由运营开通，原片上传新增归属要求不会自动把历史作品分配给账号。
 
 Neon 主业务分支已应用并重复核验 0001–0007；`pnpm infra:cloud-db` 校验当前迁移文件 SHA-256 后创建或复核 API、媒体、支付三个独立数据库角色。它读取忽略目录中单独的云迁移配置，不加载开发 Docker 环境。API 连接池为 2，媒体角色不能访问订单，支付角色不能访问媒体，三者均无 schema CREATE 或迁移表权限。API 自动扩容仍须由托管数据库的实际连接预算约束，`SERVICE_MAX_INSTANCES` 只做配置一致性校验。
 
