@@ -146,3 +146,5 @@ pnpm infra:smoke
 旧 Android APK 不包含本轮改动。新安全存储插件已通过 Android 原生编译和 iOS arm64 模拟器基座云构建；两端真机、真实商户账单和生产发布仍待验收。当前旧演示视频未批量转码/重新发布，HLS 覆盖率检查失败会阻止把统一切换写成已完成。
 
 2026-11-27 补充公开 GitHub 发布检查和 Vercel API/BFF/Daemon 部署适配，配置及验证边界见[部署说明](vercel-deployment.md)。
+
+2026-12-01 免费云资源已打通后台上传 → 私有独立分块 → 云 Worker 真转码 → 加密 HLS → Chrome 后台播放，封面网关解码通过。样片分别约 288 KiB 和 10 MiB，后者四块逐片上传与条件读取，实际字节由 Worker 成功事务写入。两集均保留在未发布的 `[存储验收]` 草稿，失败原生 multipart 已终止。新清单、清理恢复、图片网关及原生/MSE 预览兼容见[媒体流水线](media-pipeline.md)和[云部署验收](vercel-deployment.md)。没有升级免费套餐、开放真实支付或完成真机验收。

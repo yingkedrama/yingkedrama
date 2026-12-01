@@ -136,6 +136,10 @@ test('upload relay binds capability to active administrator, upload owner, origi
       new URL(env.S3_ENDPOINT).origin,
     );
     await assert.rejects(relayTarget(administrator, videoId, 4));
+    process.env.UPLOAD_RELAY_CHUNK_BYTES = '3145728';
+    await assert.rejects(relayTarget(administrator, videoId, 1), {
+      code: 'UPLOAD_RESTART_REQUIRED',
+    });
     await query(
       "UPDATE upload_sessions SET created_by_actor='other-operator' WHERE id=$1",
       [id],

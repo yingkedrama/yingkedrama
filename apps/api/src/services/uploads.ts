@@ -163,7 +163,7 @@ export async function part(actor: Actor, id: string, partNumber: number) {
   if (
     process.env.UPLOAD_RELAY_PUBLIC_BASE_URL &&
     process.env.UPLOAD_RELAY_CHUNK_BYTES === String(RELAY_CHUNK) &&
-    u.chunk_bytes > RELAY_CHUNK &&
+    u.transport === 'multipart' &&
     Number(u.expected_bytes) > RELAY_CHUNK
   )
     throw new ApiError(
@@ -195,6 +195,18 @@ export async function relayTarget(
   const u = await owned(actor, id);
   if (u.status === 'verified' || !['uploading', 'uploaded'].includes(u.status))
     throw new ApiError(409, 'UPLOAD_FINISHED', '上传已结束');
+  if (
+    process.env.UPLOAD_RELAY_PUBLIC_BASE_URL &&
+    process.env.UPLOAD_RELAY_CHUNK_BYTES === String(RELAY_CHUNK) &&
+    u.kind === 'video' &&
+    u.transport === 'multipart' &&
+    Number(u.expected_bytes) > RELAY_CHUNK
+  )
+    throw new ApiError(
+      409,
+      'UPLOAD_RESTART_REQUIRED',
+      '上传入口已更新，请重新选择文件开始上传',
+    );
   const permission = u.kind === 'video' ? 'media:upload' : 'asset:write';
   if (!actor.permissions.includes(permission))
     throw new ApiError(403, 'FORBIDDEN', '没有上传权限');
