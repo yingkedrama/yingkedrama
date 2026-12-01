@@ -4,7 +4,7 @@
 
 `apps/mobile` 是 uni-app x 蒸汽模式工程源码，目标 Android/iOS。使用组合式 API、`.uvue` 页面、`main.uts` 入口和 TypeScript 逻辑；服务端 Zod、数据库、Redis、S3 SDK 不进入原生客户端。
 
-2026-11-26 已在当前 macOS arm64 开发机安装官方 HBuilderX `5.34.2026102909`，路径为 `/Applications/HBuilderX.app`，已验证应用签名与 CLI 版本。2026-12-01 最新 Android 0.1.1 已完成完整安装包云构建、下载及包内容/签名核验，包含默认直连 Vercel、安全存储、HLS 租约和商店插件；记录见下文。尚未进行真机运行，不能宣称页面、手势、视频回调或真实支付已在两端验证。`pnpm typecheck` 检查独立播放控制器、API 会话逻辑和数据类型，`pnpm test` 验证控制器竞态、生命周期与会话刷新，不检查完整 native API。`pnpm check:mobile` 额外检查 17 个 uvue 文件的 SFC/模板/TypeScript 语法、页面注册和静态资产；该检查也不等于原生编译。
+2026-11-26 已在当前 macOS arm64 开发机安装官方 HBuilderX `5.34.2026102909`，路径为 `/Applications/HBuilderX.app`，已验证应用签名与 CLI 版本。2026-12-01 最新 Android 0.1.2 已完成完整安装包云构建、下载及包内容/签名核验，包含默认直连 Vercel、安全存储、HLS 租约和商店插件；记录见下文。尚未进行真机运行，不能宣称页面、手势、视频回调或真实支付已在两端验证。`pnpm typecheck` 检查独立播放控制器、API 会话逻辑和数据类型，`pnpm test` 验证控制器竞态、生命周期与会话刷新，不检查完整 native API。`pnpm check:mobile` 额外检查 17 个 uvue 文件的 SFC/模板/TypeScript 语法、页面注册和静态资产；该检查也不等于原生编译。
 
 ## 工具链与配置
 
@@ -140,3 +140,5 @@ ZPAY 接入的本地验证记录见 [ZPAY 专题](zpay.md)：2026-12-01 Android 
 ### Android 0.1.2 更新组件构建（2026-12-01）
 
 完整 Android 云构建已成功，非调试基座，HBuilderX 5.34 发行编译通过。APK 为 `apps/mobile/unpackage/release/apk/yingke-0.1.2-android.apk`，版本 0.1.2（102），24,122,616 字节，SHA-256 `ee39b343c94c6e04725b5e7eee671fbc5c14cf7872d66952dad05111cf5ed0f9`。签名与 0.1.1 相同，包内确认含 `yingkeUpdate/AppUpdates`、安装权限及 Vercel API，未含旧占位地址或保存连接入口；完整性与签名校验通过。没有连接 Android 设备，未执行真机安装。报告在忽略目录 `.local/android-012-verification.json`。
+
+应用内更新的云端发布与分发闭环已验证：API、后台、网关已更新，0.1.2 为当前可选更新版本，最低支持版本号保持 1。真实上传、签名校验、下载摘要及撤回/恢复通过；真机安装需另行验收。

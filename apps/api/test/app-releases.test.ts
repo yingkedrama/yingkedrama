@@ -164,6 +164,12 @@ test('release publication verifies immutable APKs, permissions, anti downgrade a
       ]),
       { code: '23514' },
     );
+    await assert.rejects(
+      query("UPDATE app_releases SET status='cancelled' WHERE id=$1", [
+        ticket.id,
+      ]),
+      { code: '23514' },
+    );
     const published = await publishRelease(actor, randomUUID(), ticket.id, {
       rowVersion: ready.rowVersion,
       status: 'published',

@@ -22,3 +22,8 @@ test('APK v2 signature verifies content, signer and binary manifest; tampering i
   ])
     assert.throws(() => inspectApk(value), { code: 'INVALID_APK' });
 });
+
+test('a valid v2 signature cannot hide an unverified higher signing scheme', () => {
+  const { bytes } = signedApk(102, true);
+  assert.throws(() => inspectApk(bytes), { code: 'INVALID_APK' });
+});

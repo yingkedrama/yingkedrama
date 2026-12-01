@@ -81,6 +81,9 @@ export function inspectApk(bytes: Buffer) {
       offset += 8;
       if (!Number.isSafeInteger(n) || n < 4 || offset + n > central - 24)
         throw fail();
+      // Do not partially validate a higher signing scheme we do not support.
+      if ([0xf05368c0, 0x1b93ad61].includes(bytes.readUInt32LE(offset)))
+        throw fail();
       if (bytes.readUInt32LE(offset) === 0x7109871a) {
         if (block) throw fail();
         block = bytes.subarray(offset + 4, offset + n);
@@ -100,7 +103,7 @@ export function inspectApk(bytes: Buffer) {
     const data = new Reader(signed),
       digests = fields(data.field()),
       certs = fields(data.field());
-    data.field();
+    if (data.field().length !== 0) throw fail();
     // DCloud/apksig emits a final empty reserved field inside signed data.
     if (
       data.offset + 4 === signed.length &&
@@ -110,7 +113,8 @@ export function inspectApk(bytes: Buffer) {
     data.done();
     if (
       !certs[0] ||
-      signatures.length !== digests.length ||
+      signatures.length !== 1 ||
+      digests.length !== 1 ||
       signatures.length > 16
     )
       throw fail();

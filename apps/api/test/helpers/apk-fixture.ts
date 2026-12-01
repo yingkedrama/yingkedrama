@@ -10,7 +10,7 @@ const n = (value: number, bytes = 4) => {
 };
 const field = (b: Buffer) => Buffer.concat([n(b.length), b]);
 const sequence = (...b: Buffer[]) => field(Buffer.concat(b.map(field)));
-export function signedApk(version = 102) {
+export function signedApk(version = 102, unsupportedScheme = false) {
   const folder = mkdtempSync(join(tmpdir(), 'yingke-apk-test-'));
   try {
     const key = join(folder, 'private'),
@@ -191,11 +191,18 @@ export function signedApk(version = 102) {
     const blockValue = sequence(signer),
       pair = Buffer.concat([Buffer.alloc(8), n(0x7109871a), blockValue]);
     pair.writeBigUInt64LE(BigInt(pair.length - 8));
+    const extra = Buffer.concat([
+      Buffer.alloc(8),
+      n(0xf05368c0),
+      Buffer.from([1]),
+    ]);
+    extra.writeBigUInt64LE(BigInt(extra.length - 8));
+    const pairs = unsupportedScheme ? Buffer.concat([pair, extra]) : pair;
     const size = Buffer.alloc(8);
-    size.writeBigUInt64LE(BigInt(pair.length + 24));
+    size.writeBigUInt64LE(BigInt(pairs.length + 24));
     const block = Buffer.concat([
       size,
-      pair,
+      pairs,
       size,
       Buffer.from('APK Sig Block 42'),
     ]);
