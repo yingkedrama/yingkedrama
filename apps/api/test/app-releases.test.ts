@@ -276,6 +276,14 @@ test('release publication verifies immutable APKs, permissions, anti downgrade a
       "UPDATE app_releases SET expires_at=now()-interval '6 minutes' WHERE id=$1",
       [invalid.id],
     );
+    const retry = await createRelease(actor, randomUUID(), randomUUID(), {
+      ...input,
+      versionCode: 103,
+      sha256: '0'.repeat(64),
+    });
+    ids.push(retry.id);
+    assert.notEqual(retry.id, invalid.id);
+    await cancelRelease(actor, randomUUID(), retry.id, '1');
     await cleanupAppReleases();
     assert.equal(
       (

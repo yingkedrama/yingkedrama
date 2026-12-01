@@ -117,4 +117,4 @@ Redis 故障时的数据库回源受 [缓存规范](cache.md) 的并发和速率
 
 ## 应用版本分发
 
-`0014_app_releases.sql` 和 `0016_app_release_cleanup.sql` 新增不可变安装包记录、唯一发布版本、验证租约和过期上传清理游标/尝试记录。只有 API 身份需要这些表，Worker 与支付身份不增加权限。详见 [Android 应用内更新](app-updates.md)。
+`0014_app_releases.sql`、`0016_app_release_cleanup.sql` 和 `0017_app_release_retries.sql` 新增不可变安装包记录、唯一发布版本、验证租约和过期上传清理游标/尝试记录。只有 API 身份需要这些表，Worker 与支付身份不增加权限。详见 [Android 应用内更新](app-updates.md)。
