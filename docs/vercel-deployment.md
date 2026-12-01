@@ -27,6 +27,8 @@ API 首次发布发现共享包的 TypeScript 运行引用缺失，已按下述�
 
 ## admin 与 API
 
+App 的构建默认地址为 `https://yingkedrama-api.vercel.app/api/v1`，用户启动后直接连接，无需输入或保存链接。旧版保存地址不再使用；媒体继续使用 API 授权返回的统一网关。此变更需要重新生成 App 安装包，不要求更改服务器环境或重新开通资源，支付仍关闭，构建与验证边界见 [App 运行与验收](mobile.md)。
+
 ### 免费存储链路复验（2026-12-01）
 
 存储继续使用既有 Neon Free 的两个私有分支，没有增加付费项目、绑卡或升级，Vercel API 再次确认团队套餐为 Hobby。本机直达存储仍受 ALB 403 阻断，云端 `PutBucketCors` 仍不能成功，因此正式上传改走现有免费 Nginx 网关的精确 Origin 转发；不是公开源站或扩大 CORS。API 设置 `UPLOAD_RELAY_PUBLIC_BASE_URL` 与 `UPLOAD_RELAY_CHUNK_BYTES=3145728`，后台上传/CSP 来源加入网关。

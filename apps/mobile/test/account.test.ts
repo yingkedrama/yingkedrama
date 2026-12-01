@@ -1,7 +1,13 @@
 import { installCredentialStore } from '../common/credentials';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { service, accountSession, clearAccount, account } from '../common/api';
+import {
+  service,
+  accountSession,
+  clearAccount,
+  account,
+  apiBase,
+} from '../common/api';
 import type { AccountSession } from '../common/api';
 const storage = new Map<string, unknown>();
 installCredentialStore({
@@ -147,4 +153,38 @@ test('a late unauthorized write cannot be retried under a newly signed-in accoun
   assert.equal(retried, false);
   assert.equal(accountSession()?.accessToken, 'access-other');
   clearAccount();
+});
+
+test('public, guest and account requests use the configured Vercel API despite a saved address', async () => {
+  clearAccount();
+  storage.set('yingke.apiBase', 'https://attacker.example/api/v1');
+  const requests: TestRequest[] = [];
+  handler = (r) => {
+    requests.push(r);
+    queueMicrotask(() =>
+      r.success({
+        statusCode: 200,
+        data: r.url.endsWith('/devices') ? { token: 'guest-test' } : [],
+      }),
+    );
+  };
+  try {
+    assert.equal(apiBase(), 'https://yingkedrama-api.vercel.app/api/v1');
+    await service.categories();
+    await service.library();
+    storage.set('yingke.session', JSON.stringify(session('vercel')));
+    await account.profile();
+    assert.deepEqual(
+      requests.map((r) => r.url),
+      ['/categories', '/devices', '/me/library', '/auth/profile'].map(
+        (path) => 'https://yingkedrama-api.vercel.app/api/v1' + path,
+      ),
+    );
+    assert.equal(requests[2]?.header.Authorization, 'Bearer guest-test');
+    assert.equal(requests[3]?.header.Authorization, 'Bearer access-vercel');
+  } finally {
+    storage.delete('yingke.apiBase');
+    clearAccount();
+    storage.delete('yingke.device');
+  }
 });

@@ -15,6 +15,7 @@ onLaunch(() => {
     set: secureSet,
     remove: secureRemove,
   });
+  uni.removeStorageSync('yingke.apiBase');
   uni.removeStorageSync('yingke.session');
   uni.removeStorageSync('yingke.device');
   uni.setNavigationBarColor({

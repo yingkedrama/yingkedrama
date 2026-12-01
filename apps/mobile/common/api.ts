@@ -13,19 +13,8 @@ import type {
 const DEFAULT_BASE = productionApiBase;
 let creating: Promise<string> | null = null;
 let authGeneration = 0;
-export const apiBase = () =>
-  developmentBuild
-    ? String(uni.getStorageSync('yingke.apiBase') || DEFAULT_BASE)
-    : DEFAULT_BASE;
-export function setApiBase(value: string) {
-  if (!developmentBuild) throw new Error('正式版本不允许切换服务地址');
-  if (!/^https?:\/\/[A-Za-z0-9.:[\]-]+(?::\d+)?\/api\/v1$/.test(value))
-    throw new Error('请输入以 /api/v1 结尾的 API 地址');
-  authGeneration++;
-  uni.setStorageSync('yingke.apiBase', value);
-  credentials.remove('yingke.device');
-  credentials.remove('yingke.session');
-}
+// The service is selected at build time; local storage cannot redirect credentials.
+export const apiBase = () => DEFAULT_BASE;
 export class NetworkError extends Error {
   constructor(
     public status: number,

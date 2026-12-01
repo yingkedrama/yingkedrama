@@ -12,12 +12,14 @@
 
 1. 在 HBuilderX 中打开 `apps/mobile`，确认识别为 uni-app x，并在 manifest 可视化界面核对蒸汽模式与最低系统版本。
 2. 当前项目已绑定开发者账号下的 DCloud AppID `__UNI__117FC0E`。本次 Android 测试包名为 `com.yingke.drama`，使用该账号的 DCloud 云端证书。后续版本需要保持 AppID、包名和签名一致；iOS 本轮使用测试 Bundle ID `com.yingke.drama`，发行证书/描述文件仍未匹配。仓库不保存签名私钥或登录凭证。
-3. 默认正式构建使用不可达占位 HTTPS origin；先执行 `pnpm mobile:configure --api https://your-domain/api/v1`。仅显式 `--development` 构建开放开发地址设置，Android 模拟器/真机 loopback 指向设备自身。
+3. 默认构建直接连接 `https://yingkedrama-api.vercel.app/api/v1`，启动无需填写或保存地址，设置页不提供地址切换。旧版保存的 `yingke.apiBase` 不再参与请求并在启动时清理。开发者如需测试其他服务，只能在打包前执行 `pnpm mobile:configure --api https://your-domain/api/v1`；`--development` 仅允许开发 HTTP，不开放运行时地址设置。
 4. 业务 API 与 `MEDIA_PUBLIC_BASE_URL` 统一媒体网关必须都能从设备访问。视频播放无需暴露 S3 endpoint；后台上传另配可达的受限签名上传入口。
 5. 正式环境使用 HTTPS。开发 HTTP 的 Android 网络配置、iOS ATS 例外只应在开发构建中处理，不能全局放宽系统安全策略或改动其他项目配置。
-6. 运行至 Android、iOS 设备；测试 release 正式包中的播放与切集。正式构建已隐藏开发连接设置，发布前应核验构建常量、填写隐私政策/用户协议和内容资质，完成商店审核要求。
+6. 运行至 Android、iOS 设备；测试 release 正式包中的播放与切集。App 已移除开发连接设置，发布前应核验构建常量、填写隐私政策/用户协议和内容资质，完成商店审核要求。
 
 ## 历史 Android 云打包记录与复现
+
+2026-12-01 App 默认连接已改为现有 Vercel API，移除所有构建中的地址输入/保存入口和本地地址覆盖。15 项移动行为测试、8 项隔离构建配置用例、全仓类型检查、格式/仓库/17 个 uvue 静态检查通过；线上 `/health`、分类、首页与支付方式查询均返回 200，支付仍关闭。Android 新一轮预检被 `tasks.repeated-submission` 拒绝（同一 App 的旧云打包任务仍进行中），未生成含本次连接改动的新安装包，真机直连仍待验收。
 
 创作者中心的入口、作品加载及统计见[创作者专题](creators.md)。HBuilderX 5.34 已完成含创作者页面的 Android 本地编译。iOS 模拟器目标完成页面编译，因缺少完整 Xcode 跳过收银台 UTS 插件编译。两端真机登录及数据展示待验收。
 
@@ -64,7 +66,7 @@ HBUILDERX_CLI=/Applications/HBuilderX.app/Contents/MacOS/cli
 
 原生兼容修正包括：用简单间距 class 与 margin 替代不支持的 `gap`；文本行数使用组件 `max-lines`；滚动方向使用 `direction`；遮罩使用四边定位，选集面板改用受支持的高度和弹性滚动区。调试编译仍提示现有 `role` / `aria-label` 在原生 view 上不支持，原生无障碍交互需单独补充验收。
 
-新安全版本先配置真实 HTTPS API 与媒体网关；开发包才可从设置切换地址。支付默认关闭，真实商户与真机仍需按专题文档验收；历史 APK 成功不能作为新安全插件编译成功的证明。
+新安全版本默认直连 Vercel API，媒体地址由服务端授权返回。`pnpm mobile:configure` 无参数可恢复默认连接；`mobileDistribution=unconfigured` 只关闭购买，不影响浏览和登录。修改构建地址后需重新生成并安装原生包，旧安装包不会自动更新。支付默认关闭，真实商户与真机仍需按专题文档验收；历史 APK 成功不能作为新安全插件编译成功的证明。
 
 ## 页面与数据
 
