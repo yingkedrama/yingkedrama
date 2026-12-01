@@ -1,4 +1,5 @@
 import { validateMediaKeyring } from './media-crypto';
+import { inspectBucket } from './storage-probe';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Readable } from 'node:stream';
@@ -161,6 +162,12 @@ const objectClient = (bucket: string, objectKey: string, browser = false) =>
       ? publicS3
       : s3;
 export const storage = {
+  inspect: async () => ({
+    originals: await inspectBucket(s3, env.S3_BUCKET_ORIGINALS),
+    assets: await inspectBucket(s3, env.S3_BUCKET_MEDIA),
+    media: await inspectBucket(mediaS3, env.S3_BUCKET_MEDIA),
+    uploadOriginsMatch: env.S3_ENDPOINT === env.S3_PUBLIC_ENDPOINT,
+  }),
   configureUploadCors: async (origin: string) => {
     const url = new URL(origin);
     if (

@@ -15,6 +15,10 @@ maintenance.use('*', async (c, next) => {
     throw new ApiError(403, 'FORBIDDEN', '无权访问');
   await next();
 });
+maintenance.get('/storage/status', async (c) => {
+  await rateLimit('maintenance:storage:status', 1, 60);
+  return c.json(await storage.inspect());
+});
 maintenance.post('/storage/cors', async (c) => {
   await rateLimit('maintenance:storage', 1, 60);
   // No caller-provided origin, bucket, credential or URL is accepted.

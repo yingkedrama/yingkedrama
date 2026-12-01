@@ -62,6 +62,8 @@ Neon 主业务分支已应用并重复核验 0001–0007；`pnpm infra:cloud-db`
 
 手动初始化精确 CORS 使用 `POST /internal/maintenance/storage/cors`，同样要求独立 `CRON_SECRET` Bearer 和 Redis 每分钟一次预算。只读取服务端 `ADMIN_ORIGIN` 与两个上传分支桶配置，忽略请求体提供的 origin、bucket 或 URL；网关仍封锁整个 `/internal/`。该操作不开放匿名读取，不将 Worker 的媒体写凭证放入 API。真实云端调用已到达存储服务，但返回 `NoSuchBucket`，因此 CORS 初始化尚未成功；不能把接口存在写成 CORS 已配置。
 
+存储排查使用 `GET /internal/maintenance/storage/status`，要求同一维护身份、每分钟最多一次，只检查服务端预设的原片、素材和成片桶。逐项读取桶列表、HEAD 和 CORS，每个上游请求最多 3 秒；只返回脱敏状态和白名单错误码，不返回源站、桶名、密钥或供应商错误正文，也不接受调用方指定目标。该入口用于区分本机网络和云服务错误，不以健康 200 代替实际视频验收。
+
 实际云端 multipart 初始化成功，但本机原片 PUT、ListBuckets、匿名探测及 CDN 固定源站转发均得到 ALB HTML 403，且 Neon 业务日志只有云端成功请求，没有这些拒绝记录。当前证据说明本机到存储入口仍有网络/供应商入口阻断，不能归咎于 CORS、密钥或直接认定某个地区被禁止。临时 CDN 转发试验已撤回，生产网关只保留经 Nginx 鉴权的媒体路由。两个验收 multipart 已由云端认证维护接口成功终止（expired=2、pending=0），测试草稿、分集与上传记录已清理，审计记录保留。上传转码、浏览器预览、真实存储四身份拒绝矩阵尚未完成；不能将资源创建、启动日志或本地媒体测试替代完整云验收。
 
 同一 Git 仓库导入两个 Vercel 项目，Node.js 使用 24.x，启用 monorepo 的项目根目录外共享源码访问。分别设置：

@@ -129,3 +129,47 @@ test('storage maintenance authenticates before changing CORS and accepts only th
     // The preceding test closes the shared pg pool; this handler performs no database work.
   }
 });
+
+test('storage diagnostics require maintenance authentication and a bounded rate', async (t) => {
+  await connectRuntime();
+  const previous = process.env.CRON_SECRET;
+  process.env.CRON_SECRET = randomUUID() + randomUUID();
+  const counter = key('rate:maintenance:storage:status');
+  const status = {
+    list: { ok: true, code: 'OK' },
+    listed: true,
+    head: { ok: true, code: 'OK' },
+    cors: { ok: false, code: 'NoSuchCORSConfiguration' },
+  };
+  const value = {
+    originals: status,
+    assets: status,
+    media: status,
+    uploadOriginsMatch: true,
+  };
+  const inspect = t.mock.method(storage, 'inspect', async () => value);
+  try {
+    await redis.del(counter);
+    const app = createApp();
+    const target = '/internal/maintenance/storage/status';
+    assert.equal((await app.request(target)).status, 403);
+    assert.equal(inspect.mock.callCount(), 0);
+    const headers = { authorization: 'Bearer ' + process.env.CRON_SECRET };
+    const response = await app.request(
+      target + '?bucket=attacker&url=http://attacker.invalid',
+      { headers },
+    );
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), value);
+    assert.deepEqual(inspect.mock.calls[0]?.arguments, []);
+    assert.equal((await app.request(target, { headers })).status, 429);
+    assert.equal(inspect.mock.callCount(), 1);
+  } finally {
+    inspect.mock.restore();
+    if (previous === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = previous;
+    await redis.del(counter);
+    await closeRuntime();
+  }
+});
