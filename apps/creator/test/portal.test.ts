@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { NextRequest } from 'next/server';
+import { portal } from '../src/lib/portal';
+
+test('creator BFF keeps a host-only cookie and forwards only its own scoped session', async (t) => {
+  const origin = 'https://creator.example.test';
+  const upstream = 'https://api.example.test';
+  const secret = 'test-' + 's'.repeat(32);
+  const token = 'ykcw.' + 'a'.repeat(64);
+  const name = '__Host-yk_creator';
+  const env = {
+    CREATOR_WEB_ORIGIN: origin,
+    CREATOR_API_INTERNAL_URL: upstream,
+    GATEWAY_AUTH_SECRET: secret,
+    GATEWAY_AUTH_SECRET_FILE: undefined,
+    VERCEL: '1',
+  };
+  const previous = Object.fromEntries(
+    Object.keys(env).map((key) => [key, process.env[key]]),
+  );
+  for (const [key, value] of Object.entries(env)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  const user = { id: 'creator-id', displayName: '创作者测试' };
+  const calls = t.mock.method(
+    globalThis,
+    'fetch',
+    async (url: URL, _init?: RequestInit) => {
+      if (url.pathname.endsWith('/login')) {
+        return Response.json({
+          creator: user,
+          accessToken: token,
+          expiresAt: new Date(Date.now() + 60000).toISOString(),
+        });
+      }
+      if (url.pathname.endsWith('/logout')) return Response.json({ ok: true });
+      return Response.json({ items: [], nextCursor: null });
+    },
+  );
+  const login = { email: 'creator@example.test', password: 'example-password' };
+  function make(
+    action: string,
+    options: { origin?: string; cookie?: string; body?: object } = {},
+  ) {
+    return new NextRequest(origin + '/api/creator/' + action, {
+      method: options.body ? 'POST' : 'GET',
+      headers: {
+        Origin: options.origin ?? origin,
+        'x-vercel-forwarded-for': '203.0.113.4',
+        'x-gateway-client-ip': '198.51.100.1',
+        'x-forwarded-for': '198.51.100.2',
+        Cookie: options.cookie ?? '',
+        Authorization: 'Bearer ' + 'b'.repeat(64),
+      },
+      ...(options.body ? { body: JSON.stringify(options.body) } : {}),
+    });
+  }
+  assert.equal(
+    (
+      await portal(
+        make('login', { body: login, origin: 'https://other.example.test' }),
+        'login',
+      )
+    ).status,
+    403,
+  );
+  assert.equal(
+    (await portal(make('works', { cookie: 'yk_admin=fake' }), 'works')).status,
+    401,
+  );
+  assert.equal(
+    (await portal(make('auth/profile'), 'auth/profile')).status,
+    404,
+  );
+  assert.equal(calls.mock.callCount(), 0);
+
+  const loggedIn = await portal(make('login', { body: login }), 'login');
+  assert.deepEqual(await loggedIn.json(), user);
+  const setCookie = loggedIn.headers.get('set-cookie') ?? '';
+  assert.match(setCookie, /^__Host-yk_creator=ykcw\./);
+  for (const attribute of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/'])
+    assert.ok(
+      setCookie.toLowerCase().includes(attribute.toLowerCase()),
+      attribute,
+    );
+  assert.doesNotMatch(setCookie, /Domain=/);
+  assert.equal(loggedIn.headers.get('cache-control'), 'private, no-store');
+
+  const cookie = name + '=' + token;
+  assert.equal(
+    (await portal(make('works?days=7&userId=someone', { cookie }), 'works'))
+      .status,
+    400,
+  );
+  const works = await portal(make('works?days=30', { cookie }), 'works');
+  assert.equal(works.status, 200);
+  const call = calls.mock.calls[1];
+  assert.ok(call);
+  const [url, init] = call.arguments;
+  assert.ok(url instanceof URL);
+  assert.ok(init);
+  assert.equal(url.href, upstream + '/api/v1/creator/works?days=30');
+  const headers = new Headers(init.headers);
+  assert.equal(headers.get('authorization'), 'Bearer ' + token);
+  assert.equal(headers.get('cookie'), null);
+  assert.equal(headers.get('x-gateway-client-ip'), '203.0.113.4');
+  assert.equal(calls.mock.callCount(), 2);
+  const loggedOut = await portal(
+    make('logout', { cookie, body: {} }),
+    'logout',
+  );
+  assert.match(loggedOut.headers.get('set-cookie') ?? '', /Max-Age=0/);
+});

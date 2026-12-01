@@ -64,6 +64,12 @@ async function upload(
 }
 try {
   await connectRuntime();
+  const demoCreatorId = '9babf366-7b63-47df-abe1-f7fbc8a40661';
+  await query(
+    `INSERT INTO users(id,display_name,account_kind,creator_enabled)
+     VALUES($1,'内部演示创作者','registered',true) ON CONFLICT(id) DO NOTHING`,
+    [demoCreatorId],
+  );
   const definitions = [
     {
       title: '长夜微光',
@@ -133,7 +139,24 @@ try {
           '\n内部演示素材：视频为生成的测试图形与测试音，非正式剧集。',
         categoryId: cat.id,
         coverAssetId: cover.assetId,
+        creatorUserId: demoCreatorId,
       });
+    } else {
+      const current = await repo.adminDramaById(drama.id);
+      if (current && !current.creatorUserId)
+        await content.updateDrama(
+          actor,
+          requestId,
+          current.id,
+          current.rowVersion,
+          {
+            title: current.title,
+            summary: current.summary,
+            categoryId: current.categoryId,
+            coverAssetId: current.coverAssetId,
+            creatorUserId: demoCreatorId,
+          },
+        );
     }
     for (let no = 1; no <= 2; no++) {
       let ep = (await repo.episodes(drama.id)).find((e) => e.episodeNo === no);

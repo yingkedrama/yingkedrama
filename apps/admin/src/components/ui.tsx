@@ -88,7 +88,7 @@ export function State({
         <Icon name="circle-alert" size={36} />
         <h3>暂时无法加载</h3>
         <p>{error}</p>
-        <Button variant="secondary" onClick={retry}>
+        <Button type="button" variant="secondary" onClick={retry}>
           重新加载
         </Button>
       </div>

@@ -1,8 +1,8 @@
 import { processPaymentInbox } from './payment-inbox';
 import { query } from '@shortvideo/database';
 import { commerceService } from './commerce';
-import type { Gateways } from '../adapters/payments';
-export async function maintainPayments(gateways: Gateways) {
+import type { GatewaySource } from '../adapters/payments';
+export async function maintainPayments(gateways: GatewaySource) {
   await processPaymentInbox(gateways);
   const service = commerceService(gateways);
   const orders = await query<{ id: string; reconcile_token: string }>(

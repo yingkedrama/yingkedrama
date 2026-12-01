@@ -7,6 +7,7 @@
 ```text
 apps/mobile          @shortvideo/mobile
 apps/admin           @shortvideo/admin
+apps/creator         @shortvideo/creator
 apps/api             @shortvideo/api
 apps/media-worker    @shortvideo/media-worker
 packages/database    @shortvideo/database
@@ -26,6 +27,7 @@ TypeScript 严格配置见 [基础配置](../packages/config/tsconfig.base.json)
 ## 接口约定
 
 - 公共业务 `/api/v1`，管理业务 `/admin/api/v1`；Next.js 暴露同源 `/api/admin` 代理。
+- 创作者业务走 `/api/v1/creator`，独立 Next.js 应用提供同源 `/api/creator`，入口与运行配置见[创作者专题](creators.md)。
 - 成功返回领域数据；错误统一 `{ error: { code, message }, requestId }`。禁止把内部异常/SQL 返回客户端。
 - 请求/响应在 contracts 描述；UUID、枚举、分页、上传大小均校验。
 - 用户和管理员身份来自已验证会话，`/me` 写操作不能相信请求体传入的 user ID；观看进度同一播放会话按序号拒绝乱序，多设备覆盖策略在接口实现时明确并测试。
@@ -56,6 +58,8 @@ pnpm infra:smoke
 业务代码使用 `pnpm typecheck`、`pnpm test` 与 `pnpm build` 检查；依赖安装使用冻结 lockfile。`pnpm check` 覆盖格式、工作区与本地文档链接；smoke 验证基础设施和数据库不变量。App typecheck 覆盖独立控制器与 API 会话逻辑，测试只模拟少量 native 接口，完整 uvue/UTS/native 编译需 HBuilderX。现阶段未配置远端 CI。
 
 数据库更改测试非法输入、事务回滚和并发；缓存测试击穿、失效乱序、故障预算；鉴权测试直接调用与撤销；Worker 测试重试、重复消费和旧尝试提交。
+
+API 集成测试文件串行执行：通知 inbox 与渠道配置使用同一隔离开发库，多个测试文件的全局恢复扫描不能互相领取对方的任务。单个测试内部仍覆盖事务并发和领取令牌竞争。
 
 ## 实施顺序
 

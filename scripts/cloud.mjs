@@ -6,8 +6,8 @@ import { spawnSync } from 'node:child_process';
 const root = await realpath(fileURLToPath(new URL('../', import.meta.url)));
 const args = process.argv.slice(3).filter((arg) => arg !== '--');
 const service = args[0] === '--service' ? args[1] : undefined;
-if (!['api', 'admin', 'media-worker', 'gateway'].includes(service))
-  throw new Error('Expected --service api|admin|media-worker|gateway');
+if (!['api', 'admin', 'creator', 'media-worker', 'gateway'].includes(service))
+  throw new Error('Expected --service api|admin|creator|media-worker|gateway');
 let position = 2;
 let directory = join(root, '.local/cloud', service);
 if (args[position] === '--context') {

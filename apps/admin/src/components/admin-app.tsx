@@ -7,6 +7,7 @@ import { api, setSession, errorText } from '../lib/client';
 import { Button, Icon, Notice, State } from './ui';
 import { Dashboard, Dramas, DramaEditor } from './pages/content';
 import { Uploads, Review, Assets } from './pages/media';
+import { PaymentSettings } from './pages/payment-channels';
 import { Operations, Accounts, Analytics } from './pages/operations';
 import {
   CommerceProducts,
@@ -71,6 +72,12 @@ const navigation: {
     permissions: ['orders:read'],
   },
   {
+    path: '/payment-settings',
+    label: '支付渠道',
+    icon: 'settings',
+    permissions: [],
+  },
+  {
     path: '/commerce-finance',
     label: '财务对账',
     icon: 'clipboard-check',
@@ -124,7 +131,8 @@ export function AdminApp() {
   if (!session) return <Login onLogin={loggedIn} initialError={error} />;
   const visible = navigation.filter(
     (n) =>
-      (n.path !== '/accounts' || session.actor.role === 'system_admin') &&
+      (!['/accounts', '/payment-settings'].includes(n.path) ||
+        session.actor.role === 'system_admin') &&
       (!n.permissions.length || n.permissions.some((p) => can(session, p))),
   );
   const current = navigation.find((n) =>
@@ -132,7 +140,8 @@ export function AdminApp() {
   );
   const allowed =
     current &&
-    (current.path !== '/accounts' || session.actor.role === 'system_admin') &&
+    (!['/accounts', '/payment-settings'].includes(current.path) ||
+      session.actor.role === 'system_admin') &&
     (!current.permissions.length ||
       current.permissions.some((p) => can(session, p)));
   const logout = async () => {
@@ -181,10 +190,13 @@ export function AdminApp() {
         page = <Accounts />;
         break;
       case '/commerce-products':
-        page = <CommerceProducts />;
+        page = <CommerceProducts session={session} />;
         break;
       case '/commerce-orders':
         page = <CommerceOrders session={session} />;
+        break;
+      case '/payment-settings':
+        page = <PaymentSettings />;
         break;
       case '/commerce-finance':
         page = <CommerceFinance />;

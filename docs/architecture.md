@@ -7,7 +7,7 @@
 | 层        | 已确定方案                     | 原因与边界                                   |
 | --------- | ------------------------------ | -------------------------------------------- |
 | App       | uni-app x 蒸汽模式             | Vue 写法、原生渲染；两端真机验证播放器和 SDK |
-| 后台      | Next.js App Router             | 页面、交互和同源 BFF                         |
+| 网页端    | Next.js App Router             | 独立运营后台与创作者平台，各有同源 BFF       |
 | API       | Hono + Node.js 24 + TypeScript | 单一业务授权点，模块化单体                   |
 | 数据      | PostgreSQL 17                  | 用户、内容、权限、任务与事务事件的事实来源   |
 | 缓存/队列 | Redis 7.4 + BullMQ             | 开发共享且 noeviction，生产按用途拆分        |
@@ -25,6 +25,8 @@ flowchart TB
     App["uni-app x App"] -->|"业务 / 播放授权"| API["Hono API"]
     Browser["运营浏览器"] --> Next["Next.js 后台 / BFF"]
     Next -->|"认证会话 / 业务请求"| API
+    CreatorBrowser["创作者浏览器"] --> Creator["Next.js 创作者平台 / BFF"]
+    Creator -->|"创作者认证 / 本人作品统计"| API
     API --> PG[(PostgreSQL)]
     API --> Redis[(Redis / BullMQ)]
     Browser -->|"受限临时凭证直传"| Originals[(MinIO / S3 原片桶)]
@@ -42,6 +44,7 @@ flowchart TB
 
 - App：推荐、详情、播放器控制器、收藏、观看记录与账户；不持有存储密钥，不决定付费权益。
 - Next.js：后台 UI 和同源代理。用户态请求使用 `no-store`，不共享身份缓存；Server Action 同样不能绕过 Hono。
+- 创作者平台：独立的 Next.js 入口和部署单元，负责创作者登录、数据概览和作品报表。Hono 认证同一个 App 账号并核对作品归属。
 - Hono：输入校验、会话、权限、内容事务、上传签名、播放授权、任务创建、数据接收。
 - Worker：只消费受信任任务，执行媒体处理并写入新版本；不决定内容是否发布。
 - 支付维护进程：有界领取订单和退款，调用渠道查单/重试，清理过期身份记录；独立于转码 Worker，连接池最大 3。

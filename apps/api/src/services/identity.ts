@@ -5,7 +5,7 @@ const verify: typeof argonVerify = (hash, password, options) =>
 import { query, transaction } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
 import { digest, rateLimit } from '@shortvideo/runtime';
-import { email, phone } from '@shortvideo/contracts';
+import { creatorWebToken, email, phone } from '@shortvideo/contracts';
 import type { UserTokens } from '@shortvideo/contracts';
 import { hashPassword } from './auth';
 import { ApiError, requireRow } from '../errors';
@@ -29,16 +29,26 @@ export interface Identity {
   sessionId: string | null;
   registered: boolean;
 }
-export async function identify(bearer: string | undefined): Promise<Identity> {
-  if (!bearer || !/^Bearer [a-f0-9]{64}$/.test(bearer))
+export async function identify(
+  bearer: string | undefined,
+  scope: 'app' | 'creator' | 'creator_web' = 'app',
+): Promise<Identity> {
+  const credential = bearer?.startsWith('Bearer ') ? bearer.slice(7) : '';
+  const web = creatorWebToken.test(credential);
+  if (
+    web
+      ? scope === 'app'
+      : scope === 'creator_web' || !/^[a-f0-9]{64}$/.test(credential)
+  )
     throw new ApiError(401, 'LOGIN_REQUIRED', '请先登录');
-  const hash = digest(bearer.slice(7));
+  const hash = digest(credential);
   const [session] = await query<{ user_id: string; id: string }>(
     `SELECT s.user_id,s.id FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.access_hash=$1 AND s.revoked_at IS NULL AND s.access_expires_at>now() AND s.expires_at>now() AND u.status='active' AND u.account_kind='registered'`,
     [hash],
   );
   if (session)
     return { userId: session.user_id, sessionId: session.id, registered: true };
+  if (web) throw new ApiError(401, 'SESSION_EXPIRED', '登录已过期，请重新登录');
   const [guest] = await query<{ user_id: string }>(
     `SELECT d.user_id FROM user_devices d JOIN users u ON u.id=d.user_id WHERE d.token_hash=$1 AND d.expires_at>now() AND u.status='active' AND u.account_kind='guest'`,
     [hash],
@@ -161,6 +171,7 @@ export function identityService(delivery: CodeDelivery) {
         guestToken?: string | undefined;
       },
       remote: string,
+      mode: 'app' | 'creator_web' = 'app',
     ) {
       await limited(remote, input.email);
       const [u] = await query<{ id: string; password_hash: string | null }>(
@@ -186,15 +197,18 @@ export function identityService(delivery: CodeDelivery) {
             '账号状态发生变化，请重新登录',
           );
         await repo.mergeGuest(db, u.id, input.guestToken);
-        return session(db, u.id, input.deviceLabel);
+        return session(db, u.id, input.deviceLabel, mode);
       });
     },
-    async phoneLogin(input: {
-      challengeId: string;
-      code: string;
-      deviceLabel: string;
-      guestToken?: string | undefined;
-    }) {
+    async phoneLogin(
+      input: {
+        challengeId: string;
+        code: string;
+        deviceLabel: string;
+        guestToken?: string | undefined;
+      },
+      mode: 'app' | 'creator_web' = 'app',
+    ) {
       const proof = await consume(input.challengeId, input.code, 'login');
       return transaction(async (db) => {
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
@@ -205,6 +219,12 @@ export function identityService(delivery: CodeDelivery) {
           [proof.kind, proof.identifier],
           db,
         );
+        if (!u && mode === 'creator_web')
+          throw new ApiError(
+            403,
+            'CREATOR_REQUIRED',
+            '请先在 App 注册并联系运营开通创作者身份',
+          );
         if (!u) {
           const [newUser] = await query<{ id: string; status: string }>(
             `INSERT INTO users(display_name,account_kind) VALUES('故事收藏家','registered') RETURNING id,status`,
@@ -220,7 +240,7 @@ export function identityService(delivery: CodeDelivery) {
         if (u.status !== 'active')
           throw new ApiError(403, 'ACCOUNT_DISABLED', '账号当前不可用');
         await repo.mergeGuest(db, u.id, input.guestToken);
-        return session(db, u.id, input.deviceLabel);
+        return session(db, u.id, input.deviceLabel, mode);
       });
     },
     async reset(input: {
@@ -369,14 +389,26 @@ async function consume(
   if (!result) throw invalid();
   return result;
 }
-async function session(db: Db, id: string, label: string): Promise<UserTokens> {
+async function session(
+  db: Db,
+  id: string,
+  label: string,
+  mode: 'app' | 'creator_web' = 'app',
+): Promise<UserTokens> {
   await lockUser(db, id);
-  const accessToken = token(),
-    refreshToken = token();
-  const expiresAt = new Date(Date.now() + 900000).toISOString();
+  const user = requireRow(await repo.profile(id, db));
+  const web = mode === 'creator_web';
+  if (web && !user.creatorEnabled)
+    throw new ApiError(403, 'CREATOR_REQUIRED', '此账号尚未开通创作者身份');
+  const accessToken = (web ? 'ykcw.' : '') + token(),
+    refreshToken = (web ? 'disabled.' : '') + token();
+  const expiresAt = new Date(
+    Date.now() + (web ? 12 * 3600000 : 900000),
+  ).toISOString();
   await db.query(
-    `INSERT INTO user_sessions(user_id,access_hash,refresh_hash,label,access_expires_at,expires_at) VALUES($1,$2,$3,$4,$5,now()+interval '30 days')`,
-    [id, digest(accessToken), digest(refreshToken), label, expiresAt],
+    `INSERT INTO user_sessions(user_id,access_hash,refresh_hash,label,access_expires_at,expires_at)
+     VALUES($1,$2,$3,$4,$5,CASE WHEN $6 THEN $5::timestamptz ELSE now()+interval '30 days' END)`,
+    [id, digest(accessToken), digest(refreshToken), label, expiresAt, web],
   );
   await db.query(
     `UPDATE user_sessions SET revoked_at=now() WHERE id IN (SELECT id FROM user_sessions WHERE user_id=$1 AND revoked_at IS NULL ORDER BY created_at DESC,id DESC OFFSET 10)`,
@@ -386,7 +418,7 @@ async function session(db: Db, id: string, label: string): Promise<UserTokens> {
     accessToken,
     refreshToken,
     expiresAt,
-    user: requireRow(await repo.profile(id, db)),
+    user,
   };
 }
 export async function refresh(refreshToken: string): Promise<UserTokens> {

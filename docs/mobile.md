@@ -19,6 +19,8 @@
 
 ## 历史 Android 云打包记录与复现
 
+创作者中心的入口、作品加载及统计见[创作者专题](creators.md)。HBuilderX 5.34 已完成含创作者页面的 Android 本地编译。iOS 模拟器目标完成页面编译，因缺少完整 Xcode 跳过收银台 UTS 插件编译。两端真机登录及数据展示待验收。
+
 下述 APK 在本轮安全改动前生成，不包含新增 HLS 租约与原生安全存储。
 
 2026-11-26 重新核对后 HBuilderX 登录已生效，新版 Android 预检返回成功，0 错误/0 警告，本地发行编译通过；新云包仍排队，日志为 `.local/native-security-build.log`。安装官方 `uts-development-android` 1.4.9-2026092218 运行扩展后，移开生成插件缓存重新执行 `launch app-android --compile true`，编译成功。核对新 `index.jar` 含 `uts/sdk/modules/yingkeSecureStore/SecureCredentials.class`，新 DEX 含 AndroidKeyStore 与 AES/GCM/NoPadding 标识。该结果证明原生插件编译，不代替最终 APK 或真机行为验收。
@@ -72,7 +74,9 @@ UI 沿用[设计规范](design.md)：深色背景、暖橙按钮、安全区与 
 
 游客设备 token 与正式访问/刷新会话通过 UTS 存入 Android Keystore 加密存储和 iOS Keychain，服务端保存 HMAC，不在日志打印。正式账号优先，并发刷新合并，退出后旧响应不能恢复身份；正式注册/登录可迁移游客片单。详细安全边界见[用户账号](user-auth.md)。安全插件代码已接入，最终原生包与真机验收状态见上文；缺少插件时失败关闭，不回退明文。
 
-微信/支付宝通过 `uni.requestPayment`；Stripe 与钱包通过 UTS 桥接打开系统收银台，再以服务端查单结果确认权益。原生支付模块、公开 APP ID 与签名资料需在 HBuilderX 配置。商店内购、恢复购买和 UTS 桥接真机验证尚未完成；`app_store` / `google_play` 配置拒绝外部付款，见[购买专题](commerce.md)。
+直连微信/支付宝通过 `uni.requestPayment`；[ZPAY 微信/支付宝](zpay.md)、Stripe 与钱包通过 UTS 桥接打开系统收银台，再以服务端查单结果确认权益。原生支付模块、公开 APP ID 与签名资料需在 HBuilderX 配置。商店内购、恢复购买和 UTS 桥接真机验证尚未完成；`app_store` / `google_play` 配置拒绝外部付款，见[购买专题](commerce.md)。
+
+ZPAY 接入的本地验证记录见 [ZPAY 专题](zpay.md)：2026-12-01 Android HBuilderX 编译通过并核验收银台插件白名单；iOS 因签名/完整 Xcode 环境限制未完成原生插件编译，真实收款与两端真机仍待验收。
 
 ## 播放控制器
 

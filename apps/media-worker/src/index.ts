@@ -130,7 +130,7 @@ async function maintain() {
     await query(`DELETE FROM user_devices WHERE expires_at<now()`);
     await query(`DELETE FROM playback_sessions WHERE expires_at<now()`);
     await query(
-      `DELETE FROM playback_events WHERE received_at<now()-interval '30 days'`,
+      `DELETE FROM playback_events WHERE received_at<now()-interval '60 days'`,
     );
   } catch {
     console.error('Media maintenance paused; will retry.');

@@ -56,3 +56,20 @@ export type Playback = {
   playbackSessionId: string;
   positionMs: number;
 };
+export type CreatorSale = { currency: string; netMinor: string };
+export type CreatorWork = {
+  id: string;
+  title: string;
+  boundAt: string;
+  plays: number;
+  viewers: number;
+  previousPlays: number;
+  previousViewers: number;
+  previousComplete: boolean;
+  favorites: number;
+  sales: CreatorSale[];
+};
+export type CreatorWorksPage = {
+  items: CreatorWork[];
+  nextCursor: string | null;
+};

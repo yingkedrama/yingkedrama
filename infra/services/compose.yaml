@@ -14,6 +14,8 @@ services:
     secrets:
       - source: api_database
         target: database
+      - source: payment_config_key
+        target: payment-config-key
       - source: api_redis
         target: redis
       - source: api_s3
@@ -80,6 +82,8 @@ services:
     secrets:
       - source: payments_database
         target: database
+      - source: payment_config_key
+        target: payment-config-key
   gateway:
     image: ${COMPOSE_PROJECT_NAME}/gateway:local
     env_file: ../../.local/service-env/gateway.env
@@ -97,6 +101,8 @@ services:
       - source: gateway_secret
         target: gateway-secret
 secrets:
+  payment_config_key:
+    file: ../../.local/service-secrets/payment-config-key
   api_database:
     file: ../../.local/service-secrets/api-database
   api_redis:

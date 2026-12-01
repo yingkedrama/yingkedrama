@@ -27,7 +27,7 @@ export const permissionLabels: Record<Permission, string> = {
   'commerce:write': '管理商品和价格',
   'orders:read': '查看订单与交易',
   'refunds:write': '申请和查询退款',
-  'users:write': '管理用户状态',
+  'users:write': '管理用户状态与创作者身份',
 };
 export const uuid = z.uuid();
 export const rowVersion = z.string().regex(/^[1-9]\d{0,17}$/);
@@ -50,6 +50,7 @@ export const dramaInput = z
     summary: z.string().max(5000).default(''),
     categoryId: uuid.nullable().default(null),
     coverAssetId: uuid.nullable().default(null),
+    creatorUserId: uuid.nullable().optional(),
   })
   .strict();
 export const episodeInput = z
@@ -180,6 +181,11 @@ export interface Drama {
   createdAt: string;
   updatedAt: string;
 }
+export interface AdminDrama extends Drama {
+  creatorUserId: string | null;
+  creatorName: string | null;
+  creatorBindingLocked: boolean;
+}
 export interface Episode {
   id: string;
   dramaId: string;
@@ -279,3 +285,4 @@ export interface ApiErrorBody {
   requestId: string;
 }
 export * from './commerce';
+export * from './creators';

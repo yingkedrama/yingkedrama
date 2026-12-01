@@ -1,16 +1,17 @@
 import { query } from '@shortvideo/database';
 import type {
-  Gateways,
+  GatewaySource,
   PaymentNotification,
   ProviderName,
 } from '../adapters/payments';
+import { resolveGateways } from '../adapters/payments';
 import { commerceService } from './commerce';
 import { ApiError } from '../errors';
 
 export function paymentError(error: unknown): string {
   return error instanceof ApiError ? error.code : 'DEPENDENCY_UNAVAILABLE';
 }
-export async function processPaymentInbox(gateways: Gateways) {
+export async function processPaymentInbox(gateways: GatewaySource) {
   await query(
     "UPDATE payment_inbox SET status='attention',error_code='RECOVERY_EXHAUSTED',updated_at=now() WHERE status='processing' AND attempts>=20 AND locked_until<=now()",
   );
@@ -24,6 +25,7 @@ export async function processPaymentInbox(gateways: Gateways) {
       id: string;
       provider: ProviderName;
       environment: string;
+      payment_config_id: string | null;
       merchant_id: string;
       notification: PaymentNotification;
       lease_token: string;
@@ -34,7 +36,16 @@ export async function processPaymentInbox(gateways: Gateways) {
         FROM due WHERE j.id=due.id RETURNING j.*`);
     if (!job) break;
     try {
-      const provider = gateways[job.provider];
+      const provider = (
+        await resolveGateways(gateways, {
+          provider: job.provider,
+          merchantId: job.merchant_id,
+          environment: job.environment,
+          ...(job.payment_config_id
+            ? { configurationId: job.payment_config_id }
+            : {}),
+        })
+      )[job.provider];
       if (
         !provider ||
         provider.environment !== job.environment ||

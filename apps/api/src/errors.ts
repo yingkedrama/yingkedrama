@@ -1,6 +1,6 @@
 export class ApiError extends Error {
   constructor(
-    public status: 400 | 401 | 403 | 404 | 408 | 409 | 413 | 429 | 503,
+    public status: 400 | 401 | 403 | 404 | 405 | 408 | 409 | 413 | 429 | 503,
     public code: string,
     message: string,
   ) {

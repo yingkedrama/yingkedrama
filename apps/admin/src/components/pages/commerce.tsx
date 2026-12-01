@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useState } from 'react';
 import type {
   Session,
@@ -8,11 +9,14 @@ import type {
   Episode,
   Page,
   PaymentMethod,
+  CreatorOption,
 } from '@shortvideo/contracts';
 import { api, useResource, errorText, dateText } from '../../lib/client';
 import { Button, PageHeader, State, Notice, Modal, Field, Badge } from '../ui';
 const methodNames: Record<PaymentMethod, string> = {
   wechat: '微信支付',
+  zpay_wechat: '微信支付（ZPAY）',
+  zpay_alipay: '支付宝（ZPAY）',
   alipay: '支付宝',
   stripe: 'Stripe / 银行卡',
   apple_pay: 'Apple Pay',
@@ -22,7 +26,7 @@ const money = (n: number, currency: string) =>
   new Intl.NumberFormat('zh-CN', { style: 'currency', currency }).format(
     n / (currency === 'JPY' ? 1 : 100),
   );
-export function CommerceProducts() {
+export function CommerceProducts({ session }: { session: Session }) {
   const list = useResource<Product[]>('/commerce/products'),
     dramas = useResource<Page<Drama>>('/dramas?limit=100');
   const capabilities = useResource<{
@@ -59,6 +63,11 @@ export function CommerceProducts() {
         title="商品与价格"
         subtitle="管理单集与整剧购买，历史订单保留原价格。"
       >
+        {session.actor.role === 'system_admin' && (
+          <Link className="button secondary" href="/payment-settings">
+            配置支付渠道
+          </Link>
+        )}
         <Button onClick={() => open(null)}>新增商品</Button>
       </PageHeader>
       {!capabilities.data?.enabled && (
@@ -508,9 +517,23 @@ export function CommerceOrders({ session }: { session: Session }) {
 }
 export function CommerceUsers() {
   const [cursor, setCursor] = useState('');
+  const [query, setQuery] = useState('');
+  const [search, setSearch] = useState('');
   const list = useResource<
-    Page<{ id: string; displayName: string; status: string; createdAt: string }>
-  >('/commerce/users' + (cursor ? '?cursor=' + cursor : ''));
+    Page<
+      CreatorOption & {
+        status: string;
+        createdAt: string;
+        creatorEnabled: boolean;
+      }
+    >
+  >(
+    '/commerce/users?' +
+      new URLSearchParams({
+        ...(search ? { q: search } : {}),
+        ...(cursor ? { cursor } : {}),
+      }).toString(),
+  );
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
   return (
@@ -521,13 +544,34 @@ export function CommerceUsers() {
       />
       {error && <Notice error>{error}</Notice>}
       <section className="panel">
+        <form
+          className="filters"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setCursor('');
+            setSearch(query.trim());
+          }}
+        >
+          <div className="search-input">
+            <input
+              aria-label="用户昵称或 ID"
+              placeholder="完整昵称或用户 ID"
+              value={query}
+              maxLength={80}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+          <Button type="submit" variant="secondary">
+            查找用户
+          </Button>
+        </form>
         <State
           loading={list.loading}
           error={list.error}
           retry={list.reload}
           empty={!list.data?.items.length}
-          emptyTitle="还没有注册用户"
-          emptyText="用户完成邮箱注册或手机号登录后，可在这里管理账号状态。"
+          emptyTitle={search ? '未找到匹配账号' : '还没有注册用户'}
+          emptyText="用户完成邮箱注册或手机号登录后，可在这里开通创作者身份。"
         >
           <div className="table-wrap">
             <table>
@@ -535,6 +579,7 @@ export function CommerceUsers() {
                 <tr>
                   <th>用户</th>
                   <th>状态</th>
+                  <th>创作者</th>
                   <th>注册时间</th>
                   <th>操作</th>
                 </tr>
@@ -553,8 +598,37 @@ export function CommerceUsers() {
                         <Badge status={u.status} />
                       )}
                     </td>
+                    <td>{u.creatorEnabled ? '已开通' : '未开通'}</td>
                     <td>{dateText(u.createdAt)}</td>
                     <td>
+                      {u.status === 'active' && (
+                        <Button
+                          disabled={busy}
+                          variant="ghost"
+                          onClick={async () => {
+                            setBusy(true);
+                            setError('');
+                            try {
+                              await api(
+                                '/commerce/users/' + u.id + '/creator',
+                                {
+                                  method: 'PUT',
+                                  body: { enabled: !u.creatorEnabled },
+                                },
+                              );
+                              list.reload();
+                            } catch (e) {
+                              setError(errorText(e));
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                        >
+                          {u.creatorEnabled
+                            ? '关闭创作者身份'
+                            : '开通创作者身份'}
+                        </Button>
+                      )}
                       {u.status !== 'closed' && (
                         <Button
                           disabled={busy}

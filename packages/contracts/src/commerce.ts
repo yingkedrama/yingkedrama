@@ -56,6 +56,8 @@ export const methods = [
   'stripe',
   'google_pay',
   'apple_pay',
+  'zpay_wechat',
+  'zpay_alipay',
 ] as const;
 export type PaymentMethod = (typeof methods)[number];
 export const productInput = z
@@ -86,6 +88,7 @@ export interface UserProfile {
   email: string | null;
   phone: string | null;
   hasPassword: boolean;
+  creatorEnabled: boolean;
 }
 export interface UserTokens {
   accessToken: string;
@@ -120,4 +123,137 @@ export interface Checkout {
   url?: string;
   payload?: Record<string, string>;
   orderInfo?: string;
+}
+
+const httpsOrigin = z
+  .url()
+  .max(2048)
+  .refine((value) => {
+    const url = new URL(value);
+    return (
+      url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      url.pathname === '/' &&
+      !url.search &&
+      !url.hash
+    );
+  }, '请填写 HTTPS 公网域名，不含路径、参数或账号');
+export const zpaySettingsInput = z
+  .object({
+    rowVersion: z.string().regex(/^(0|[1-9]\d*)$/),
+    enabled: z.boolean(),
+    pid: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9]{1,64}$/),
+    key: z.string().min(1).max(256).optional(),
+    publicBaseUrl: httpsOrigin,
+    alipayEnabled: z.boolean(),
+    wechatEnabled: z.boolean(),
+    alipayCid: z
+      .string()
+      .regex(/^(\d{1,20}(,\d{1,20})*)?$/)
+      .max(200),
+    wechatCid: z
+      .string()
+      .regex(/^(\d{1,20}(,\d{1,20})*)?$/)
+      .max(200),
+  })
+  .strict()
+  .refine(
+    (v) => !v.enabled || v.alipayEnabled || v.wechatEnabled,
+    '启用 ZPAY 时至少选择一种支付方式',
+  );
+export type ZpaySettingsInput = z.infer<typeof zpaySettingsInput>;
+export interface ZpaySettings extends Omit<ZpaySettingsInput, 'key'> {
+  hasKey: boolean;
+  encryptionReady: boolean;
+}
+
+export const paymentChannelNames = ['wechat', 'alipay', 'stripe'] as const;
+export type PaymentChannelName = (typeof paymentChannelNames)[number];
+export interface PaymentConfigField {
+  key: string;
+  label: string;
+  secret?: boolean;
+  multiline?: boolean;
+}
+export const paymentConfigFields: Record<
+  PaymentChannelName,
+  readonly PaymentConfigField[]
+> = {
+  wechat: [
+    { key: 'WECHAT_MCH_ID', label: '微信商户号' },
+    { key: 'WECHAT_APP_ID', label: '微信 APP ID' },
+    { key: 'WECHAT_CERT_SERIAL', label: '商户证书序列号' },
+    { key: 'WECHAT_PLATFORM_KEY_ID', label: '微信平台公钥 ID' },
+    {
+      key: 'WECHAT_PRIVATE_KEY',
+      label: '商户私钥（PKCS8 PEM）',
+      secret: true,
+      multiline: true,
+    },
+    {
+      key: 'WECHAT_PLATFORM_PUBLIC_KEY',
+      label: '微信平台公钥（PEM）',
+      secret: true,
+      multiline: true,
+    },
+    { key: 'WECHAT_API_V3_KEY', label: 'API v3 密钥（32 字节）', secret: true },
+  ],
+  alipay: [
+    { key: 'ALIPAY_APP_ID', label: '支付宝 APP ID' },
+    { key: 'ALIPAY_SELLER_ID', label: '支付宝商家 PID / Seller ID' },
+    {
+      key: 'ALIPAY_PRIVATE_KEY',
+      label: '应用私钥（PKCS8 PEM）',
+      secret: true,
+      multiline: true,
+    },
+    {
+      key: 'ALIPAY_PUBLIC_KEY',
+      label: '支付宝公钥（PEM）',
+      secret: true,
+      multiline: true,
+    },
+  ],
+  stripe: [
+    { key: 'STRIPE_ACCOUNT_ID', label: 'Stripe Account ID' },
+    { key: 'STRIPE_SECRET_KEY', label: 'Stripe Secret Key', secret: true },
+    {
+      key: 'STRIPE_WEBHOOK_SECRET',
+      label: 'Webhook Signing Secret',
+      secret: true,
+    },
+  ],
+};
+export const paymentChannelInput = z
+  .object({
+    rowVersion: z.string().regex(/^(0|[1-9]\d*)$/),
+    enabled: z.boolean(),
+    environment: z.enum(['test', 'live']),
+    publicBaseUrl: z.union([httpsOrigin, z.literal('')]),
+    fields: z.record(z.string().max(80), z.string().max(16384)),
+    applePayEnabled: z.boolean(),
+    googlePayEnabled: z.boolean(),
+  })
+  .strict();
+export type PaymentChannelInput = z.infer<typeof paymentChannelInput>;
+export interface PaymentChannelSettings
+  extends Omit<PaymentChannelInput, 'fields'> {
+  provider: PaymentChannelName;
+  fields: Record<string, string>;
+  configuredSecrets: string[];
+  source: 'environment' | 'admin';
+  configured: boolean;
+  configurationId: string | null;
+  webhookUrl: string;
+}
+export interface PaymentSettingsOverview {
+  encryptionReady: boolean;
+  paymentsEnabled: boolean;
+  distribution: string;
+  distributionAllowsPayments: boolean;
+  channels: PaymentChannelSettings[];
 }

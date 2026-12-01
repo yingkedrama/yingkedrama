@@ -167,6 +167,12 @@ function writeApplicationEnv() {
   mkdirSync(secretsDir, { recursive: true, mode: 0o700 });
   const keyring = join(secretsDir, 'media-keyring.json');
   const ingress = join(secretsDir, 'gateway-secret');
+  const paymentConfigKey = join(secretsDir, 'payment-config-key');
+  if (!existsSync(paymentConfigKey))
+    writeFileSync(paymentConfigKey, randomBytes(32).toString('hex'), {
+      mode: 0o600,
+      flag: 'wx',
+    });
   if (!existsSync(keyring))
     writeFileSync(
       keyring,
@@ -183,6 +189,7 @@ function writeApplicationEnv() {
     });
   const variables = {
     MEDIA_KEYRING_FILE: keyring,
+    PAYMENT_CONFIG_ENCRYPTION_KEY_FILE: paymentConfigKey,
     GATEWAY_AUTH_SECRET_FILE: ingress,
     TRUSTED_PROXY_CIDRS: '127.0.0.1/32,::1/128',
     MEDIA_PUBLIC_BASE_URL: 'http://127.0.0.1:4087',

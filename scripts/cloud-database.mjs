@@ -62,6 +62,7 @@ const paymentTables = [
   'refunds',
   'payment_events',
   'payment_inbox',
+  'zpay_refund_attempts',
   'reconciliation_runs',
   'reconciliation_issues',
   'security_alerts',
@@ -144,7 +145,7 @@ try {
     }
     if (name === 'payments') {
       await owner.query(
-        `GRANT SELECT ON app.users,app.commerce_products,app.product_prices TO ${role}`,
+        `GRANT SELECT ON app.users,app.commerce_products,app.product_prices,app.zpay_accounts,app.zpay_settings,app.payment_config_versions,app.payment_channel_settings TO ${role}`,
       );
       await owner.query(
         `GRANT SELECT,DELETE ON app.identity_challenges,app.user_sessions,app.media_preview_sessions TO ${role}`,

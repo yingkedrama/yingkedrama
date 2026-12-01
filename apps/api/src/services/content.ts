@@ -10,11 +10,14 @@ import {
   recommendationInput,
 } from '@shortvideo/contracts';
 import * as repo from '../repositories/content';
+import { activeCreator } from '../repositories/creators';
 import { audit } from '../repositories/auth';
 import { ApiError, conflict, requireRow } from '../errors';
 import { idempotent } from './idempotency';
 
-export async function signDrama(row: repo.DramaRow): Promise<Drama> {
+export async function signDrama<T extends repo.DramaRow>(
+  row: T,
+): Promise<Omit<T, 'coverBucket' | 'coverKey'> & Drama> {
   const { coverBucket, coverKey, ...rest } = row;
   return {
     ...rest,
@@ -46,6 +49,14 @@ async function verifyAssets(db: Db, coverId: string | null) {
     if (!a) throw new ApiError(400, 'INVALID_COVER', '请选择可用封面');
   }
 }
+async function verifyCreator(db: Db, id: string | null) {
+  if (id && !(await activeCreator(id, db)))
+    throw new ApiError(
+      409,
+      'CREATOR_UNAVAILABLE',
+      '请选择已开通创作者身份的正常账号',
+    );
+}
 export async function createDrama(
   actor: Actor,
   requestId: string,
@@ -55,16 +66,27 @@ export async function createDrama(
   return transaction((db) =>
     idempotent(db, actor.id, 'drama.create', key, input, async () => {
       await verifyAssets(db, input.coverAssetId);
+      const creatorUserId = input.creatorUserId ?? null;
+      await verifyCreator(db, creatorUserId);
       const row = requireRow(
         (
           await query<{ id: string }>(
-            'INSERT INTO dramas(title,summary,category_id,cover_asset_id) VALUES($1,$2,$3,$4) RETURNING id',
-            [input.title, input.summary, input.categoryId, input.coverAssetId],
+            `INSERT INTO dramas(title,summary,category_id,cover_asset_id,creator_user_id,creator_bound_at)
+             VALUES($1,$2,$3,$4,$5,CASE WHEN $5::uuid IS NOT NULL THEN now() END) RETURNING id`,
+            [
+              input.title,
+              input.summary,
+              input.categoryId,
+              input.coverAssetId,
+              creatorUserId,
+            ],
             db,
           )
         )[0],
       );
-      await audit(db, actor, requestId, 'drama.create', 'drama', row.id);
+      await audit(db, actor, requestId, 'drama.create', 'drama', row.id, {
+        creatorUserId,
+      });
       return row;
     }),
   );
@@ -77,22 +99,52 @@ export async function updateDrama(
   input: z.infer<typeof dramaInput>,
 ) {
   return transaction(async (db) => {
+    const binding = await repo.lockDramaBinding(db, id, version);
+    if (!binding) throw conflict();
+    const creatorUserId =
+      input.creatorUserId === undefined
+        ? binding.creatorUserId
+        : input.creatorUserId;
+    const creatorChanged = creatorUserId !== binding.creatorUserId;
+    if (creatorChanged) {
+      if (binding.locked)
+        throw new ApiError(
+          409,
+          'CREATOR_BINDING_LOCKED',
+          '剧目已申请原片上传或已发布，无法更改创作者',
+        );
+      await verifyCreator(db, creatorUserId);
+    }
     await verifyAssets(db, input.coverAssetId);
     const [row] = await query<{ id: string }>(
-      `UPDATE dramas SET title=$2,summary=$3,category_id=$4,cover_asset_id=$5,row_version=row_version+1,updated_at=now() WHERE id=$1 AND row_version=$6 RETURNING id`,
+      `UPDATE dramas SET title=$2,summary=$3,category_id=$4,cover_asset_id=$5,
+       creator_user_id=$6,creator_bound_at=CASE
+         WHEN $6::uuid IS NULL THEN NULL WHEN $7 THEN clock_timestamp() ELSE creator_bound_at END,
+       row_version=row_version+1,updated_at=now() WHERE id=$1 RETURNING id`,
       [
         id,
         input.title,
         input.summary,
         input.categoryId,
         input.coverAssetId,
-        version,
+        creatorUserId,
+        creatorChanged,
       ],
       db,
     );
     if (!row) throw conflict();
     await changed(db, 'home', 'default');
-    await audit(db, actor, requestId, 'drama.update', 'drama', id);
+    await audit(
+      db,
+      actor,
+      requestId,
+      'drama.update',
+      'drama',
+      id,
+      creatorChanged
+        ? { previousCreatorUserId: binding.creatorUserId, creatorUserId }
+        : {},
+    );
     return row;
   });
 }

@@ -8,12 +8,15 @@ import { audit } from '../repositories/auth';
 import * as repo from '../repositories/commerce';
 import type {
   Gateways,
+  GatewaySource,
+  GatewaySelection,
   GatewayOrder,
   VerifiedPayment,
   ProviderName,
   PaymentNotification,
 } from '../adapters/payments';
-import { providerFor } from '../adapters/payments';
+import { methods } from '@shortvideo/contracts';
+import { resolveGateways, providerFor } from '../adapters/payments';
 import type { Identity } from './identity';
 export const externalPaymentsEnabled = () =>
   process.env.PAYMENTS_ENABLED === 'true' &&
@@ -46,7 +49,7 @@ export async function assertFence(db: Db, fence?: PaymentFence) {
   );
   if (!valid) throw new ApiError(409, 'STALE_PAYMENT_TASK', '任务租约已失效');
 }
-export function commerceService(gateways: Gateways) {
+export function commerceService(source: GatewaySource) {
   function verifySnapshot(
     order: repo.OrderRecord,
     provider: NonNullable<Gateways[ProviderName]>,
@@ -60,6 +63,8 @@ export function commerceService(gateways: Gateways) {
     )
       return;
     if (
+      (order.configurationId !== null &&
+        order.configurationId !== provider.configurationId) ||
       order.provider !== provider.name ||
       order.providerEnvironment !== provider.environment ||
       order.merchantId !== provider.merchantId
@@ -70,14 +75,18 @@ export function commerceService(gateways: Gateways) {
         '订单渠道配置已变更，需人工核对',
       );
   }
-  function gateway(method: PaymentMethod) {
+  async function gateway(method: PaymentMethod, selection?: GatewaySelection) {
+    const gateways = await resolveGateways(source, selection);
     const provider = gateways[providerFor(method)];
     if (
       !externalPaymentsEnabled() ||
       !provider ||
+      (provider.enabledMethods && !provider.enabledMethods.includes(method)) ||
       (method === 'apple_pay' &&
+        !provider.enabledMethods &&
         process.env.STRIPE_APPLE_PAY_ENABLED !== 'true') ||
       (method === 'google_pay' &&
+        !provider.enabledMethods &&
         process.env.STRIPE_GOOGLE_PAY_ENABLED !== 'true')
     )
       throw new ApiError(
@@ -160,6 +169,16 @@ export function commerceService(gateways: Gateways) {
     fence?: PaymentFence,
   ) {
     let order = requireRow(await repo.order(id));
+    const gateways = await resolveGateways(source, {
+      provider: providerFor(order.method),
+      ...(order.merchantId ? { merchantId: order.merchantId } : {}),
+      ...(order.providerEnvironment
+        ? { environment: order.providerEnvironment }
+        : {}),
+      ...(order.configurationId
+        ? { configurationId: order.configurationId }
+        : {}),
+    });
     const provider = gateways[providerFor(order.method)];
     if (!provider)
       throw new ApiError(503, 'PAYMENT_NOT_CONFIGURED', '支付渠道未配置');
@@ -319,6 +338,16 @@ export function commerceService(gateways: Gateways) {
       [id],
     );
     if (!refund) return;
+    const gateways = await resolveGateways(source, {
+      provider: providerFor(order.method),
+      ...(order.merchantId ? { merchantId: order.merchantId } : {}),
+      ...(order.providerEnvironment
+        ? { environment: order.providerEnvironment }
+        : {}),
+      ...(order.configurationId
+        ? { configurationId: order.configurationId }
+        : {}),
+    });
     const provider = gateways[providerFor(order.method)];
     if (!provider)
       throw new ApiError(503, 'PAYMENT_NOT_CONFIGURED', '支付渠道未配置');
@@ -351,19 +380,22 @@ export function commerceService(gateways: Gateways) {
     });
   }
   return {
-    methods() {
+    async methods() {
+      const gateways = await resolveGateways(source);
       return {
         enabled: externalPaymentsEnabled(),
         distribution: process.env.PAYMENT_DISTRIBUTION ?? 'unconfigured',
         methods: externalPaymentsEnabled()
-          ? (
-              ['wechat', 'alipay', 'stripe', 'google_pay', 'apple_pay'] as const
-            ).filter(
+          ? methods.filter(
               (m) =>
                 !!gateways[providerFor(m)] &&
-                (m !== 'google_pay' ||
+                (gateways[providerFor(m)]?.enabledMethods?.includes(m) ??
+                  true) &&
+                (!!gateways[providerFor(m)]?.enabledMethods ||
+                  m !== 'google_pay' ||
                   process.env.STRIPE_GOOGLE_PAY_ENABLED === 'true') &&
-                (m !== 'apple_pay' ||
+                (!!gateways[providerFor(m)]?.enabledMethods ||
+                  m !== 'apple_pay' ||
                   process.env.STRIPE_APPLE_PAY_ENABLED === 'true'),
             )
           : [],
@@ -376,7 +408,7 @@ export function commerceService(gateways: Gateways) {
     ) {
       if (!actor.registered)
         throw new ApiError(401, 'ACCOUNT_REQUIRED', '购买前请登录正式账号');
-      const provider = gateway(input.method);
+      const provider = await gateway(input.method);
       const hash = createHash('sha256')
         .update(JSON.stringify(input))
         .digest('hex');
@@ -462,7 +494,7 @@ export function commerceService(gateways: Gateways) {
           return requireRow(await repo.order(pending.id, db));
         }
         const [created] = await query<{ id: string }>(
-          `INSERT INTO purchase_orders(user_id,product_id,price_id,method,amount_minor,currency,snapshot,idempotency_key,request_hash,provider,provider_environment,merchant_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+          `INSERT INTO purchase_orders(user_id,product_id,price_id,method,amount_minor,currency,snapshot,idempotency_key,request_hash,provider,provider_environment,merchant_id,payment_config_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
           [
             actor.userId,
             input.productId,
@@ -481,6 +513,7 @@ export function commerceService(gateways: Gateways) {
             provider.name,
             provider.environment,
             provider.merchantId,
+            provider.configurationId ?? null,
           ],
           db,
         );
@@ -510,7 +543,16 @@ export function commerceService(gateways: Gateways) {
         Date.parse(order.expiresAt) <= Date.now()
       )
         throw new ApiError(409, 'ORDER_EXPIRED', '订单不可继续支付');
-      const provider = gateway(order.method);
+      const provider = await gateway(order.method, {
+        provider: providerFor(order.method),
+        ...(order.merchantId ? { merchantId: order.merchantId } : {}),
+        ...(order.providerEnvironment
+          ? { environment: order.providerEnvironment }
+          : {}),
+        ...(order.configurationId
+          ? { configurationId: order.configurationId }
+          : {}),
+      });
       verifySnapshot(order, provider);
       if (order.checkout) return order.checkout;
       const checkout = await provider.create(gatewayOrder(order));
@@ -522,20 +564,50 @@ export function commerceService(gateways: Gateways) {
     },
     reconcile,
     retryRefund,
-    async hook(providerName: ProviderName, raw: string, headers: Headers) {
+    async hook(
+      providerName: ProviderName,
+      raw: string,
+      headers: Headers,
+      configurationId?: string,
+    ) {
+      const pid =
+        providerName === 'zpay'
+          ? (new URLSearchParams(raw).get('pid') ?? undefined)
+          : undefined;
+      const gateways = await resolveGateways(source, {
+        provider: providerName,
+        hook: true,
+        ...(pid ? { merchantId: pid } : {}),
+        ...(configurationId ? { configurationId } : {}),
+      });
       const provider = gateways[providerName];
       if (!provider)
         throw new ApiError(503, 'PAYMENT_NOT_CONFIGURED', '渠道未配置');
       const event = await provider.hook(raw, headers);
       if (!event) return;
+      if (event.payment && event.orderId) {
+        const order = requireRow(await repo.order(event.orderId));
+        verifySnapshot(order, provider);
+        if (
+          order.amountMinor !== event.payment.amountMinor ||
+          order.currency !== event.payment.currency ||
+          order.method !== event.payment.method
+        )
+          throw new ApiError(
+            400,
+            'PAYMENT_MISMATCH',
+            '通知金额、币种或支付方式不一致',
+          );
+      }
       await query(
-        `INSERT INTO payment_inbox(provider,environment,merchant_id,event_id,notification) VALUES($1,$2,$3,$4,$5) ON CONFLICT(provider,environment,merchant_id,event_id) DO NOTHING`,
+        `INSERT INTO payment_inbox(provider,environment,merchant_id,event_id,notification,payment_config_id) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(provider,environment,merchant_id,event_id) DO NOTHING`,
         [
           provider.name,
           provider.environment,
           provider.merchantId,
           event.eventId,
           JSON.stringify(event),
+          provider.configurationId ?? null,
         ],
       );
     },

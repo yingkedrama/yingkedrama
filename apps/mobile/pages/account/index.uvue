@@ -10,6 +10,8 @@
         ><text v-if="error" class="account__error mb-24">{{ error }}</text
         ><text v-if="notice" class="muted-label mb-24">{{ notice }}</text
         ><text class="section-title mb-24">{{ profile?.displayName }}</text
+        ><button v-if="profile" class="secondary-button mb-24" @click="copyId">
+          复制用户 ID</button
         ><text class="muted-label mb-24"
           >邮箱：{{ profile?.email || '未绑定' }} · 手机：{{
             profile?.phone || '未绑定'
@@ -147,6 +149,10 @@ const profile = ref<AccountProfile | null>(null),
   error = ref(''),
   notice = ref('');
 const back = () => uni.navigateBack();
+function copyId() {
+  const id = profile.value?.id;
+  if (id) uni.setClipboardData({ data: id });
+}
 async function run(work: () => Promise<void>) {
   busy.value = true;
   error.value = '';

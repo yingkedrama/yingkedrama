@@ -18,21 +18,23 @@ import {
   completedParts,
   bannerInput,
   recommendationInput,
+  creatorSearch,
 } from '@shortvideo/contracts';
 import type { Session, Permission } from '@shortvideo/contracts';
 import { createPreview } from '../services/media';
 import * as auth from '../services/auth';
 import * as operators from '../repositories/auth';
 import * as repo from '../repositories/content';
+import { creatorOptions } from '../repositories/creators';
 import * as content from '../services/content';
 import * as uploads from '../services/uploads';
 import { ApiError, conflict } from '../errors';
 import { randomBytes } from 'node:crypto';
 import { adminCommerceRoutes } from './commerce';
-import type { Gateways } from '../adapters/payments';
+import type { GatewaySource } from '../adapters/payments';
 
 export type Variables = { session: Session; requestId: string; remote: string };
-export function admin(gateways: Gateways) {
+export function admin(gateways: GatewaySource) {
   const admin = new Hono<{ Variables: Variables }>();
   const cookieOptions = {
     httpOnly: true,
@@ -111,6 +113,19 @@ export function admin(gateways: Gateways) {
   });
   admin.get('/categories', async (c) => c.json(await repo.categories()));
   admin.get('/overview', async (c) => c.json(await repo.overview()));
+  admin.get('/creators', permit('content:write'), async (c) => {
+    const input = z
+      .object({
+        q: creatorSearch.optional(),
+        cursor: uuid.optional(),
+      })
+      .parse(c.req.query());
+    const rows = await creatorOptions(input.q ?? '', input.cursor ?? null);
+    return c.json({
+      items: rows.slice(0, 20),
+      nextCursor: rows.length > 20 ? (rows[19]?.id ?? null) : null,
+    });
+  });
   admin.get(
     '/dramas',
     permit(
@@ -135,7 +150,7 @@ export function admin(gateways: Gateways) {
     '/dramas/:id',
     permit('content:write', 'content:publish', 'media:upload'),
     async (c) => {
-      const row = await repo.dramaById(id(c.req.param('id')));
+      const row = await repo.adminDramaById(id(c.req.param('id')));
       if (!row) throw new ApiError(404, 'NOT_FOUND', '剧目不存在');
       return c.json(await content.signDrama(row));
     },
@@ -152,19 +167,16 @@ export function admin(gateways: Gateways) {
     ),
   );
   admin.patch('/dramas/:id', permit('content:write'), async (c) => {
-    const input = dramaInput.extend({ rowVersion }).parse(await c.req.json());
+    const { rowVersion: version, ...input } = dramaInput
+      .extend({ rowVersion })
+      .parse(await c.req.json());
     return c.json(
       await content.updateDrama(
         c.get('session').actor,
         c.get('requestId'),
         id(c.req.param('id')),
-        input.rowVersion,
-        dramaInput.parse({
-          title: input.title,
-          summary: input.summary,
-          categoryId: input.categoryId,
-          coverAssetId: input.coverAssetId,
-        }),
+        version,
+        input,
       ),
     );
   });

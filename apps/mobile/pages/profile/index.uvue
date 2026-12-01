@@ -38,6 +38,16 @@
             ><text class="muted-label">观看记录</text></view
           ></view
         ><view class="profile__menu mb-24"
+          ><view
+            v-if="creatorEnabled"
+            class="profile__menu-row"
+            @click="creatorCenter"
+            ><image
+              class="icon mr-16"
+              src="/static/glyphs/list-video.png" /><text
+              class="profile__menu-label mr-16"
+              >创作者中心</text
+            ><image class="icon" src="/static/glyphs/chevron-right.png" /></view
           ><view class="profile__menu-row" @click="library"
             ><image class="icon mr-16" src="/static/glyphs/bookmark.png" /><text
               class="profile__menu-label mr-16"
@@ -74,19 +84,25 @@ import { ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { service, account, accountSession } from '../../common/api';
 const loggedIn = ref(false),
+  creatorEnabled = ref(false),
   displayName = ref('点击登录映刻');
 const manageAccount = () =>
   uni.navigateTo({
     url: loggedIn.value ? '/pages/account/index' : '/pages/login/index',
   });
 const purchases = () => uni.navigateTo({ url: '/pages/purchases/index' });
+const creatorCenter = () => uni.navigateTo({ url: '/pages/creator/index' });
 const count = ref<number | null>(null),
   historyCount = ref<number | null>(null);
 const library = () => uni.switchTab({ url: '/pages/library/index' });
 const history = () => uni.navigateTo({ url: '/pages/history/index' });
 const settings = () => uni.navigateTo({ url: '/pages/settings/index' });
+let profileRequest = 0;
 onShow(() => {
-  loggedIn.value = !!accountSession();
+  const current = accountSession();
+  const request = ++profileRequest;
+  loggedIn.value = current !== null;
+  creatorEnabled.value = false;
   displayName.value = loggedIn.value
     ? (accountSession()?.user.displayName ?? '故事收藏家')
     : '点击登录映刻';
@@ -94,7 +110,10 @@ onShow(() => {
     void account
       .profile()
       .then((p) => {
+        if (request !== profileRequest || accountSession()?.user.id !== p.id)
+          return;
         displayName.value = p.displayName;
+        creatorEnabled.value = p.creatorEnabled === true;
       })
       .catch(() => {});
   count.value = null;

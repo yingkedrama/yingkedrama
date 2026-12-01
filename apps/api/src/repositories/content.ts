@@ -2,6 +2,7 @@ import { query } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
 import type {
   Drama,
+  AdminDrama,
   Episode,
   Asset,
   Banner,
@@ -28,6 +29,46 @@ export const categories = () =>
     'SELECT id,name,slug FROM categories WHERE enabled ORDER BY sort_order,id LIMIT 100',
   );
 const dramaColumns = `d.id,d.title,d.summary,d.category_id AS "categoryId",c.name AS "categoryName",d.cover_asset_id AS "coverAssetId",a.bucket AS "coverBucket",a.object_key AS "coverKey",d.status,d.row_version::text AS "rowVersion",(to_jsonb(d.created_at)#>>'{}') AS "createdAt",(to_jsonb(d.updated_at)#>>'{}') AS "updatedAt",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id) AS "episodeCount",(SELECT count(*)::int FROM episodes e JOIN media_versions v ON v.id=e.active_media_version_id WHERE e.drama_id=d.id AND v.status='ready') AS "readyCount",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND e.status='published') AS "publishedCount"`;
+const creatorBindingLocked = `(d.creator_user_id IS NOT NULL AND (d.published_at IS NOT NULL OR EXISTS (
+  SELECT FROM episodes e JOIN upload_sessions s ON s.episode_id=e.id
+  WHERE e.drama_id=d.id AND s.kind='video'
+)))`;
+export async function adminDramaById(id: string) {
+  const [row] = await query<DramaRow & AdminDrama>(
+    `SELECT ${dramaColumns},d.creator_user_id AS "creatorUserId",
+       CASE WHEN u.id IS NOT NULL THEN COALESCE(u.display_name,'故事收藏家') END AS "creatorName",
+       ${creatorBindingLocked} AS "creatorBindingLocked"
+     FROM dramas d LEFT JOIN categories c ON c.id=d.category_id
+     LEFT JOIN operation_assets a ON a.id=d.cover_asset_id
+     LEFT JOIN users u ON u.id=d.creator_user_id WHERE d.id=$1`,
+    [id],
+  );
+  return row;
+}
+export async function lockDramaBinding(db: Db, id: string, version: string) {
+  const [row] = await query<{ creatorUserId: string | null }>(
+    'SELECT creator_user_id AS "creatorUserId" FROM dramas WHERE id=$1 AND row_version=$2 FOR UPDATE',
+    [id, version],
+    db,
+  );
+  if (!row) return undefined;
+  // Read upload reservations after obtaining the drama lock.
+  const [binding] = await query<{ locked: boolean }>(
+    `SELECT ${creatorBindingLocked} AS locked FROM dramas d WHERE d.id=$1`,
+    [id],
+    db,
+  );
+  return { ...row, locked: binding?.locked ?? true };
+}
+export async function episodeCreator(episodeId: string, db?: Db) {
+  const [row] = await query<{ creatorUserId: string | null }>(
+    `SELECT d.creator_user_id AS "creatorUserId" FROM episodes e
+     JOIN dramas d ON d.id=e.drama_id WHERE e.id=$1 ${db ? 'FOR KEY SHARE OF e FOR SHARE OF d' : ''}`,
+    [episodeId],
+    db,
+  );
+  return row;
+}
 export const dramaById = async (id: string, db?: Db) =>
   (
     await query<DramaRow>(

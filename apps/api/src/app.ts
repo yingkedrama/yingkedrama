@@ -18,17 +18,18 @@ import { mediaRoutes, internalMedia } from './routes/media';
 import { publicApi } from './routes/public';
 import { ApiError } from './errors';
 import { identityRoutes } from './routes/identity';
+import { creatorRoutes } from './routes/creators';
 import { commerceRoutes, paymentHooks } from './routes/commerce';
 import { delivery } from './adapters/delivery';
 import type { CodeDelivery } from './adapters/delivery';
-import { createGateways } from './adapters/payments';
+import { runtimeGateways } from './adapters/runtime-payments';
 import { maintenance } from './routes/maintenance';
-import type { Gateways } from './adapters/payments';
+import type { GatewaySource } from './adapters/payments';
 
 export function createApp(
-  options: { delivery?: CodeDelivery; gateways?: Gateways } = {},
+  options: { delivery?: CodeDelivery; gateways?: GatewaySource } = {},
 ) {
-  const gateways = options.gateways ?? createGateways();
+  const gateways = options.gateways ?? runtimeGateways();
   const app = new Hono<{
     Variables: Variables;
     Bindings: { remoteAddress?: string };
@@ -90,6 +91,7 @@ export function createApp(
   app.get('/health', (c) => c.json({ status: 'ok' }));
   app.route('/admin/api/v1', admin(gateways));
   app.route('/api/v1/auth', identityRoutes(options.delivery ?? delivery));
+  app.route('/api/v1/creator', creatorRoutes(options.delivery ?? delivery));
   app.route('/api/v1/commerce', commerceRoutes(gateways));
   app.route('/payments/hooks', paymentHooks(gateways));
   app.get('/payments/return', (c) =>

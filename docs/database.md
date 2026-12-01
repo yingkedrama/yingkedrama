@@ -10,6 +10,10 @@
 
 新增 [0005](../packages/database/migrations/0005_security.sql)—[0007](../packages/database/migrations/0007_financial_consistency.sql)：加密媒体元数据、摘要播放租约、支付 inbox、任务领取令牌、账单/差异/告警与延迟财务一致性约束。订单价格/商户快照不可变；提交时确保付款事实、订单与来源权益匹配。测试数据删除同样应在一个事务内按引用顺序处理。
 
+新增 [0008_zpay.sql](../packages/database/migrations/0008_zpay.sql)：扩展 ZPAY 订单/交易/inbox 约束，新增加密商户凭证、单例支付配置与唯一退款尝试记录；保留历史商户用于旧订单核对。配置权限、加密主密钥及退款不明处理见 [ZPAY 专题](zpay.md)。
+
+新增 [0010_payment_channel_settings.sql](../packages/database/migrations/0010_payment_channel_settings.sql)：直连渠道配置及不可变的加密版本，订单/inbox/账单绑定配置版本；约束、权限与恢复见 [后台支付渠道管理](payment-settings.md)。
+
 ## 建模规则
 
 - 主键 UUID，默认 `gen_random_uuid()`；时间 `timestamptz`，数据库连接统一 UTC。
@@ -88,6 +92,10 @@ API 实例数 × API 池上限
 SQL 设置连接等待、`statement_timeout`、`lock_timeout` 和 `idle_in_transaction_session_timeout`，数值根据交互查询/后台任务分开配置。数据库繁忙时拒绝新增工作或受控等待，不无限堆积 Promise。
 
 Redis 故障时的数据库回源受 [缓存规范](cache.md) 的并发和速率上限限制。生产使用 API/Worker/支付分别使用限定表权限的 DML 账号，与迁移 DDL 账号分离；开发账号可拥有 `app` schema，不能拥有超级用户/创建数据库/创建角色权限。
+
+## 创作者归属
+
+`users.creator_enabled` 仅允许正式账号开通。 `dramas.creator_user_id` 引用用户且与 `creator_bound_at` 同时设置，历史内容可以保留未绑定状态。上传申请和归属修改共用剧目行锁，指标按绑定时间及剧目索引查询。详见[创作者专题](creators.md)。
 
 ## 迁移、备份和验证
 

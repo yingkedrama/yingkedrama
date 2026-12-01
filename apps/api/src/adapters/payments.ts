@@ -13,7 +13,7 @@ import type { BillRow } from './bills';
 import { AlipaySdk } from 'alipay-sdk';
 import type { Checkout, PaymentMethod } from '@shortvideo/contracts';
 import { ApiError } from '../errors';
-export type ProviderName = 'stripe' | 'wechat' | 'alipay';
+export type ProviderName = 'stripe' | 'wechat' | 'alipay' | 'zpay';
 export interface GatewayOrder {
   id: string;
   amountMinor: number;
@@ -37,6 +37,9 @@ export interface PaymentGateway {
   name: ProviderName;
   environment: 'test' | 'live';
   merchantId: string;
+  configurationId?: string;
+  enabledMethods?: readonly PaymentMethod[];
+  supportsStatements?: boolean;
   resolveOrder?(transactionId: string): Promise<string | undefined>;
   statement(date: string): Promise<BillRow[]>;
   create(order: GatewayOrder): Promise<Checkout>;
@@ -51,33 +54,77 @@ export interface PaymentGateway {
 }
 export interface PaymentNotification {
   eventId: string;
+  payment?: { amountMinor: number; currency: string; method: PaymentMethod };
   orderId?: string;
   transactionId?: string;
   fullRefund?: { transactionId: string; amountMinor: number; currency: string };
 }
 export type Gateways = Partial<Record<ProviderName, PaymentGateway>>;
+export interface GatewaySelection {
+  provider?: ProviderName;
+  merchantId?: string;
+  environment?: string;
+  configurationId?: string;
+  hook?: boolean;
+}
+export type GatewaySource =
+  | Gateways
+  | ((selection?: GatewaySelection) => Promise<Gateways>);
+export const resolveGateways = (
+  source: GatewaySource,
+  selection?: GatewaySelection,
+): Promise<Gateways> =>
+  typeof source === 'function' ? source(selection) : Promise.resolve(source);
 export const providerFor = (method: PaymentMethod): ProviderName =>
-  method === 'wechat' ? 'wechat' : method === 'alipay' ? 'alipay' : 'stripe';
+  method.startsWith('zpay_')
+    ? 'zpay'
+    : method === 'wechat'
+      ? 'wechat'
+      : method === 'alipay'
+        ? 'alipay'
+        : 'stripe';
 const configuration = () =>
   new ApiError(503, 'PAYMENT_NOT_CONFIGURED', '该支付方式尚未开通');
 const rejected = () => new ApiError(400, 'PAYMENT_INVALID', '支付校验失败');
-const required = (name: string) => {
-  const v = process.env[name + '_FILE']
-    ? readFileSync(process.env[name + '_FILE'] ?? '', 'utf8').trim()
-    : process.env[name];
-  if (!v) throw configuration();
-  return v;
-};
-const file = (name: string) => readFileSync(required(name), 'utf8');
-const base = () => {
-  const url = new URL(required('PAYMENT_PUBLIC_BASE_URL'));
-  if (url.protocol !== 'https:') throw configuration();
-  return url.origin;
-};
-export function createGateways(): Gateways {
+function paymentConfiguration(
+  values: NodeJS.ProcessEnv,
+  configurationId?: string,
+) {
+  const required = (name: string) => {
+    const value = values[name + '_FILE']
+      ? readFileSync(values[name + '_FILE'] ?? '', 'utf8').trim()
+      : values[name];
+    if (!value) throw configuration();
+    return value;
+  };
+  const file = (name: string) =>
+    values[name.replace(/_FILE$/, '')] ?? readFileSync(required(name), 'utf8');
+  const base = () => {
+    const url = new URL(required('PAYMENT_PUBLIC_BASE_URL'));
+    if (url.protocol !== 'https:') throw configuration();
+    return url.origin;
+  };
+  const hookUrl = (provider: string) =>
+    base() +
+    '/payments/hooks/' +
+    provider +
+    (configurationId ? '?config=' + configurationId : '');
+  return { required, file, base, hookUrl };
+}
+export function createGateways(
+  values: NodeJS.ProcessEnv = process.env,
+  configurationId?: string,
+): Gateways {
   const gateways: Gateways = {};
   const configured = (names: string[]) =>
-    names.every((name) => !!(process.env[name] || process.env[name + '_FILE']));
+    names.every(
+      (name) =>
+        !!(
+          values[name] ||
+          values[name + '_FILE'] ||
+          (name.endsWith('_FILE') && values[name.slice(0, -5)])
+        ),
+    );
   if (
     configured([
       'STRIPE_ACCOUNT_ID',
@@ -86,7 +133,7 @@ export function createGateways(): Gateways {
       'PAYMENT_PUBLIC_BASE_URL',
     ])
   )
-    gateways.stripe = stripeGateway();
+    gateways.stripe = stripeGateway(values, configurationId);
   if (
     configured([
       'WECHAT_MCH_ID',
@@ -99,7 +146,7 @@ export function createGateways(): Gateways {
       'PAYMENT_PUBLIC_BASE_URL',
     ])
   )
-    gateways.wechat = wechatGateway();
+    gateways.wechat = wechatGateway(values, configurationId);
   if (
     configured([
       'ALIPAY_APP_ID',
@@ -109,10 +156,17 @@ export function createGateways(): Gateways {
       'PAYMENT_PUBLIC_BASE_URL',
     ])
   )
-    gateways.alipay = alipayGateway();
+    gateways.alipay = alipayGateway(values, configurationId);
   return gateways;
 }
-function stripeGateway(): PaymentGateway {
+function stripeGateway(
+  values: NodeJS.ProcessEnv,
+  configurationId?: string,
+): PaymentGateway {
+  const { required, file, base, hookUrl } = paymentConfiguration(
+    values,
+    configurationId,
+  );
   const client = new Stripe(required('STRIPE_SECRET_KEY'), {
     timeout: 10000,
     maxNetworkRetries: 1,
@@ -120,7 +174,7 @@ function stripeGateway(): PaymentGateway {
   const environment = required('STRIPE_SECRET_KEY').startsWith('sk_live_')
     ? 'live'
     : 'test';
-  if (process.env.NODE_ENV === 'production' && environment !== 'live')
+  if (values.NODE_ENV === 'production' && environment !== 'live')
     throw configuration();
   let accountCheck: Promise<void> | undefined;
   const verifyAccount = () => {
@@ -153,6 +207,7 @@ function stripeGateway(): PaymentGateway {
   };
   return {
     name: 'stripe',
+    ...(configurationId ? { configurationId } : {}),
     merchantId: required('STRIPE_ACCOUNT_ID'),
     async resolveOrder(transactionId) {
       await verifyAccount();
@@ -396,9 +451,16 @@ export function minorFromDecimal(value: string): number {
 }
 export const decimalFromMinor = (value: number) =>
   `${Math.floor(value / 100)}.${String(value % 100).padStart(2, '0')}`;
-function alipayGateway(): PaymentGateway {
-  const environment = process.env.ALIPAY_ENV === 'live' ? 'live' : 'test';
-  if (process.env.NODE_ENV === 'production' && environment !== 'live')
+function alipayGateway(
+  values: NodeJS.ProcessEnv,
+  configurationId?: string,
+): PaymentGateway {
+  const { required, file, base, hookUrl } = paymentConfiguration(
+    values,
+    configurationId,
+  );
+  const environment = values.ALIPAY_ENV === 'live' ? 'live' : 'test';
+  if (values.NODE_ENV === 'production' && environment !== 'live')
     throw configuration();
   const sdk = new AlipaySdk({
     appId: required('ALIPAY_APP_ID'),
@@ -423,6 +485,7 @@ function alipayGateway(): PaymentGateway {
   }
   return {
     name: 'alipay',
+    ...(configurationId ? { configurationId } : {}),
     merchantId: required('ALIPAY_SELLER_ID'),
     async statement(date) {
       const response = await call(
@@ -460,7 +523,7 @@ function alipayGateway(): PaymentGateway {
       return {
         kind: 'alipay_app',
         orderInfo: sdk.sdkExec('alipay.trade.app.pay', {
-          notifyUrl: base() + '/payments/hooks/alipay',
+          notifyUrl: hookUrl('alipay'),
           bizContent: {
             outTradeNo: order.id,
             subject: order.title,
@@ -555,7 +618,14 @@ function alipayGateway(): PaymentGateway {
     },
   };
 }
-function wechatGateway(): PaymentGateway {
+function wechatGateway(
+  values: NodeJS.ProcessEnv,
+  configurationId?: string,
+): PaymentGateway {
+  const { required, file, base, hookUrl } = paymentConfiguration(
+    values,
+    configurationId,
+  );
   const privateKey = file('WECHAT_PRIVATE_KEY_FILE'),
     publicKey = file('WECHAT_PLATFORM_PUBLIC_KEY_FILE');
   const mch = required('WECHAT_MCH_ID'),
@@ -629,6 +699,7 @@ function wechatGateway(): PaymentGateway {
   }
   return {
     name: 'wechat',
+    ...(configurationId ? { configurationId } : {}),
     merchantId: mch,
     async statement(date) {
       const response = z
@@ -690,7 +761,7 @@ function wechatGateway(): PaymentGateway {
           mchid: mch,
           description: order.title,
           out_trade_no: order.id.replace(/-/g, ''),
-          notify_url: base() + '/payments/hooks/wechat',
+          notify_url: hookUrl('wechat'),
           amount: { total: order.amountMinor, currency: 'CNY' },
         }),
       );
@@ -764,7 +835,7 @@ function wechatGateway(): PaymentGateway {
         response = await call('POST', '/v3/refund/domestic/refunds', {
           transaction_id: transactionId,
           out_refund_no: refundId,
-          notify_url: base() + '/payments/hooks/wechat',
+          notify_url: hookUrl('wechat'),
           amount: {
             refund: order.amountMinor,
             total: order.amountMinor,

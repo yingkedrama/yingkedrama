@@ -11,6 +11,7 @@
 
 - `apps/mobile`：uni-app x 蒸汽模式，Android / iOS。
 - `apps/admin`：Next.js，页面与同源 BFF；业务授权由 Hono 执行。
+- `apps/creator`：独立 Next.js 创作者工作台，复用 App 账号与 Hono 作品数据接口，网页会话限于创作者业务。
 - `apps/api`：Node.js 24 + Hono，模块化单体，统一管理身份、权限、业务事务与播放授权。
 - `apps/media-worker`：独立长驻 Node.js 工作进程，BullMQ 调度 FFmpeg/FFprobe；禁止将转码放进 API 请求或 Next.js Server Action。
 - PostgreSQL 是业务事实来源；Redis 用于缓存、会话和任务调度，不作为永久业务记录。

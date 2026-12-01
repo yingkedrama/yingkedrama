@@ -8,11 +8,17 @@ export async function profile(
 ): Promise<UserProfile | undefined> {
   return (
     await query<UserProfile>(
-      `SELECT u.id,COALESCE(u.display_name,'故事收藏家') AS "displayName",u.account_kind AS kind,u.password_hash IS NOT NULL AS "hasPassword",(SELECT identifier FROM user_identities WHERE user_id=u.id AND kind='email') AS email,(SELECT identifier FROM user_identities WHERE user_id=u.id AND kind='phone') AS phone FROM users u WHERE u.id=$1 AND u.status='active'`,
+      `SELECT u.id,COALESCE(u.display_name,'故事收藏家') AS "displayName",u.account_kind AS kind,u.password_hash IS NOT NULL AS "hasPassword",u.creator_enabled AS "creatorEnabled",(SELECT identifier FROM user_identities WHERE user_id=u.id AND kind='email') AS email,(SELECT identifier FROM user_identities WHERE user_id=u.id AND kind='phone') AS phone FROM users u WHERE u.id=$1 AND u.status='active'`,
       [id],
       db,
     )
   )[0];
+}
+export async function revokeSession(userId: string, sessionId: string) {
+  await query(
+    'UPDATE user_sessions SET revoked_at=now() WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL',
+    [sessionId, userId],
+  );
 }
 export async function mergeGuest(db: Db, target: string, token?: string) {
   if (!token) return;

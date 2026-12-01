@@ -6,6 +6,7 @@ export interface OrderRecord extends PurchaseOrder {
   providerEnvironment: string | null;
   merchantId: string | null;
   priceId: string;
+  configurationId: string | null;
   checkout: Checkout | null;
   snapshot: {
     kind: 'episode' | 'drama';
@@ -14,7 +15,7 @@ export interface OrderRecord extends PurchaseOrder {
     title: string;
   };
 }
-export const orderColumns = `o.provider,o.provider_environment AS "providerEnvironment",o.merchant_id AS "merchantId",o.id,o.user_id AS "userId",o.product_id AS "productId",o.price_id AS "priceId",o.method,o.amount_minor AS "amountMinor",o.currency,o.status,o.snapshot,o.snapshot->>'title' AS title,o.checkout,(to_jsonb(o.created_at)#>>'{}') AS "createdAt",(to_jsonb(o.expires_at)#>>'{}') AS "expiresAt"`;
+export const orderColumns = `o.payment_config_id AS "configurationId",o.provider,o.provider_environment AS "providerEnvironment",o.merchant_id AS "merchantId",o.id,o.user_id AS "userId",o.product_id AS "productId",o.price_id AS "priceId",o.method,o.amount_minor AS "amountMinor",o.currency,o.status,o.snapshot,o.snapshot->>'title' AS title,o.checkout,(to_jsonb(o.created_at)#>>'{}') AS "createdAt",(to_jsonb(o.expires_at)#>>'{}') AS "expiresAt"`;
 export const order = async (id: string, db?: Db, lock = false) =>
   (
     await query<OrderRecord>(

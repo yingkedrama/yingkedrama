@@ -1,6 +1,11 @@
 import { query, transaction } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
-import type { Gateways, ProviderName } from '../adapters/payments';
+import { resolveGateways } from '../adapters/payments';
+import type {
+  Gateways,
+  GatewaySource,
+  ProviderName,
+} from '../adapters/payments';
 import type { BillRow } from '../adapters/bills';
 import { assertFence, commerceService } from './commerce';
 import type { PaymentFence } from './commerce';
@@ -21,10 +26,18 @@ export function billDays(provider: ProviderName, now = new Date()): string[] {
 }
 export async function enqueueStatements(gateways: Gateways) {
   for (const provider of Object.values(gateways))
-    for (const date of billDays(provider.name))
+    for (const date of provider.supportsStatements === false
+      ? []
+      : billDays(provider.name))
       await query(
-        `INSERT INTO reconciliation_runs(provider,environment,merchant_id,bill_date) VALUES($1,$2,$3,$4) ON CONFLICT(provider,environment,merchant_id,bill_date) DO UPDATE SET status='pending',attempts=0,next_attempt_at=now(),last_scheduled_on=CURRENT_DATE WHERE reconciliation_runs.status='succeeded' AND reconciliation_runs.last_scheduled_on<CURRENT_DATE`,
-        [provider.name, provider.environment, provider.merchantId, date],
+        `INSERT INTO reconciliation_runs(provider,environment,merchant_id,bill_date,payment_config_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(provider,environment,merchant_id,bill_date) DO UPDATE SET status='pending',attempts=0,next_attempt_at=now(),last_scheduled_on=CURRENT_DATE WHERE reconciliation_runs.status='succeeded' AND reconciliation_runs.last_scheduled_on<CURRENT_DATE`,
+        [
+          provider.name,
+          provider.environment,
+          provider.merchantId,
+          date,
+          provider.configurationId ?? null,
+        ],
       );
 }
 async function issue(db: Db, run: string, row: BillRow, code: string) {
@@ -37,14 +50,14 @@ async function issue(db: Db, run: string, row: BillRow, code: string) {
     [run, row.reference, code],
   );
 }
-export async function processStatements(gateways: Gateways) {
+export async function processStatements(source: GatewaySource) {
   await query(
     "UPDATE reconciliation_runs SET status='attention',error_code='RECOVERY_EXHAUSTED',updated_at=now() WHERE status='processing' AND attempts>=10 AND locked_until<=now()",
   );
   await query(
     `INSERT INTO security_alerts(code,reference) SELECT 'BILL_MISSING',id::text FROM reconciliation_runs WHERE status='attention' ON CONFLICT DO NOTHING`,
   );
-  await enqueueStatements(gateways);
+  await enqueueStatements(await resolveGateways(source));
   const [run] = await query<{
     id: string;
     provider: ProviderName;
@@ -52,9 +65,10 @@ export async function processStatements(gateways: Gateways) {
     merchant_id: string;
     bill_date: string;
     lease_token: string;
+    payment_config_id: string | null;
   }>(`
     WITH due AS (SELECT id FROM reconciliation_runs WHERE status IN ('pending','processing') AND next_attempt_at<=now() AND (locked_until IS NULL OR locked_until<=now()) AND attempts<10 ORDER BY bill_date,id LIMIT 1 FOR UPDATE SKIP LOCKED)
-    UPDATE reconciliation_runs r SET status='processing',attempts=attempts+1,lease_token=gen_random_uuid(),locked_until=now()+interval '120 seconds',updated_at=now() FROM due WHERE r.id=due.id RETURNING r.id,r.provider,r.environment,r.merchant_id,r.bill_date::text,r.lease_token`);
+    UPDATE reconciliation_runs r SET status='processing',attempts=attempts+1,lease_token=gen_random_uuid(),locked_until=now()+interval '120 seconds',updated_at=now() FROM due WHERE r.id=due.id RETURNING r.id,r.provider,r.environment,r.merchant_id,r.bill_date::text,r.lease_token,r.payment_config_id`);
   if (!run) return;
   const fence: PaymentFence = {
     kind: 'bill',
@@ -75,7 +89,16 @@ export async function processStatements(gateways: Gateways) {
       });
   }, 30000);
   try {
-    const provider = gateways[run.provider];
+    const provider = (
+      await resolveGateways(source, {
+        provider: run.provider,
+        merchantId: run.merchant_id,
+        environment: run.environment,
+        ...(run.payment_config_id
+          ? { configurationId: run.payment_config_id }
+          : {}),
+      })
+    )[run.provider];
     if (
       !provider ||
       provider.environment !== run.environment ||
@@ -83,7 +106,7 @@ export async function processStatements(gateways: Gateways) {
     )
       throw new ApiError(409, 'MERCHANT_MISMATCH', '账单商户不匹配');
     const rows = await provider.statement(run.bill_date);
-    const service = commerceService(gateways);
+    const service = commerceService(source);
     for (const row of rows) {
       if (lost) throw new ApiError(409, 'STALE_PAYMENT_TASK', '任务租约已失效');
       try {

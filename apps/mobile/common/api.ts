@@ -8,6 +8,7 @@ import type {
   LibraryItem,
   HistoryItem,
   Playback,
+  CreatorWorksPage,
 } from './types';
 const DEFAULT_BASE = productionApiBase;
 let creating: Promise<string> | null = null;
@@ -100,6 +101,7 @@ export interface AccountProfile {
   email: string | null;
   phone: string | null;
   hasPassword: boolean;
+  creatorEnabled?: boolean;
 }
 export interface AccountSession {
   accessToken: string;
@@ -330,6 +332,14 @@ export const shop = {
     ),
   cancel: (id: string) =>
     accountRequest('/commerce/orders/' + id + '/cancel', 'POST', {}),
+};
+export const creator = {
+  works: (days: number, cursor: string) =>
+    accountRequest<CreatorWorksPage>(
+      '/creator/works?days=' +
+        days +
+        (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''),
+    ),
 };
 export const service = {
   home: () => request<Home>('/home', 'GET', null),

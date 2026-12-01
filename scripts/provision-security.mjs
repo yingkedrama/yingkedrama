@@ -31,6 +31,7 @@ export function provisionSecurity({
     'reader-s3',
     'media-keyring',
     'gateway-secret',
+    'payment-config-key',
   ]) {
     const path = join(folder, name);
     if (existsSync(path)) chmodSync(path, 0o600);
@@ -96,6 +97,7 @@ export function provisionSecurity({
     'refunds',
     'payment_events',
     'payment_inbox',
+    'zpay_refund_attempts',
     'reconciliation_runs',
     'reconciliation_issues',
     'security_alerts',
@@ -114,7 +116,7 @@ export function provisionSecurity({
       ? `GRANT SELECT,INSERT,UPDATE,DELETE ON ${tables.map((t) => 'app.' + t).join(',')} TO ${role.db};\n`
       : `GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA app TO ${role.db}; REVOKE ALL ON app.schema_migrations FROM ${role.db};\n`;
     if (name === 'payments')
-      sql += `GRANT SELECT ON app.users,app.commerce_products,app.product_prices TO ${role.db};GRANT SELECT,DELETE ON app.identity_challenges,app.user_sessions,app.media_preview_sessions TO ${role.db};\n`;
+      sql += `GRANT SELECT ON app.users,app.commerce_products,app.product_prices,app.zpay_accounts,app.zpay_settings,app.payment_config_versions,app.payment_channel_settings TO ${role.db};GRANT SELECT,DELETE ON app.identity_challenges,app.user_sessions,app.media_preview_sessions TO ${role.db};\n`;
   }
   sql += 'COMMIT;';
   run(
@@ -252,6 +254,9 @@ export function provisionSecurity({
       values.S3_MEDIA_ACCESS_KEY_ID = roles.reader.s3;
       values.S3_MEDIA_SECRET_KEY_FILE = '/run/secrets/reader-s3';
     }
+    if (['api', 'payments'].includes(name))
+      values.PAYMENT_CONFIG_ENCRYPTION_KEY_FILE =
+        '/run/secrets/payment-config-key';
     if (['api', 'admin', 'gateway'].includes(name))
       values.GATEWAY_AUTH_SECRET_FILE = '/run/secrets/gateway-secret';
     writeFileSync(
@@ -267,6 +272,11 @@ export function provisionSecurity({
     join(folder, 'media-keyring'),
     readFileSync(process.env.MEDIA_KEYRING_FILE),
     { mode: 0o444 },
+  );
+  writeFileSync(
+    join(folder, 'payment-config-key'),
+    readFileSync(process.env.PAYMENT_CONFIG_ENCRYPTION_KEY_FILE),
+    { mode: 0o600 },
   );
   writeFileSync(
     join(folder, 'gateway-secret'),
@@ -286,6 +296,7 @@ export function provisionSecurity({
     'reader-s3',
     'media-keyring',
     'gateway-secret',
+    'payment-config-key',
   ])
     chmodSync(join(folder, file), 0o444);
   console.log(

@@ -1,0 +1,230 @@
+import { readFile } from 'node:fs/promises';
+import { NextResponse } from 'next/server';
+import type { NextRequest } from 'next/server';
+import {
+  creatorWebPhone,
+  creatorWebToken,
+  creatorWorksQuery,
+  proofInput,
+  userLoginInput,
+} from '@shortvideo/contracts';
+import type { CreatorWebLogin } from '@shortvideo/contracts';
+import {
+  limitedBody,
+  normalizeIp,
+  secretEqual,
+} from '@shortvideo/runtime/security';
+
+const prefix = '/api/v1/creator/';
+const loginInput = userLoginInput.omit({ deviceLabel: true, guestToken: true });
+const overviewQuery = creatorWorksQuery.omit({ cursor: true });
+const cache = { 'Cache-Control': 'private, no-store' };
+const invalid = () => failure(400, 'INVALID_INPUT', '请核对填写内容后重试');
+const loginRequired = () => failure(401, 'LOGIN_REQUIRED', '请登录创作者账号');
+const unavailable = () =>
+  failure(503, 'API_UNAVAILABLE', '服务暂不可用，请稍后重试');
+
+function failure(status: number, code: string, message: string) {
+  return NextResponse.json(
+    { error: { code, message } },
+    { status, headers: cache },
+  );
+}
+
+function cookieName(secure: boolean) {
+  return secure ? '__Host-yk_creator' : 'yk_creator';
+}
+
+function sessionCookie(
+  response: NextResponse,
+  secure: boolean,
+  value: string,
+  seconds: number,
+) {
+  response.cookies.set(cookieName(secure), value, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure,
+    path: '/',
+    maxAge: seconds,
+  });
+  return response;
+}
+
+export async function portal(request: NextRequest, action: string) {
+  const route = request.method + ' ' + action;
+  switch (route) {
+    case 'POST login':
+    case 'POST challenge':
+    case 'POST phone':
+    case 'POST logout':
+    case 'GET session':
+    case 'GET overview':
+    case 'GET works':
+      break;
+    default:
+      return failure(404, 'NOT_FOUND', '接口不存在');
+  }
+
+  try {
+    const origin = new URL(
+      process.env.CREATOR_WEB_ORIGIN ?? 'http://localhost:3001',
+    );
+    if (
+      !['https:', 'http:'].includes(origin.protocol) ||
+      origin.username ||
+      origin.password ||
+      origin.pathname !== '/' ||
+      origin.search ||
+      origin.hash ||
+      (origin.protocol === 'http:' &&
+        !['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname))
+    )
+      return unavailable();
+    const secure = origin.protocol === 'https:';
+    if (
+      request.method === 'POST' &&
+      request.headers.get('origin') !== origin.origin
+    )
+      return failure(403, 'ORIGIN_INVALID', '请求来源不受信任');
+
+    const publicAction = ['login', 'challenge', 'phone'].includes(action);
+    const credential = request.cookies.get(cookieName(secure))?.value ?? '';
+    if (!publicAction && !creatorWebToken.test(credential)) {
+      if (action === 'logout')
+        return sessionCookie(
+          NextResponse.json({ ok: true }, { headers: cache }),
+          secure,
+          '',
+          0,
+        );
+      return loginRequired();
+    }
+
+    const internal =
+      process.env.CREATOR_API_INTERNAL_URL ??
+      process.env.API_INTERNAL_URL ??
+      (process.env.NODE_ENV === 'development' ? 'http://127.0.0.1:4017' : '');
+    const upstream = new URL(internal);
+    if (
+      !['https:', 'http:'].includes(upstream.protocol) ||
+      upstream.username ||
+      upstream.password ||
+      upstream.pathname !== '/' ||
+      upstream.search ||
+      upstream.hash
+    )
+      return unavailable();
+
+    const headers = new Headers({ Accept: 'application/json' });
+    if (!publicAction) headers.set('authorization', 'Bearer ' + credential);
+    if (secure || process.env.VERCEL === '1') {
+      const secret = process.env.GATEWAY_AUTH_SECRET_FILE
+        ? (await readFile(process.env.GATEWAY_AUTH_SECRET_FILE, 'utf8')).trim()
+        : (process.env.GATEWAY_AUTH_SECRET ?? '');
+      if (secret.length < 32) return unavailable();
+      const vercel = process.env.VERCEL === '1';
+      if (vercel && upstream.protocol !== 'https:') return unavailable();
+      if (
+        !vercel &&
+        !secretEqual(request.headers.get('x-gateway-secret') ?? '', secret)
+      )
+        return failure(403, 'UNTRUSTED_PROXY', '请求来源不受信任');
+      const ip = normalizeIp(
+        request.headers.get(
+          vercel ? 'x-vercel-forwarded-for' : 'x-forwarded-for',
+        ) ?? '',
+      );
+      if (!ip) return unavailable();
+      headers.set('x-gateway-secret', secret);
+      headers.set('x-gateway-client-ip', ip);
+      headers.set('x-forwarded-for', ip);
+    }
+
+    const path = ['works', 'overview'].includes(action)
+      ? action
+      : 'web/' + action;
+    const url = new URL(prefix + path, upstream);
+    if (action === 'works' || action === 'overview') {
+      const query = Object.fromEntries(request.nextUrl.searchParams);
+      const parsed = (
+        action === 'works' ? creatorWorksQuery : overviewQuery
+      ).safeParse(query);
+      if (!parsed.success) return invalid();
+      url.searchParams.set('days', String(parsed.data.days));
+      if ('cursor' in parsed.data && typeof parsed.data.cursor === 'string')
+        url.searchParams.set('cursor', parsed.data.cursor);
+    }
+
+    let body: string | undefined;
+    if (publicAction) {
+      const bytes = await limitedBody(request, 4096, 5000);
+      const schema =
+        action === 'login'
+          ? loginInput
+          : action === 'phone'
+            ? proofInput
+            : creatorWebPhone;
+      const parsed = schema.safeParse(
+        JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
+      );
+      if (!parsed.success) return invalid();
+      body = JSON.stringify(parsed.data);
+      headers.set('content-type', 'application/json');
+    }
+
+    const result = await fetch(url, {
+      headers,
+      method: request.method,
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+      ...(body === undefined ? {} : { body }),
+    });
+    if (result.ok && (action === 'login' || action === 'phone')) {
+      const data = (await result.json()) as CreatorWebLogin;
+      const seconds = Math.floor(
+        (Date.parse(data.expiresAt) - Date.now()) / 1000,
+      );
+      if (
+        !creatorWebToken.test(data.accessToken) ||
+        !Number.isFinite(seconds) ||
+        seconds < 1 ||
+        seconds > 43200
+      )
+        return unavailable();
+      return sessionCookie(
+        NextResponse.json(data.creator, { headers: cache }),
+        secure,
+        data.accessToken,
+        seconds,
+      );
+    }
+    if (action === 'logout' && (result.ok || result.status === 401)) {
+      return sessionCookie(
+        NextResponse.json({ ok: true }, { headers: cache }),
+        secure,
+        '',
+        0,
+      );
+    }
+    const outgoing = new Headers(cache);
+    outgoing.set('Content-Type', 'application/json');
+    const retry = result.headers.get('retry-after');
+    if (retry) outgoing.set('Retry-After', retry);
+    const response = new NextResponse(result.body, {
+      status: result.status,
+      headers: outgoing,
+    });
+    return !publicAction && result.status === 401
+      ? sessionCookie(response, secure, '', 0)
+      : response;
+  } catch (error) {
+    if (error instanceof RangeError)
+      return failure(413, 'BODY_TOO_LARGE', '请求过大');
+    if (error instanceof Error && error.message === 'BODY_TIMEOUT')
+      return failure(408, 'BODY_TIMEOUT', '请求读取超时');
+    if (error instanceof SyntaxError) return invalid();
+    return unavailable();
+  }
+}

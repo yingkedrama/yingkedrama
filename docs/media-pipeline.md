@@ -17,7 +17,7 @@
 ## 上传协议
 
 1. 管理员登录并拥有 `media:upload` 或 `asset:write`。
-2. Hono 建立 `upload_sessions`，生成固定对象路径、用途、大小上限与短期上传凭证。
+2. Hono 确认视频分集的剧目已[绑定创作者](creators.md)，建立 `upload_sessions`，生成固定对象路径、用途、大小上限与短期上传凭证。
 3. 浏览器直传 S3。大文件采用 multipart；不要把整个视频通过 Next.js/Hono 请求体传输。
 4. 浏览器提交完成通知，后端通过 HeadObject 等核验存在性与大小。ETag 在 multipart 下不是文件 MD5，不能用它冒充内容校验和。
 5. 幂等地创建媒体资源、版本与转码任务。客户端通知只是线索，不能直接将视频标记为可发布。

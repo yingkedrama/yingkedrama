@@ -1,11 +1,13 @@
 import { randomUUID, createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { query, transaction } from '@shortvideo/database';
+import type { Db } from '@shortvideo/database';
 import { env, storage } from '@shortvideo/runtime';
 import type { Actor, UploadTicket } from '@shortvideo/contracts';
 import type { z } from 'zod';
 import { uploadInput, completedParts } from '@shortvideo/contracts';
 import { audit } from '../repositories/auth';
+import { episodeCreator } from '../repositories/content';
 import { idempotent } from './idempotency';
 import { ApiError, requireRow } from '../errors';
 
@@ -24,6 +26,15 @@ interface UploadRow {
   mime_type: string;
   original_name: string;
 }
+async function requireUploadCreator(episodeId: string, db?: Db) {
+  const { creatorUserId } = requireRow(await episodeCreator(episodeId, db));
+  if (!creatorUserId)
+    throw new ApiError(
+      409,
+      'CREATOR_BINDING_REQUIRED',
+      '请先为剧目绑定创作者账号',
+    );
+}
 async function owned(actor: Actor, id: string) {
   const u = requireRow(
     (
@@ -34,6 +45,8 @@ async function owned(actor: Actor, id: string) {
     throw new ApiError(403, 'UPLOAD_OWNER', '不能操作其他账号的上传');
   if (u.expires_at.getTime() < Date.now() && u.status !== 'verified')
     throw new ApiError(409, 'UPLOAD_EXPIRED', '上传凭证已过期，请重新选择文件');
+  if (u.episode_id && u.status !== 'verified')
+    await requireUploadCreator(u.episode_id);
   return u;
 }
 export async function ticket(
@@ -44,14 +57,7 @@ export async function ticket(
 ): Promise<UploadTicket> {
   const { id } = await transaction((db) =>
     idempotent(db, actor.id, 'upload.create', key, input, async () => {
-      if (input.episodeId) {
-        const [e] = await query(
-          'SELECT id FROM episodes WHERE id=$1',
-          [input.episodeId],
-          db,
-        );
-        requireRow(e);
-      }
+      if (input.episodeId) await requireUploadCreator(input.episodeId, db);
       const id = randomUUID(),
         bucket =
           input.kind === 'video'

@@ -4,15 +4,35 @@ import { query, transaction } from '@shortvideo/database';
 import { audit } from '../repositories/auth';
 import { budget } from '@shortvideo/runtime/security';
 import { rateLimit, digest } from '@shortvideo/runtime';
-import { uuid, orderInput, productInput } from '@shortvideo/contracts';
+import {
+  uuid,
+  orderInput,
+  productInput,
+  zpaySettingsInput,
+  paymentChannelInput,
+  paymentChannelNames,
+  creatorSearch,
+  creatorStatusInput,
+} from '@shortvideo/contracts';
 import type { Variables } from './admin';
 import { registered, identify } from '../services/identity';
 import type { Identity } from '../services/identity';
-import type { Gateways } from '../adapters/payments';
+import type { GatewaySource } from '../adapters/payments';
 import { commerceService, ownedOrder, publicOrder } from '../services/commerce';
 import * as repo from '../repositories/commerce';
+import { accounts } from '../repositories/creators';
+import { setCreatorEnabled } from '../services/creators';
+import { resolveGateways } from '../adapters/payments';
+import {
+  readZpaySettings,
+  saveZpaySettings,
+} from '../services/payment-settings';
+import {
+  readPaymentChannels,
+  savePaymentChannel,
+} from '../services/payment-channels';
 import { ApiError } from '../errors';
-export function commerceRoutes(gateways: Gateways) {
+export function commerceRoutes(gateways: GatewaySource) {
   const service = commerceService(gateways);
   const api = new Hono<{ Variables: Variables & { identity: Identity } }>();
   api.use('*', async (c, next) => {
@@ -21,7 +41,7 @@ export function commerceRoutes(gateways: Gateways) {
       throw new ApiError(429, 'RATE_LIMIT', '请求过于频繁');
     await next();
   });
-  api.get('/methods', (c) => c.json(service.methods()));
+  api.get('/methods', async (c) => c.json(await service.methods()));
   api.get('/products/:dramaId', async (c) => {
     const id = uuid.parse(c.req.param('dramaId'));
     const [d] = await query(
@@ -107,7 +127,7 @@ export function commerceRoutes(gateways: Gateways) {
   });
   return api;
 }
-export function adminCommerceRoutes(gateways: Gateways) {
+export function adminCommerceRoutes(gateways: GatewaySource) {
   const api = new Hono<{ Variables: Variables }>(),
     service = commerceService(gateways);
   // Each subrouter is mounted after the parent admin authentication/CSRF middleware.
@@ -141,8 +161,37 @@ export function adminCommerceRoutes(gateways: Gateways) {
       ),
     );
   });
-  products.get('/capabilities', (c) => c.json(service.methods()));
+  products.get('/capabilities', async (c) => c.json(await service.methods()));
   api.route('/products', products);
+  const settings = new Hono<{ Variables: Variables }>();
+  settings.use('*', async (c, next) => {
+    if (c.get('session').actor.role !== 'system_admin')
+      throw new ApiError(403, 'FORBIDDEN', '仅系统管理员可配置支付');
+    await next();
+  });
+  settings.get('/', async (c) => c.json(await readPaymentChannels()));
+  settings.put('/channels/:provider', async (c) =>
+    c.json(
+      await savePaymentChannel(
+        c.get('session').actor,
+        c.get('requestId'),
+        z.enum(paymentChannelNames).parse(c.req.param('provider')),
+        paymentChannelInput.parse(await c.req.json()),
+      ),
+    ),
+  );
+  settings.get('/zpay', async (c) => c.json(await readZpaySettings()));
+  settings.put('/zpay', async (c) =>
+    c.json(
+      await saveZpaySettings(
+        c.get('session').actor,
+        c.get('requestId'),
+        zpaySettingsInput.parse(await c.req.json()),
+      ),
+    ),
+  );
+  api.route('/settings', settings);
+
   api.get('/orders', async (c) => {
     if (!c.get('session').actor.permissions.includes('orders:read'))
       throw new ApiError(403, 'FORBIDDEN', '需要订单查询权限');
@@ -222,7 +271,7 @@ export function adminCommerceRoutes(gateways: Gateways) {
       })
       .strict()
       .parse(await c.req.json());
-    const provider = gateways[input.provider];
+    const provider = (await resolveGateways(gateways))[input.provider];
     if (!provider)
       throw new ApiError(503, 'PAYMENT_NOT_CONFIGURED', '渠道未配置');
     if (
@@ -232,8 +281,14 @@ export function adminCommerceRoutes(gateways: Gateways) {
       throw new ApiError(400, 'INVALID_DATE', '请选择最近九十天的完整账日');
     await transaction(async (db) => {
       await db.query(
-        `INSERT INTO reconciliation_runs(provider,environment,merchant_id,bill_date) VALUES($1,$2,$3,$4) ON CONFLICT(provider,environment,merchant_id,bill_date) DO UPDATE SET status='pending',attempts=0,next_attempt_at=now(),lease_token=NULL,locked_until=NULL,updated_at=now() WHERE reconciliation_runs.locked_until IS NULL OR reconciliation_runs.locked_until<=now()`,
-        [provider.name, provider.environment, provider.merchantId, input.date],
+        `INSERT INTO reconciliation_runs(provider,environment,merchant_id,bill_date,payment_config_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(provider,environment,merchant_id,bill_date) DO UPDATE SET status='pending',attempts=0,next_attempt_at=now(),lease_token=NULL,locked_until=NULL,updated_at=now() WHERE reconciliation_runs.locked_until IS NULL OR reconciliation_runs.locked_until<=now()`,
+        [
+          provider.name,
+          provider.environment,
+          provider.merchantId,
+          input.date,
+          provider.configurationId ?? null,
+        ],
       );
       await audit(
         db,
@@ -292,15 +347,31 @@ export function adminCommerceRoutes(gateways: Gateways) {
   api.get('/users', async (c) => {
     if (!c.get('session').actor.permissions.includes('users:write'))
       throw new ApiError(403, 'FORBIDDEN', '需要用户管理权限');
-    const cursor = z.uuid().optional().parse(c.req.query('cursor'));
-    const rows = await query(
-      `SELECT id,display_name AS "displayName",status,(to_jsonb(created_at)#>>'{}') AS "createdAt" FROM users WHERE account_kind='registered' AND ($1::uuid IS NULL OR id<$1) ORDER BY id DESC LIMIT 21`,
-      [cursor ?? null],
-    );
+    const input = z
+      .object({
+        q: creatorSearch.optional(),
+        cursor: uuid.optional(),
+      })
+      .parse(c.req.query());
+    const rows = await accounts(input.q ?? '', input.cursor ?? null);
     return c.json({
       items: rows.slice(0, 20),
       nextCursor: rows.length > 20 ? rows[19]?.id : null,
     });
+  });
+  api.put('/users/:id/creator', async (c) => {
+    const actor = c.get('session').actor;
+    if (!actor.permissions.includes('users:write'))
+      throw new ApiError(403, 'FORBIDDEN', '需要用户管理权限');
+    const input = creatorStatusInput.parse(await c.req.json());
+    return c.json(
+      await setCreatorEnabled(
+        actor,
+        c.get('requestId'),
+        uuid.parse(c.req.param('id')),
+        input.enabled,
+      ),
+    );
   });
   api.put('/users/:id', async (c) => {
     if (!c.get('session').actor.permissions.includes('users:write'))
@@ -335,19 +406,30 @@ export function adminCommerceRoutes(gateways: Gateways) {
   });
   return api;
 }
-export function paymentHooks(gateways: Gateways) {
+export function paymentHooks(gateways: GatewaySource) {
   const api = new Hono<{ Variables: Variables }>(),
     service = commerceService(gateways);
-  api.post('/:provider', async (c) =>
+  api.on(['GET', 'POST'], '/:provider', async (c) =>
     budget('payment:notify', 4, async () => {
       const provider = z
-        .enum(['wechat', 'alipay', 'stripe'])
+        .enum(['wechat', 'alipay', 'stripe', 'zpay'])
         .parse(c.req.param('provider'));
-      const raw = new TextDecoder('utf-8', { fatal: true }).decode(
-        await c.req.arrayBuffer(),
+      if (c.req.method === 'GET' && provider !== 'zpay')
+        throw new ApiError(405, 'METHOD_NOT_ALLOWED', '不支持此请求方法');
+      c.header('Cache-Control', 'no-store');
+      const raw =
+        c.req.method === 'GET'
+          ? new URL(c.req.url).search.slice(1)
+          : new TextDecoder('utf-8', { fatal: true }).decode(
+              await c.req.arrayBuffer(),
+            );
+      await service.hook(
+        provider,
+        raw,
+        c.req.raw.headers,
+        z.uuid().optional().parse(c.req.query('config')),
       );
-      await service.hook(provider, raw, c.req.raw.headers);
-      return provider === 'alipay'
+      return provider === 'alipay' || provider === 'zpay'
         ? c.text('success')
         : c.json(
             provider === 'wechat'

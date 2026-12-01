@@ -31,6 +31,8 @@ pnpm check
 
 分别启动 `pnpm dev:api`、`pnpm dev:worker`、`pnpm dev:admin`、`pnpm dev:payments`。默认后台 [localhost:3000](http://localhost:3000)，API 监听 `127.0.0.1:4017`。系统管理员账号密码读取本地生成配置，禁止提交凭证。Worker 运行后，可选 `pnpm seed:demo` 经真实上传/转码准备内部测试内容。
 
+独立创作者平台通过 `pnpm dev:creator` 启动，地址为 [localhost:3001](http://localhost:3001)。使用已由运营开通创作者身份的 App 账号登录。构建与部署见[创作者平台](docs/creators.md)。
+
 应用验证：`pnpm typecheck`、`pnpm test`、`pnpm build`。App 使用 HBuilderX 打开 `apps/mobile`，见 [App 运行与验收](docs/mobile.md)。
 
 `infra:init` 为当前 checkout 生成独立项目名和随机密码；`infra:up` 只启动本项目的基础设施；`infra:env` 将实际端口与连接信息写入被 Git 忽略的 `.env.local`，不在终端打印密码。默认使用本机动态端口，MinIO 控制台入口通过 `pnpm infra:ports` 查看。
@@ -43,6 +45,7 @@ pnpm check
 apps/
   mobile/             uni-app x App
   admin/              Next.js 运营后台
+  creator/            Next.js 创作者平台
   api/                Hono 业务 API
   media-worker/       BullMQ + FFmpeg 工作进程
 packages/

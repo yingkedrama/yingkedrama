@@ -26,7 +26,13 @@ API 首次发布发现共享包的 TypeScript 运行引用缺失，已按下述�
 
 ### 免费资源接入维护（2026-12-01）
 
-本机 Vercel CLI 67.0.0 已获得 `yingkedrama` 授权。所有云操作通过根命令 `pnpm infra:cloud --service api|admin|media-worker|gateway ...`；默认目录是 `.local/cloud/<service>`，只保存项目关联元数据。API/后台从 Git 构建；本地 `deploy` 必须显式提供 `--context .local/vercel/<对应服务>-<后缀>`，禁止上传整个工作区。CLI 的 `env add --environment production --sensitive --force --yes` 通过 stdin 接收秘密，不把值放进参数或日志。需要本机网络代理时仅对本次命令设置标准代理环境变量，不改变系统配置或关闭 TLS 校验。
+本机 Vercel CLI 67.0.0 已获得 `yingkedrama` 授权。所有云操作通过根命令 `pnpm infra:cloud --service api|admin|creator|media-worker|gateway ...`；默认目录是 `.local/cloud/<service>`，只保存项目关联元数据。API/后台/创作者网站从 Git 构建；本地 `deploy` 必须显式提供 `--context .local/vercel/<对应服务>-<后缀>`，禁止上传整个工作区。CLI 的 `env add --environment production --sensitive --force --yes` 通过 stdin 接收秘密，不把值放进参数或日志。需要本机网络代理时仅对本次命令设置标准代理环境变量，不改变系统配置或关闭 TLS 校验。
+
+### 创作者网站与支付配置更新
+
+创作者网站使用独立项目 `yingkedrama-creator`，项目根目录 `apps/creator`，Node.js 24、iad1 和冻结依赖构建。通过 Git 获取源码，构建允许读取必要共享包；不通过 CLI 上传本地工作区。运行环境仅包含 `CREATOR_WEB_ORIGIN`、`CREATOR_API_INTERNAL_URL` 和 `GATEWAY_AUTH_SECRET`，没有数据库、支付或存储长期凭证。正式入口配置为 `https://yingkedrama-creator.vercel.app`，会话和 POST 来源验证见[创作者专题](creators.md)。
+
+本次服务更新需要依次执行云数据库 0008–0010 加法迁移、受限角色重新授权、API/后台/创作者网站发布和媒体 Worker 更新。迁移前已在本机忽略目录保存一致性事务读取的加密逻辑快照，包含旧表记录和序列值；这不是 `pg_dump` 完整恢复演练。独立备份密钥与数据均不进入 Git 或构建上下文。API 新增独立生产 `PAYMENT_CONFIG_ENCRYPTION_KEY`，供后台加密保存商户配置；不复用本地开发主密钥。真实收款总开关继续关闭，支付维护进程仍不部署。
 
 Neon 主业务分支已应用并重复核验 0001–0007；`pnpm infra:cloud-db` 校验当前迁移文件 SHA-256 后创建或复核 API、媒体、支付三个独立数据库角色。它读取忽略目录中单独的云迁移配置，不加载开发 Docker 环境。API 连接池为 2，媒体角色不能访问订单，支付角色不能访问媒体，三者均无 schema CREATE 或迁移表权限。API 自动扩容仍须由托管数据库的实际连接预算约束，`SERVICE_MAX_INSTANCES` 只做配置一致性校验。
 

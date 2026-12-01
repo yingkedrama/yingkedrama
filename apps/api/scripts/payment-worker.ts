@@ -2,11 +2,11 @@ import { materializePlatformSecrets } from '@shortvideo/runtime/platform-secrets
 import { validateRuntime } from '@shortvideo/runtime';
 import { closeRuntime, connectRuntime } from '@shortvideo/runtime';
 import { pool } from '@shortvideo/database';
-import { createGateways } from '../src/adapters/payments';
+import { runtimeGateways } from '../src/adapters/runtime-payments';
 import { maintainPayments } from '../src/services/payment-maintenance';
 import { processStatements } from '../src/services/reconciliation';
 materializePlatformSecrets('payments');
-const gateways = createGateways();
+const gateways = runtimeGateways();
 let statementsRunning = false;
 async function statements() {
   if (statementsRunning || stopping) return;

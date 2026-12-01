@@ -2,7 +2,13 @@
 import { HlsPreview } from '../hls-preview';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import type { Asset, Drama, Episode, Page } from '@shortvideo/contracts';
+import type {
+  AdminDrama,
+  Asset,
+  Drama,
+  Episode,
+  Page,
+} from '@shortvideo/contracts';
 import {
   api,
   useResource,
@@ -34,6 +40,10 @@ export function Uploads() {
     dramaId ? '/episodes?dramaId=' + dramaId : '/episodes',
     5000,
   );
+  const selectedDrama = useResource<AdminDrama>(
+    dramaId ? '/dramas/' + dramaId : null,
+  );
+  const creatorBound = Boolean(selectedDrama.data?.creatorUserId);
   const [episodeId, setEpisodeId] = useState(''),
     [file, setFile] = useState<File | null>(null),
     [progress, setProgress] = useState(0),
@@ -67,7 +77,7 @@ export function Uploads() {
           className="upload-form"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (!file || !episodeId) return;
+            if (!file || !episodeId || !creatorBound) return;
             setBusy(true);
             setError('');
             setMessage('');
@@ -97,6 +107,10 @@ export function Uploads() {
                 }}
               >
                 <option value="">请选择剧目</option>
+                {selectedDrama.data &&
+                  !dramas.data?.items.some((d) => d.id === dramaId) && (
+                    <option value={dramaId}>{selectedDrama.data.title}</option>
+                  )}
                 {dramas.data?.items.map((d) => (
                   <option value={d.id} key={d.id}>
                     {d.title}
@@ -120,6 +134,19 @@ export function Uploads() {
               </select>
             </Field>
           </div>
+          {selectedDrama.error && <Notice error>{selectedDrama.error}</Notice>}
+          {selectedDrama.data &&
+            (creatorBound ? (
+              <p className="muted">
+                创作者 · {selectedDrama.data.creatorName} ·{' '}
+                {selectedDrama.data.creatorUserId}
+              </p>
+            ) : (
+              <Notice>
+                上传前请在 <Link href={'/dramas/' + dramaId}>剧目详情</Link>{' '}
+                绑定创作者。
+              </Notice>
+            ))}
           <label className={'dropzone ' + (busy ? 'disabled' : '')}>
             <Icon name="cloud-upload" size={36} />
             <b>{file?.name ?? '选择要上传的视频原片'}</b>
@@ -144,7 +171,10 @@ export function Uploads() {
             </div>
           )}
           <div className="actions">
-            <Button disabled={busy || !file || !episodeId} icon="cloud-upload">
+            <Button
+              disabled={busy || !file || !episodeId || !creatorBound}
+              icon="cloud-upload"
+            >
               {busy ? '上传与核验中…' : '开始上传'}
             </Button>
             <span className="muted">

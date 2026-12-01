@@ -8,6 +8,7 @@
 | ---------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | 微信支付                     | API v3 APP 下单、APP 签名、查单、通知平台验签与 AES-GCM 解密、全额退款     | 本地签名/篡改/过期测试；商户 APP 绑定、实际下单退款与真机 SDK 未验证                   |
 | 支付宝                       | 官方 SDK APP 下单、RSA2 通知验签、查单、全额退款                           | 本地验签和错误商户测试；商户沙箱与真机 SDK 未验证                                      |
+| ZPAY 微信 / 支付宝           | 后台配置商户与开关、浏览器收银台、GET 通知验签、查单与全额退款             | 本地行为测试通过；真实商户及真机待验收，退款不明停止重发，见 [ZPAY 专题](zpay.md)      |
 | Stripe                       | 官方 SDK Checkout、查单、Webhook 原始字节验签、全额退款                    | 本地通知签名和环境隔离测试；真实 Checkout/沙箱未验证                                   |
 | Apple Pay / Google Pay       | 通过 Stripe Checkout 按设备、地区和商户能力显示钱包，使用相同订单/退款链路 | 收银台使用系统浏览器；没有自建原生钱包 token 解密或 PaymentSheet，钱包实际可用性未验证 |
 | App Store / Google Play 内购 | 已明确与钱包支付区分，商店发行下关闭外部收款                               | StoreKit / Play Billing、收据恢复、商店通知和 SKU 尚未实现                             |
@@ -56,13 +57,15 @@ Apple Pay 是钱包，Google Pay 也是钱包，分别不等于 StoreKit 和 Pla
 | `entitlement_grants`                  | 账号/商品/来源交易、撤销时间；按用户及有效商品索引查询，整剧仅一份授权        |
 | `refunds`                             | 每订单一笔全额退款，渠道请求号/状态、操作者、原因、有限重试和维护时间         |
 
+ZPAY 商户配置仅系统管理员可读写，支持密钥加密、配置版本与历史商户核对，详见 [ZPAY 专题](zpay.md)。
+
 后台新增 `commerce:write`、`orders:read`、`refunds:write`、`users:write`、`finance:reconcile`，Hono 最终验证。上传/发布不隐含商品、订单或退款权限；成功操作与审计同事务。创建和改价有乐观锁，禁止公开“标记已支付”入口。当前部分列表仍有限上限，商品与选择器前 100 条、大规模运营的搜索/完整游标需补齐。
 
 全额退款先持久化请求，再事务外调用渠道；响应未知保留 pending，用同一退款号重试，成功后事务撤销对应交易权益。乱序/重复回调不能重新授予已退款权益或把已完成退款退回处理中。渠道主动全额退款通过验签通知与查单交叉核验后撤销；Stripe 查单也核对 full refund。**当前不开放部分退款或拒付/争议管理；已实现日账单对账代码，实际商户账单仍需验收**。
 
 Stripe 退款处理中时保存渠道退款 ID，随后查询该退款。已验签但尚未关联订单的退款通知写入 inbox，保留交易引用供后续解析，不能直接忽略。明确无关事件才忽略。订单创建持久化渠道、商户与环境快照；配置变更不能把旧订单迁往其他商户。迁移前没有快照的历史订单，只有当前商户查单确认已收款、金额币种及既有交易匹配后，才在入账事务内补绑定快照并审计；未核验的历史订单不创建新收银台或自动归属新商户。Stripe 可按已验证通知/账单的 PaymentIntent 引用核对，避免本地 Checkout 记录丢失后无法恢复。
 
-`POST /payments/hooks/*` 只验证原始请求签名、商户/环境并提交 PostgreSQL `payment_inbox`，落库后才返回渠道成功响应；数据库不可用返回可重试错误。唯一键按渠道/环境/商户/事件去重。渠道查单与权益不在通知请求内执行。
+`/payments/hooks/*`（ZPAY 使用 GET，其余使用 POST）只验证原始请求签名、商户/环境并提交 PostgreSQL `payment_inbox`，落库后才返回渠道成功响应；数据库不可用返回可重试错误。唯一键按渠道/环境/商户/事件去重。渠道查单与权益不在通知请求内执行。
 
 `pnpm dev:payments` 每 30 秒执行有界维护：inbox 每批最多 10 个、逐个领取；订单/退款各最多 3 个，120 秒租约。领取令牌与未到期租约在最终事务内再次核验，旧实例不能提交。inbox 指数退避、最多 20 次；订单/退款最多 100 次，订单自动追查 7 天。重启及 Redis 丢失不影响持久恢复，耗尽记录待处理差异/安全告警。账单与通知使用独立循环，长账单不阻塞通知维护。
 
@@ -74,6 +77,8 @@ Stripe 退款处理中时保存渠道退款 ID，随后查询该退款。已验�
 
 ## 配置与渠道启用
 
+系统管理员现在可在后台“支付渠道”统一配置微信直连、支付宝直连、Stripe、Apple Pay / Google Pay 和 ZPAY，详见 [后台支付渠道管理](payment-settings.md)。直连渠道后台保存后优先于环境变量，秘密加密且不回显；订单/通知/账单保留配置版本，切商户不会迁移旧交易。下方环境变量仍是未后台保存渠道的部署回退；部署级支付总开关与发行策略继续生效。
+
 完整变量清单在 [.env.example](../.env.example)。不把密钥、完整签名参数、钱包 token 或验证码写入文档、审计与日志。
 
 1. 配置 SMTP、短信并完成账号流程验收。
@@ -81,8 +86,8 @@ Stripe 退款处理中时保存渠道退款 ID，随后查询该退款。已验�
 3. Stripe 配置 `STRIPE_ACCOUNT_ID`、secret key 和 webhook secret；微信配置商户号、APP ID、商户私钥文件、证书序列号、平台验签公钥文件/ID、API v3 密钥；支付宝配置 APP ID、seller ID、PKCS8 私钥文件、支付宝公钥文件与 test/live 环境。私钥文件由密钥挂载提供，不提交仓库。
 4. 微信公钥轮换需要按新 key ID 更新部署并验证存量通知；当前单套平台公钥没有自动证书轮换。支付宝按已配置公钥验签。微信这里没有本地模拟收款环境，必须用商户测试订单联调。
 5. 先在允许外部支付的 `web` 或 `direct_android` 发行部署配置。钱包额外设置 `STRIPE_APPLE_PAY_ENABLED` / `STRIPE_GOOGLE_PAY_ENABLED`；这些是运营开关，收银台仍按实际资格决定是否出现钱包，不保证强制选择某钱包。订单 method 保存用户请求的方式，不是最终银行卡钱包明细。
-6. 商户配置完整后才纳入可用渠道；生产拒绝 Stripe/支付宝测试凭证。最终设置 `PAYMENTS_ENABLED=true` 并重启 API/维护进程。`app_store`、`google_play` 或未配置发行类型仍拒绝外部下单，即使客户端伪造请求也不能开启。
-7. HBuilderX manifest 中启用微信/支付宝 payment 模块，填写开发者自己的公开 APP ID、Universal Links、包名、签名与证书，制作自定义基座/正式包。仓库不填他人商户身份。系统浏览器桥接仅允许 `https://checkout.stripe.com/`，不把任意 URL 传入系统协议处理器。
+6. 商户配置完整后才纳入可用渠道；生产拒绝 Stripe/支付宝测试凭证。最终设置部署级 `PAYMENTS_ENABLED=true` 并重启 API/维护进程；后台渠道配置变更无需重启。`app_store`、`google_play` 或未配置发行类型仍拒绝外部下单，即使客户端伪造请求也不能开启。
+7. HBuilderX manifest 中启用微信/支付宝 payment 模块，填写开发者自己的公开 APP ID、Universal Links、包名、签名与证书，制作自定义基座/正式包。仓库不填他人商户身份。系统浏览器桥接仅允许 `https://checkout.stripe.com/` 和 `https://zpayz.cn/submit.php?`，不把任意 URL 传入系统协议处理器。
 
 App Store / Google Play 版本必须另补内购商品映射、原生 SDK、服务端收据核验、商店通知和恢复购买，当前没有替代实现。这个工作与缺少凭证、HBuilderX 真机环境是不同的未完成事项。
 
@@ -91,6 +96,7 @@ App Store / Google Play 版本必须另补内购商品映射、原生 SDK、服�
 - 用户：`/api/v1/commerce/methods`、`products/:dramaId`、`entitlements/:dramaId`、`orders`、`orders/:id`、`orders/:id/checkout`、`orders/:id/reconcile`、`orders/:id/cancel`。下单使用 UUID `Idempotency-Key`，用户态全程 bearer 及 `no-store`。
 - 管理：`/admin/api/v1/commerce/products`、`products/episodes/:id`、`products/capabilities`、`orders`、`orders/:id/reconcile`、`orders/:id/refund`、`users`、`users/:id`。沿用后台 Cookie、Origin 和 CSRF 校验。
 - 财务：`/admin/api/v1/commerce/finance` 下的 `GET runs/issues/alerts/inbox`、`POST runs` 及 `POST retry/:kind/:id`，Cookie、Origin、CSRF 和财务权限均需验证。
+- ZPAY 配置与通知：`GET/PUT /admin/api/v1/commerce/settings/zpay`（仅系统管理员）、`GET /payments/hooks/zpay`；完整启用与限制见 [ZPAY 专题](zpay.md)。
 - 通知：`POST /payments/hooks/wechat|alipay|stripe`，只使用验签后的原始请求数据；不能由客户端成功回调发权益。
 
 运行 `pnpm db:migrate`、`pnpm typecheck`、`pnpm test`、`pnpm build`、`pnpm check`。本地测试覆盖免费/付费拒绝、单集/整剧、并发幂等、订单归属、金额不符、重复发放、重叠退款、取消后迟到付款、密码/会话与三渠道通知签名。使用注入测试网关验证业务，不向真实渠道发起扣款；这些测试不等同于渠道下单/退款端到端、商户沙箱、原生编译、原生安全存储、商店内购或真实小额验收。

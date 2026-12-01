@@ -2,6 +2,8 @@ import type { PayCheckout } from './api';
 import { openCheckout } from '../uni_modules/yingke-checkout';
 export const paymentLabels: Record<string, string> = {
   wechat: '微信支付',
+  zpay_wechat: '微信支付（ZPAY）',
+  zpay_alipay: '支付宝（ZPAY）',
   alipay: '支付宝',
   stripe: '银行卡 / Stripe',
   apple_pay: 'Apple Pay',

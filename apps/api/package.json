@@ -11,7 +11,7 @@
     "dev": "node ../../scripts/run.mjs tsx watch src/index.ts",
     "start": "node ../../scripts/run.mjs tsx src/index.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node ../../scripts/run.mjs tsx --test test/*.test.ts",
+    "test": "node ../../scripts/run.mjs tsx --test --test-concurrency=1 test/*.test.ts",
     "seed:demo": "node ../../scripts/run.mjs tsx scripts/seed-demo.ts",
     "worker:payments": "node ../../scripts/run.mjs tsx scripts/payment-worker.ts",
     "media:secure": "node ../../scripts/run.mjs tsx scripts/secure-media.ts"

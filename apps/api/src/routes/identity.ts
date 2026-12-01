@@ -138,9 +138,9 @@ export function identityRoutes(delivery: CodeDelivery) {
     return c.json({ ok: true });
   });
   api.post('/logout', async (c) => {
-    await query('UPDATE user_sessions SET revoked_at=now() WHERE id=$1', [
-      c.get('identity').sessionId,
-    ]);
+    const identity = c.get('identity');
+    if (identity.sessionId)
+      await repo.revokeSession(identity.userId, identity.sessionId);
     return c.json({ ok: true });
   });
   api.post('/logout-all', async (c) => {

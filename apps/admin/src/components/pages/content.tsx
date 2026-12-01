@@ -4,6 +4,8 @@ import { useState } from 'react';
 import type {
   Session,
   Drama,
+  AdminDrama,
+  CreatorOption,
   Episode,
   Category,
   Asset,
@@ -399,7 +401,7 @@ function DramaForm({
   onClose,
   onSaved,
 }: {
-  drama?: Drama;
+  drama?: AdminDrama;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -407,6 +409,25 @@ function DramaForm({
     assets = useResource<Asset[]>('/assets');
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
+  const [creator, setCreator] = useState<CreatorOption | null>(
+    drama?.creatorUserId
+      ? { id: drama.creatorUserId, displayName: drama.creatorName ?? '' }
+      : null,
+  );
+  const [creatorQuery, setCreatorQuery] = useState('');
+  const [creatorSearch, setCreatorSearch] = useState('');
+  const [creatorCursor, setCreatorCursor] = useState('');
+  const creators = useResource<Page<CreatorOption>>(
+    creatorSearch && !drama?.creatorBindingLocked
+      ? '/creators?q=' +
+          encodeURIComponent(creatorSearch) +
+          (creatorCursor ? '&cursor=' + creatorCursor : '')
+      : null,
+  );
+  const findCreator = () => {
+    setCreatorCursor('');
+    setCreatorSearch(creatorQuery.trim());
+  };
   return (
     <Modal title={drama ? '编辑剧目资料' : '创建新剧目'} onClose={onClose}>
       <form
@@ -425,6 +446,7 @@ function DramaForm({
                 summary: f.get('summary'),
                 categoryId: f.get('categoryId') || null,
                 coverAssetId: f.get('coverAssetId') || null,
+                creatorUserId: creator?.id ?? null,
                 ...(drama ? { rowVersion: drama.rowVersion } : {}),
               },
             });
@@ -479,6 +501,92 @@ function DramaForm({
               ))}
           </select>
         </Field>
+        <div className="form-stack">
+          {drama?.creatorBindingLocked ? (
+            <p className="muted">
+              创作者归属已锁定 · {creator?.displayName} · {creator?.id}
+            </p>
+          ) : (
+            <>
+              <Field
+                label="绑定创作者"
+                hint="上传原片前必须绑定。提交原片上传申请后归属锁定。"
+              >
+                <input
+                  placeholder="输入完整昵称或用户 ID"
+                  value={creatorQuery}
+                  maxLength={80}
+                  onChange={(e) => setCreatorQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      findCreator();
+                    }
+                  }}
+                />
+              </Field>
+              <div className="actions">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={!creatorQuery.trim()}
+                  onClick={findCreator}
+                >
+                  查找创作者
+                </Button>
+                {creator && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => setCreator(null)}
+                  >
+                    清除选择
+                  </Button>
+                )}
+              </div>
+              {creator && (
+                <p className="muted">
+                  已选创作者 · {creator.displayName} · {creator.id}
+                </p>
+              )}
+              {creatorSearch && (
+                <State
+                  loading={creators.loading}
+                  error={creators.error}
+                  retry={creators.reload}
+                  empty={creators.data?.items.length === 0}
+                  emptyTitle="未找到已开通的创作者"
+                  emptyText="请核对用户 ID，或先在用户管理开通创作者身份。"
+                >
+                  {creators.data?.items.map((item) => (
+                    <Button
+                      key={item.id}
+                      type="button"
+                      variant="ghost"
+                      onClick={() => {
+                        setCreator(item);
+                        setCreatorSearch('');
+                      }}
+                    >
+                      {item.displayName} · {item.id}
+                    </Button>
+                  ))}
+                  {creators.data?.nextCursor && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() =>
+                        setCreatorCursor(creators.data?.nextCursor ?? '')
+                      }
+                    >
+                      下一页
+                    </Button>
+                  )}
+                </State>
+              )}
+            </>
+          )}
+        </div>
         {assets.error && <Notice error>{assets.error}</Notice>}
         <div className="modal-actions">
           <Button type="button" variant="secondary" onClick={onClose}>
@@ -493,7 +601,7 @@ function DramaForm({
   );
 }
 export function DramaEditor({ id, session }: { id: string; session: Session }) {
-  const drama = useResource<Drama>('/dramas/' + id),
+  const drama = useResource<AdminDrama>('/dramas/' + id),
     episodes = useResource<Episode[]>('/episodes?dramaId=' + id, 10000);
   const [editing, setEditing] = useState(false),
     [adding, setAdding] = useState(false),
@@ -534,6 +642,14 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
               <Badge status={drama.data.status} />
               <h2>{drama.data.title}</h2>
               <p>{drama.data.summary || '尚未填写剧情简介'}</p>
+              <p className="muted">
+                {drama.data.creatorUserId
+                  ? '创作者 · ' +
+                    drama.data.creatorName +
+                    ' · ' +
+                    drama.data.creatorUserId
+                  : '尚未绑定创作者'}
+              </p>
               <small>
                 {drama.data.categoryName ?? '未分类'} · 共{' '}
                 {drama.data.episodeCount} 集 · 已发布{' '}

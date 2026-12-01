@@ -10,20 +10,24 @@
 
 ## 权限模型
 
-| 权限                   | 能力                                |
-| ---------------------- | ----------------------------------- |
-| `media:upload`         | 申请原片上传、查看相关上传/转码状态 |
-| `content:write`        | 创建和编辑剧目/分集、关联资源       |
-| `content:publish`      | 验收、发布、下架、切换有效版本      |
-| `banner:write`         | 轮播创建、编辑、排序、时间与启停    |
-| `asset:write`          | 运营图片/海报上传和管理             |
-| `recommendation:write` | 推荐位及推荐项管理                  |
-| `analytics:read`       | 查看运营数据                        |
-| `commerce:write`       | 商品、价格和分集观看规则            |
-| `orders:read`          | 订单查询与渠道查单                  |
-| `refunds:write`        | 请求全额退款                        |
-| `finance:reconcile`    | 财务账单、差异、告警与受控重试      |
-| `users:write`          | 查询消费端用户、禁用/启用           |
+| 权限                   | 能力                                      |
+| ---------------------- | ----------------------------------------- |
+| `media:upload`         | 申请原片上传、查看相关上传/转码状态       |
+| `content:write`        | 创建和编辑剧目/分集、关联资源             |
+| `content:publish`      | 验收、发布、下架、切换有效版本            |
+| `banner:write`         | 轮播创建、编辑、排序、时间与启停          |
+| `asset:write`          | 运营图片/海报上传和管理                   |
+| `recommendation:write` | 推荐位及推荐项管理                        |
+| `analytics:read`       | 查看运营数据                              |
+| `commerce:write`       | 商品、价格和分集观看规则                  |
+| `orders:read`          | 订单查询与渠道查单                        |
+| `refunds:write`        | 请求全额退款                              |
+| `finance:reconcile`    | 财务账单、差异、告警与受控重试            |
+| `users:write`          | 查询消费端用户、禁用/启用、管理创作者身份 |
+
+剧目作者绑定由 `content:write` 管理，原片上传申请检查剧目归属，见[创作者专题](creators.md)。
+
+统一“支付渠道”页及 `/commerce/settings` 下全部配置接口读写均仅系统管理员可用，密钥加密保存、不回显，写操作检查 Origin/CSRF、版本并脱敏审计，见 [后台支付渠道管理](payment-settings.md)。
 
 账号创建/重置/授权仅系统管理员可执行，不作为可授予运营人员的普通 permission。权限采用显式允许列表，未知权限默认拒绝，上传不隐含发布权限。前端菜单按权限展示，Hono 对每个操作最终校验。
 
