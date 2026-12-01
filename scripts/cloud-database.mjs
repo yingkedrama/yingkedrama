@@ -62,6 +62,9 @@ const paymentTables = [
   'refunds',
   'payment_events',
   'payment_inbox',
+  'store_inbox',
+  'store_purchases',
+  'store_revocations',
   'zpay_refund_attempts',
   'reconciliation_runs',
   'reconciliation_issues',
@@ -144,8 +147,12 @@ try {
       await owner.query(`REVOKE ALL ON app.schema_migrations FROM ${role}`);
     }
     if (name === 'payments') {
+      await owner.query(`GRANT SELECT,INSERT ON app.product_prices TO ${role}`);
       await owner.query(
-        `GRANT SELECT ON app.users,app.commerce_products,app.product_prices,app.zpay_accounts,app.zpay_settings,app.payment_config_versions,app.payment_channel_settings TO ${role}`,
+        `GRANT UPDATE(id) ON app.users,app.commerce_products,app.store_skus TO ${role}`,
+      );
+      await owner.query(
+        `GRANT SELECT ON app.users,app.commerce_products,app.dramas,app.episodes,app.store_config_versions,app.store_settings,app.store_skus,app.store_accounts,app.store_intents,app.zpay_accounts,app.zpay_settings,app.payment_config_versions,app.payment_channel_settings TO ${role}`,
       );
       await owner.query(
         `GRANT SELECT,DELETE ON app.identity_challenges,app.user_sessions,app.media_preview_sessions TO ${role}`,

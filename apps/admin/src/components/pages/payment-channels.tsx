@@ -1,4 +1,5 @@
 'use client';
+import { StoreSettingsPanel } from './store-settings';
 import { useState } from 'react';
 import { paymentConfigFields } from '@shortvideo/contracts';
 import type {
@@ -11,6 +12,8 @@ import { Button, PageHeader, State, Notice, Field } from '../ui';
 import { ZpaySettingsPanel } from './payment-settings';
 
 const names = {
+  app_store: 'App Store 内购',
+  google_play: 'Google Play 内购',
   wechat: '微信直连',
   alipay: '支付宝直连',
   stripe: 'Stripe / Apple Pay / Google Pay',
@@ -277,7 +280,9 @@ function ChannelForm({
 }
 export function PaymentSettings() {
   const data = useResource<PaymentSettingsOverview>('/commerce/settings');
-  const [current, setCurrent] = useState<PaymentChannelName | 'zpay'>('wechat');
+  const [current, setCurrent] = useState<
+    PaymentChannelName | 'zpay' | 'app_store' | 'google_play'
+  >('wechat');
   const [latest, setLatest] = useState<PaymentSettingsOverview | null>(null);
   const overview = latest ?? data.data;
   const selected = overview?.channels.find((c) => c.provider === current);
@@ -285,7 +290,7 @@ export function PaymentSettings() {
     <>
       <PageHeader
         title="支付渠道"
-        subtitle="统一管理微信、支付宝、Stripe、Apple Pay、Google Pay 与 ZPAY；仅系统管理员可修改。"
+        subtitle="统一管理微信、支付宝、Stripe、Apple Pay、Google Pay、ZPAY 与商店内购；仅系统管理员可修改。"
       />
       <State loading={data.loading} error={data.error} retry={data.reload}>
         {overview && (
@@ -295,39 +300,52 @@ export function PaymentSettings() {
               发行策略：
               {distributions[overview.distribution] ??
                 overview.distribution} ·{' '}
-              {overview.distributionAllowsPayments
-                ? '允许外部收款'
-                : '此发行策略禁止外部收款'}
+              {current === 'app_store' || current === 'google_play'
+                ? '商店内购需匹配相应发行策略'
+                : overview.distributionAllowsPayments
+                  ? '允许外部收款'
+                  : '此发行策略禁止外部收款'}
             </Notice>
-            {(!overview.paymentsEnabled ||
-              !overview.distributionAllowsPayments) && (
-              <Notice>
-                商户信息可以先保存。实际收款还需部署配置
-                PAYMENTS_ENABLED=true，且 PAYMENT_DISTRIBUTION 为 web 或
-                direct_android。App Store / Google Play
-                发行策略不会被渠道开关覆盖。
-              </Notice>
-            )}
+            {current !== 'app_store' &&
+              current !== 'google_play' &&
+              (!overview.paymentsEnabled ||
+                !overview.distributionAllowsPayments) && (
+                <Notice>
+                  商户信息可以先保存。实际收款还需部署配置
+                  PAYMENTS_ENABLED=true，且 PAYMENT_DISTRIBUTION 为 web 或
+                  direct_android。App Store / Google Play
+                  发行策略不会被渠道开关覆盖。
+                </Notice>
+              )}
             <div
               className="payment-channel-tabs"
               role="group"
               aria-label="支付渠道选择"
             >
-              {(['wechat', 'alipay', 'stripe', 'zpay'] as const).map(
-                (provider) => (
-                  <Button
-                    key={provider}
-                    type="button"
-                    variant={current === provider ? 'primary' : 'secondary'}
-                    aria-pressed={current === provider}
-                    onClick={() => setCurrent(provider)}
-                  >
-                    {names[provider]}
-                  </Button>
-                ),
-              )}
+              {(
+                [
+                  'wechat',
+                  'alipay',
+                  'stripe',
+                  'zpay',
+                  'app_store',
+                  'google_play',
+                ] as const
+              ).map((provider) => (
+                <Button
+                  key={provider}
+                  type="button"
+                  variant={current === provider ? 'primary' : 'secondary'}
+                  aria-pressed={current === provider}
+                  onClick={() => setCurrent(provider)}
+                >
+                  {names[provider]}
+                </Button>
+              ))}
             </div>
-            {current === 'zpay' ? (
+            {current === 'app_store' || current === 'google_play' ? (
+              <StoreSettingsPanel key={current} provider={current} />
+            ) : current === 'zpay' ? (
               <ZpaySettingsPanel />
             ) : (
               selected && (
@@ -339,13 +357,6 @@ export function PaymentSettings() {
                 />
               )
             )}
-            <section className="panel">
-              <h2>App Store / Google Play 内购</h2>
-              <p className="muted">
-                StoreKit 和 Play Billing 尚未实现，当前不能配置启用；Apple
-                Pay、Google Pay 钱包与商店内购是不同能力。
-              </p>
-            </section>
           </>
         )}
       </State>

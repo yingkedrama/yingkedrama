@@ -169,6 +169,11 @@ export function commerceService(source: GatewaySource) {
     fence?: PaymentFence,
   ) {
     let order = requireRow(await repo.order(id));
+    if (order.method === 'app_store' || order.method === 'google_play') {
+      if (event || fence)
+        throw new ApiError(409, 'STORE_TASK_REQUIRED', '请使用商店恢复流程');
+      return (await import('./stores')).recheckStoreOrder(id);
+    }
     const gateways = await resolveGateways(source, {
       provider: providerFor(order.method),
       ...(order.merchantId ? { merchantId: order.merchantId } : {}),
@@ -380,10 +385,15 @@ export function commerceService(source: GatewaySource) {
     });
   }
   return {
-    async methods() {
+    async methods(): Promise<{
+      enabled: boolean;
+      distribution: string;
+      methods: PaymentMethod[];
+    }> {
       const gateways = await resolveGateways(source);
+      const store = await (await import('./stores')).storeAvailable();
       return {
-        enabled: externalPaymentsEnabled(),
+        enabled: externalPaymentsEnabled() || !!store,
         distribution: process.env.PAYMENT_DISTRIBUTION ?? 'unconfigured',
         methods: externalPaymentsEnabled()
           ? methods.filter(
@@ -398,7 +408,9 @@ export function commerceService(source: GatewaySource) {
                   m !== 'apple_pay' ||
                   process.env.STRIPE_APPLE_PAY_ENABLED === 'true'),
             )
-          : [],
+          : store
+            ? [store]
+            : [],
       };
     },
     async create(
@@ -538,6 +550,12 @@ export function commerceService(source: GatewaySource) {
     },
     async resume(actor: Identity, id: string) {
       const order = await ownedOrder(id, actor);
+      if (order.method === 'app_store' || order.method === 'google_play')
+        throw new ApiError(
+          409,
+          'STORE_RESTORE_REQUIRED',
+          '请在 App 中恢复购买',
+        );
       if (
         order.status !== 'pending' ||
         Date.parse(order.expiresAt) <= Date.now()
@@ -614,6 +632,12 @@ export function commerceService(source: GatewaySource) {
     async refund(actor: Actor, requestId: string, id: string, reason: string) {
       await transaction(async (db) => {
         const order = requireRow(await repo.order(id, db, true));
+        if (order.method === 'app_store' || order.method === 'google_play')
+          throw new ApiError(
+            409,
+            'STORE_REFUND_REQUIRED',
+            '请通过购买时的商店申请退款，退款核验后将同步权益',
+          );
         if (!['paid', 'refunded'].includes(order.status))
           throw new ApiError(409, 'NOT_PAID', '订单尚未付款');
         await db.query(
@@ -684,7 +708,11 @@ export function commerceService(source: GatewaySource) {
       id: string,
       policy: 'paid' | 'free',
     ) {
-      if (policy === 'paid' && !externalPaymentsEnabled())
+      if (
+        policy === 'paid' &&
+        !externalPaymentsEnabled() &&
+        !(await (await import('./stores')).storeAvailable())
+      )
         throw new ApiError(
           409,
           'PAYMENTS_DISABLED',
@@ -706,7 +734,7 @@ export function commerceService(source: GatewaySource) {
     },
   };
 }
-async function revoke(db: Db, orderId: string, transactionId: string) {
+export async function revoke(db: Db, orderId: string, transactionId: string) {
   await db.query(
     "UPDATE refunds SET status='succeeded',updated_at=now() WHERE order_id=$1",
     [orderId],

@@ -170,3 +170,11 @@ pnpm infra:vercel --service media-worker --region iad1 --profile hobby
 本地 `pnpm check`、`pnpm typecheck`、64 项业务行为、`test:vercel`、5 项镜像边界测试与 `infra:check` 通过。最新 API/迁移镜像报告位于 `.local/image-reports/2026-11-30T22-50-01-776Z/`，媒体 Worker 报告位于 `.local/image-reports/2026-11-30T22-50-24-291Z/`，均包含白名单上下文、依赖、逐层审计和启动结果。业务测试容器已停止；开发 PostgreSQL、Redis、MinIO 与数据卷保留。
 
 Vercel 平台请求日志实测保留媒体请求路径（验收使用无效占位凭证）。应用与 Nginx 不记录凭证不代表平台日志也已脱敏；生产媒体切换前必须落实平台日志的路径处理、访问控制和保留期，并完成实际授权播放、撤销与跨域验收。此次四服务部署是免费开发验收环境，不是已完成真实支付、原生视频或整套生产安全验收。
+
+## 商店内购部署
+
+后台与 API 新增商店配置、SKU、核验和恢复接口，使用迁移 `0013_store_purchases.sql`。先做加密数据库快照、应用新增迁移、刷新受限角色，再发布 API 和后台；默认仍关闭真实付款，暂无开发者账号或商店凭证。持续支付维护未部署，`STORE_MAINTENANCE_READY` 保持 false，见[商店内购](store-purchases.md)。
+
+`pnpm infra:vercel --service api|admin` 生成服务独立白名单上传目录，再由 `pnpm infra:cloud --service <service> --context <生成目录> deploy --prod` 部署已关联项目。仅复制该应用及必要共享包，不上传 `.env`、`.local`、其他应用、测试或密钥；运行时环境由现有项目注入，构建上下文不含秘密。
+
+2026-12-01 已在云端完成迁移 0013（之前一致性读取的 47 表加密快照已认证解密核验），刷新 API / Worker / payments 受限角色，并分别部署 API、后台和网关。线上读取两种商店默认配置、SKU、恢复积压及匿名拒绝检查通过；支付和商店维护就绪仍为 false，没有新增付费计划或开发者账号。后台配置与财务恢复页面另在本地隔离会话完成浏览器验收。

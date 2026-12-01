@@ -1,0 +1,4 @@
+{
+  "minSdkVersion": 23,
+  "dependencies": ["com.android.billingclient:billing:8.3.0"]
+}

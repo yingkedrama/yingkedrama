@@ -6,6 +6,11 @@ import { budget } from '@shortvideo/runtime/security';
 import { rateLimit, digest } from '@shortvideo/runtime';
 import {
   uuid,
+  storeProvider,
+  storeSettingsInput,
+  storeSkuInput,
+  storeIntentInput,
+  storeVerifyInput,
   orderInput,
   productInput,
   zpaySettingsInput,
@@ -32,7 +37,25 @@ import {
   savePaymentChannel,
 } from '../services/payment-channels';
 import { ApiError } from '../errors';
-export function commerceRoutes(gateways: GatewaySource) {
+import type { StoreGatewayFactory } from '../adapters/stores';
+import { runtimeStoreGateway } from '../adapters/stores';
+import {
+  readStoreSettings,
+  saveStoreSettings,
+  saveStoreSku,
+} from '../services/store-settings';
+import { currentStore, storeSkus } from '../repositories/stores';
+import {
+  storeCatalog,
+  storeIntent,
+  storeRestoreContext,
+  submitStorePurchase,
+} from '../services/stores';
+import { receiveStoreNotification } from '../services/store-maintenance';
+export function commerceRoutes(
+  gateways: GatewaySource,
+  stores: StoreGatewayFactory = runtimeStoreGateway,
+) {
   const service = commerceService(gateways);
   const api = new Hono<{ Variables: Variables & { identity: Identity } }>();
   api.use('*', async (c, next) => {
@@ -59,6 +82,45 @@ export function commerceRoutes(gateways: GatewaySource) {
       registered(await identify(c.req.header('authorization'))),
     );
     await next();
+  });
+  api.get('/store/catalog/:dramaId', async (c) =>
+    c.json(
+      await storeCatalog(
+        c.get('identity').userId,
+        uuid.parse(c.req.param('dramaId')),
+      ),
+    ),
+  );
+  api.get('/store/context/:provider', async (c) =>
+    c.json(
+      await storeRestoreContext(
+        c.get('identity').userId,
+        storeProvider.parse(c.req.param('provider')),
+      ),
+    ),
+  );
+  api.post('/store/intents', async (c) => {
+    await rateLimit('store:intent:' + c.get('identity').userId, 10, 60);
+    return c.json(
+      await storeIntent(
+        c.get('identity').userId,
+        storeIntentInput.parse(await c.req.json()).skuId,
+        uuid.parse(c.req.header('idempotency-key')),
+      ),
+      201,
+    );
+  });
+  api.post('/store/verify', async (c) => {
+    await rateLimit('store:verify:' + c.get('identity').userId, 30, 60);
+    return c.json(
+      publicOrder(
+        await submitStorePurchase(
+          c.get('identity').userId,
+          storeVerifyInput.parse(await c.req.json()),
+          stores,
+        ),
+      ),
+    );
   });
   api.get('/entitlements/:dramaId', async (c) => {
     const id = uuid.parse(c.req.param('dramaId'));
@@ -180,6 +242,38 @@ export function adminCommerceRoutes(gateways: GatewaySource) {
       ),
     ),
   );
+  settings.get('/stores/:provider', async (c) =>
+    c.json(
+      await readStoreSettings(storeProvider.parse(c.req.param('provider'))),
+    ),
+  );
+  settings.put('/stores/:provider', async (c) =>
+    c.json(
+      await saveStoreSettings(
+        c.get('session').actor,
+        c.get('requestId'),
+        storeProvider.parse(c.req.param('provider')),
+        storeSettingsInput.parse(await c.req.json()),
+      ),
+    ),
+  );
+  settings.get('/stores/:provider/skus', async (c) => {
+    const provider = storeProvider.parse(c.req.param('provider')),
+      config = await currentStore(provider);
+    return c.json(
+      config ? await storeSkus(provider, config.app_identifier) : [],
+    );
+  });
+  settings.put('/stores/:provider/skus', async (c) =>
+    c.json(
+      await saveStoreSku(
+        c.get('session').actor,
+        c.get('requestId'),
+        storeProvider.parse(c.req.param('provider')),
+        storeSkuInput.parse(await c.req.json()),
+      ),
+    ),
+  );
   settings.get('/zpay', async (c) => c.json(await readZpaySettings()));
   settings.put('/zpay', async (c) =>
     c.json(
@@ -263,6 +357,44 @@ export function adminCommerceRoutes(gateways: GatewaySource) {
       ),
     ),
   );
+  finance.get('/stores', async (c) =>
+    c.json({
+      inbox: await query(
+        "SELECT id,configuration_id,status,attempts,error_code,created_at FROM store_inbox WHERE status<>'succeeded' ORDER BY created_at,id LIMIT 100",
+      ),
+      purchases: await query(
+        'SELECT order_id,acknowledged,attention,attempts,error_code,check_at FROM store_purchases WHERE attention OR NOT acknowledged ORDER BY check_at,order_id LIMIT 100',
+      ),
+    }),
+  );
+  finance.post('/stores/retry/:kind/:id', async (c) => {
+    const kind = z.enum(['inbox', 'purchase']).parse(c.req.param('kind')),
+      id = uuid.parse(c.req.param('id'));
+    await transaction(async (db) => {
+      const result =
+        kind === 'inbox'
+          ? await db.query(
+              "UPDATE store_inbox SET status='pending',attempts=0,next_attempt_at=now(),lease_token=NULL,locked_until=NULL WHERE id=$1 AND (locked_until IS NULL OR locked_until<=now())",
+              [id],
+            )
+          : await db.query(
+              'UPDATE store_purchases SET attention=false,attempts=0,check_at=now(),lease_token=NULL,locked_until=NULL WHERE order_id=$1 AND (locked_until IS NULL OR locked_until<=now())',
+              [id],
+            );
+      if (!result.rowCount)
+        throw new ApiError(409, 'STORE_TASK_BUSY', '任务不存在或仍在处理中');
+      await audit(
+        db,
+        c.get('session').actor,
+        c.get('requestId'),
+        'store.retry',
+        kind,
+        id,
+        {},
+      );
+    });
+    return c.json({ ok: true });
+  });
   finance.post('/runs', async (c) => {
     const input = z
       .object({
@@ -438,5 +570,23 @@ export function paymentHooks(gateways: GatewaySource) {
           );
     }),
   );
+  return api;
+}
+
+export function storeHooks(stores: StoreGatewayFactory = runtimeStoreGateway) {
+  const api = new Hono<{ Variables: Variables }>();
+  api.post('/:provider/:configurationId', async (c) => {
+    c.header('Cache-Control', 'no-store');
+    await receiveStoreNotification(
+      storeProvider.parse(c.req.param('provider')),
+      uuid.parse(c.req.param('configurationId')),
+      new TextDecoder('utf-8', { fatal: true }).decode(
+        await c.req.arrayBuffer(),
+      ),
+      c.req.raw.headers,
+      stores,
+    );
+    return c.json({ received: true });
+  });
   return api;
 }

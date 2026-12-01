@@ -15,6 +15,7 @@ import { createContext } from './image-context.mjs';
 import {
   createVercelDaemonContext,
   createVercelGatewayContext,
+  createVercelFunctionContext,
 } from './vercel-context.mjs';
 const root = resolve(new URL('../', import.meta.url).pathname);
 test('every service context excludes other applications and credentials; source symlinks are rejected', async () => {
@@ -209,6 +210,35 @@ test('Vercel HTTP gateway uploads only the gateway context and keeps auth in Ngi
     const dockerfile = await readFile(join(temp, 'gateway/Dockerfile'), 'utf8');
     assert.doesNotMatch(dockerfile, /^ARG /m);
     assert.match(dockerfile, /GATEWAY_PLATFORM=vercel/);
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
+test('Vercel API and admin uploads isolate their source contexts', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'sv-function-context-'));
+  try {
+    for (const service of ['api', 'admin']) {
+      const destination = join(temp, service),
+        report = await createVercelFunctionContext(root, destination, service);
+      assert.equal(report.kind, 'functions');
+      assert.ok(report.files.includes('apps/' + service + '/vercel.json'));
+      assert.ok(
+        report.files.every(
+          (p) =>
+            !p.startsWith('apps/') || p.startsWith('apps/' + service + '/'),
+        ),
+      );
+      assert.ok(
+        report.files.every(
+          (p) => !/(^|\/)(?:\.local|\.env[^/]*|test|tests)(?:\/|$)/.test(p),
+        ),
+      );
+      if (service === 'api') {
+        assert.ok(report.files.includes('apps/api/server.ts'));
+        assert.ok(report.files.includes('apps/api/scripts/build-vercel.mjs'));
+      }
+    }
   } finally {
     await rm(temp, { recursive: true, force: true });
   }

@@ -75,14 +75,17 @@ export const resolveGateways = (
   selection?: GatewaySelection,
 ): Promise<Gateways> =>
   typeof source === 'function' ? source(selection) : Promise.resolve(source);
-export const providerFor = (method: PaymentMethod): ProviderName =>
-  method.startsWith('zpay_')
+export const providerFor = (method: PaymentMethod): ProviderName => {
+  if (method === 'app_store' || method === 'google_play')
+    throw new ApiError(409, 'STORE_CHECKOUT_REQUIRED', '请使用商店购买流程');
+  return method.startsWith('zpay_')
     ? 'zpay'
     : method === 'wechat'
       ? 'wechat'
       : method === 'alipay'
         ? 'alipay'
         : 'stripe';
+};
 const configuration = () =>
   new ApiError(503, 'PAYMENT_NOT_CONFIGURED', '该支付方式尚未开通');
 const rejected = () => new ApiError(400, 'PAYMENT_INVALID', '支付校验失败');

@@ -1,9 +1,11 @@
+import { processStoreMaintenance } from './store-maintenance';
 import { processPaymentInbox } from './payment-inbox';
 import { query } from '@shortvideo/database';
 import { commerceService } from './commerce';
 import type { GatewaySource } from '../adapters/payments';
 export async function maintainPayments(gateways: GatewaySource) {
   await processPaymentInbox(gateways);
+  await processStoreMaintenance();
   const service = commerceService(gateways);
   const orders = await query<{ id: string; reconcile_token: string }>(
     `WITH candidates AS (SELECT id FROM purchase_orders WHERE status IN ('pending','expired','cancelled') AND reconcile_at<=now() AND created_at>now()-interval '7 days' AND reconcile_attempts<100 ORDER BY reconcile_at,id LIMIT 3 FOR UPDATE SKIP LOCKED) UPDATE purchase_orders o SET reconcile_token=gen_random_uuid(),reconcile_at=now()+interval '120 seconds',reconcile_attempts=reconcile_attempts+1 FROM candidates c WHERE o.id=c.id RETURNING o.id,o.reconcile_token`,

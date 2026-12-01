@@ -19,17 +19,22 @@ import { publicApi } from './routes/public';
 import { ApiError } from './errors';
 import { identityRoutes } from './routes/identity';
 import { creatorRoutes } from './routes/creators';
-import { commerceRoutes, paymentHooks } from './routes/commerce';
+import { commerceRoutes, paymentHooks, storeHooks } from './routes/commerce';
 import { delivery } from './adapters/delivery';
 import type { CodeDelivery } from './adapters/delivery';
 import { runtimeGateways } from './adapters/runtime-payments';
 import { maintenance } from './routes/maintenance';
 import { internalUploads } from './routes/upload-relay';
 import { internalAssets } from './routes/asset-delivery';
+import type { StoreGatewayFactory } from './adapters/stores';
 import type { GatewaySource } from './adapters/payments';
 
 export function createApp(
-  options: { delivery?: CodeDelivery; gateways?: GatewaySource } = {},
+  options: {
+    delivery?: CodeDelivery;
+    gateways?: GatewaySource;
+    storeGateways?: StoreGatewayFactory;
+  } = {},
 ) {
   const gateways = options.gateways ?? runtimeGateways();
   const app = new Hono<{
@@ -81,10 +86,10 @@ export function createApp(
     if (c.req.path === '/health') await handle();
     else
       await budget(
-        c.req.path.startsWith('/payments/hooks/')
+        /^\/payments\/(hooks|store)\//.test(c.req.path)
           ? 'request:notify'
           : 'request:ordinary',
-        c.req.path.startsWith('/payments/hooks/')
+        /^\/payments\/(hooks|store)\//.test(c.req.path)
           ? 4
           : Number(process.env.API_MAX_CONCURRENT ?? 32),
         handle,
@@ -94,7 +99,11 @@ export function createApp(
   app.route('/admin/api/v1', admin(gateways));
   app.route('/api/v1/auth', identityRoutes(options.delivery ?? delivery));
   app.route('/api/v1/creator', creatorRoutes(options.delivery ?? delivery));
-  app.route('/api/v1/commerce', commerceRoutes(gateways));
+  app.route(
+    '/api/v1/commerce',
+    commerceRoutes(gateways, options.storeGateways),
+  );
+  app.route('/payments/store', storeHooks(options.storeGateways));
   app.route('/payments/hooks', paymentHooks(gateways));
   app.get('/payments/return', (c) =>
     c.html(

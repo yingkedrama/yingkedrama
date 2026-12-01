@@ -1,9 +1,20 @@
 <script setup lang="ts">
+import { storeCall, storePlatform } from './uni_modules/yingke-store';
+import { installStoreBridge } from './common/store';
 import { installCredentialStore } from './common/credentials';
-import { secureGet, secureSet, secureRemove } from './uni_modules/yingke-secure-store';
+import {
+  secureGet,
+  secureSet,
+  secureRemove,
+} from './uni_modules/yingke-secure-store';
 import { onLaunch } from '@dcloudio/uni-app';
 onLaunch(() => {
-  installCredentialStore({get:secureGet,set:secureSet,remove:secureRemove});
+  installStoreBridge({ provider: storePlatform, call: storeCall });
+  installCredentialStore({
+    get: secureGet,
+    set: secureSet,
+    remove: secureRemove,
+  });
   uni.removeStorageSync('yingke.session');
   uni.removeStorageSync('yingke.device');
   uni.setNavigationBarColor({

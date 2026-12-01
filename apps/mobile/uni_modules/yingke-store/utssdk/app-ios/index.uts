@@ -1,0 +1,5 @@
+import { StoreCall, StorePlatform } from '../interface.uts'
+export const storePlatform:StorePlatform = function():string { return 'app_store' }
+export const storeCall:StoreCall = function(request:string,callback:(result:string)=>void):void {
+ StorePurchases.call(request,callback)
+}

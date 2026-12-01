@@ -12,7 +12,7 @@ export const services = ['api', 'admin', 'media-worker', 'gateway'];
 const forbidden =
   /^(?:\.env(?:\..*)?|\.git|node_modules|\.next|dist|coverage|unpackage|\.hbuilderx|\.local|test|tests|__tests__|secrets?|credentials?|\.ssh|\.aws)$/;
 const suffix = /\.(?:pem|key|p12|pfx|crt|map|log|tsbuildinfo)$/i;
-export async function createContext(root, destination, service) {
+export async function createContext(root, destination, service, options = {}) {
   if (!services.includes(service)) throw new Error('Unknown service');
   root = await realpath(root);
   await mkdir(destination, { recursive: true, mode: 0o700 });
@@ -42,6 +42,7 @@ export async function createContext(root, destination, service) {
         'pnpm-lock.yaml',
         'pnpm-workspace.yaml',
         'LICENSE',
+        ...(options.deployment === 'vercel' ? ['vercel.json'] : []),
       ].includes(basename(path)) ||
       path.endsWith('.Dockerfile');
     if (!approved) return;
@@ -80,6 +81,15 @@ export async function createContext(root, destination, service) {
           '/' +
           (name === 'config' ? 'tsconfig.base.json' : 'src'),
       );
+    }
+    if (options.deployment === 'vercel') {
+      if (!['api', 'admin'].includes(service))
+        throw new Error('Invalid function context');
+      await copy('apps/' + service + '/vercel.json');
+      if (service === 'api') {
+        await copy('apps/api/server.ts');
+        await copy('apps/api/scripts/build-vercel.mjs');
+      }
     }
     if (service === 'api') {
       await copy('apps/api/scripts/payment-worker.ts');

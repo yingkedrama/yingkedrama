@@ -59,7 +59,10 @@ export const methods = [
   'zpay_wechat',
   'zpay_alipay',
 ] as const;
-export type PaymentMethod = (typeof methods)[number];
+export type PaymentMethod =
+  | (typeof methods)[number]
+  | 'app_store'
+  | 'google_play';
 export const productInput = z
   .object({
     kind: z.enum(['episode', 'drama']),

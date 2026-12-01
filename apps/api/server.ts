@@ -38,7 +38,10 @@ server.all('*', async (c) => {
     headers.delete('x-forwarded-for');
     const app = await application();
     // Reconnect after a suspended instance has lost its Redis connection.
-    if (!c.req.path.startsWith('/payments/hooks/') && redis.status !== 'ready')
+    if (
+      !/^\/payments\/(hooks|store)\//.test(c.req.path) &&
+      redis.status !== 'ready'
+    )
       await connectRuntime();
     return await app.fetch(new Request(c.req.raw, { headers }), {
       remoteAddress,

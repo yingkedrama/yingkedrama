@@ -74,7 +74,7 @@ UI 沿用[设计规范](design.md)：深色背景、暖橙按钮、安全区与 
 
 游客设备 token 与正式访问/刷新会话通过 UTS 存入 Android Keystore 加密存储和 iOS Keychain，服务端保存 HMAC，不在日志打印。正式账号优先，并发刷新合并，退出后旧响应不能恢复身份；正式注册/登录可迁移游客片单。详细安全边界见[用户账号](user-auth.md)。安全插件代码已接入，最终原生包与真机验收状态见上文；缺少插件时失败关闭，不回退明文。
 
-直连微信/支付宝通过 `uni.requestPayment`；[ZPAY 微信/支付宝](zpay.md)、Stripe 与钱包通过 UTS 桥接打开系统收银台，再以服务端查单结果确认权益。原生支付模块、公开 APP ID 与签名资料需在 HBuilderX 配置。商店内购、恢复购买和 UTS 桥接真机验证尚未完成；`app_store` / `google_play` 配置拒绝外部付款，见[购买专题](commerce.md)。
+直连微信/支付宝通过 `uni.requestPayment`；[ZPAY 微信/支付宝](zpay.md)、Stripe 与钱包通过 UTS 桥接打开系统收银台，再以服务端查单结果确认权益。原生支付模块、公开 APP ID 与签名资料需在 HBuilderX 配置。商店内购与恢复购买原生桥接已编写；商店沙箱及 UTS 桥接真机验证尚未完成；`app_store` / `google_play` 配置拒绝外部付款，见[购买专题](commerce.md)。
 
 ZPAY 接入的本地验证记录见 [ZPAY 专题](zpay.md)：2026-12-01 Android HBuilderX 编译通过并核验收银台插件白名单；iOS 因签名/完整 Xcode 环境限制未完成原生插件编译，真实收款与两端真机仍待验收。
 
@@ -105,3 +105,11 @@ ZPAY 接入的本地验证记录见 [ZPAY 专题](zpay.md)：2026-12-01 Android 
 | 正式 release 包                           | 两端真机测开播、切集、内存和耗电，记录工具链与机型 |
 
 这些项目目前是待执行验收，不是已通过记录。与后端共享的行为覆盖见 [开发实现与验证](implementation.md)。
+
+## 商店内购构建与验收
+
+新增 `yingke-store` 插件：iOS StoreKit 2、Android Play Billing `8.3.0`；购买与恢复使用商店账号绑定和服务端核验，iOS 只在记账后 finish，Google 在服务端确认。发行配置命令需传 `--distribution app_store|google_play|direct_android`，具体见[商店内购](store-purchases.md)。尚未开通商店开发者账号，不发起真实购买。
+
+本轮 Android Kotlin 文件已用 HBuilderX 内置 Kotlin/JDK、android.jar 与官方 Billing AAR 独立编译；Android/iOS 云打包预检均为 0 错误/0 警告。完整 HBuilderX Android 本地编译首次因未配置 Gradle 依赖解析而缺 Billing 类，不能算通过。云端原生编译结果需另行记录；无两端真机验收。
+
+2026-12-01 商店插件 Android 自定义调试基座云构建已成功并下载，核验 APK 包含 BillingClient、`yingkeStore/StorePurchases`、账号绑定调用与 UTS `index.jar`。恢复分批后的 Kotlin 源码另经同一官方 AAR 独立编译；最新整包重编译仍走免费队列。iOS 源文件通过 Swift 语法解析，完整原生云构建仍排队，不能记为 iOS 编译通过。两端均未进行真实商店或真机验收。

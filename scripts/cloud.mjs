@@ -18,12 +18,22 @@ if (args[position] === '--context') {
     throw new Error('Context is outside this service whitelist');
   directory = actual;
   const config = JSON.parse(
-    await readFile(join(directory, 'vercel.json'), 'utf8'),
+    await readFile(
+      join(
+        directory,
+        ['api', 'admin'].includes(service)
+          ? 'apps/' + service + '/vercel.json'
+          : 'vercel.json',
+      ),
+      'utf8',
+    ),
   );
   if (
-    !(service === 'gateway'
-      ? config.services?.gateway
-      : config.daemons?.['media-worker'])
+    !(['api', 'admin'].includes(service)
+      ? config.framework === (service === 'api' ? 'hono' : 'nextjs')
+      : service === 'gateway'
+        ? config.services?.gateway
+        : config.daemons?.['media-worker'])
   )
     throw new Error('Wrong deployment context');
 }

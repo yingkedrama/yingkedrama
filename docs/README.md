@@ -14,6 +14,7 @@
 | [管理后台与权限](admin-security.md)           | Next.js、环境变量管理员、运营账号与资源控制            |
 | [单集与整剧购买](commerce.md)                 | 价格、订单、权益、渠道适配、退款与发行限制             |
 | [后台支付渠道管理](payment-settings.md)       | 微信、支付宝、Stripe、钱包与 ZPAY 的统一配置和历史版本 |
+| [商店内购与恢复](store-purchases.md)          | StoreKit / Play Billing、SKU、核验与恢复边界           |
 | [ZPAY 与后台配置](zpay.md)                    | 商户密钥、收银台、通知查单、退款恢复与验收             |
 | [用户账号与登录](user-auth.md)                | 邮箱/手机号、会话、恢复、注销与原生验收边界            |
 | [创作者平台与作品数据](creators.md)           | 独立网页、账号开通、作品归属与统计                     |

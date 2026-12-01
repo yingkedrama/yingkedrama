@@ -294,7 +294,31 @@ export const account = {
     clearAccount();
   },
 };
+export interface NativeCatalog {
+  provider: string;
+  accountToken: string;
+  products: { skuId: string; productId: string; sku: string; title: string }[];
+}
 export const shop = {
+  storeCatalog: (dramaId: string) =>
+    accountRequest<NativeCatalog>('/commerce/store/catalog/' + dramaId),
+  storeContext: (provider: string) =>
+    accountRequest<{ provider: string; accountToken: string }>(
+      '/commerce/store/context/' + provider,
+    ),
+  storeIntent: (skuId: string, key: string) =>
+    accountRequest<{
+      provider: string;
+      sku: string;
+      intentId: string;
+      accountToken: string;
+    }>('/commerce/store/intents', 'POST', { skuId }, key),
+  storeVerify: (provider: string, reference: string, intentId?: string) =>
+    accountRequest<ShopOrder>('/commerce/store/verify', 'POST', {
+      provider,
+      reference,
+      ...(intentId ? { intentId } : {}),
+    }),
   methods: () =>
     request<{ enabled: boolean; distribution: string; methods: string[] }>(
       '/commerce/methods',

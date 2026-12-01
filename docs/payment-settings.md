@@ -2,7 +2,7 @@
 
 ## 范围与职责
 
-后台“支付渠道”（`/payment-settings`）统一管理微信直连、支付宝直连、Stripe、通过 Stripe Checkout 的 Apple Pay / Google Pay，以及 [ZPAY 聚合支付](zpay.md)。商品与价格页为系统管理员提供“配置支付渠道”直达入口。Apple Pay / Google Pay 共用 Stripe 商户凭证，拥有独立入口开关；StoreKit / Play Billing 尚未实现，页面只说明状态，不提供可启用的伪配置。
+后台“支付渠道”（`/payment-settings`）统一管理微信直连、支付宝直连、Stripe、通过 Stripe Checkout 的 Apple Pay / Google Pay，以及 [ZPAY 聚合支付](zpay.md)。商品与价格页为系统管理员提供“配置支付渠道”直达入口。Apple Pay / Google Pay 共用 Stripe 商户凭证，拥有独立入口开关；StoreKit / Play Billing 使用独立商店标签、应用配置和 SKU 绑定，真实购买待开发者账号及沙箱验收，见[商店内购](store-purchases.md)。
 
 Next.js 展示表单及同源 BFF，Hono 执行最终系统管理员权限、Origin、CSRF、输入及配置版本校验。商户凭证在 PostgreSQL 加密保存；API 与支付维护进程按请求读取当前配置，不修改进程环境变量。支付协议、签名验签、订单、退款和权益仍由现有渠道适配与财务事务负责，见[购买专题](commerce.md)。
 
@@ -40,3 +40,7 @@ Next.js 展示表单及同源 BFF，Hono 执行最终系统管理员权限、Ori
 运行 `pnpm db:migrate`（重复执行验证迁移）、`pnpm typecheck`、`pnpm test`、`pnpm build`、`pnpm check`。`apps/api/test/payment-channels.test.ts` 验证三种直连凭证注入、密钥不回显/不进审计、未知字段拒绝、版本并发冲突、普通运营越权拒绝、钱包开关即时读取、订单绑定不可变版本、停用及切商户后的签名通知/查单/退款与商店发行限制。外部支付调用注入本地测试网关，不向真实渠道扣款或退款。
 
 后台可用不等于商户与原生验收通过。真实支付资质、Stripe 钱包显示、微信/支付宝 APP 绑定、实际通知/查单/退款及 Android/iOS 真机回跳仍需按[购买专题](commerce.md)验收。
+
+## 商店内购
+
+App Store 和 Google Play 已与其他渠道集成在同一个选择器。选择后编辑商店应用/环境、服务端加密凭证、版本化通知地址和商品 SKU 绑定；默认保持关闭。恢复与退款由商店事实驱动，共用订单和权益。开发者账号尚未开通，启用条件及验收边界见[商店内购](store-purchases.md)。

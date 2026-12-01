@@ -116,3 +116,16 @@ export async function createVercelGatewayContext(
   );
   return { service: 'gateway', region, files };
 }
+
+export async function createVercelFunctionContext(root, destination, service) {
+  if (!['api', 'admin'].includes(service))
+    throw new Error('Invalid Vercel function service');
+  const files = await createContext(root, destination, service, {
+    deployment: 'vercel',
+  });
+  await writeFile(
+    join(destination, '.vercelignore'),
+    '**/.env*\n**/*.pem\n**/*.key\n**/node_modules\n**/.git\n**/*.map\n',
+  );
+  return { service, kind: 'functions', files };
+}

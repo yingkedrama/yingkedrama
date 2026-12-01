@@ -1,0 +1,2 @@
+export type StoreCall = (request:string,callback:(result:string)=>void)=>void
+export type StorePlatform = ()=>string

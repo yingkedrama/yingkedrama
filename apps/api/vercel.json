@@ -9,6 +9,6 @@
     { "path": "/internal/maintenance/uploads", "schedule": "0 2 * * *" }
   ],
   "functions": {
-    "dist/server.mjs": { "maxDuration": 30 }
+    "dist/server.mjs": { "maxDuration": 60 }
   }
 }

@@ -1,0 +1,17 @@
+{
+  "id": "yingke-store",
+  "displayName": "映刻商店内购",
+  "version": "0.1.0",
+  "description": "StoreKit 2 与 Play Billing 非消耗型内容购买；权益由服务端核验。",
+  "engines": {
+    "HBuilderX": "^5.34",
+    "uni-app-x": "^5.21"
+  },
+  "dcloudext": {
+    "type": "uts"
+  },
+  "uni_modules": {
+    "dependencies": [],
+    "encrypt": []
+  }
+}

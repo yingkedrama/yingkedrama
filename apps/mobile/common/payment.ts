@@ -1,6 +1,8 @@
 import type { PayCheckout } from './api';
 import { openCheckout } from '../uni_modules/yingke-checkout';
 export const paymentLabels: Record<string, string> = {
+  app_store: 'App Store 内购',
+  google_play: 'Google Play 内购',
   wechat: '微信支付',
   zpay_wechat: '微信支付（ZPAY）',
   zpay_alipay: '支付宝（ZPAY）',
@@ -16,10 +18,7 @@ export const purchaseStatus: Record<string, string> = {
   expired: '已过期',
   refunded: '已退款',
 };
-export const formatPrice = (amount: number, currency: string) =>
-  currency +
-  ' ' +
-  (currency === 'JPY' ? String(amount) : (amount / 100).toFixed(2));
+export { formatPrice } from './money';
 export const requestKey = () =>
   'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
     const n = Math.floor(Math.random() * 16);

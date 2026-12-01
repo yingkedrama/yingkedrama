@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { currencyDigits } from '@shortvideo/contracts';
 import { useState } from 'react';
 import type {
   Session,
@@ -14,6 +15,8 @@ import type {
 import { api, useResource, errorText, dateText } from '../../lib/client';
 import { Button, PageHeader, State, Notice, Modal, Field, Badge } from '../ui';
 const methodNames: Record<PaymentMethod, string> = {
+  app_store: 'App Store 内购',
+  google_play: 'Google Play 内购',
   wechat: '微信支付',
   zpay_wechat: '微信支付（ZPAY）',
   zpay_alipay: '支付宝（ZPAY）',
@@ -23,9 +26,12 @@ const methodNames: Record<PaymentMethod, string> = {
   google_pay: 'Google Pay',
 };
 const money = (n: number, currency: string) =>
-  new Intl.NumberFormat('zh-CN', { style: 'currency', currency }).format(
-    n / (currency === 'JPY' ? 1 : 100),
-  );
+  new Intl.NumberFormat('zh-CN', {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: currencyDigits(currency),
+    maximumFractionDigits: currencyDigits(currency),
+  }).format(n / 10 ** currencyDigits(currency));
 export function CommerceProducts({ session }: { session: Session }) {
   const list = useResource<Product[]>('/commerce/products'),
     dramas = useResource<Page<Drama>>('/dramas?limit=100');
@@ -423,6 +429,13 @@ export function CommerceOrders({ session }: { session: Session }) {
                         核对支付状态
                       </Button>
                       {o.status === 'paid' &&
+                        (o.method === 'app_store' ||
+                          o.method === 'google_play') && (
+                          <span className="muted">通过商店申请退款</span>
+                        )}
+                      {o.status === 'paid' &&
+                        o.method !== 'app_store' &&
+                        o.method !== 'google_play' &&
                         session.actor.permissions.includes('refunds:write') && (
                           <Button
                             variant="ghost"
@@ -707,6 +720,20 @@ interface FinanceInbox {
   error_code: string | null;
 }
 export function CommerceFinance() {
+  const stores = useResource<{
+    inbox: {
+      id: string;
+      status: string;
+      attempts: number;
+      error_code: string | null;
+    }[];
+    purchases: {
+      order_id: string;
+      acknowledged: boolean;
+      attention: boolean;
+      error_code: string | null;
+    }[];
+  }>('/commerce/finance/stores');
   const runs = useResource<FinanceRun[]>('/commerce/finance/runs');
   const issues = useResource<FinanceIssue[]>('/commerce/finance/issues');
   const inbox = useResource<FinanceInbox[]>('/commerce/finance/inbox');
@@ -726,6 +753,7 @@ export function CommerceFinance() {
       issues.reload();
       inbox.reload();
       alerts.reload();
+      stores.reload();
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -856,6 +884,50 @@ export function CommerceFinance() {
           ))}
         </tbody>
       </table>
+      <h2>商店购买恢复</h2>
+      <State
+        loading={stores.loading}
+        error={stores.error}
+        retry={stores.reload}
+      >
+        {!stores.data?.inbox.length && !stores.data?.purchases.length && (
+          <p className="muted">暂无待处理商店交易。</p>
+        )}
+        {stores.data?.inbox.map((r) => (
+          <div className="panel" key={r.id}>
+            <p>
+              {r.id} · {r.status} / {r.attempts} · {r.error_code}
+            </p>
+            <Button
+              disabled={busy || r.status === 'processing'}
+              onClick={() =>
+                void execute('/commerce/finance/stores/retry/inbox/' + r.id, {})
+              }
+            >
+              重试通知核验
+            </Button>
+          </div>
+        ))}
+        {stores.data?.purchases.map((r) => (
+          <div className="panel" key={r.order_id}>
+            <p>
+              {r.order_id} · {r.acknowledged ? '已确认' : '待商店确认'} ·{' '}
+              {r.error_code}
+            </p>
+            <Button
+              disabled={busy}
+              onClick={() =>
+                void execute(
+                  '/commerce/finance/stores/retry/purchase/' + r.order_id,
+                  {},
+                )
+              }
+            >
+              重新核验交易
+            </Button>
+          </div>
+        ))}
+      </State>
       <h2>运维告警</h2>
       {alerts.data?.map((r) => (
         <Notice key={r.id}>
