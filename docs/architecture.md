@@ -29,7 +29,7 @@ flowchart TB
     Creator -->|"创作者认证 / 本人作品统计"| API
     API --> PG[(PostgreSQL)]
     API --> Redis[(Redis / BullMQ)]
-    Browser -->|"受限临时凭证直传"| Originals[(MinIO / S3 原片桶)]
+    Browser -->|"受限直传或网关转发"| Originals[(MinIO / S3 原片桶)]
     Redis -->|"任务 ID"| Worker["FFmpeg Worker"]
     Originals --> Worker
     Worker --> Outputs[(MinIO / S3 成片桶)]

@@ -200,17 +200,32 @@ export const storage = {
   },
   internalReadUrl: async (bucket: string, objectKey: string) =>
     getSignedUrl(
-      mediaS3,
+      objectClient(bucket, objectKey),
       new GetObjectCommand({ Bucket: bucket, Key: objectKey }),
       { expiresIn: 30 },
     ),
-  remove: async (bucket: string, objectKey: string) =>
+  remove: async (
+    bucket: string,
+    objectKey: string,
+    abortSignal?: AbortSignal,
+  ) =>
     objectClient(bucket, objectKey).send(
       new DeleteObjectCommand({ Bucket: bucket, Key: objectKey }),
+      abortSignal ? { abortSignal } : {},
     ),
-  get: async (bucket: string, objectKey: string) =>
+  get: async (
+    bucket: string,
+    objectKey: string,
+    ifMatch?: string,
+    abortSignal?: AbortSignal,
+  ) =>
     objectClient(bucket, objectKey).send(
-      new GetObjectCommand({ Bucket: bucket, Key: objectKey }),
+      new GetObjectCommand({
+        Bucket: bucket,
+        Key: objectKey,
+        ...(ifMatch ? { IfMatch: ifMatch } : {}),
+      }),
+      abortSignal ? { abortSignal } : {},
     ),
   head: async (bucket: string, objectKey: string) =>
     objectClient(bucket, objectKey).send(

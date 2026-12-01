@@ -1,5 +1,6 @@
 import { query } from '@shortvideo/database';
 import { storage } from '@shortvideo/runtime';
+import { fragmentKey } from '@shortvideo/runtime/upload-source';
 
 // Bounded, idempotent cleanup with the API upload identity. No transaction spans S3.
 export async function cleanupExpiredUploads() {
@@ -8,12 +9,42 @@ export async function cleanupExpiredUploads() {
     bucket: string;
     object_key: string;
     multipart_upload_id: string | null;
+    transport: 'multipart' | 'objects';
+    expected_bytes: string;
+    chunk_bytes: number;
+    cleanup_part: number;
   }>(
-    "SELECT id,bucket,object_key,multipart_upload_id FROM upload_sessions WHERE status IN('uploading','uploaded') AND expires_at<now() ORDER BY expires_at,id LIMIT 5",
+    "SELECT id,bucket,object_key,multipart_upload_id,transport,expected_bytes::text,chunk_bytes,cleanup_part FROM upload_sessions WHERE status IN('uploading','uploaded') AND expires_at<now()-CASE WHEN transport='objects' THEN interval '5 minutes' ELSE interval '0 seconds' END ORDER BY expires_at,id LIMIT 5",
   );
   let expired = 0,
-    pending = 0;
+    pending = 0,
+    remainingDeletes = 10;
   for (const row of rows) {
+    if (row.transport === 'objects') {
+      const count = Math.ceil(Number(row.expected_bytes) / row.chunk_bytes);
+      let cursor = row.cleanup_part;
+      while (cursor < count && remainingDeletes > 0) {
+        remainingDeletes--;
+        try {
+          await storage.remove(
+            row.bucket,
+            fragmentKey(row.object_key, cursor + 1),
+            AbortSignal.timeout(2000),
+          );
+        } catch {
+          break;
+        }
+        cursor++;
+        await query(
+          "UPDATE upload_sessions SET cleanup_part=GREATEST(cleanup_part,$2),updated_at=now() WHERE id=$1 AND status IN('uploading','uploaded') AND expires_at<now()",
+          [row.id, cursor],
+        );
+      }
+      if (cursor < count) {
+        pending++;
+        continue;
+      }
+    }
     if (row.multipart_upload_id) {
       try {
         await storage.abort(

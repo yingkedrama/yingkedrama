@@ -25,6 +25,7 @@ import type { CodeDelivery } from './adapters/delivery';
 import { runtimeGateways } from './adapters/runtime-payments';
 import { maintenance } from './routes/maintenance';
 import { internalUploads } from './routes/upload-relay';
+import { internalAssets } from './routes/asset-delivery';
 import type { GatewaySource } from './adapters/payments';
 
 export function createApp(
@@ -104,6 +105,7 @@ export function createApp(
   app.route('/media', mediaRoutes);
   app.route('/internal/media', internalMedia);
   app.route('/internal/uploads', internalUploads);
+  app.route('/internal/assets', internalAssets);
   app.route('/internal/maintenance', maintenance);
   app.notFound((c) =>
     c.json(

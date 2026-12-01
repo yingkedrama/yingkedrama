@@ -118,12 +118,12 @@ export const completedParts = z
       .array(
         z
           .object({
-            partNumber: z.number().int().min(1).max(205),
+            partNumber: z.number().int().min(1).max(684),
             etag: z.string().min(1).max(200),
           })
           .strict(),
       )
-      .max(205)
+      .max(684)
       .default([]),
   })
   .strict();

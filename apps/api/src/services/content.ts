@@ -14,6 +14,7 @@ import { activeCreator } from '../repositories/creators';
 import { audit } from '../repositories/auth';
 import { ApiError, conflict, requireRow } from '../errors';
 import { idempotent } from './idempotency';
+import { assetUrl } from './asset-delivery';
 
 export async function signDrama<T extends repo.DramaRow>(
   row: T,
@@ -22,8 +23,8 @@ export async function signDrama<T extends repo.DramaRow>(
   return {
     ...rest,
     coverUrl:
-      coverBucket && coverKey
-        ? await storage.readUrl(coverBucket, coverKey)
+      row.coverAssetId && coverBucket && coverKey
+        ? await assetUrl(row.coverAssetId, coverBucket, coverKey)
         : null,
   };
 }
@@ -32,12 +33,15 @@ export async function signAsset(row: repo.AssetRow): Promise<Asset> {
   return {
     ...rest,
     url:
-      row.status === 'ready' ? await storage.readUrl(bucket, objectKey) : null,
+      row.status === 'ready' ? await assetUrl(row.id, bucket, objectKey) : null,
   };
 }
 export async function signBanner(row: repo.BannerRow): Promise<Banner> {
   const { bucket, objectKey, ...rest } = row;
-  return { ...rest, imageUrl: await storage.readUrl(bucket, objectKey) };
+  return {
+    ...rest,
+    imageUrl: await assetUrl(row.imageAssetId, bucket, objectKey),
+  };
 }
 async function verifyAssets(db: Db, coverId: string | null) {
   if (coverId) {

@@ -105,6 +105,10 @@ test('video reads and writes use a separate origin and identity without falling 
     assert.equal(readUrl.origin, origins[1]);
     process.env.S3_PUBLIC_ENDPOINT = 'https://browser.example.test';
     assert.equal(
+      new URL(await storage.internalReadUrl('media', 'assets/poster')).origin,
+      origins[0],
+    );
+    assert.equal(
       new URL(await storage.putUrl('media', 'assets/new/image', 'image/png'))
         .origin,
       'https://browser.example.test',

@@ -14,6 +14,7 @@ import {
 import { wrapMediaKey } from '@shortvideo/runtime/media-crypto';
 import { createPlayback } from '../src/services/media';
 import { uploadRelayUrl } from '../src/services/upload-relay';
+import { assetUrl } from '../src/services/asset-delivery';
 import { initializeAuth, login, logout } from '../src/services/auth';
 const origin = 'http://127.0.0.1:' + (process.env.GATEWAY_PORT ?? '4087');
 const prefix = 'gateway-check-' + randomUUID();
@@ -103,9 +104,15 @@ try {
   relayAdminToken = (
     await login(env.ADMIN_USERNAME, env.ADMIN_PASSWORD, prefix)
   ).token;
+  const relayBytes = Buffer.alloc(3 * 1024 * 1024, 0x5a);
   await query(
-    "INSERT INTO upload_sessions(id,kind,bucket,object_key,expected_bytes,created_by_actor,expires_at,mime_type) VALUES($1,'image',$2,$3,4,'system_admin',now()+interval '1 hour','image/png')",
-    [ids.relayUpload, bucket, 'assets/' + ids.relayUpload + '/image'],
+    "INSERT INTO upload_sessions(id,kind,bucket,object_key,expected_bytes,created_by_actor,expires_at,mime_type) VALUES($1,'image',$2,$3,$4,'system_admin',now()+interval '1 hour','image/png')",
+    [
+      ids.relayUpload,
+      bucket,
+      'assets/' + ids.relayUpload + '/image',
+      relayBytes.length,
+    ],
   );
   const previousRelayOrigin = process.env.UPLOAD_RELAY_PUBLIC_BASE_URL;
   process.env.UPLOAD_RELAY_PUBLIC_BASE_URL = origin;
@@ -150,16 +157,19 @@ try {
   const uploaded = await fetch(relay, {
     method: 'PUT',
     headers: { Origin: env.ADMIN_ORIGIN, 'content-type': 'image/png' },
-    body: 'test',
+    body: relayBytes,
   });
   assert.equal(uploaded.status, 200);
   assert.ok(uploaded.headers.get('etag'));
   await cleanResponse(uploaded);
-  assert.equal(
-    await (
-      await storage.get(bucket, 'assets/' + ids.relayUpload + '/image')
-    ).Body?.transformToString(),
-    'test',
+  const relayObject = await storage.get(
+    bucket,
+    'assets/' + ids.relayUpload + '/image',
+  );
+  assert.ok(relayObject.Body);
+  assert.deepEqual(
+    Buffer.from(await relayObject.Body.transformToByteArray()),
+    relayBytes,
   );
   await logout(relayAdminToken);
   assert.equal(
@@ -167,7 +177,7 @@ try {
       await fetch(relay, {
         method: 'PUT',
         headers: { Origin: env.ADMIN_ORIGIN },
-        body: 'test',
+        body: relayBytes,
       })
     ).status,
     403,
@@ -185,9 +195,39 @@ try {
     [ids.session, ids.user, digest(bearer), digest(randomUUID())],
   );
   await query(
-    "INSERT INTO operation_assets(id,source,bucket,object_key,mime_type,size_bytes,width,height,created_by_actor,name) VALUES($1,'generated','test',$2,'image/png',1,1,1,'test','test')",
-    [ids.asset, prefix],
+    "INSERT INTO operation_assets(id,source,bucket,object_key,mime_type,size_bytes,width,height,created_by_actor,name) VALUES($1,'generated',$3,$2,'image/png',1,1,1,'test','test')",
+    [ids.asset, 'assets/' + prefix, bucket],
   );
+  await storage.put(
+    bucket,
+    'assets/' + prefix,
+    Buffer.from('image fixture'),
+    'image/png',
+  );
+  const priorMediaOrigin = process.env.MEDIA_PUBLIC_BASE_URL;
+  process.env.MEDIA_PUBLIC_BASE_URL = origin;
+  const imageUrl = await assetUrl(ids.asset, bucket, 'assets/' + prefix);
+  if (priorMediaOrigin === undefined) delete process.env.MEDIA_PUBLIC_BASE_URL;
+  else process.env.MEDIA_PUBLIC_BASE_URL = priorMediaOrigin;
+  const image = await fetch(imageUrl);
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get('content-type'), 'image/png');
+  assert.equal(await cleanResponse(image), 'image fixture');
+  assert.equal(
+    (await fetch(imageUrl + '?url=https://attacker.invalid')).status,
+    403,
+  );
+  await query("UPDATE operation_assets SET status='archived' WHERE id=$1", [
+    ids.asset,
+  ]);
+  assert.equal(
+    (await fetch(imageUrl)).status,
+    403,
+    'Image readiness is checked on every read',
+  );
+  await query("UPDATE operation_assets SET status='ready' WHERE id=$1", [
+    ids.asset,
+  ]);
   await query(
     "INSERT INTO dramas(id,title,cover_asset_id,status,published_at) VALUES($1,$2,$3,'published',now())",
     [ids.drama, prefix, ids.asset],
@@ -348,6 +388,7 @@ try {
       ),
     );
   await storage.remove(bucket, 'assets/' + ids.relayUpload + '/image');
+  await storage.remove(bucket, 'assets/' + prefix);
   await query('DELETE FROM upload_sessions WHERE id=$1', [ids.relayUpload]);
   if (rateKey) await redis.del(rateKey);
   await storage.remove(bucket, objectPrefix + 'seg00000.ts');

@@ -2,12 +2,13 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { query, transaction } from '@shortvideo/database';
-import { env, redis, digest, rateLimit, storage } from '@shortvideo/runtime';
+import { env, redis, digest, rateLimit } from '@shortvideo/runtime';
 import { PublicCache, BusyError } from '@shortvideo/runtime/cache';
 import { pageQuery, uuid } from '@shortvideo/contracts';
 import type { Playback } from '@shortvideo/contracts';
 import * as repo from '../repositories/content';
 import { signDrama, signBanner } from '../services/content';
+import { assetUrl } from '../services/asset-delivery';
 import { ApiError, requireRow } from '../errors';
 import type { Variables } from './admin';
 import { identify } from '../services/identity';
@@ -199,10 +200,11 @@ publicApi.get('/me/library', async (c) => {
     id: string;
     title: string;
     categoryName: string | null;
+    coverAssetId: string | null;
     coverBucket: string | null;
     coverKey: string | null;
   }>(
-    `SELECT d.id,d.title,c.name AS "categoryName",a.bucket AS "coverBucket",a.object_key AS "coverKey" FROM dramas d LEFT JOIN categories c ON c.id=d.category_id LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE d.id=ANY($1::uuid[])`,
+    `SELECT d.id,d.title,c.name AS "categoryName",d.cover_asset_id AS "coverAssetId",a.bucket AS "coverBucket",a.object_key AS "coverKey" FROM dramas d LEFT JOIN categories c ON c.id=d.category_id LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE d.id=ANY($1::uuid[])`,
     [rows.map((r) => r.drama_id)],
   );
   const items = await Promise.all(
@@ -213,8 +215,8 @@ publicApi.get('/me/library', async (c) => {
         title: d.title,
         categoryName: d.categoryName,
         coverUrl:
-          d.coverBucket && d.coverKey
-            ? await storage.readUrl(d.coverBucket, d.coverKey)
+          d.coverAssetId && d.coverBucket && d.coverKey
+            ? await assetUrl(d.coverAssetId, d.coverBucket, d.coverKey)
             : null,
         episodeId: r.episode_id,
         positionMs: Number(r.position_ms ?? 0),
@@ -254,18 +256,21 @@ publicApi.get('/me/history', async (c) => {
     episodeNo: number;
     positionMs: number;
     updatedAt: string;
+    coverAssetId: string | null;
     bucket: string | null;
     objectKey: string | null;
   }>(
-    `SELECT d.id,d.title,e.id AS "episodeId",e.episode_no AS "episodeNo",w.position_ms::float8 AS "positionMs",(to_jsonb(w.updated_at)#>>'{}') AS "updatedAt",a.bucket,a.object_key AS "objectKey" FROM watch_progress w JOIN dramas d ON d.id=w.drama_id JOIN episodes e ON e.id=w.episode_id LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE w.user_id=$1 AND d.status='published' ORDER BY w.updated_at DESC,d.id LIMIT 100`,
+    `SELECT d.id,d.title,e.id AS "episodeId",e.episode_no AS "episodeNo",w.position_ms::float8 AS "positionMs",(to_jsonb(w.updated_at)#>>'{}') AS "updatedAt",d.cover_asset_id AS "coverAssetId",a.bucket,a.object_key AS "objectKey" FROM watch_progress w JOIN dramas d ON d.id=w.drama_id JOIN episodes e ON e.id=w.episode_id LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE w.user_id=$1 AND d.status='published' ORDER BY w.updated_at DESC,d.id LIMIT 100`,
     [c.get('userId')],
   );
   return c.json(
     await Promise.all(
-      rows.map(async ({ bucket, objectKey, ...r }) => ({
+      rows.map(async ({ coverAssetId, bucket, objectKey, ...r }) => ({
         ...r,
         coverUrl:
-          bucket && objectKey ? await storage.readUrl(bucket, objectKey) : null,
+          coverAssetId && bucket && objectKey
+            ? await assetUrl(coverAssetId, bucket, objectKey)
+            : null,
       })),
     ),
   );

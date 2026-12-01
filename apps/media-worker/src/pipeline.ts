@@ -14,6 +14,7 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { query, transaction } from '@shortvideo/database';
 import { storage, env } from '@shortvideo/runtime';
+import { fragmentKey, sourceEtags } from '@shortvideo/runtime/upload-source';
 import { wrapMediaKey } from '@shortvideo/runtime/media-crypto';
 import { MediaError, command, probe, transcodeArgs, hlsArgs } from './process';
 
@@ -35,8 +36,12 @@ export async function processTask(taskId: string) {
       object_key: string;
       expected_bytes: string;
       media_asset_id: string;
+      upload_id: string;
+      transport: 'multipart' | 'objects';
+      chunk_bytes: number;
+      source_etags: unknown;
     }>(
-      `SELECT u.bucket,u.object_key,u.expected_bytes::text,v.media_asset_id FROM media_versions v JOIN media_assets m ON m.id=v.media_asset_id JOIN upload_sessions u ON u.id=m.upload_session_id WHERE v.id=$1`,
+      `SELECT u.id AS upload_id,u.bucket,u.object_key,u.expected_bytes::text,u.transport,u.chunk_bytes,u.source_etags,v.media_asset_id FROM media_versions v JOIN media_assets m ON m.id=v.media_asset_id JOIN upload_sessions u ON u.id=m.upload_session_id WHERE v.id=$1 AND u.status='verified'`,
       [job.media_version_id],
       db,
     );
@@ -71,13 +76,77 @@ export async function processTask(taskId: string) {
     dir = await mkdtemp(join(tmpdir(), 'yingke-media-'));
     const input = join(dir, 'source'),
       output = join(dir, '720p.mp4');
-    const source = await storage.get(task.bucket, task.object_key);
-    if (!(source.Body instanceof Readable))
-      throw new Error('Streaming body unavailable');
     let bytes = 0;
     const sha = createHash('sha256');
+    async function* sourceBytes(sourceTask: NonNullable<typeof task>) {
+      const parts =
+        sourceTask.transport === 'objects'
+          ? sourceEtags.parse(sourceTask.source_etags)
+          : [undefined];
+      if (
+        sourceTask.transport === 'objects' &&
+        parts.length !==
+          Math.ceil(Number(sourceTask.expected_bytes) / sourceTask.chunk_bytes)
+      )
+        throw new MediaError('SOURCE_MANIFEST', true, '原片分块记录无效');
+      for (let i = 0; i < parts.length; i++) {
+        const etag = parts[i];
+        let source;
+        try {
+          source = await storage.get(
+            sourceTask.bucket,
+            etag
+              ? fragmentKey(sourceTask.object_key, i + 1)
+              : sourceTask.object_key,
+            etag,
+            controller.signal,
+          );
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            ['PreconditionFailed', 'NoSuchKey', 'NotFound'].includes(error.name)
+          )
+            throw new MediaError(
+              'SOURCE_CHANGED',
+              true,
+              '原片分块缺失或已更改，请重新上传',
+            );
+          throw error;
+        }
+        if (!(source.Body instanceof Readable))
+          throw new Error('Streaming body unavailable');
+        const expected = etag
+          ? Math.min(
+              sourceTask.chunk_bytes,
+              Number(sourceTask.expected_bytes) - i * sourceTask.chunk_bytes,
+            )
+          : Number(sourceTask.expected_bytes);
+        if (
+          source.ContentLength !== expected ||
+          (etag && source.ETag !== etag)
+        ) {
+          source.Body.destroy();
+          throw new MediaError('SOURCE_CHANGED', true, '原片分块校验失败');
+        }
+        let received = 0;
+        try {
+          for await (const chunk of source.Body) {
+            if (!(chunk instanceof Buffer))
+              throw new Error('Invalid source bytes');
+            received += chunk.length;
+            if (received > expected)
+              throw new MediaError('SIZE_MISMATCH', true, '原片大小校验失败');
+            yield chunk;
+          }
+          if (received !== expected)
+            throw new MediaError('SIZE_MISMATCH', true, '原片大小校验失败');
+        } finally {
+          source.Body.destroy();
+        }
+      }
+    }
     await pipeline(
-      source.Body,
+      Readable.from(sourceBytes(task)),
       new Transform({
         transform(chunk: Buffer, _encoding, callback) {
           bytes += chunk.length;
@@ -172,6 +241,10 @@ export async function processTask(taskId: string) {
         db,
       );
       if (!job) throw new Error('Stale attempt');
+      await db.query(
+        'UPDATE upload_sessions SET actual_bytes=$2,updated_at=now() WHERE id=$1',
+        [task.upload_id, bytes],
+      );
       await db.query(
         `INSERT INTO media_outputs(media_version_id,profile,format,bucket,object_key,size_bytes,duration_ms,width,height,video_codec,audio_codec) VALUES($1,'720p-hls','hls',$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(media_version_id,profile) DO UPDATE SET bucket=EXCLUDED.bucket,object_key=EXCLUDED.object_key,size_bytes=EXCLUDED.size_bytes,duration_ms=EXCLUDED.duration_ms,width=EXCLUDED.width,height=EXCLUDED.height,video_codec=EXCLUDED.video_codec,audio_codec=EXCLUDED.audio_codec`,
         [

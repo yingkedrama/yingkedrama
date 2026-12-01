@@ -3,6 +3,7 @@ import sharp from 'sharp';
 import { query, transaction } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
 import { env, storage } from '@shortvideo/runtime';
+import { fragmentKey, sourceEtags } from '@shortvideo/runtime/upload-source';
 import type { Actor, UploadTicket } from '@shortvideo/contracts';
 import type { z } from 'zod';
 import { uploadInput, completedParts } from '@shortvideo/contracts';
@@ -27,6 +28,8 @@ interface UploadRow {
   mime_type: string;
   original_name: string;
   chunk_bytes: number;
+  transport: 'multipart' | 'objects';
+  source_etags: string[] | null;
 }
 async function requireUploadCreator(episodeId: string, db?: Db) {
   const { creatorUserId } = requireRow(await episodeCreator(episodeId, db));
@@ -88,7 +91,7 @@ export async function ticket(
           ? `originals/${id}/source`
           : `assets/${id}/image`;
       await db.query(
-        `INSERT INTO upload_sessions(id,kind,bucket,object_key,expected_bytes,created_by_actor,expires_at,episode_id,mime_type,original_name,chunk_bytes) VALUES($1,$2,$3,$4,$5,$6,now()+interval '24 hours',$7,$8,$9,$10)`,
+        `INSERT INTO upload_sessions(id,kind,bucket,object_key,expected_bytes,created_by_actor,expires_at,episode_id,mime_type,original_name,chunk_bytes,transport) VALUES($1,$2,$3,$4,$5,$6,now()+interval '24 hours',$7,$8,$9,$10,$11)`,
         [
           id,
           input.kind,
@@ -100,6 +103,9 @@ export async function ticket(
           input.mimeType,
           input.name,
           chunk,
+          input.kind === 'video' && chunk === RELAY_CHUNK
+            ? 'objects'
+            : 'multipart',
         ],
       );
       await audit(db, actor, requestId, 'upload.create', 'upload', id);
@@ -115,7 +121,11 @@ export async function ticket(
       chunkBytes: u.chunk_bytes,
       partCount: Math.ceil(Number(u.expected_bytes) / u.chunk_bytes),
     };
-  if (u.kind === 'video' && !u.multipart_upload_id) {
+  if (
+    u.kind === 'video' &&
+    u.transport === 'multipart' &&
+    !u.multipart_upload_id
+  ) {
     const created = await storage.multipart(
       u.bucket,
       u.object_key,
@@ -144,7 +154,8 @@ export async function ticket(
 export async function part(actor: Actor, id: string, partNumber: number) {
   const u = await owned(actor, id);
   if (
-    !u.multipart_upload_id ||
+    (u.transport === 'multipart' && !u.multipart_upload_id) ||
+    u.kind !== 'video' ||
     u.status === 'verified' ||
     partNumber > Math.ceil(Number(u.expected_bytes) / u.chunk_bytes)
   )
@@ -161,12 +172,19 @@ export async function part(actor: Actor, id: string, partNumber: number) {
       '上传入口已更新，请重新选择文件开始上传',
     );
   return {
-    url: await storage.partUrl(
-      u.bucket,
-      u.object_key,
-      u.multipart_upload_id,
-      partNumber,
-    ),
+    url:
+      u.transport === 'objects'
+        ? await storage.putUrl(
+            u.bucket,
+            fragmentKey(u.object_key, partNumber),
+            'application/octet-stream',
+          )
+        : await storage.partUrl(
+            u.bucket,
+            u.object_key,
+            u.multipart_upload_id ?? '',
+            partNumber,
+          ),
   };
 }
 export async function relayTarget(
@@ -193,18 +211,26 @@ export async function relayTarget(
     !partNumber ||
     !Number.isSafeInteger(partNumber) ||
     partNumber < 1 ||
-    !u.multipart_upload_id ||
+    (u.transport === 'multipart' && !u.multipart_upload_id) ||
     partNumber > Math.ceil(Number(u.expected_bytes) / u.chunk_bytes)
   )
     throw new ApiError(400, 'INVALID_PART', '无效的上传分段');
   return {
-    url: await storage.partUrl(
-      u.bucket,
-      u.object_key,
-      u.multipart_upload_id,
-      partNumber,
-      true,
-    ),
+    url:
+      u.transport === 'objects'
+        ? await storage.putUrl(
+            u.bucket,
+            fragmentKey(u.object_key, partNumber),
+            'application/octet-stream',
+            true,
+          )
+        : await storage.partUrl(
+            u.bucket,
+            u.object_key,
+            u.multipart_upload_id ?? '',
+            partNumber,
+            true,
+          ),
     sizeBytes: Math.min(
       u.chunk_bytes,
       Number(u.expected_bytes) - (partNumber - 1) * u.chunk_bytes,
@@ -220,33 +246,42 @@ export async function complete(
   input: z.infer<typeof completedParts>,
 ) {
   const u = await owned(actor, id);
+  let manifest: string[] | null = u.source_etags;
   if (u.status !== 'verified' && u.kind === 'video') {
     const parts = [...input.parts].sort((a, b) => a.partNumber - b.partNumber);
     if (
       parts.length !== Math.ceil(Number(u.expected_bytes) / u.chunk_bytes) ||
       parts.some((p, i) => p.partNumber !== i + 1) ||
-      !u.multipart_upload_id
+      (u.transport === 'multipart' && !u.multipart_upload_id)
     )
       throw new ApiError(400, 'INCOMPLETE_UPLOAD', '上传分段不完整');
-    try {
-      await storage.complete(
-        u.bucket,
-        u.object_key,
-        u.multipart_upload_id,
-        parts,
-      );
-    } catch (error) {
-      if (error instanceof Error && error.name === 'EntityTooSmall')
-        throw new ApiError(
-          409,
-          'UPLOAD_PART_TOO_SMALL',
-          '存储服务不支持当前分片大小',
+    if (u.transport === 'objects') {
+      // Only fixed numbered objects are accepted. Worker verifies each conditional GET
+      // and exact byte count before probing/transcoding; client completion grants no playback.
+      manifest = sourceEtags.parse(parts.map((p) => p.etag));
+    } else
+      try {
+        await storage.complete(
+          u.bucket,
+          u.object_key,
+          u.multipart_upload_id ?? '',
+          parts,
         );
-      if (!(error instanceof Error) || error.name !== 'NoSuchUpload')
-        throw error;
-    }
+      } catch (error) {
+        if (error instanceof Error && error.name === 'EntityTooSmall')
+          throw new ApiError(
+            409,
+            'UPLOAD_PART_TOO_SMALL',
+            '存储服务不支持当前分片大小',
+          );
+        if (!(error instanceof Error) || error.name !== 'NoSuchUpload')
+          throw error;
+      }
   }
-  const head = await storage.head(u.bucket, u.object_key);
+  const head =
+    u.transport === 'objects'
+      ? { ContentLength: Number(u.expected_bytes) }
+      : await storage.head(u.bucket, u.object_key);
   if (head.ContentLength !== Number(u.expected_bytes))
     throw new ApiError(400, 'SIZE_MISMATCH', '文件大小校验失败，请重新上传');
   let meta: { width: number; height: number; sha256: string } | null = null;
@@ -301,8 +336,12 @@ export async function complete(
       if (locked.expires_at.getTime() < Date.now())
         throw new ApiError(409, 'UPLOAD_EXPIRED', '上传已过期');
       await db.query(
-        `UPDATE upload_sessions SET status='verified',actual_bytes=$2,updated_at=now() WHERE id=$1`,
-        [id, head.ContentLength],
+        `UPDATE upload_sessions SET status='verified',actual_bytes=$2,source_etags=$3::jsonb,updated_at=now() WHERE id=$1`,
+        [
+          id,
+          u.transport === 'objects' ? null : head.ContentLength,
+          manifest ? JSON.stringify(manifest) : null,
+        ],
       );
       let assetId: string;
       if (u.kind === 'image' && meta) {

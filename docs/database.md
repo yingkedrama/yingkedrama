@@ -16,6 +16,8 @@
 
 新增 [0011_upload_chunk_bytes.sql](../packages/database/migrations/0011_upload_chunk_bytes.sql)：上传会话持久化 3 MiB/10 MiB 分片大小，已有上传保留原先 10 MiB 规则，见[媒体流水线](media-pipeline.md)。
 
+新增 [0012_upload_objects.sql](../packages/database/migrations/0012_upload_objects.sql)：持久化 `transport`、`source_etags` 和 `cleanup_part`，限制协议、分块大小与清单数量的组合。原生上传保留实际字节约束；独立对象完成时只冻结清单，`actual_bytes` 由 Worker 核验并成功处理后写入。未就绪媒体不能发布。
+
 ## 建模规则
 
 - 主键 UUID，默认 `gen_random_uuid()`；时间 `timestamptz`，数据库连接统一 UTC。

@@ -8,7 +8,8 @@
     "./cache": "./src/cache.ts",
     "./security": "./src/security.ts",
     "./media-crypto": "./src/media-crypto.ts",
-    "./platform-secrets": "./src/platform-secrets.ts"
+    "./platform-secrets": "./src/platform-secrets.ts",
+    "./upload-source": "./src/upload-source.ts"
   },
   "dependencies": {
     "@shortvideo/database": "workspace:*",

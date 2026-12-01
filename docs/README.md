@@ -10,7 +10,7 @@
 | [系统架构](architecture.md)                   | 技术选型、组件关系、业务边界、部署与演进               |
 | [数据库规范](database.md)                     | 关系模型、约束、事务、索引、迁移与连接预算             |
 | [缓存与高并发](cache.md)                      | 防穿透、防击穿、防雪崩、失效与受控回源                 |
-| [媒体流水线](media-pipeline.md)               | 私有存储、受控上传转发、FFmpeg、任务恢复与加密播放     |
+| [媒体流水线](media-pipeline.md)               | 私有存储、免费入口分块、图片网关、FFmpeg 与加密播放    |
 | [管理后台与权限](admin-security.md)           | Next.js、环境变量管理员、运营账号与资源控制            |
 | [单集与整剧购买](commerce.md)                 | 价格、订单、权益、渠道适配、退款与发行限制             |
 | [后台支付渠道管理](payment-settings.md)       | 微信、支付宝、Stripe、钱包与 ZPAY 的统一配置和历史版本 |

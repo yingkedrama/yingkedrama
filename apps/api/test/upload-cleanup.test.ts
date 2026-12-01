@@ -10,10 +10,12 @@ import {
   closeRuntime,
 } from '@shortvideo/runtime';
 import { createApp } from '../src/app';
+import { cleanupExpiredUploads } from '../src/services/upload-cleanup';
 
 test('maintenance rejects untrusted requests and retries failed aborts without losing durable upload state', async (t) => {
   await connectRuntime();
   const ids = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  const fragmentUpload = randomUUID();
   const previous = process.env.CRON_SECRET;
   process.env.CRON_SECRET = randomUUID() + randomUUID();
   const counter = key('rate:maintenance:uploads');
@@ -71,11 +73,54 @@ test('maintenance rejects untrusted requests and retries failed aborts without l
       )[0]?.status,
       'expired',
     );
+    await query(
+      `INSERT INTO upload_sessions(id,kind,bucket,object_key,expected_bytes,created_by_actor,created_at,expires_at,transport,chunk_bytes)
+      VALUES($1::uuid,'video','test',$1::text,7340032,'test',now()-interval '3 days',now()-interval '2 days','objects',3145728)`,
+      [fragmentUpload],
+    );
+    const deleted: string[] = [];
+    const remove = t.mock.method(
+      storage,
+      'remove',
+      async (_bucket: string, path: string) => {
+        if (path.endsWith('/2')) throw new Error('Transient deletion failure');
+        deleted.push(path);
+        return {};
+      },
+    );
+    try {
+      assert.equal((await cleanupExpiredUploads()).pending, 1);
+      const [partial] = await query<{ status: string; cleanup_part: number }>(
+        'SELECT status,cleanup_part FROM upload_sessions WHERE id=$1',
+        [fragmentUpload],
+      );
+      assert.equal(partial?.status, 'uploading');
+      assert.equal(partial.cleanup_part, 1);
+      remove.mock.mockImplementation(async (_bucket: string, path: string) => {
+        deleted.push(path);
+        return {};
+      });
+      assert.equal((await cleanupExpiredUploads()).pending, 0);
+      const [done] = await query<{ status: string; cleanup_part: number }>(
+        'SELECT status,cleanup_part FROM upload_sessions WHERE id=$1',
+        [fragmentUpload],
+      );
+      assert.equal(done?.status, 'expired');
+      assert.equal(done.cleanup_part, 3);
+      assert.deepEqual(
+        deleted,
+        [1, 2, 3].map((n) => fragmentUpload + '/parts/' + n),
+      );
+    } finally {
+      remove.mock.restore();
+    }
   } finally {
     abort.mock.restore();
     if (previous === undefined) delete process.env.CRON_SECRET;
     else process.env.CRON_SECRET = previous;
-    await query('DELETE FROM upload_sessions WHERE id=ANY($1::uuid[])', [ids]);
+    await query('DELETE FROM upload_sessions WHERE id=ANY($1::uuid[])', [
+      [...ids, fragmentUpload],
+    ]);
     await redis.del(counter);
     await closeRuntime();
     await pool.end();

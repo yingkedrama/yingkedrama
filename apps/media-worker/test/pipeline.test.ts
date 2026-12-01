@@ -18,13 +18,14 @@ import {
 import { DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { command, probe, MediaError } from '../src/process';
 import { processTask } from '../src/pipeline';
+import { fragmentKey } from '@shortvideo/runtime/upload-source';
 test('real transcode, duplicate delivery, lease recovery and permanent damaged-file failure', async (t) => {
   await connectRuntime();
   const dir = await mkdtemp(join(tmpdir(), 'yingke-worker-test-'));
   const uploads: string[] = [],
     jobs: string[] = [],
     objects: { bucket: string; key: string }[] = [];
-  async function fixture(bytes: Uint8Array) {
+  async function fixture(bytes: Uint8Array, fragments = false) {
     const id = randomUUID(),
       objectKey = 'test/worker/' + id;
     await storage.put(env.S3_BUCKET_ORIGINALS, objectKey, bytes, 'video/mp4');
@@ -33,6 +34,25 @@ test('real transcode, duplicate delivery, lease recovery and permanent damaged-f
       `INSERT INTO upload_sessions(id,kind,bucket,object_key,expected_bytes,actual_bytes,status,created_by_actor,expires_at) VALUES($1,'video',$2,$3,$4,$4,'verified','test',now()+interval '1 hour')`,
       [id, env.S3_BUCKET_ORIGINALS, objectKey, bytes.length],
     );
+    if (fragments) {
+      const etags: string[] = [];
+      for (let offset = 0; offset < bytes.length; offset += 3145728) {
+        const path = fragmentKey(objectKey, etags.length + 1);
+        const result = await storage.put(
+          env.S3_BUCKET_ORIGINALS,
+          path,
+          bytes.subarray(offset, offset + 3145728),
+          'application/octet-stream',
+        );
+        assert.ok(result.ETag);
+        etags.push(result.ETag);
+        objects.push({ bucket: env.S3_BUCKET_ORIGINALS, key: path });
+      }
+      await query(
+        "UPDATE upload_sessions SET transport='objects',chunk_bytes=3145728,source_etags=$2::jsonb,actual_bytes=NULL WHERE id=$1",
+        [id, JSON.stringify(etags)],
+      );
+    }
     uploads.push(id);
     const [a] = await query<{ id: string }>(
       'INSERT INTO media_assets(upload_session_id) VALUES($1) RETURNING id',
@@ -50,7 +70,7 @@ test('real transcode, duplicate delivery, lease recovery and permanent damaged-f
     );
     assert.ok(j);
     jobs.push(j.id);
-    return { jobId: j.id, versionId: v.id };
+    return { jobId: j.id, versionId: v.id, uploadId: id, objectKey };
   }
   async function job(id: string) {
     return (
@@ -187,6 +207,53 @@ test('real transcode, duplicate delivery, lease recovery and permanent damaged-f
         objects.push(
           ...outs.map((o) => ({ bucket: o.bucket, key: o.object_key })),
         );
+      },
+    );
+    await t.test(
+      'independent source objects stream in order and reject changed/missing fragments',
+      async () => {
+        const padded = Buffer.concat([bytes, Buffer.alloc(3145728)]);
+        const good = await fixture(padded, true);
+        await processTask(good.jobId);
+        assert.equal((await complete(good.jobId)).status, 'succeeded');
+        const [uploaded] = await query<{ actual_bytes: string }>(
+          'SELECT actual_bytes::text FROM upload_sessions WHERE id=$1',
+          [good.uploadId],
+        );
+        assert.equal(Number(uploaded?.actual_bytes), padded.length);
+        const outputs = await query<{ bucket: string; object_key: string }>(
+          'SELECT bucket,object_key FROM media_outputs WHERE media_version_id=$1',
+          [good.versionId],
+        );
+        for (const output of outputs) {
+          objects.push({ bucket: output.bucket, key: output.object_key });
+          const [hls] = await query<{ playlist: string }>(
+            'SELECT playlist FROM media_hls WHERE media_version_id=$1',
+            [good.versionId],
+          );
+          for (const segment of hls?.playlist.match(/^seg\d{5}\.ts$/gm) ?? [])
+            objects.push({
+              bucket: output.bucket,
+              key: output.object_key.replace(/index\.m3u8$/, segment),
+            });
+        }
+        for (const missing of [false, true]) {
+          const bad = await fixture(padded, true);
+          const path = fragmentKey(bad.objectKey, 1);
+          if (missing) await storage.remove(env.S3_BUCKET_ORIGINALS, path);
+          else
+            await storage.put(
+              env.S3_BUCKET_ORIGINALS,
+              path,
+              Buffer.from('replacement'),
+              'application/octet-stream',
+            );
+          await processTask(bad.jobId);
+          const result = await complete(bad.jobId);
+          assert.equal(result.status, 'failed');
+          assert.equal(result.error_code, 'SOURCE_CHANGED');
+          assert.equal(result.attempts, 1);
+        }
       },
     );
     await t.test(
