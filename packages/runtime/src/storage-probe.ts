@@ -31,6 +31,7 @@ export async function inspectBucket(client: S3Client, bucket: string) {
   }
   const options = () => ({ abortSignal: AbortSignal.timeout(3000) });
   let listed = false;
+  let corsConfigured = false;
   const list = await check(async () => {
     const result = await client.send(new ListBucketsCommand({}), options());
     listed = result.Buckets?.some((entry) => entry.Name === bucket) ?? false;
@@ -38,8 +39,12 @@ export async function inspectBucket(client: S3Client, bucket: string) {
   const head = await check(() =>
     client.send(new HeadBucketCommand({ Bucket: bucket }), options()),
   );
-  const cors = await check(() =>
-    client.send(new GetBucketCorsCommand({ Bucket: bucket }), options()),
-  );
-  return { list, listed, head, cors };
+  const cors = await check(async () => {
+    const result = await client.send(
+      new GetBucketCorsCommand({ Bucket: bucket }),
+      options(),
+    );
+    corsConfigured = !!result.CORSRules?.length;
+  });
+  return { list, listed, head, cors, corsConfigured };
 }

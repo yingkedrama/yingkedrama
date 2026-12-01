@@ -25,6 +25,8 @@
 
 原生 App 播放无需浏览器 CORS，但后台浏览器直传需要。MinIO 初始化仅允许 `.env` 配置的本地后台 origin；以后 Next.js 端口变化要同步 `ADMIN_ORIGIN` 并重新运行初始化，禁止生产使用 `*`。
 
+维护接口写入上传桶 CORS 后必须回读并比较完整规则，不能把空结构或其他 S3 操作的 HTTP 200 当作配置成功。Neon 桶级 CORS 失败为 `NoSuchBucket` 时，可按同一入口、同一凭证依次规范化桶路径和 CORS 子资源参数；不修改对象路径、扩大 origin、切换身份或关闭 TLS。每次请求 3 秒上限，权限/签名错误立即停止，最终规则未核实则失败。
+
 支持以 `S3_MEDIA_ENDPOINT` 和独立成片身份将视频 `videos/` 放在另一私有 origin；原片与素材仍走上传 origin。成片上传包含 Worker 的流式分片，失败不回退到另一身份。分支级授权的 Neon 使用两个同级分支隔离，API 成片只读、Worker 原片只读，详见 [Vercel 部署](vercel-deployment.md)。该模式的 Worker 设置 `WORKER_UPLOAD_CLEANUP=false`，multipart 过期清理由 API 的认证维护任务负责；abort 失败不会将记录标记为完成。免费每日任务每批最多 5 条，积压需要运维处理，不能依赖供应商未执行的生命周期规则。
 
 签名 endpoint 必须是浏览器能访问的地址：开发宿主应用使用 `http://127.0.0.1:{映射端口}`，容器内部使用 `http://minio:9000`。签名包含 host，不能先按内部地址签名再替换域名。真机调试需要明确配置可达的开发网关及专用签名地址，不能直接使用手机上的 `127.0.0.1`。

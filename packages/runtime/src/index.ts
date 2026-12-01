@@ -1,5 +1,6 @@
 import { validateMediaKeyring } from './media-crypto';
 import { inspectBucket } from './storage-probe';
+import { configureBucketCors } from './storage-cors';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Readable } from 'node:stream';
@@ -14,7 +15,6 @@ import {
   CompleteMultipartUploadCommand,
   AbortMultipartUploadCommand,
   DeleteObjectCommand,
-  PutBucketCorsCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Queue } from 'bullmq';
@@ -183,21 +183,19 @@ export const storage = {
       env.S3_BUCKET_ORIGINALS,
       env.S3_BUCKET_MEDIA,
     ]))
-      await s3.send(
-        new PutBucketCorsCommand({
-          Bucket,
-          CORSConfiguration: {
-            CORSRules: [
-              {
-                AllowedOrigins: [origin],
-                AllowedMethods: ['GET', 'HEAD', 'PUT'],
-                AllowedHeaders: ['content-type', 'range', 'x-amz-*'],
-                ExposeHeaders: ['ETag', 'Content-Length', 'Content-Range'],
-                MaxAgeSeconds: 300,
-              },
-            ],
+      await configureBucketCors(
+        s3,
+        Bucket,
+        [
+          {
+            AllowedOrigins: [origin],
+            AllowedMethods: ['GET', 'HEAD', 'PUT'],
+            AllowedHeaders: ['content-type', 'range', 'x-amz-*'],
+            ExposeHeaders: ['ETag', 'Content-Length', 'Content-Range'],
+            MaxAgeSeconds: 300,
           },
-        }),
+        ],
+        new URL(env.S3_ENDPOINT).hostname.endsWith('.aws.neon.tech'),
       );
   },
   internalReadUrl: async (bucket: string, objectKey: string) =>
