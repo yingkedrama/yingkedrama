@@ -14,14 +14,14 @@ export function HlsPreview({
   useEffect(() => {
     const element = video.current;
     if (!element) return;
-    if (element.canPlayType('application/vnd.apple.mpegurl')) {
-      element.src = url;
-      return () => {
-        element.removeAttribute('src');
-        element.load();
-      };
-    }
     if (!Hls.isSupported()) {
+      if (element.canPlayType('application/vnd.apple.mpegurl')) {
+        element.src = url;
+        return () => {
+          element.removeAttribute('src');
+          element.load();
+        };
+      }
       error.current();
       return;
     }
@@ -37,6 +37,7 @@ export function HlsPreview({
     <video
       ref={video}
       controls
+      crossOrigin="anonymous"
       playsInline
       preload="metadata"
       onError={onError}
