@@ -78,7 +78,7 @@ export async function createVercelDaemonContext(
 export async function createVercelGatewayContext(
   root,
   destination,
-  region = 'hkg1',
+  region = 'sin1',
 ) {
   if (!/^[a-z]{3}[1-9]$/.test(region))
     throw new Error('Invalid service region');

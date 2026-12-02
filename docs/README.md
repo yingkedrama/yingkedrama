@@ -5,7 +5,7 @@
 | 文档                                          | 内容                                                         |
 | --------------------------------------------- | ------------------------------------------------------------ |
 | [呼拉圈 App 与社区验收](hulahoop.md)          | 粉色 App 的 22 个 Figma 对照、群聊实时推送、已购、入驻与客服 |
-| [GitHub 与 Vercel 部署](vercel-deployment.md) | 免费接入、自有域名、香港 Functions、大陆拨测与独立部署       |
+| [GitHub 与 Vercel 部署](vercel-deployment.md) | 免费接入、自有域名、新加坡 Functions、大陆拨测与独立部署     |
 | [安全部署与镜像](security-deployment.md)      | 加密视频、可信入口、支付恢复、密钥、镜像和切换               |
 | [安全验收记录](security-report.md)            | 本轮实测、发布阻断与安全边界                                 |
 | [系统架构](architecture.md)                   | 技术选型、组件关系、业务边界、部署与演进                     |

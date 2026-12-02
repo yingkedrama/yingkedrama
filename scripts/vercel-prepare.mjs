@@ -23,7 +23,7 @@ for (let i = 0; i < args.length; i += 2) {
 }
 const service = options.get('--service');
 const region =
-  options.get('--region') ?? (service === 'gateway' ? 'hkg1' : 'iad1');
+  options.get('--region') ?? (service === 'gateway' ? 'sin1' : 'iad1');
 const profile = options.get('--profile') ?? 'standard';
 if (
   !['api', 'admin', 'media-worker', 'payments', 'gateway'].includes(service) ||
