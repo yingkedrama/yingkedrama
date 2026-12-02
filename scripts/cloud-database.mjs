@@ -4,7 +4,15 @@ import { randomBytes, createHash } from 'node:crypto';
 import { parseEnv } from 'node:util';
 
 // This checkout's managed database only. Never load the local Docker environment.
-const folder = new URL('../.local/cloud/api/', import.meta.url);
+const destination = process.argv[3] === '--destination';
+if (process.argv[3] && !destination)
+  throw new Error('Expected no arguments or --destination');
+const folder = new URL(
+  destination
+    ? '../.local/data-migration/destination/api/'
+    : '../.local/cloud/api/',
+  import.meta.url,
+);
 const pg = createRequire(
   new URL('../packages/database/package.json', import.meta.url),
 )('pg');
@@ -16,6 +24,8 @@ const ownerUrl = new URL(
 );
 if (
   !ownerUrl.hostname.endsWith('.neon.tech') ||
+  (destination &&
+    !ownerUrl.hostname.endsWith('.ap-southeast-1.aws.neon.tech')) ||
   ownerUrl.username !== values.MIGRATION_PGUSER ||
   ownerUrl.hostname !== values.MIGRATION_PGHOST_UNPOOLED ||
   ownerUrl.searchParams.get('sslmode') !== 'verify-full'

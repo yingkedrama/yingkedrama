@@ -47,6 +47,7 @@
     "infra:cloud": "node scripts/infra.mjs cloud",
     "infra:cloud-db": "node scripts/infra.mjs cloud-database",
     "infra:cloud-storage": "node scripts/infra.mjs cloud-storage",
+    "infra:cloud-region": "node scripts/infra.mjs cloud-region",
     "publish:check": "node scripts/check-publish.mjs",
     "test:vercel": "node --test scripts/vercel-api.test.mjs"
   },

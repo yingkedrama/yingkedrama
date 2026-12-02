@@ -50,6 +50,7 @@ if (
     'link',
     'env',
     'redeploy',
+    'promote',
     'inspect',
     'list',
     'logs',

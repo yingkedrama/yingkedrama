@@ -11,7 +11,13 @@ const require = createRequire(
 );
 const s3 = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
-const folder = new URL('../.local/cloud/', import.meta.url);
+const destination = process.argv[3] === '--destination';
+if (process.argv[3] && !destination)
+  throw new Error('Expected no arguments or --destination');
+const folder = new URL(
+  destination ? '../.local/data-migration/destination/' : '../.local/cloud/',
+  import.meta.url,
+);
 const { uploadBranch, mediaBranch, adminOrigin } = JSON.parse(
   await readFile(new URL('storage-layout.json', folder), 'utf8'),
 );
@@ -209,9 +215,7 @@ try {
       }),
     );
     const cors = await uw.send(new s3.GetBucketCorsCommand({ Bucket }));
-    assert.deepEqual(cors.CORSRules?.[0]?.AllowedOrigins, [
-      'https://yingkedrama-admin.vercel.app',
-    ]);
+    assert.deepEqual(cors.CORSRules?.[0]?.AllowedOrigins, [adminOrigin]);
   }
   console.log(
     'Verified private storage: read/write isolation, sibling rejection, anonymous rejection, streaming, signed PUT, multipart and exact upload CORS.',

@@ -377,6 +377,9 @@ try {
     case 'cloud-storage':
       await import('./cloud-storage.mjs');
       break;
+    case 'cloud-region':
+      await import('./cloud-region.mjs');
+      break;
     case 'image-build':
       await import('./image-build.mjs');
       break;
