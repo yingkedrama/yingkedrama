@@ -58,8 +58,8 @@ App 登录后优先使用正式会话，访问令牌过期时合并并发刷新�
 
 系统管理员进入「验证码渠道」(`/verification-settings`)，按邮箱、+86 短信和其他区号短信分别保存配置。保存完整的停用配置后可发测试验证码，实际收信后再启用。测试验证码不创建账号挑战，服务商受理状态不能替代收信确认。
 
-- 邮箱使用 Resend HTTPS API。先验证自有域名，然后填域名下的发件地址和有发信权限的 API Key。
-- +86 可选 Twilio Verify 或阿里云。Twilio Verify 需 Account SID、Auth Token、Verify Service SID，启用 Custom Verification Code 并确认地区权限和模板要求。映刻生成和校验验证码，校验成功后尽力向 Verify 报告对应发送记录的通过状态。阿里云需 AccessKey、已审核的短信签名及含 `code` 变量的模板，发往内地号码需内地公网出口。Vercel `iad1` 部署应先验证 Twilio Verify 的真实收信。
+- 邮箱使用 Resend HTTPS API。先验证自有域名，然后填域名下的发件地址和有发信权限的 API Key。发件人显示名统一为「呼拉圈」，标题为「呼拉圈 · 账号验证码」，正文标注「呼拉圈」；正式验证码和后台测试邮件使用同一模板。SMTP 兼容渠道沿用同一标题和正文，发件地址由原有服务端配置提供。App 改名不会自动修改服务端模板，模板修改需重新发布 API。
+- +86 可选 Twilio Verify 或阿里云。Twilio Verify 需 Account SID、Auth Token、Verify Service SID，启用 Custom Verification Code 并确认地区权限和模板要求。呼拉圈生成和校验验证码，校验成功后尽力向 Verify 报告对应发送记录的通过状态。阿里云需 AccessKey、已审核的短信签名及含 `code` 变量的模板，发往内地号码需内地公网出口。Vercel `iad1` 部署应先验证 Twilio Verify 的真实收信。
 - 其他区号支持 Twilio Messaging 或 Verify。Twilio Messaging 需 Account SID、Auth Token 和发件号码/Sender ID/Messaging Service SID。服务商侧需开通目标地区。
 
 后台新增 `GET /admin/api/v1/verification-settings`、`PUT /admin/api/v1/verification-settings/:channel` 和 `POST /admin/api/v1/verification-settings/:channel/test`。只允许系统管理员，写请求需有效 Origin 和 CSRF。凭证使用现有部署级加密主密钥派生的独立 AES-256-GCM 密钥加密保存在 PostgreSQL，读取仅返回公开配置及是否已保存密钥。保存带版本检查和脱敏审计。测试发信经过收件人每分钟一次和全局每小时十次限流，发送前只审计渠道及版本。

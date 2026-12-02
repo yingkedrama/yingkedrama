@@ -30,9 +30,12 @@ export function verificationChannelFor(
   return identifier.startsWith('+86') ? 'china-sms' : 'international-sms';
 }
 
-const emailSubject = '映刻 · 账号验证码';
+const verificationBrand = '呼拉圈';
+const emailSubject = verificationBrand + ' · 账号验证码';
 const emailText = (code: string) =>
-  '您的验证码是 ' +
+  '【' +
+  verificationBrand +
+  '】您的验证码是 ' +
   code +
   '，10 分钟内有效。请勿向他人透露。若非本人操作，请忽略。';
 
@@ -98,7 +101,11 @@ async function twilioMessage(
       ...(/^MG[0-9a-f]{32}$/i.test(sender)
         ? { MessagingServiceSid: sender }
         : { From: sender }),
-      Body: '映刻验证码 ' + code + '，10分钟内有效。请勿透露给他人。',
+      Body:
+        verificationBrand +
+        '验证码 ' +
+        code +
+        '，10分钟内有效。请勿透露给他人。',
     }),
   );
   await response.body?.cancel().catch(() => {});
@@ -121,7 +128,7 @@ export async function sendUsingVerificationChannel(
             'content-type': 'application/json',
           },
           JSON.stringify({
-            from: '映刻 <' + from + '>',
+            from: verificationBrand + ' <' + from + '>',
             to: [identifier],
             subject: emailSubject,
             text: emailText(code),
