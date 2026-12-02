@@ -1,6 +1,7 @@
 import { validateMediaKeyring } from './media-crypto';
 import { inspectBucket } from './storage-probe';
 import { configureBucketCors } from './storage-cors';
+import { createRedisConnector } from './redis-connection';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Readable } from 'node:stream';
@@ -363,10 +364,10 @@ export async function rateLimit(name: string, max: number, seconds: number) {
     throw new RateLimitError(Math.max(1, Number(result[1])));
   return true;
 }
+const connectRedis = createRedisConnector(redis);
 export async function connectRuntime() {
   if (process.env.SERVICE_ROLE === 'payments') return;
-  if (redis.status === 'wait') await redis.connect();
-  await redis.ping();
+  await connectRedis();
 }
 export async function closeRuntime() {
   const queue = resources.get('queue') as Queue | undefined;
