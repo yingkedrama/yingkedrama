@@ -1,0 +1,193 @@
+import { query } from '@shortvideo/database';
+import type { Db } from '@shortvideo/database';
+import type { FanKind, DiscussionPost } from '@shortvideo/contracts';
+
+export interface Group {
+  kind: FanKind;
+  id: string;
+}
+
+const cover = 'a.id AS "assetId",a.bucket,a.object_key AS "objectKey"';
+export interface Cover {
+  assetId: string | null;
+  bucket: string | null;
+  objectKey: string | null;
+}
+
+const playable = `JOIN media_versions v ON v.id=e.active_media_version_id AND v.status='ready'
+  JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls'
+  JOIN media_hls h ON h.media_version_id=v.id`;
+
+export function feed(cursor: string | null) {
+  return query<
+    Cover & {
+      id: string;
+      episodeId: string;
+      episodeNo: number;
+      title: string;
+      summary: string;
+      categoryName: string | null;
+    }
+  >(
+    `SELECT d.id,d.title,d.summary,c.name AS "categoryName",
+      sample.id AS "episodeId",sample.episode_no AS "episodeNo",${cover}
+     FROM dramas d
+     JOIN LATERAL (
+       SELECT e.id,e.episode_no FROM episodes e ${playable}
+       WHERE e.drama_id=d.id AND e.status='published' AND e.access_policy='free'
+       ORDER BY e.episode_no LIMIT 1
+     ) sample ON true
+     LEFT JOIN categories c ON c.id=d.category_id
+     LEFT JOIN operation_assets a ON a.id=d.cover_asset_id
+     WHERE d.status='published' AND ($1::uuid IS NULL OR d.id<$1)
+     ORDER BY d.id DESC LIMIT 13`,
+    [cursor],
+  );
+}
+
+export function purchased(userId: string, cursor: string | null) {
+  return query<
+    Cover & {
+      id: string;
+      title: string;
+      wholeDrama: boolean;
+      episodeCount: number;
+      episodeId: string | null;
+      positionMs: number;
+    }
+  >(
+    `WITH owned AS (
+       SELECT p.drama_id,bool_or(p.kind='drama') AS whole,
+         array_agg(DISTINCT p.episode_id) FILTER(WHERE p.episode_id IS NOT NULL) AS episodes
+       FROM entitlement_grants g JOIN commerce_products p ON p.id=g.product_id
+       JOIN payment_transactions t ON t.id=g.transaction_id
+       WHERE g.user_id=$1 AND g.revoked_at IS NULL AND NOT t.refunded
+       AND ($2::uuid IS NULL OR p.drama_id<$2)
+       GROUP BY p.drama_id ORDER BY p.drama_id DESC LIMIT 21
+     )
+     SELECT d.id,d.title,${cover},owned.whole AS "wholeDrama",
+       COALESCE(cardinality(owned.episodes),0) AS "episodeCount",
+       candidate.id AS "episodeId",
+       CASE WHEN wp.episode_id=candidate.id THEN wp.position_ms::float8 ELSE 0 END AS "positionMs"
+     FROM owned JOIN dramas d ON d.id=owned.drama_id
+     LEFT JOIN operation_assets a ON a.id=d.cover_asset_id
+     LEFT JOIN watch_progress wp ON wp.user_id=$1 AND wp.drama_id=d.id
+     LEFT JOIN LATERAL (
+       SELECT e.id FROM episodes e ${playable}
+       WHERE d.status='published' AND e.drama_id=d.id AND e.status='published'
+       AND (owned.whole OR e.id=ANY(owned.episodes))
+       ORDER BY (e.id=wp.episode_id) DESC NULLS LAST,e.episode_no LIMIT 1
+     ) candidate ON true
+     ORDER BY d.id DESC`,
+    [userId, cursor],
+  );
+}
+
+export function groupAvailable(group: Group, db?: Db) {
+  const table = group.kind === 'drama' ? 'dramas' : 'users';
+  const condition =
+    group.kind === 'drama'
+      ? "status='published'"
+      : "status='active' AND creator_enabled AND account_kind='registered'";
+  return query<{ id: string }>(
+    `SELECT id FROM ${table} WHERE id=$1 AND ${condition}${db ? ' FOR SHARE' : ''}`,
+    [group.id],
+    db,
+  );
+}
+
+export function groups(
+  kind: FanKind,
+  userId: string | null,
+  cursor: string | null,
+  id: string | null,
+) {
+  const source =
+    kind === 'drama'
+      ? `SELECT d.id,d.title,d.summary,${cover} FROM dramas d
+       LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE d.status='published'`
+      : `SELECT u.id,COALESCE(u.display_name,'创作者') AS title,
+         '与创作者和其他粉丝交流作品' AS summary,NULL::uuid AS "assetId",NULL::text AS bucket,NULL::text AS "objectKey"
+       FROM users u WHERE u.status='active' AND u.creator_enabled AND u.account_kind='registered'`;
+  const follows =
+    kind === 'drama'
+      ? 'SELECT FROM favorites WHERE user_id=$2 AND drama_id=s.id'
+      : 'SELECT FROM creator_follows WHERE user_id=$2 AND creator_id=s.id';
+  return query<
+    Cover & {
+      id: string;
+      title: string;
+      summary: string;
+      following: boolean;
+      joined: boolean;
+      memberCount: number;
+    }
+  >(
+    `WITH subjects AS (
+      SELECT * FROM (${source}) available
+      WHERE ($3::uuid IS NULL OR id<$3) AND ($4::uuid IS NULL OR id=$4)
+      ORDER BY id DESC LIMIT 21
+    )
+    SELECT s.*,EXISTS(${follows}) AS following,
+      EXISTS(SELECT FROM fan_members WHERE kind=$1 AND subject_id=s.id AND user_id=$2) AS joined,
+      coalesce(counts.total,0)::int AS "memberCount"
+    FROM subjects s LEFT JOIN (
+      SELECT subject_id,count(*) AS total FROM fan_members
+      WHERE kind=$1 AND subject_id IN (SELECT id FROM subjects) GROUP BY subject_id
+    ) counts ON counts.subject_id=s.id ORDER BY s.id DESC`,
+    [kind, userId, cursor, id],
+  );
+}
+
+export function episodeSubject(episodeId: string, db?: Db) {
+  return query<{
+    dramaId: string;
+    creatorId: string | null;
+    creatorName: string | null;
+  }>(
+    `SELECT d.id AS "dramaId",u.id AS "creatorId",u.display_name AS "creatorName"
+     FROM episodes e JOIN dramas d ON d.id=e.drama_id
+     LEFT JOIN users u ON u.id=d.creator_user_id AND u.status='active' AND u.creator_enabled
+     WHERE e.id=$1 AND e.status='published' AND d.status='published'` +
+      (db ? ' FOR SHARE OF e,d' : ''),
+    [episodeId],
+    db,
+  );
+}
+
+export const postColumns = `p.id,COALESCE(u.display_name,'呼拉圈用户') AS "displayName",
+  p.body,p.message_sequence::text AS sequence,p.created_at::text AS "createdAt"`;
+
+export function comments(episodeId: string, cursor: string | null) {
+  return query<DiscussionPost>(
+    `SELECT ${postColumns} FROM discussion_posts p JOIN users u ON u.id=p.author_id
+     WHERE p.episode_id=$1 AND p.hidden_at IS NULL AND u.status='active'
+     AND ($2::uuid IS NULL OR (p.created_at,p.id)<
+       (SELECT created_at,id FROM discussion_posts WHERE id=$2 AND episode_id=$1))
+     ORDER BY p.created_at DESC,p.id DESC LIMIT 21`,
+    [episodeId, cursor],
+  );
+}
+
+export function groupPosts(
+  group: Group,
+  before: string | null,
+  after: string | null,
+) {
+  return query<DiscussionPost>(
+    `SELECT ${postColumns} FROM discussion_posts p JOIN users u ON u.id=p.author_id
+     WHERE p.group_kind=$1 AND p.group_id=$2 AND p.hidden_at IS NULL AND u.status='active'
+     AND ($3::bigint IS NULL OR p.message_sequence<$3) AND ($4::bigint IS NULL OR p.message_sequence>$4)
+     ORDER BY p.message_sequence ${after === null ? 'DESC' : 'ASC'} LIMIT 21`,
+    [group.kind, group.id, before, after],
+  );
+}
+
+export function member(group: Group, userId: string, db?: Db) {
+  return query<{ user_id: string }>(
+    'SELECT user_id FROM fan_members WHERE kind=$1 AND subject_id=$2 AND user_id=$3' +
+      (db ? ' FOR SHARE' : ''),
+    [group.kind, group.id, userId],
+    db,
+  );
+}

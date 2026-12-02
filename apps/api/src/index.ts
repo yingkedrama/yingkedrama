@@ -4,6 +4,7 @@ import { env, connectRuntime, closeRuntime } from '@shortvideo/runtime';
 import { pool } from '@shortvideo/database';
 import { initializeAuth } from './services/auth';
 import { createApp } from './app';
+import { closeCommunityStreams } from './services/community';
 
 validateRuntime('api');
 await connectRuntime();
@@ -23,6 +24,7 @@ const server = serve(
 );
 for (const signal of ['SIGINT', 'SIGTERM'])
   process.on(signal, () => {
+    closeCommunityStreams();
     server.close(() => {
       void Promise.all([pool.end(), closeRuntime()]).then(() =>
         process.exit(0),

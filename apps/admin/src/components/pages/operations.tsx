@@ -120,7 +120,7 @@ export function Operations({ session }: { session: Session }) {
           <span className="eyebrow">APP 首页预览</span>
           <div className="phone-preview">
             <h2>
-              映刻 <Icon name="search" />
+              呼拉圈 <Icon name="search" />
             </h2>
             <p>推荐　 新剧　 都市　 甜宠</p>
             {preview ? (
@@ -627,7 +627,7 @@ export function Analytics() {
     );
     const a = document.createElement('a');
     a.href = url;
-    a.download = `映刻播放趋势-${days}天.csv`;
+    a.download = `呼拉圈播放趋势-${days}天.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };

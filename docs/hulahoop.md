@@ -1,0 +1,51 @@
+# 呼拉圈 App 与社区验收
+
+品牌采用「呼拉圈 / HulaHoop」。桌面入口使用 Figma 品牌页的播放主题双角色，App 底部图标复用 Figma 画板的原始矢量，播放器和页面操作补充取自专用图标页的像素素材。列表与封面来自现有内容 API。运营后台和创作者平台更新可见名称和品牌图。AppID、Android 包名、现有安装签名、存储键与原有订单数据继续沿用。发行时按[应用更新流程](app-updates.md)分配高于已上线版本的版本号。
+
+## 页面对照
+
+[粉色版 App 总览](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-2)使用 393 × 852 画板。[专用图标系统](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=2037-2)提供底栏、沉浸和页面操作图标。UI 字体使用 Noto Sans SC 的静态字重子集，来源为 Fontsource 5.3.1，保留 SIL OFL，字库覆盖常用界面文案。运行动态内容时，由系统处理子集未覆盖的字形。
+
+对照页和截图位于本机 `output/playwright/hulahoop/`。22 项各含 Figma 画布 100% 截图、同一尺寸的 uvue 浏览器截图和逐像素差异热图。预览使用固定测试数据、测试媒体和原生桥接替身。系统状态栏由设备绘制，热图自 y=40 比较。393 × 852 下，发现主卡位置为 (20, 152)，尺寸 353 × 320，首张海报为 (20, 538)，尺寸 111 × 148，底栏从 y=758 开始且高 94px，选中胶囊为 46 × 31。发现首屏在 320、393、430px 宽度均无水平溢出。像素验收和 Android、iOS 实机仍待确认。
+
+| Figma 画板                                                                                            | App 入口及复现步骤                    | 已有设计导出或对照重点                                                  |
+| ----------------------------------------------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------- |
+| [01 · 发现 / 推荐](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-8)         | 冷启动进入发现                        | `figma-discover.png`；精选卡、三列海报、四个底部入口                    |
+| [02 · 发现 / 剧场](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-126)       | 发现 → 剧场，切换题材后返回推荐再回来 | 选中态、搜索、分类和滚动位置                                            |
+| [03 · 沉浸推荐](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-343)          | 发现推荐的内容区左滑，再上下刷        | 每剧首个可播免费集；横向轮播仍可滑动；系统边缘手势可用                  |
+| [04 · 剧目详情](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-413)          | 点击海报进入详情                      | 头图、简介、首屏选集和播放／购买入口                                    |
+| [05 · 沉浸播放](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-461)          | 点击观看，用手势切下一集              | 右侧操作、可播放状态和进度                                              |
+| [06 · 评论区](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-516)            | 播放页 → 评论，发送后点进两类群       | `figma-comments.png`；缩略区、评论、键盘和暂停恢复                      |
+| [07 · 播放选集](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-616)          | 播放页 → 选集                         | 浮层、当前集高亮、滚动和返回                                            |
+| [08 · 全部选集 / 后六集](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-820) | 详情 → 全部选集，滚到列表尾部         | 使用 36 集样本检查第 31 至 36 集和付费入口                              |
+| [09 · 搜索短剧](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-872)          | 发现 → 搜索，提交剧名                 | 输入焦点、匹配结果、空态和翻页                                          |
+| [10 · 追剧](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-936)              | 底部追剧，选择继续观看                | 与剧集粉丝群的关注状态一致                                              |
+| [11 · 已购买](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-1066)           | 追剧 → 已购买                         | 区分单集／整剧、退款后剩余播放范围、下架项                              |
+| [12 · 社区 / 剧集群](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-1128)    | 底部社区 → 剧集粉丝群                 | 群入口、成员数和加入状态                                                |
+| [13 · 社区 / 创作者群](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-1236)  | 底部社区 → 创作者粉丝群               | 只展示已启用的创作者                                                    |
+| [14 · 剧集粉丝群](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-1344)       | 社区、评论 → 对应粉丝群               | `figma-fan-group.png`；独立关注／入群；两台设备实时消息                 |
+| [15 · 我的](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-1397)             | 进入底部我的                          | 头像、续播、账单、记录和创作者入口                                      |
+| [16 · 观看记录](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-1501)         | 我的 → 观看记录                       | 进度、集号和恢复观看                                                    |
+| [17 · 账单](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-1557)             | 我的 → 账单                           | 支付状态、币种、查单和商店恢复                                          |
+| [18 · 创作者入驻](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-1610)       | 我的 → 创作者入驻                     | `figma-creator-application.png`；填表、待审、驳回重提、通过后进入工作台 |
+| [19 · 设置](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-1655)             | 我的 → 设置                           | 自动下一集、检查更新和反馈入口                                          |
+| [20 · 问题与反馈](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-1684)       | 我的或设置 → 问题与反馈               | 气泡开关、位置保存、客服入口和历史                                      |
+| [21 · 客服弹窗](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-1724)         | 点开客服气泡                          | `figma-support-sheet.png`；引导、工单提交和客服回复                     |
+| [22 · 播放异常](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-1794)         | 播放时断网，恢复网络后点重新播放      | 原集号、错误提示、授权重试                                              |
+
+运行截图中，`admin-login.png`、`creator-login.png` 对应本地网页登录。后台截图另有 `admin-creator-applications.png`、`admin-support-desk.png`、`admin-community-reports.png`，页面内业务处理通过集成测试验证。检查 Android 和 iOS 的小屏、键盘与字体缩放，并为每个实际运行状态补对应截图。
+
+## API、部署与权限
+
+- App 路由前缀为 `/api/v1/community`。公开读取 `/recommendations`、`/comments/:episodeId`、`/groups/:kind`、`/groups/:kind/:id` 及群消息。评论、喜欢、举报、群关注及入群由正式账号写入。群消息写入额外核验成员。剧集关注沿用 `favorites`；创作者关注独立记录。
+- `/purchased` 只查当前账号的有效权益来源，合并同剧记录。下架剧保留条目，播放候选为空。App 从已购入口限制续播和切集范围，HLS 接口继续独立核验发布、可用媒体和付费权益。
+- `/creator-application` 读写本人申请；`/support` 和 `/support/:id` 读写本人工单和对话。新申请与发送用客户端提交 ID 重试。账号注销清除新功能保存的本人资料和发言。
+- 后台路由前缀为 `/admin/api/v1/community`。申请审批归 `users:write`，客服归 `support:write`，举报处理归 `community:moderate`。Hono 检查授权、来源和 CSRF。审批与身份开通同事务，运营写操作记录资源和动作，联系方式、发言和工单正文不写审计。
+- 群消息提交后由 Redis 通知同频道。App 使用 Android 原生 HTTP 流和 iOS URLSession 读取 SSE，前台断开后按持久序号重连。在网络抖动或通知遗漏时，心跳补读数据库；服务端在 45 秒内主动关闭连接，匹配现有 60 秒部署限制。每实例使用一个 Redis 订阅连接，通过 `COMMUNITY_MAX_STREAMS` 限制并发流，重读和账号复核有独立预算。监控首条消息延迟、重连、503 及 Redis 连接数。
+- 先执行 0019 和 0020 加法迁移，按[云数据库部署流程](vercel-deployment.md)刷新 API 角色的新表授权，再发布 API、网页和兼容 App。现有版本可继续使用原有接口。正式部署后用两个账号核对跨实例消息、断线补读、退出群聊和禁用账号。
+
+## 验证记录
+
+开发库两次迁移核验通过。API 集成测试覆盖免费集、退款后的剩余权益、游客拒绝写入、群关注、双账号实时消息、断线补读、入驻审批、工单归属、权限隔离和内容举报。移动端测试覆盖左滑方向、边缘和 Unicode 消息分帧。全仓格式、仓库与移动静态检查、类型检查、测试、两个网页的生产构建及 Vercel API 打包通过。Android HBuilderX 5.34 在隔离构建目录复用现有 Billing AAR 完成本地编译。iOS 页面编译通过，新 Swift 流式传输文件通过 Swift 6 类型检查，完整插件编译需要 Xcode。本机未连接 Android 设备，也无 iOS 模拟器运行环境。
+
+2026-12-02 社区配套 API/后台已在既有免费云资源发布；双账号 SSE、入驻审批、客服归属与回复及退群拒绝发言完成线上验收，临时测试数据已清理。包含这些页面及原生流式桥接的 Android 0.1.3（103）已完成 DCloud 完整云打包并发布可选更新。APK、部署记录和真机边界见 [App 运行与验收](mobile.md) 与 [云部署记录](vercel-deployment.md)。

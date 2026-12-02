@@ -364,6 +364,29 @@ export function identityService(delivery: CodeDelivery) {
         await db.query('DELETE FROM watch_progress WHERE user_id=$1', [
           actor.userId,
         ]);
+        await db.query('DELETE FROM fan_members WHERE user_id=$1', [
+          actor.userId,
+        ]);
+        await db.query(
+          'DELETE FROM creator_follows WHERE user_id=$1 OR creator_id=$1',
+          [actor.userId],
+        );
+        await db.query('DELETE FROM drama_likes WHERE user_id=$1', [
+          actor.userId,
+        ]);
+        await db.query('DELETE FROM discussion_posts WHERE author_id=$1', [
+          actor.userId,
+        ]);
+        await db.query('DELETE FROM discussion_reports WHERE reporter_id=$1', [
+          actor.userId,
+        ]);
+        await db.query(
+          'DELETE FROM creator_applications WHERE applicant_id=$1',
+          [actor.userId],
+        );
+        await db.query('DELETE FROM support_tickets WHERE user_id=$1', [
+          actor.userId,
+        ]);
         await db.query('DELETE FROM identity_challenges WHERE actor_id=$1', [
           actor.userId,
         ]);

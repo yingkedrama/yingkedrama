@@ -1,0 +1,549 @@
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { pool, query, transaction } from '@shortvideo/database';
+import { closeRuntime, connectRuntime, digest, env } from '@shortvideo/runtime';
+import { createApp } from '../src/app';
+import { closeCommunityStreams } from '../src/services/community';
+import { initializeAuth, login, logout } from '../src/services/auth';
+import { hash } from '@node-rs/argon2';
+import type { DiscussionPost, FanSubject } from '@shortvideo/contracts';
+type CommentPage = {
+  dramaId: string;
+  creatorId: string | null;
+  items: DiscussionPost[];
+};
+
+const app = createApp({ gateways: {} });
+const p = '/api/v1/community';
+const a = '/admin/api/v1/community';
+
+async function json<T>(response: Response, status = 200) {
+  const data = await response.json();
+  assert.equal(response.status, status, JSON.stringify(data));
+  return data as T;
+}
+
+test('HulaHoop feed, discussion, purchase grants and operator workflows', async () => {
+  await connectRuntime();
+  await initializeAuth();
+  const admin = await login(
+    env.ADMIN_USERNAME,
+    env.ADMIN_PASSWORD,
+    'hulahoop-test',
+  );
+  const ids = Object.fromEntries(
+    [
+      'first',
+      'second',
+      'creator',
+      'applicant',
+      'drama',
+      'cover',
+      'upload',
+      'media',
+      'version',
+      'free',
+      'paid',
+      'product',
+      'whole',
+      'price',
+      'wholePrice',
+      'order',
+      'wholeOrder',
+      'payment',
+      'wholePayment',
+      'operator',
+    ].map((name) => [name, randomUUID()]),
+  ) as Record<string, string>;
+  const prefix = randomUUID();
+  const operatorName = 'support-' + prefix;
+  const operatorPassword = randomBytes(24).toString('hex');
+  let operatorSession = '';
+  const bearer = randomBytes(32).toString('hex');
+  const other = randomBytes(32).toString('hex');
+  const applicant = randomBytes(32).toString('hex');
+  const fixtureUsers = [ids.first, ids.second, ids.creator, ids.applicant];
+  const request = (
+    path: string,
+    method = 'GET',
+    body?: unknown,
+    token?: string,
+    operator = false,
+  ) => {
+    const headers = new Headers({ origin: env.ADMIN_ORIGIN });
+    if (token) headers.set('authorization', 'Bearer ' + token);
+    if (operator) {
+      headers.set('cookie', 'yk_admin=' + admin.token);
+      headers.set('x-csrf-token', admin.session.csrfToken);
+    }
+    if (body !== undefined) headers.set('content-type', 'application/json');
+    return app.fetch(
+      new Request('http://api.local' + path, {
+        method,
+        headers,
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      }),
+      { remoteAddress: prefix },
+    );
+  };
+  const room = p + '/groups/drama/' + ids.drama;
+  const operations = (resource: string, method = 'GET', data?: unknown) =>
+    request(a + resource, method, data, undefined, true);
+  const post = (body: string) => ({ clientId: randomUUID(), body });
+  try {
+    await transaction(async (db) => {
+      for (const [user, displayName, enabled, secret] of [
+        [ids.first, '剧集观众甲', false, bearer],
+        [ids.second, '剧集观众乙', false, other],
+        [ids.creator, '测试放映室', true, ''],
+        [ids.applicant, '新创作者', false, applicant],
+      ] as const) {
+        await db.query(
+          "INSERT INTO users(id,display_name,account_kind,creator_enabled) VALUES($1,$2,'registered',$3)",
+          [user, displayName, enabled],
+        );
+        if (secret)
+          await db.query(
+            "INSERT INTO user_sessions(user_id,access_hash,refresh_hash,label,access_expires_at,expires_at) VALUES($1,$2,$3,'test',now()+interval '5 minutes',now()+interval '10 minutes')",
+            [user, digest(secret), digest(randomUUID())],
+          );
+      }
+      await db.query(
+        "INSERT INTO operation_assets(id,source,bucket,object_key,mime_type,size_bytes,width,height,sha256,created_by_actor) VALUES($1,'generated','fixture-covers',$2,'image/png',100,100,100,repeat('a',64),'test')",
+        [ids.cover, prefix + '.png'],
+      );
+      await db.query(
+        "INSERT INTO dramas(id,title,summary,status,published_at,cover_asset_id,creator_user_id,creator_bound_at) VALUES($1,'测试剧集','剧情简介','published',now(),$2,$3,now())",
+        [ids.drama, ids.cover, ids.creator],
+      );
+      await db.query(
+        "INSERT INTO upload_sessions(id,kind,bucket,object_key,expected_bytes,actual_bytes,status,created_by_actor,expires_at) VALUES($1,'video','fixture-source',$2,100,100,'verified','test',now()+interval '1 hour')",
+        [ids.upload, prefix + '.mp4'],
+      );
+      await db.query(
+        "INSERT INTO media_assets(id,upload_session_id,status) VALUES($1,$2,'validated')",
+        [ids.media, ids.upload],
+      );
+      await db.query(
+        "INSERT INTO media_versions(id,media_asset_id,version_no,template_version,status) VALUES($1,$2,1,'fixture','ready')",
+        [ids.version, ids.media],
+      );
+      await db.query(
+        "INSERT INTO media_outputs(media_version_id,profile,format,bucket,object_key,size_bytes,duration_ms,width,height,video_codec) VALUES($1,'main','hls','fixture-output',$2,100,5000,100,160,'h264')",
+        [ids.version, prefix + '/index.m3u8'],
+      );
+      await db.query(
+        "INSERT INTO media_hls(media_version_id,wrapped_key,playlist,segment_count) VALUES($1,'{}','#EXTM3U',1)",
+        [ids.version],
+      );
+      await db.query(
+        "INSERT INTO episodes(id,drama_id,episode_no,title,media_asset_id,active_media_version_id,status,published_at,access_policy) VALUES($1,$3,1,'付费',$4,$5,'published',now(),'paid'),($2,$3,2,'免费',$4,$5,'published',now(),'free')",
+        [ids.paid, ids.free, ids.drama, ids.media, ids.version],
+      );
+      for (const [product, price, order, payment, kind, episode] of [
+        [ids.product, ids.price, ids.order, ids.payment, 'episode', ids.paid],
+        [
+          ids.whole,
+          ids.wholePrice,
+          ids.wholeOrder,
+          ids.wholePayment,
+          'drama',
+          null,
+        ],
+      ] as const) {
+        await db.query(
+          'INSERT INTO commerce_products(id,kind,drama_id,episode_id) VALUES($1,$2,$3,$4)',
+          [product, kind, ids.drama, episode],
+        );
+        await db.query(
+          "INSERT INTO product_prices(id,product_id,amount_minor,currency) VALUES($1,$2,100,'CNY')",
+          [price, product],
+        );
+        await db.query(
+          "INSERT INTO purchase_orders(id,user_id,product_id,price_id,method,amount_minor,currency,snapshot,status,idempotency_key,request_hash) VALUES($1,$2,$3,$4,'stripe',100,'CNY','{}','paid',$5,repeat('a',64))",
+          [order, ids.first, product, price, randomUUID()],
+        );
+        await db.query(
+          "INSERT INTO payment_transactions(id,order_id,provider,environment,transaction_id,amount_minor,currency) VALUES($1,$2,'stripe','test',$3,100,'CNY')",
+          [payment, order, randomUUID()],
+        );
+        await db.query(
+          'INSERT INTO entitlement_grants(user_id,product_id,transaction_id) VALUES($1,$2,$3)',
+          [ids.first, product, payment],
+        );
+      }
+    });
+    await query(
+      'INSERT INTO admin_users(id,username,password_hash) VALUES($1,$2,$3)',
+      [
+        ids.operator,
+        operatorName,
+        await hash(operatorPassword, { algorithm: 2 }),
+      ],
+    );
+    await query(
+      "INSERT INTO admin_user_permissions(admin_user_id,permission) VALUES($1,'support:write')",
+      [ids.operator],
+    );
+    const operator = await login(
+      operatorName,
+      operatorPassword,
+      'hulahoop-support-test',
+    );
+    operatorSession = operator.token;
+    const operatorRequest = (path: string) =>
+      app.fetch(
+        new Request('http://api.local' + a + path, {
+          headers: { cookie: 'yk_admin=' + operator.token },
+        }),
+        { remoteAddress: prefix },
+      );
+    assert.equal((await operatorRequest('/support')).status, 200);
+    assert.equal((await operatorRequest('/reports')).status, 403);
+    assert.equal((await operatorRequest('/applications')).status, 403);
+    const feed = await json<{ items: { id: string; episodeId: string }[] }>(
+      await request(p + '/recommendations'),
+    );
+    assert.equal(
+      feed.items.find((item) => item.id === ids.drama)?.episodeId,
+      ids.free,
+    );
+
+    const paidList = () => request(p + '/purchased', 'GET', undefined, bearer);
+    const owned = async () =>
+      (
+        await json<{
+          items: {
+            id: string;
+            wholeDrama: boolean;
+            episodeId: string | null;
+          }[];
+        }>(await paidList())
+      ).items.find((item) => item.id === ids.drama);
+    assert.equal((await request(p + '/purchased')).status, 401);
+    assert.equal((await owned())?.wholeDrama, true);
+    await transaction(async (db) => {
+      await db.query(
+        "UPDATE purchase_orders SET status='refunded' WHERE id=$1",
+        [ids.wholeOrder],
+      );
+      await db.query(
+        'UPDATE payment_transactions SET refunded=true WHERE id=$1',
+        [ids.wholePayment],
+      );
+      await db.query(
+        'UPDATE entitlement_grants SET revoked_at=now() WHERE transaction_id=$1',
+        [ids.wholePayment],
+      );
+    });
+    assert.equal((await owned())?.wholeDrama, false);
+    assert.equal((await owned())?.episodeId, ids.paid);
+    await query("UPDATE dramas SET status='offline' WHERE id=$1", [ids.drama]);
+    assert.equal((await owned())?.episodeId, null);
+    await query("UPDATE dramas SET status='published' WHERE id=$1", [
+      ids.drama,
+    ]);
+    await transaction(async (db) => {
+      await db.query(
+        "UPDATE purchase_orders SET status='refunded' WHERE id=$1",
+        [ids.order],
+      );
+      await db.query(
+        'UPDATE payment_transactions SET refunded=true WHERE id=$1',
+        [ids.payment],
+      );
+      await db.query(
+        'UPDATE entitlement_grants SET revoked_at=now() WHERE transaction_id=$1',
+        [ids.payment],
+      );
+    });
+    assert.equal(await owned(), undefined);
+
+    const comment = p + '/comments/' + ids.free;
+    const payload = post('分集评论测试');
+    const result = await json<DiscussionPost>(
+      await request(comment, 'POST', payload, bearer),
+      201,
+    );
+    assert.equal(
+      (
+        await json<DiscussionPost>(
+          await request(comment, 'POST', payload, bearer),
+          201,
+        )
+      ).id,
+      result.id,
+    );
+    assert.equal(
+      (
+        await request(
+          comment,
+          'POST',
+          { ...payload, body: '不同的草稿' },
+          bearer,
+        )
+      ).status,
+      409,
+    );
+    const preview = await json<CommentPage>(await request(comment));
+    assert.equal(preview.creatorId, ids.creator);
+    assert.equal(preview.dramaId, ids.drama);
+    assert.equal(preview.items[0]?.id, result.id);
+    assert.equal(
+      (await request(comment, 'POST', post('游客不可写'))).status,
+      401,
+    );
+    assert.equal(
+      (await request(room + '/messages', 'POST', post('尚未入群'), bearer))
+        .status,
+      403,
+    );
+
+    for (const token of [bearer, other])
+      await json(
+        await request(room + '/membership', 'PUT', { enabled: true }, token),
+      );
+    await json(
+      await request(room + '/follow', 'PUT', { enabled: true }, bearer),
+    );
+    assert.equal(
+      (await json<FanSubject>(await request(room, 'GET', undefined, bearer)))
+        .following,
+      true,
+    );
+    assert.equal(
+      (
+        await query('SELECT FROM favorites WHERE user_id=$1 AND drama_id=$2', [
+          ids.first,
+          ids.drama,
+        ])
+      ).length,
+      1,
+    );
+    const stream = await request(
+      room + '/events?after=0',
+      'GET',
+      undefined,
+      other,
+    );
+    assert.equal(stream.status, 200);
+    const reader = stream.body?.getReader();
+    assert.ok(reader);
+    try {
+      const ready = await reader.read();
+      assert.match(new TextDecoder().decode(ready.value), /event: ready/);
+      const first = await json<DiscussionPost>(
+        await request(
+          room + '/messages',
+          'POST',
+          post('另一个账号实时收到 🎬'),
+          bearer,
+        ),
+        201,
+      );
+      const pushed = await Promise.race([
+        reader.read(),
+        new Promise<never>((_, reject) => {
+          const timer = setTimeout(
+            () => reject(new Error('群消息没有在 3 秒内到达')),
+            3000,
+          );
+          timer.unref();
+        }),
+      ]);
+      assert.match(
+        new TextDecoder().decode(pushed.value),
+        /另一个账号实时收到 🎬/,
+      );
+      const [delayed] = await Promise.all([
+        json<DiscussionPost>(
+          await request(
+            room + '/messages',
+            'POST',
+            post('断线后的消息'),
+            other,
+          ),
+          201,
+        ),
+        reader.cancel(),
+      ]);
+      const replay = await json<{ items: DiscussionPost[] }>(
+        await request(room + '/messages?after=' + first.sequence),
+      );
+      assert.deepEqual(
+        replay.items.map((item) => item.id),
+        [delayed.id],
+      );
+      await json(
+        await request(room + '/membership', 'PUT', { enabled: false }, other),
+      );
+      assert.equal(
+        (await request(room + '/events?after=0', 'GET', undefined, other))
+          .status,
+        403,
+      );
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+
+    await json(
+      await request(
+        p + '/reports/' + result.id,
+        'POST',
+        { reason: '测试举报' },
+        other,
+      ),
+    );
+    const report = (
+      await json<{ items: { id: string; postId: string }[] }>(
+        await operations('/reports'),
+      )
+    ).items.find((item) => item.postId === result.id);
+    assert.ok(report);
+    await json(
+      await operations('/reports/' + report.id, 'PUT', { hide: true }),
+    );
+    assert.deepEqual(
+      (await json<CommentPage>(await request(comment))).items,
+      [],
+    );
+    const form = {
+      clientId: randomUUID(),
+      displayName: '申请者',
+      contact: 'test@example.test',
+      introduction: '示例作品',
+    };
+    const applied = await json<{ id: string }>(
+      await request(p + '/creator-application', 'POST', form, applicant),
+      201,
+    );
+    assert.equal(
+      (
+        await json<{ id: string }>(
+          await request(p + '/creator-application', 'POST', form, applicant),
+          201,
+        )
+      ).id,
+      applied.id,
+    );
+    await json(
+      await operations('/applications/' + applied.id, 'PUT', {
+        approve: false,
+        note: '请补充作品',
+      }),
+    );
+    const reapplied = await json<{ id: string }>(
+      await request(
+        p + '/creator-application',
+        'POST',
+        { ...form, clientId: randomUUID(), introduction: '补交作品' },
+        applicant,
+      ),
+      201,
+    );
+    await json(
+      await operations('/applications/' + reapplied.id, 'PUT', {
+        approve: true,
+      }),
+    );
+    assert.equal(
+      (
+        await query<{ creator_enabled: boolean }>(
+          'SELECT creator_enabled FROM users WHERE id=$1',
+          [ids.applicant],
+        )
+      )[0]?.creator_enabled,
+      true,
+    );
+
+    const issue = post('客服问题测试');
+    const ticket = await json<{ id: string }>(
+      await request(p + '/support', 'POST', issue, bearer),
+      201,
+    );
+    assert.equal(
+      (
+        await json<{ id: string }>(
+          await request(p + '/support', 'POST', issue, bearer),
+          201,
+        )
+      ).id,
+      ticket.id,
+    );
+    assert.equal(
+      (await request(p + '/support/' + ticket.id, 'GET', undefined, other))
+        .status,
+      404,
+    );
+    assert.equal((await request(a + '/support')).status, 401);
+    await json(
+      await operations('/support/' + ticket.id, 'POST', post('客服回复测试')),
+      201,
+    );
+    const thread = await json<{ status: string; items: { body: string }[] }>(
+      await request(p + '/support/' + ticket.id, 'GET', undefined, bearer),
+    );
+    assert.equal(thread.status, 'answered');
+    assert.equal(thread.items[0]?.body, '客服回复测试');
+    await json(await operations('/support/' + ticket.id + '/close', 'PUT'));
+    assert.equal(
+      (
+        await request(
+          p + '/support/' + ticket.id,
+          'POST',
+          post('已关闭'),
+          bearer,
+        )
+      ).status,
+      409,
+    );
+  } finally {
+    closeCommunityStreams();
+    try {
+      await transaction(async (db) => {
+        await db.query(
+          "DELETE FROM admin_audit_logs WHERE resource_type IN ('creator_application','discussion_report','support_ticket') AND (resource_id IN (SELECT id::text FROM creator_applications WHERE applicant_id=ANY($1::uuid[])) OR resource_id IN (SELECT id::text FROM support_tickets WHERE user_id=ANY($1::uuid[])) OR resource_id IN (SELECT id::text FROM discussion_reports WHERE reporter_id=ANY($1::uuid[])))",
+          [fixtureUsers],
+        );
+        await db.query('DELETE FROM entitlement_grants WHERE user_id=$1', [
+          ids.first,
+        ]);
+        await db.query(
+          'DELETE FROM payment_transactions WHERE id=ANY($1::uuid[])',
+          [[ids.payment, ids.wholePayment]],
+        );
+        await db.query('DELETE FROM purchase_orders WHERE user_id=$1', [
+          ids.first,
+        ]);
+        await db.query('DELETE FROM product_prices WHERE id=ANY($1::uuid[])', [
+          [ids.price, ids.wholePrice],
+        ]);
+        await db.query('DELETE FROM commerce_products WHERE drama_id=$1', [
+          ids.drama,
+        ]);
+        await db.query('DELETE FROM favorites WHERE drama_id=$1', [ids.drama]);
+        await db.query('DELETE FROM episodes WHERE drama_id=$1', [ids.drama]);
+        await db.query('DELETE FROM dramas WHERE id=$1', [ids.drama]);
+        await db.query('DELETE FROM media_hls WHERE media_version_id=$1', [
+          ids.version,
+        ]);
+        await db.query('DELETE FROM media_outputs WHERE media_version_id=$1', [
+          ids.version,
+        ]);
+        await db.query('DELETE FROM media_versions WHERE id=$1', [ids.version]);
+        await db.query('DELETE FROM media_assets WHERE id=$1', [ids.media]);
+        await db.query('DELETE FROM upload_sessions WHERE id=$1', [ids.upload]);
+        await db.query('DELETE FROM operation_assets WHERE id=$1', [ids.cover]);
+        await db.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [
+          fixtureUsers,
+        ]);
+        await db.query('DELETE FROM admin_users WHERE id=$1', [ids.operator]);
+      });
+    } finally {
+      await logout(admin.token).catch(() => {});
+      if (operatorSession) await logout(operatorSession).catch(() => {});
+      await Promise.all([pool.end(), closeRuntime()]);
+    }
+  }
+});

@@ -1,3 +1,4 @@
+export * from './community';
 export * from './money';
 import { z } from 'zod';
 
@@ -14,9 +15,13 @@ export const permissions = [
   'refunds:write',
   'users:write',
   'finance:reconcile',
+  'community:moderate',
+  'support:write',
 ] as const;
 export type Permission = (typeof permissions)[number];
 export const permissionLabels: Record<Permission, string> = {
+  'community:moderate': '处理粉丝群与评论举报',
+  'support:write': '处理客服工单',
   'finance:reconcile': '执行财务核对与失败重试',
   'media:upload': '上传原片与查看处理状态',
   'content:write': '创建、编辑剧目与分集',
@@ -290,5 +295,4 @@ export * from './creators';
 export * from './store';
 
 export * from './app-releases';
-
 export * from './verification-channels';

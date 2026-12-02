@@ -24,6 +24,8 @@
 | `refunds:write`        | 请求全额退款                              |
 | `finance:reconcile`    | 财务账单、差异、告警与受控重试            |
 | `users:write`          | 查询消费端用户、禁用/启用、管理创作者身份 |
+| `community:moderate`   | 处理评论与粉丝群内容举报                  |
+| `support:write`        | 查看、回复和关闭客服工单                  |
 
 剧目作者绑定由 `content:write` 管理，原片上传申请检查剧目归属，见[创作者专题](creators.md)。
 

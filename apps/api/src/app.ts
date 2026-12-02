@@ -16,6 +16,7 @@ import { admin } from './routes/admin';
 import type { Variables } from './routes/admin';
 import { mediaRoutes, internalMedia } from './routes/media';
 import { publicApi } from './routes/public';
+import { communityApi } from './routes/community';
 import { appUpdateRoutes } from './routes/app-releases';
 import { ApiError } from './errors';
 import { identityRoutes } from './routes/identity';
@@ -112,6 +113,7 @@ export function createApp(
     ),
   );
   app.route('/api/v1/app-updates', appUpdateRoutes);
+  app.route('/api/v1/community', communityApi);
   app.route('/api/v1', publicApi);
   app.route('/media', mediaRoutes);
   app.route('/internal/media', internalMedia);

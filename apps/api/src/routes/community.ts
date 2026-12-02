@@ -1,0 +1,296 @@
+import { Hono } from 'hono';
+import { streamSSE } from 'hono/streaming';
+import { digest, rateLimit } from '@shortvideo/runtime';
+import { budget } from '@shortvideo/runtime/security';
+import {
+  communityPage,
+  creatorApplicationInput,
+  contentId,
+  discussionInput,
+  fanKind,
+  groupMessagePage,
+  messageSequence,
+  reportInput,
+  supportInput,
+  toggleInput,
+} from '@shortvideo/contracts';
+import type { Variables } from './admin';
+import { identify, registered } from '../services/identity';
+import * as community from '../services/community';
+import * as engagement from '../services/engagement';
+import { member } from '../repositories/community';
+import type { Group } from '../repositories/community';
+
+export const communityApi = new Hono<{ Variables: Variables }>();
+communityApi.use('*', async (c, next) => {
+  c.header('Cache-Control', 'no-store');
+  await rateLimit('community:ip:' + digest(c.get('remote')), 120, 60);
+  await next();
+});
+
+const user = async (bearer: string | undefined) =>
+  registered(await identify(bearer)).userId;
+const optionalUser = async (bearer: string | undefined) =>
+  bearer ? (await identify(bearer)).userId : null;
+const write = async (
+  bearer: string | undefined,
+  scope: string,
+  limit: number,
+) => {
+  const userId = await user(bearer);
+  await rateLimit('community:' + scope + ':' + userId, limit, 60);
+  return userId;
+};
+const cursorFrom = (input: Record<string, string>) =>
+  communityPage.parse(input).cursor ?? null;
+const groupFrom = (
+  kind: string | undefined,
+  id: string | undefined,
+): Group => ({ kind: fanKind.parse(kind), id: contentId.parse(id) });
+
+communityApi.get('/recommendations', async (c) =>
+  c.json(
+    await budget('community:feed', 3, () =>
+      community.feed(cursorFrom(c.req.query())),
+    ),
+  ),
+);
+communityApi.get('/purchased', async (c) =>
+  c.json(
+    await community.purchased(
+      await user(c.req.header('authorization')),
+      cursorFrom(c.req.query()),
+    ),
+  ),
+);
+communityApi.get('/comments/:episodeId', async (c) =>
+  c.json(
+    await community.comments(
+      contentId.parse(c.req.param('episodeId')),
+      await optionalUser(c.req.header('authorization')),
+      cursorFrom(c.req.query()),
+    ),
+  ),
+);
+communityApi.post('/comments/:episodeId', async (c) =>
+  c.json(
+    await community.createPost(
+      await write(c.req.header('authorization'), 'comment', 12),
+      { episode: contentId.parse(c.req.param('episodeId')) },
+      discussionInput.parse(await c.req.json()),
+    ),
+    201,
+  ),
+);
+communityApi.put('/likes/:dramaId', async (c) =>
+  c.json(
+    await community.setLike(
+      await write(c.req.header('authorization'), 'like', 30),
+      contentId.parse(c.req.param('dramaId')),
+      toggleInput.parse(await c.req.json()).enabled,
+    ),
+  ),
+);
+communityApi.post('/reports/:id', async (c) =>
+  c.json(
+    await community.reportPost(
+      await write(c.req.header('authorization'), 'report', 8),
+      contentId.parse(c.req.param('id')),
+      reportInput.parse(await c.req.json()).reason,
+    ),
+  ),
+);
+communityApi.get('/groups/:kind', async (c) =>
+  c.json(
+    await budget('community:groups', 4, async () =>
+      community.groups(
+        fanKind.parse(c.req.param('kind')),
+        await optionalUser(c.req.header('authorization')),
+        cursorFrom(c.req.query()),
+      ),
+    ),
+  ),
+);
+communityApi.get('/groups/:kind/:id', async (c) => {
+  const group = groupFrom(c.req.param('kind'), c.req.param('id'));
+  const { items } = await community.groups(
+    group.kind,
+    await optionalUser(c.req.header('authorization')),
+    null,
+    group.id,
+  );
+  const item = items[0];
+  if (!item) throw community.unavailable();
+  return c.json(item);
+});
+for (const field of ['membership', 'follow'] as const) {
+  communityApi.put('/groups/:kind/:id/' + field, async (c) =>
+    c.json(
+      await community.setGroupState(
+        groupFrom(c.req.param('kind'), c.req.param('id')),
+        await write(c.req.header('authorization'), field, 20),
+        field,
+        toggleInput.parse(await c.req.json()).enabled,
+      ),
+    ),
+  );
+}
+communityApi.get('/groups/:kind/:id/messages', async (c) => {
+  const { before, after } = groupMessagePage.parse(c.req.query());
+  return c.json(
+    await budget('community:messages', 6, () =>
+      community.groupMessages(
+        groupFrom(c.req.param('kind'), c.req.param('id')),
+        before ?? null,
+        after ?? null,
+      ),
+    ),
+  );
+});
+communityApi.post('/groups/:kind/:id/messages', async (c) =>
+  c.json(
+    await community.createPost(
+      await write(c.req.header('authorization'), 'message', 20),
+      groupFrom(c.req.param('kind'), c.req.param('id')),
+      discussionInput.parse(await c.req.json()),
+    ),
+    201,
+  ),
+);
+communityApi.get('/groups/:kind/:id/events', async (c) => {
+  const bearer = c.req.header('authorization');
+  const group = groupFrom(c.req.param('kind'), c.req.param('id'));
+  let after = messageSequence.parse(c.req.query('after') ?? '0');
+  const userId = await user(bearer);
+  await rateLimit('community:stream:' + userId, 10, 60);
+  async function verify() {
+    if ((await user(bearer)) !== userId || !(await member(group, userId))[0])
+      throw community.groupRequired();
+    await community.ensureGroup(group);
+  }
+  await verify();
+  let dirty = true;
+  let reset = false;
+  let connected = true;
+  let wake: (() => void) | undefined;
+  const cleanup = await community.listenForGroup(group, (mode) => {
+    if (mode === 'reset') connected = false;
+    else if (mode === 'hidden') reset = true;
+    else dirty = true;
+    wake?.();
+  });
+  c.header('X-Accel-Buffering', 'no');
+  return streamSSE(c, async (stream) => {
+    stream.onAbort(() => {
+      connected = false;
+      cleanup();
+      wake?.();
+    });
+    try {
+      await stream.writeSSE({ event: 'ready', data: '{}' });
+      const deadline = Date.now() + 45_000;
+      let heartbeat = Date.now() + 15_000;
+      while (connected && Date.now() < deadline && !stream.aborted) {
+        if (reset) {
+          await verify();
+          await stream.writeSSE({ event: 'refresh', data: '{}' });
+          reset = false;
+        }
+        if (dirty || Date.now() >= heartbeat) {
+          dirty = false;
+          await verify();
+          const result = await budget('community:catch-up', 8, () =>
+            community.groupMessages(group, null, after),
+          );
+          for (const message of result.items) {
+            if (!message.sequence) continue;
+            await stream.writeSSE({
+              event: 'message',
+              id: message.sequence,
+              data: JSON.stringify(message),
+            });
+            after = message.sequence;
+          }
+          dirty ||= result.nextCursor !== null;
+          if (Date.now() >= heartbeat) {
+            await stream.writeSSE({ event: 'heartbeat', data: '{}' });
+            heartbeat = Date.now() + 15_000;
+          }
+        }
+        if (dirty || reset) continue;
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(
+            () => {
+              wake = undefined;
+              resolve();
+            },
+            Math.min(heartbeat, deadline) - Date.now(),
+          );
+          wake = () => {
+            clearTimeout(timer);
+            wake = undefined;
+            resolve();
+          };
+        });
+      }
+    } catch {
+      if (!stream.aborted)
+        await stream.writeSSE({ event: 'reconnect', data: '{}' });
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+communityApi.get('/creator-application', async (c) =>
+  c.json(
+    await engagement.latestApplication(
+      await user(c.req.header('authorization')),
+    ),
+  ),
+);
+communityApi.post('/creator-application', async (c) =>
+  c.json(
+    await engagement.submitApplication(
+      await write(c.req.header('authorization'), 'application', 5),
+      creatorApplicationInput.parse(await c.req.json()),
+    ),
+    201,
+  ),
+);
+communityApi.get('/support', async (c) =>
+  c.json(
+    await engagement.tickets(
+      await user(c.req.header('authorization')),
+      cursorFrom(c.req.query()),
+    ),
+  ),
+);
+communityApi.post('/support', async (c) =>
+  c.json(
+    await engagement.createTicket(
+      await write(c.req.header('authorization'), 'support', 8),
+      supportInput.parse(await c.req.json()),
+    ),
+    201,
+  ),
+);
+communityApi.get('/support/:id', async (c) =>
+  c.json(
+    await engagement.messages(
+      await user(c.req.header('authorization')),
+      contentId.parse(c.req.param('id')),
+      cursorFrom(c.req.query()),
+    ),
+  ),
+);
+communityApi.post('/support/:id', async (c) =>
+  c.json(
+    await engagement.reply(
+      contentId.parse(c.req.param('id')),
+      await write(c.req.header('authorization'), 'support', 8),
+      supportInput.parse(await c.req.json()),
+    ),
+    201,
+  ),
+);

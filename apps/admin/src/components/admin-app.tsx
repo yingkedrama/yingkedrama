@@ -10,6 +10,11 @@ import { Uploads, Review, Assets } from './pages/media';
 import { AppReleases } from './pages/app-releases';
 import { PaymentSettings } from './pages/payment-channels';
 import { VerificationSettingsPage } from './pages/verification-settings';
+import {
+  CreatorApplications,
+  SupportDesk,
+  DiscussionReports,
+} from './pages/community';
 import { Operations, Accounts, Analytics } from './pages/operations';
 import {
   CommerceProducts,
@@ -90,6 +95,24 @@ const navigation: {
     label: '用户管理',
     icon: 'users-round',
     permissions: ['users:write'],
+  },
+  {
+    path: '/creator-applications',
+    label: '创作者入驻',
+    icon: 'users-round',
+    permissions: ['users:write'],
+  },
+  {
+    path: '/support-desk',
+    label: '客服工单',
+    icon: 'circle-alert',
+    permissions: ['support:write'],
+  },
+  {
+    path: '/community-reports',
+    label: '内容举报',
+    icon: 'shield-check',
+    permissions: ['community:moderate'],
   },
   {
     path: '/app-releases',
@@ -191,6 +214,15 @@ export function AdminApp() {
         ) : (
           <Dramas session={session} />
         );
+        break;
+      case '/creator-applications':
+        page = <CreatorApplications />;
+        break;
+      case '/support-desk':
+        page = <SupportDesk />;
+        break;
+      case '/community-reports':
+        page = <DiscussionReports />;
         break;
       case '/app-releases':
         page = <AppReleases />;
