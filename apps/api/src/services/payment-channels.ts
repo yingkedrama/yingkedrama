@@ -121,8 +121,8 @@ function environmentSetting(
     webhookUrl: publicBaseUrl
       ? publicBaseUrl + '/payments/hooks/' + provider
       : '',
-    applePayEnabled: process.env.STRIPE_APPLE_PAY_ENABLED === 'true',
-    googlePayEnabled: process.env.STRIPE_GOOGLE_PAY_ENABLED === 'true',
+    applePayEnabled: provider === 'stripe',
+    googlePayEnabled: provider === 'stripe',
   };
 }
 export function channelSetting(
@@ -135,7 +135,13 @@ export function channelSetting(
   return {
     ...data,
     provider: record.provider,
-    enabled: record.enabled,
+    enabled:
+      !!data.publicBaseUrl &&
+      paymentConfigFields[record.provider].every((f) =>
+        f.secret ? configuredSecrets.includes(f.key) : !!data.fields[f.key],
+      ),
+    applePayEnabled: record.provider === 'stripe',
+    googlePayEnabled: record.provider === 'stripe',
     rowVersion: record.row_version,
     configuredSecrets,
     source: 'admin',
@@ -162,11 +168,7 @@ export async function readPaymentChannels(): Promise<PaymentSettingsOverview> {
   });
   return {
     encryptionReady: (await readZpaySettings()).encryptionReady,
-    paymentsEnabled: process.env.PAYMENTS_ENABLED === 'true',
-    distribution: process.env.PAYMENT_DISTRIBUTION ?? 'unconfigured',
-    distributionAllowsPayments: ['web', 'direct_android'].includes(
-      process.env.PAYMENT_DISTRIBUTION ?? '',
-    ),
+    paymentsEnabled: channels.some((c) => c.enabled),
     channels,
   };
 }
@@ -179,12 +181,6 @@ function validateCredentials(
     const value = field.secret
       ? credentials[field.key]
       : input.fields[field.key];
-    if (input.enabled && !value)
-      throw new ApiError(
-        400,
-        'PAYMENT_FIELD_REQUIRED',
-        '启用前请填写' + field.label,
-      );
     if (value && !field.secret && !/^[A-Za-z0-9_.-]{1,200}$/.test(value))
       throw new ApiError(
         400,
@@ -254,17 +250,7 @@ function validateCredentials(
       'PAYMENT_KEY_INVALID',
       'Webhook 签名密钥格式不正确',
     );
-  if (input.enabled && !input.publicBaseUrl)
-    throw new ApiError(
-      400,
-      'PAYMENT_FIELD_REQUIRED',
-      '启用前请填写 HTTPS 回调公网域名',
-    );
-  if (
-    input.enabled &&
-    process.env.NODE_ENV === 'production' &&
-    input.environment !== 'live'
-  )
+  if (process.env.NODE_ENV === 'production' && input.environment !== 'live')
     throw new ApiError(
       400,
       'PAYMENT_ENVIRONMENT_INVALID',
@@ -318,6 +304,13 @@ export async function savePaymentChannel(
         credentials[f.key] = input.fields[f.key]?.trim() ?? '';
     const config = {
       ...input,
+      enabled:
+        !!input.publicBaseUrl &&
+        specs.every((f) =>
+          f.secret ? !!credentials[f.key] : !!publicFields[f.key],
+        ),
+      applePayEnabled: provider === 'stripe',
+      googlePayEnabled: provider === 'stripe',
       fields: publicFields,
       publicBaseUrl: input.publicBaseUrl
         ? new URL(input.publicBaseUrl).origin
@@ -330,7 +323,7 @@ export async function savePaymentChannel(
       'channel:' + id,
       JSON.stringify(credentials),
     );
-    if (input.enabled)
+    if (config.enabled)
       createGateways(channelValues(provider, config, credentials), id);
     await db.query(
       `INSERT INTO payment_config_versions(id,provider,merchant_id,environment,public_config,encrypted_credentials) VALUES($1,$2,$3,$4,$5,$6)`,
@@ -348,7 +341,7 @@ export async function savePaymentChannel(
     );
     await db.query(
       `INSERT INTO payment_channel_settings(provider,enabled,configuration_id) VALUES($1,$2,$3) ON CONFLICT(provider) DO UPDATE SET enabled=$2,configuration_id=$3,row_version=payment_channel_settings.row_version+1,updated_at=now()`,
-      [provider, input.enabled, id],
+      [provider, config.enabled, id],
     );
     await audit(
       db,
@@ -358,7 +351,7 @@ export async function savePaymentChannel(
       'payment_channel',
       provider,
       {
-        enabled: input.enabled,
+        configured: config.enabled,
         environment: input.environment,
         configurationId: id,
         changedSecretFields: specs

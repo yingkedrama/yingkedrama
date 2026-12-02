@@ -66,14 +66,14 @@ export async function readZpaySettings(): Promise<ZpaySettings> {
   }
   return {
     rowVersion: row?.row_version ?? '0',
-    enabled: row?.enabled ?? false,
+    enabled: !!row,
     pid: row?.pid ?? '',
     hasKey: !!row,
     encryptionReady,
     publicBaseUrl:
       row?.public_base_url ?? process.env.PAYMENT_PUBLIC_BASE_URL ?? '',
-    alipayEnabled: row?.alipay_enabled ?? true,
-    wechatEnabled: row?.wechat_enabled ?? true,
+    alipayEnabled: true,
+    wechatEnabled: true,
     alipayCid: row?.alipay_cid ?? '',
     wechatCid: row?.wechat_cid ?? '',
   };
@@ -113,18 +113,16 @@ export async function saveZpaySettings(
       VALUES(true,$1,$2,$3,$4,$5,$6,$7) ON CONFLICT(singleton) DO UPDATE SET pid=$1,enabled=$2,public_base_url=$3,alipay_enabled=$4,wechat_enabled=$5,alipay_cid=$6,wechat_cid=$7,row_version=zpay_settings.row_version+1,updated_at=now()`,
       [
         input.pid,
-        input.enabled,
+        true,
         new URL(input.publicBaseUrl).origin,
-        input.alipayEnabled,
-        input.wechatEnabled,
+        true,
+        true,
         input.alipayCid,
         input.wechatCid,
       ],
     );
     await audit(db, actor, requestId, 'payment.settings', 'zpay', input.pid, {
-      enabled: input.enabled,
-      alipayEnabled: input.alipayEnabled,
-      wechatEnabled: input.wechatEnabled,
+      configured: true,
       keyChanged: !!input.key,
     });
   });

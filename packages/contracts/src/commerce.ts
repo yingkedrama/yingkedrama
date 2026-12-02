@@ -145,15 +145,16 @@ const httpsOrigin = z
 export const zpaySettingsInput = z
   .object({
     rowVersion: z.string().regex(/^(0|[1-9]\d*)$/),
-    enabled: z.boolean(),
+    // Rolling upgrade compatibility only; availability is derived by the server.
+    enabled: z.boolean().optional(),
     pid: z
       .string()
       .trim()
       .regex(/^[A-Za-z0-9]{1,64}$/),
     key: z.string().min(1).max(256).optional(),
     publicBaseUrl: httpsOrigin,
-    alipayEnabled: z.boolean(),
-    wechatEnabled: z.boolean(),
+    alipayEnabled: z.boolean().optional(),
+    wechatEnabled: z.boolean().optional(),
     alipayCid: z
       .string()
       .regex(/^(\d{1,20}(,\d{1,20})*)?$/)
@@ -163,11 +164,7 @@ export const zpaySettingsInput = z
       .regex(/^(\d{1,20}(,\d{1,20})*)?$/)
       .max(200),
   })
-  .strict()
-  .refine(
-    (v) => !v.enabled || v.alipayEnabled || v.wechatEnabled,
-    '启用 ZPAY 时至少选择一种支付方式',
-  );
+  .strict();
 export type ZpaySettingsInput = z.infer<typeof zpaySettingsInput>;
 export interface ZpaySettings extends Omit<ZpaySettingsInput, 'key'> {
   hasKey: boolean;
@@ -234,12 +231,13 @@ export const paymentConfigFields: Record<
 export const paymentChannelInput = z
   .object({
     rowVersion: z.string().regex(/^(0|[1-9]\d*)$/),
-    enabled: z.boolean(),
+    // Rolling upgrade compatibility only; availability is derived by the server.
+    enabled: z.boolean().optional(),
     environment: z.enum(['test', 'live']),
     publicBaseUrl: z.union([httpsOrigin, z.literal('')]),
     fields: z.record(z.string().max(80), z.string().max(16384)),
-    applePayEnabled: z.boolean(),
-    googlePayEnabled: z.boolean(),
+    applePayEnabled: z.boolean().optional(),
+    googlePayEnabled: z.boolean().optional(),
   })
   .strict();
 export type PaymentChannelInput = z.infer<typeof paymentChannelInput>;
@@ -256,7 +254,5 @@ export interface PaymentChannelSettings
 export interface PaymentSettingsOverview {
   encryptionReady: boolean;
   paymentsEnabled: boolean;
-  distribution: string;
-  distributionAllowsPayments: boolean;
   channels: PaymentChannelSettings[];
 }

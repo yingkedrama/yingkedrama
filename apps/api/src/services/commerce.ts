@@ -18,9 +18,6 @@ import type {
 import { methods } from '@shortvideo/contracts';
 import { resolveGateways, providerFor } from '../adapters/payments';
 import type { Identity } from './identity';
-export const externalPaymentsEnabled = () =>
-  process.env.PAYMENTS_ENABLED === 'true' &&
-  ['web', 'direct_android'].includes(process.env.PAYMENT_DISTRIBUTION ?? '');
 export interface PaymentFence {
   kind: 'inbox' | 'order' | 'refund' | 'bill';
   id: string;
@@ -79,20 +76,13 @@ export function commerceService(source: GatewaySource) {
     const gateways = await resolveGateways(source, selection);
     const provider = gateways[providerFor(method)];
     if (
-      !externalPaymentsEnabled() ||
       !provider ||
-      (provider.enabledMethods && !provider.enabledMethods.includes(method)) ||
-      (method === 'apple_pay' &&
-        !provider.enabledMethods &&
-        process.env.STRIPE_APPLE_PAY_ENABLED !== 'true') ||
-      (method === 'google_pay' &&
-        !provider.enabledMethods &&
-        process.env.STRIPE_GOOGLE_PAY_ENABLED !== 'true')
+      (provider.enabledMethods && !provider.enabledMethods.includes(method))
     )
       throw new ApiError(
         503,
         'PAYMENT_NOT_CONFIGURED',
-        '当前发行渠道尚未开通此支付方式',
+        '此支付渠道尚未完成配置',
       );
     return provider;
   }
@@ -385,33 +375,15 @@ export function commerceService(source: GatewaySource) {
     });
   }
   return {
-    async methods(): Promise<{
-      enabled: boolean;
-      distribution: string;
-      methods: PaymentMethod[];
-    }> {
+    async methods(): Promise<{ enabled: boolean; methods: PaymentMethod[] }> {
       const gateways = await resolveGateways(source);
-      const store = await (await import('./stores')).storeAvailable();
-      return {
-        enabled: externalPaymentsEnabled() || !!store,
-        distribution: process.env.PAYMENT_DISTRIBUTION ?? 'unconfigured',
-        methods: externalPaymentsEnabled()
-          ? methods.filter(
-              (m) =>
-                !!gateways[providerFor(m)] &&
-                (gateways[providerFor(m)]?.enabledMethods?.includes(m) ??
-                  true) &&
-                (!!gateways[providerFor(m)]?.enabledMethods ||
-                  m !== 'google_pay' ||
-                  process.env.STRIPE_GOOGLE_PAY_ENABLED === 'true') &&
-                (!!gateways[providerFor(m)]?.enabledMethods ||
-                  m !== 'apple_pay' ||
-                  process.env.STRIPE_APPLE_PAY_ENABLED === 'true'),
-            )
-          : store
-            ? [store]
-            : [],
-      };
+      const stores = await (await import('./stores')).availableStores();
+      const available = methods.filter((m) => {
+        const provider = gateways[providerFor(m)];
+        return !!provider && (provider.enabledMethods?.includes(m) ?? true);
+      });
+      const supported: PaymentMethod[] = [...available, ...stores];
+      return { enabled: supported.length > 0, methods: supported };
     },
     async create(
       actor: Identity,
@@ -708,15 +680,11 @@ export function commerceService(source: GatewaySource) {
       id: string,
       policy: 'paid' | 'free',
     ) {
-      if (
-        policy === 'paid' &&
-        !externalPaymentsEnabled() &&
-        !(await (await import('./stores')).storeAvailable())
-      )
+      if (policy === 'paid' && !(await this.methods()).enabled)
         throw new ApiError(
           409,
-          'PAYMENTS_DISABLED',
-          '先配置并启用当前发行渠道的支付',
+          'PAYMENT_NOT_CONFIGURED',
+          '请先完成至少一种支付渠道配置',
         );
       await transaction(async (db) => {
         const [episode] = await query<{ drama_id: string }>(

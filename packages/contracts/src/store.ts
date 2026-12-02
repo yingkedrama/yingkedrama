@@ -24,7 +24,7 @@ export const storeFields = {
 export const storeSettingsInput = z
   .object({
     rowVersion: z.string().regex(/^(0|[1-9]\d*)$/),
-    enabled: z.boolean(),
+    enabled: z.boolean().optional(),
     environment: z.enum(['test', 'live']),
     publicBaseUrl: z.union([
       z.url().refine((s) => {
@@ -49,8 +49,7 @@ export interface StoreSettings extends StoreSettingsInput {
   configurationId: string | null;
   webhookUrl: string;
   encryptionReady: boolean;
-  paymentsEnabled: boolean;
-  maintenanceReady: boolean;
+  available: boolean;
 }
 export const storeSkuInput = z
   .object({

@@ -19,13 +19,6 @@ const names = {
   stripe: 'Stripe / Apple Pay / Google Pay',
   zpay: 'ZPAY 聚合支付',
 };
-const distributions: Record<string, string> = {
-  unconfigured: '尚未设置',
-  web: '网页发行',
-  direct_android: 'Android 直接发行',
-  app_store: 'App Store 发行',
-  google_play: 'Google Play 发行',
-};
 function ChannelForm({
   initial,
   encryptionReady,
@@ -74,7 +67,6 @@ function ChannelForm({
               method: 'PUT',
               body: {
                 rowVersion: form.rowVersion,
-                enabled: form.enabled,
                 environment: form.environment,
                 publicBaseUrl: form.publicBaseUrl,
                 fields: {
@@ -85,8 +77,6 @@ function ChannelForm({
                     ),
                   ),
                 },
-                applePayEnabled: form.applePayEnabled,
-                googlePayEnabled: form.googlePayEnabled,
               },
             },
           );
@@ -110,12 +100,7 @@ function ChannelForm({
           {form.source === 'admin'
             ? '使用后台保存的配置'
             : '尚未在后台保存；当前读取部署配置'}{' '}
-          ·{' '}
-          {form.configured
-            ? form.enabled
-              ? '已配置并启用'
-              : '已配置，已停用'
-            : '配置未完成'}
+          · {form.configured ? '配置完整，自动提供支付' : '配置未完成'}
         </p>
       </div>
       {error && <Notice error>{error}</Notice>}
@@ -126,14 +111,6 @@ function ChannelForm({
         </Notice>
       )}
       <fieldset disabled={busy} className="form-stack">
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
-            checked={form.enabled}
-            onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
-          />
-          启用{names[form.provider]}
-        </label>
         <div className="form-row">
           <Field label="支付环境">
             <select
@@ -155,7 +132,6 @@ function ChannelForm({
           <Field label="支付回调公网域名">
             <input
               type="url"
-              required={form.enabled}
               placeholder="https://pay.example.com"
               value={form.publicBaseUrl}
               onChange={(e) =>
@@ -194,7 +170,6 @@ function ChannelForm({
               <input
                 type={field.secret ? 'password' : 'text'}
                 autoComplete={field.secret ? 'new-password' : 'off'}
-                required={form.enabled && !field.secret}
                 maxLength={field.secret ? 16384 : 200}
                 value={
                   field.secret
@@ -217,32 +192,10 @@ function ChannelForm({
           </Field>
         ))}
         {form.provider === 'stripe' && (
-          <>
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={form.applePayEnabled}
-                onChange={(e) =>
-                  setForm({ ...form, applePayEnabled: e.target.checked })
-                }
-              />
-              启用 Apple Pay 入口
-            </label>
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={form.googlePayEnabled}
-                onChange={(e) =>
-                  setForm({ ...form, googlePayEnabled: e.target.checked })
-                }
-              />
-              启用 Google Pay 入口
-            </label>
-            <p className="muted">
-              Apple Pay / Google Pay 共用 Stripe
-              商户和收银台。是否实际展示由商户资格、设备及地区决定。
-            </p>
-          </>
+          <p className="muted">
+            Apple Pay / Google Pay 共用 Stripe
+            商户和收银台。是否实际展示由商户资格、设备及地区决定。
+          </p>
         )}
       </fieldset>
       <Notice>
@@ -296,27 +249,9 @@ export function PaymentSettings() {
         {overview && (
           <>
             <Notice>
-              支付总开关：{overview.paymentsEnabled ? '已开启' : '未开启'} ·
-              发行策略：
-              {distributions[overview.distribution] ??
-                overview.distribution} ·{' '}
-              {current === 'app_store' || current === 'google_play'
-                ? '商店内购需匹配相应发行策略'
-                : overview.distributionAllowsPayments
-                  ? '允许外部收款'
-                  : '此发行策略禁止外部收款'}
+              配置完整的支付渠道自动可用，可同时接入多个渠道，无需设置支付开关或单一发行策略。商店商品仍需绑定
+              SKU，钱包最终可用性由收银台确认。
             </Notice>
-            {current !== 'app_store' &&
-              current !== 'google_play' &&
-              (!overview.paymentsEnabled ||
-                !overview.distributionAllowsPayments) && (
-                <Notice>
-                  商户信息可以先保存。实际收款还需部署配置
-                  PAYMENTS_ENABLED=true，且 PAYMENT_DISTRIBUTION 为 web 或
-                  direct_android。App Store / Google Play
-                  发行策略不会被渠道开关覆盖。
-                </Notice>
-              )}
             <div
               className="payment-channel-tabs"
               role="group"

@@ -71,7 +71,6 @@ const input = (
   rowVersion = '0',
 ): PaymentChannelInput => ({
   rowVersion,
-  enabled: true,
   environment: provider === 'wechat' ? 'live' : 'test',
   publicBaseUrl: 'https://payments.example.test',
   fields: credentials[provider],
@@ -202,7 +201,7 @@ test('unified payment channels preserve secrets, live configuration, merchant sn
         }
         const methods = (await service.methods()).methods;
         assert.ok(methods.includes('apple_pay'));
-        assert.ok(!methods.includes('google_pay'));
+        assert.ok(methods.includes('google_pay'));
         const [audit] = await query<{ changes: unknown }>(
           'SELECT changes FROM admin_audit_logs WHERE request_id=$1 LIMIT 1',
           [prefix],
@@ -341,7 +340,7 @@ test('unified payment channels preserve secrets, live configuration, merchant sn
       [ids.price, ids.product],
     );
     await t.test(
-      'signed versioned notifications and refunds keep the original merchant after disable and account switch',
+      'signed versioned notifications and refunds keep the original merchant after incomplete draft and account switch',
       async () => {
         const prior = (await readPaymentChannels()).channels.find(
           (c) => c.provider === 'stripe',
@@ -370,15 +369,15 @@ test('unified payment channels preserve secrets, live configuration, merchant sn
             [created.order.id],
           ),
         );
-        await assert.rejects(
-          save('stripe', {
-            ...input('stripe', prior.rowVersion),
-            fields: { STRIPE_ACCOUNT_ID: 'acct_fixturesecond' },
-          }),
-          { code: 'PAYMENT_FIELD_REQUIRED' },
-        );
-        await save('stripe', {
+        const draft = await save('stripe', {
           ...input('stripe', prior.rowVersion),
+          fields: { STRIPE_ACCOUNT_ID: 'acct_fixturesecond' },
+        });
+        assert.ok(!(await service.methods()).methods.includes('stripe'));
+        const draftVersion =
+          draft.channels.find((c) => c.provider === 'stripe')?.rowVersion ?? '';
+        await save('stripe', {
+          ...input('stripe', draftVersion),
           enabled: false,
           fields: {
             STRIPE_ACCOUNT_ID: 'acct_fixturesecond',
@@ -386,7 +385,7 @@ test('unified payment channels preserve secrets, live configuration, merchant sn
             STRIPE_WEBHOOK_SECRET: 'whsec_fixturesecond',
           },
         });
-        assert.ok(!(await service.methods()).methods.includes('stripe'));
+        assert.ok((await service.methods()).methods.includes('stripe'));
         await assert.rejects(service.resume(identity, created.order.id));
         const raw = JSON.stringify({
           id: 'evt_' + prefix,
@@ -483,7 +482,7 @@ test('unified payment channels preserve secrets, live configuration, merchant sn
         assert.equal(legacy?.merchantId, 'acct_fixturefirst');
         assert.deepEqual(legacy?.enabledMethods, []);
         process.env.PAYMENT_DISTRIBUTION = 'app_store';
-        assert.deepEqual((await service.methods()).methods, []);
+        assert.ok((await service.methods()).methods.includes('stripe'));
       },
     );
   } finally {

@@ -25,7 +25,7 @@ import {
   processStoreMaintenance,
 } from '../src/services/store-maintenance';
 import { commerceService, publicOrder } from '../src/services/commerce';
-import { providerFor } from '../src/adapters/payments';
+import { createGateways, providerFor } from '../src/adapters/payments';
 import { appleGateway, minorUnits } from '../src/adapters/stores';
 import type {
   StoreFact,
@@ -117,7 +117,7 @@ test('native purchases keep verified ledger, immutable ownership, durable refund
     const value = await readStoreSettings(provider);
     const result = await saveStoreSettings(actor, prefix, provider, {
       rowVersion: value.rowVersion,
-      enabled: true,
+      enabled: false,
       environment: 'test',
       publicBaseUrl: 'https://api.example.test',
       fields:
@@ -200,6 +200,21 @@ test('native purchases keep verified ledger, immutable ownership, durable refund
         googleId = g.configurationId ?? '';
         assert.equal(JSON.stringify(a).includes('PRIVATE KEY'), false);
         assert.equal(a.configured, true);
+        const mixed = commerceService(
+          createGateways({
+            STRIPE_ACCOUNT_ID: 'acct_mixedfixture',
+            STRIPE_SECRET_KEY: 'sk_test_mixedfixture',
+            STRIPE_WEBHOOK_SECRET: 'whsec_mixedfixture',
+            PAYMENT_PUBLIC_BASE_URL: 'https://payments.example.test',
+          }),
+        );
+        assert.deepEqual((await mixed.methods()).methods, [
+          'stripe',
+          'google_pay',
+          'apple_pay',
+          'app_store',
+          'google_play',
+        ]);
         assert.equal(
           JSON.stringify(
             (await currentStore('app_store'))?.encrypted_credentials,
@@ -213,7 +228,7 @@ test('native purchases keep verified ledger, immutable ownership, durable refund
             enabled: true,
             rowVersion: '0',
           });
-        const catalog = await storeCatalog(ids.user, ids.drama);
+        const catalog = await storeCatalog(ids.user, ids.drama, 'app_store');
         appleToken = catalog.accountToken;
         skuId = catalog.products[0]?.skuId ?? '';
         assert.ok(skuId);
@@ -451,9 +466,13 @@ test('native purchases keep verified ledger, immutable ownership, durable refund
         );
         lookupFail = false;
         process.env.PAYMENTS_ENABLED = 'false';
-        await assert.rejects(
-          storeCatalog(ids.user, ids.drama),
-          codes('STORE_NOT_AVAILABLE'),
+        assert.equal(
+          (await storeCatalog(ids.user, ids.drama, 'app_store')).provider,
+          'app_store',
+        );
+        assert.equal(
+          (await storeCatalog(ids.user, ids.drama, 'google_play')).provider,
+          'google_play',
         );
         assert.equal(
           (await storeRestoreContext(ids.user, 'app_store')).accountToken,

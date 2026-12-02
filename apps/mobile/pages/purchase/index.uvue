@@ -33,9 +33,7 @@
           >
           <text class="muted-label mb-24"
             >通过
-            {{
-              distribution === 'app_store' ? 'App Store' : 'Google Play'
-            }}
+            {{ distribution === 'app_store' ? 'App Store' : 'Google Play' }}
             一次性购买，最终价格与币种以商店确认面板为准。不会自动续费。</text
           >
           <button
@@ -53,7 +51,7 @@
             恢复商店购买
           </button>
         </view>
-        <view v-else>
+        <view v-if="methods.length || !storeMode">
           <text v-if="!products.length" class="muted-label mb-24"
             >当前没有可售商品，请稍后再试。</text
           >
@@ -118,7 +116,6 @@ import { onLoad, onShow } from '@dcloudio/uni-app';
 import { shop, accountSession, message } from '../../common/api';
 import type { ShopProduct } from '../../common/api';
 import { nativeStore } from '../../common/store';
-import { mobileDistribution } from '../../common/build-config';
 import {
   launchCheckout,
   formatPrice,
@@ -139,10 +136,8 @@ const dramaId = ref(''),
   notice = ref(''),
   whole = ref(false),
   episodeIds = ref<string[]>([]),
-  distribution = ref(mobileDistribution),
-  storeMode = ref(
-    mobileDistribution === 'app_store' || mobileDistribution === 'google_play',
-  ),
+  distribution = ref(nativeStore.provider()),
+  storeMode = ref(false),
   storeSkuId = ref(''),
   offers = ref<{ skuId: string; title: string; displayPrice: string }[]>([]);
 let pendingOrder = '',
@@ -172,32 +167,32 @@ async function load() {
   loggedIn.value = !!accountSession();
   try {
     const capability = await shop.methods();
-    if (
-      mobileDistribution === 'unconfigured' ||
-      capability.distribution !== mobileDistribution
-    )
-      throw new Error('安装包与服务端发行配置尚未就绪');
-    distribution.value = capability.distribution;
+    distribution.value = nativeStore.provider();
     storeMode.value =
-      distribution.value === 'app_store' ||
-      distribution.value === 'google_play';
-    if (storeMode.value && nativeStore.provider() !== distribution.value)
-      throw new Error('安装包与商店渠道不一致');
-    if (!storeMode.value && nativeStore.provider() === 'app_store')
-      throw new Error('iOS 安装包需使用 App Store 内购配置');
+      capability.methods.includes(distribution.value) &&
+      (distribution.value === 'app_store' ||
+        distribution.value === 'google_play');
     products.value = (await shop.products(dramaId.value)).filter(
       (p) =>
         p.kind === 'drama' ||
         !episodeId.value ||
         p.episodeId === episodeId.value,
     );
-    methods.value = capability.methods;
+    methods.value = capability.methods.filter(
+      (m) => m !== 'app_store' && m !== 'google_play',
+    );
+    if (!methods.value.includes(method.value))
+      method.value = methods.value[0] ?? '';
+    error.value = '';
     if (loggedIn.value) {
       const e = await shop.entitlements(dramaId.value);
       whole.value = e.wholeDrama;
       episodeIds.value = e.episodeIds;
       if (storeMode.value && capability.enabled) {
-        const catalog = await shop.storeCatalog(dramaId.value),
+        const catalog = await shop.storeCatalog(
+            dramaId.value,
+            distribution.value,
+          ),
           available = catalog.products.filter((s) =>
             products.value.some((p) => p.id === s.productId && !owned(p)),
           );

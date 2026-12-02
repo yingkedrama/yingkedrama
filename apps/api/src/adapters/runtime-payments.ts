@@ -46,7 +46,6 @@ export function runtimeGateways(): GatewaySource {
         const legacy = base[active.provider];
         if (legacy) {
           const allowed =
-            active.enabled &&
             active.merchant_id === legacy.merchantId &&
             active.environment === legacy.environment;
           gateways[active.provider] = {
@@ -54,12 +53,10 @@ export function runtimeGateways(): GatewaySource {
             enabledMethods: allowed
               ? [
                   active.provider,
-                  ...(active.provider === 'stripe' &&
-                  active.public_config.applePayEnabled
+                  ...(active.provider === 'stripe'
                     ? ['apple_pay' as const]
                     : []),
-                  ...(active.provider === 'stripe' &&
-                  active.public_config.googlePayEnabled
+                  ...(active.provider === 'stripe'
                     ? ['google_pay' as const]
                     : []),
                 ]
@@ -87,14 +84,12 @@ export function runtimeGateways(): GatewaySource {
       }
       const methods: import('@shortvideo/contracts').PaymentMethod[] = [];
       if (
-        active.enabled &&
         active.merchant_id === record.merchant_id &&
         active.environment === record.environment
       ) {
         methods.push(record.provider);
         if (record.provider === 'stripe') {
-          if (active.public_config.applePayEnabled) methods.push('apple_pay');
-          if (active.public_config.googlePayEnabled) methods.push('google_pay');
+          methods.push('apple_pay', 'google_pay');
         }
       }
       gateway.enabledMethods = methods;
@@ -108,17 +103,17 @@ export function runtimeGateways(): GatewaySource {
             selection?.provider === 'zpay' ? selection.merchantId : undefined,
           )
         : undefined;
-    if (config)
+    if (config) {
       gateways.zpay = zpayGateway({
         pid: config.pid,
         key: decryptPaymentKey(config.pid, config.encrypted_key),
         publicBaseUrl: config.public_base_url,
-        enabled: config.enabled,
-        alipayEnabled: config.alipay_enabled,
-        wechatEnabled: config.wechat_enabled,
         alipayCid: config.alipay_cid,
         wechatCid: config.wechat_cid,
       });
+      // A historical merchant can reconcile, but cannot create a new checkout.
+      if (!config.current_merchant) gateways.zpay.enabledMethods = [];
+    }
     return gateways;
   };
 }

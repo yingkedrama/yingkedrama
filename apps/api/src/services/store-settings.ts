@@ -34,13 +34,6 @@ export function storeFieldsComplete(
       (f.key === 'appAppleId' && environment === 'test'),
   );
 }
-export function storeSalesEnabled(provider: StoreProvider) {
-  return (
-    process.env.PAYMENTS_ENABLED === 'true' &&
-    process.env.STORE_MAINTENANCE_READY === 'true' &&
-    process.env.PAYMENT_DISTRIBUTION === provider
-  );
-}
 export async function readStoreSettings(
   provider: StoreProvider,
 ): Promise<StoreSettings> {
@@ -65,19 +58,26 @@ export async function readStoreSettings(
   return {
     provider,
     rowVersion: row?.row_version ?? '0',
-    enabled: row?.enabled ?? false,
+    enabled:
+      !!row &&
+      !!base &&
+      storeFieldsComplete(provider, fields, secrets, row.environment),
     environment: row?.environment ?? 'test',
     publicBaseUrl: base,
     fields,
     configured:
-      !!row && storeFieldsComplete(provider, fields, secrets, row.environment),
+      !!row &&
+      !!base &&
+      storeFieldsComplete(provider, fields, secrets, row.environment),
     configuredSecrets: Object.keys(secrets),
     configurationId: row?.id ?? null,
     webhookUrl:
       row && base ? base + '/payments/store/' + provider + '/' + row.id : '',
     encryptionReady,
-    paymentsEnabled: process.env.PAYMENTS_ENABLED === 'true',
-    maintenanceReady: process.env.STORE_MAINTENANCE_READY === 'true',
+    available:
+      !!row &&
+      !!base &&
+      storeFieldsComplete(provider, fields, secrets, row.environment),
   };
 }
 export async function saveStoreSettings(
@@ -166,16 +166,6 @@ export async function saveStoreSettings(
       : old && !changed
         ? storeCredentials(old)
         : {};
-    if (
-      input.enabled &&
-      (!storeFieldsComplete(provider, fields, secrets, input.environment) ||
-        !input.publicBaseUrl)
-    )
-      throw new ApiError(
-        400,
-        'STORE_CONFIG_INCOMPLETE',
-        '启用前请完成应用、凭证和通知域名配置',
-      );
     const id = randomUUID(),
       encrypted = encryptPaymentKey(
         'store-config:' + id,
@@ -194,7 +184,12 @@ export async function saveStoreSettings(
     );
     await db.query(
       `INSERT INTO store_settings(provider,configuration_id,enabled) VALUES($1,$2,$3) ON CONFLICT(provider) DO UPDATE SET configuration_id=$2,enabled=$3,row_version=store_settings.row_version+1`,
-      [provider, id, input.enabled],
+      [
+        provider,
+        id,
+        !!input.publicBaseUrl &&
+          storeFieldsComplete(provider, fields, secrets, input.environment),
+      ],
     );
     await audit(
       db,
@@ -205,7 +200,9 @@ export async function saveStoreSettings(
       id,
       {
         provider,
-        enabled: input.enabled,
+        configured:
+          !!input.publicBaseUrl &&
+          storeFieldsComplete(provider, fields, secrets, input.environment),
         environment: input.environment,
         keyChanged: !!input.fields.privateKey,
       },

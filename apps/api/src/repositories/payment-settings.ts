@@ -3,7 +3,7 @@ import type { Db } from '@shortvideo/database';
 export interface ZpayConfigRecord {
   pid: string;
   encrypted_key: unknown;
-  enabled: boolean;
+  current_merchant: boolean;
   public_base_url: string;
   alipay_enabled: boolean;
   wechat_enabled: boolean;
@@ -13,7 +13,7 @@ export interface ZpayConfigRecord {
 }
 export async function zpayConfig(merchantId?: string, db?: Db) {
   const [row] = await query<ZpayConfigRecord>(
-    `SELECT a.pid,a.encrypted_key,(s.enabled AND a.pid=s.pid) AS enabled,s.public_base_url,s.alipay_enabled,s.wechat_enabled,s.alipay_cid,s.wechat_cid,s.row_version::text
+    `SELECT a.pid,a.encrypted_key,(a.pid=s.pid) AS current_merchant,s.public_base_url,s.alipay_enabled,s.wechat_enabled,s.alipay_cid,s.wechat_cid,s.row_version::text
      FROM zpay_settings s JOIN zpay_accounts a ON a.pid=COALESCE($1,s.pid) WHERE s.singleton`,
     [merchantId ?? null],
     db,

@@ -207,7 +207,6 @@ export function provisionSecurity({
       MEDIA_PUBLIC_BASE_URL: 'https://media.example.invalid',
       ADMIN_ORIGIN: config.ADMIN_ORIGIN,
       TRUSTED_PROXY_CIDRS: '172.16.0.0/12',
-      PAYMENTS_ENABLED: 'false',
     };
     if (['api', 'worker', 'payments'].includes(name)) {
       const role = roles[name];

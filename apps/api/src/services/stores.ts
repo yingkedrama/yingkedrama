@@ -8,11 +8,7 @@ import { currentStore, storeVersion } from '../repositories/stores';
 import type { StoreConfig } from '../repositories/stores';
 import { runtimeStoreGateway } from '../adapters/stores';
 import type { StoreGatewayFactory } from '../adapters/stores';
-import {
-  storeSalesEnabled,
-  storeCredentials,
-  storeFieldsComplete,
-} from './store-settings';
+import { storeCredentials, storeFieldsComplete } from './store-settings';
 import { encryptPaymentKey, decryptPaymentKey } from './payment-settings';
 import { revoke } from './commerce';
 import * as commerce from '../repositories/commerce';
@@ -27,11 +23,11 @@ export const storeReferenceHash = (
     .digest('hex');
 export const isStore = (value: string): value is StoreProvider =>
   value === 'app_store' || value === 'google_play';
-export async function storeAvailable(): Promise<StoreProvider | null> {
-  const provider = process.env.PAYMENT_DISTRIBUTION ?? '';
-  if (!isStore(provider) || !storeSalesEnabled(provider)) return null;
+export async function storeAvailable(
+  provider: StoreProvider,
+): Promise<StoreProvider | null> {
   const config = await currentStore(provider);
-  return config?.enabled &&
+  return config?.public_config.publicBaseUrl &&
     storeFieldsComplete(
       provider,
       config.public_config.fields,
@@ -40,6 +36,13 @@ export async function storeAvailable(): Promise<StoreProvider | null> {
     )
     ? provider
     : null;
+}
+export async function availableStores(): Promise<StoreProvider[]> {
+  const providers = await Promise.all([
+    storeAvailable('app_store'),
+    storeAvailable('google_play'),
+  ]);
+  return providers.filter((p): p is StoreProvider => p !== null);
 }
 async function accountBinding(userId: string, db?: Db) {
   const id = randomUUID(),
@@ -78,11 +81,18 @@ export async function storeRestoreContext(
 export async function storeCatalog(
   userId: string,
   dramaId: string,
+  requested?: StoreProvider,
 ): Promise<StoreCatalog> {
-  const provider = await storeAvailable();
+  const available = await availableStores();
+  const provider = requested
+    ? available.find((p) => p === requested)
+    : available.length === 1
+      ? available[0]
+      : null;
   if (!provider)
     throw new ApiError(503, 'STORE_NOT_AVAILABLE', '当前商店尚未开放购买');
   const config = requireRow(await currentStore(provider));
+  allowStoreTest(config, userId);
   const binding = await accountBinding(userId);
   const products = await query<StoreCatalog['products'][number]>(
     availableSkuSql + ' AND p.drama_id=$3 ORDER BY s.id LIMIT 100',
@@ -96,10 +106,17 @@ export async function storeCatalog(
   };
 }
 export async function storeIntent(userId: string, skuId: string, key: string) {
-  const provider = await storeAvailable();
+  const skuProvider = (
+    await query<{ provider: StoreProvider }>(
+      'SELECT provider FROM store_skus WHERE id=$1',
+      [skuId],
+    )
+  )[0]?.provider;
+  const provider = skuProvider ? await storeAvailable(skuProvider) : null;
   if (!provider)
     throw new ApiError(503, 'STORE_NOT_AVAILABLE', '当前商店尚未开放购买');
   const config = requireRow(await currentStore(provider));
+  allowStoreTest(config, userId);
   return transaction(async (db) => {
     requireRow(
       (

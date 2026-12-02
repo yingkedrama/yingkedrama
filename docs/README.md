@@ -27,3 +27,5 @@
 | [Android 应用内更新](app-updates.md)          | 后台版本发布、APK 校验、自动检测与安装更新                   |
 
 AI 开发统一遵循 [AGENT.md](../AGENT.md)。
+
+支付渠道现按配置完整性自动提供，多渠道共用 API，见[后台支付渠道管理](payment-settings.md)。

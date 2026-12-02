@@ -37,7 +37,6 @@ export function CommerceProducts({ session }: { session: Session }) {
     dramas = useResource<Page<Drama>>('/dramas?limit=100');
   const capabilities = useResource<{
     enabled: boolean;
-    distribution: string;
     methods: PaymentMethod[];
   }>('/commerce/products/capabilities');
   const [editing, setEditing] = useState<Product | null | undefined>(),
@@ -78,12 +77,12 @@ export function CommerceProducts({ session }: { session: Session }) {
       </PageHeader>
       {!capabilities.data?.enabled && (
         <Notice>
-          支付尚未启用，当前不能收款或将分集改为付费。请先完成渠道配置与沙箱验收。
+          暂无配置完整的支付渠道，请先填写商户凭证和通知地址。配置完成后自动可用。
         </Notice>
       )}
       {capabilities.data?.enabled && (
         <Notice>
-          当前发行渠道：{capabilities.data.distribution} · 已配置：
+          当前可用支付渠道：
           {capabilities.data.methods.map((m) => methodNames[m]).join('、') ||
             '无'}
         </Notice>

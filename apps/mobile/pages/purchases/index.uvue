@@ -5,13 +5,21 @@
       direction="vertical"
       ><view class="page-content screen-inset"
         ><view class="screen-heading bills-heading">
-          <view class="screen-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view>
+          <view
+            class="screen-back"
+            role="button"
+            aria-label="返回"
+            @click="back"
+            ><image class="icon" src="/static/glyphs/chevron-left.png"
+          /></view>
           <text class="screen-heading-text">账单</text>
         </view>
         <view class="bills-intro row">
           <image class="icon mr-12" src="/static/glyphs/receipt-pink.png" />
-          <view class="list-info"><text class="list-title mb-5">消费记录</text><text class="muted-label">查看剧集购买明细</text></view>
-        </view
+          <view class="list-info"
+            ><text class="list-title mb-5">消费记录</text
+            ><text class="muted-label">查看剧集购买明细</text></view
+          > </view
         ><text v-if="notice" class="muted-label mb-24">{{ notice }}</text
         ><button
           v-if="storeMode && loggedIn"
@@ -26,62 +34,78 @@
         ><text v-if="loggedIn && !items.length" class="muted-label mb-24"
           >还没有账单记录</text
         ><view v-for="o in items" :key="o.id" class="purchases__card mb-10"
-          ><view class="row bills-order" role="button" @click="expanded = expanded === o.id ? '' : o.id">
+          ><view
+            class="row bills-order"
+            role="button"
+            @click="expanded = expanded === o.id ? '' : o.id"
+          >
             <view class="list-info">
-              <text class="bills-order-title" :max-lines="1">{{ o.title }}</text>
-              <text class="muted-label">{{ orderDate(o.createdAt) }} · {{ purchaseStatus[o.status] || o.status }}</text>
+              <text class="bills-order-title" :max-lines="1">{{
+                o.title
+              }}</text>
+              <text class="muted-label"
+                >{{ orderDate(o.createdAt) }} ·
+                {{ purchaseStatus[o.status] || o.status }}</text
+              >
             </view>
-            <text class="list-title">{{ formatPrice(o.amountMinor, o.currency) }}</text>
-            <image class="bills-arrow" src="/static/glyphs/chevron-right.png" />
-          </view><template v-if="expanded === o.id"><text class="muted-label mb-12">{{ o.id }}</text
-          ><text class="muted-label mb-12"
-            >{{ paymentLabels[o.method] || o.method }} · {{ o.createdAt }}</text
-          ><button
-            class="secondary-button mb-12"
-            :disabled="busy"
-            @click="check(o.id)"
-          >
-            核对付款结果</button
-          ><button
-            v-if="
-              o.status === 'pending' &&
-              o.method !== 'app_store' &&
-              o.method !== 'google_play'
-            "
-            class="secondary-button mb-12"
-            :disabled="busy"
-            @click="resume(o.id)"
-          >
-            继续付款</button
-          ><button
-            v-if="
-              o.status === 'pending' &&
-              o.method !== 'app_store' &&
-              o.method !== 'google_play'
-            "
-            class="secondary-button"
-            :disabled="busy"
-            @click="cancel(o.id)"
-          >
-            取消待付款订单
-          </button></template></view
+            <text class="list-title">{{
+              formatPrice(o.amountMinor, o.currency)
+            }}</text>
+            <image
+              class="bills-arrow"
+              src="/static/glyphs/chevron-right.png"
+            /> </view
+          ><template v-if="expanded === o.id"
+            ><text class="muted-label mb-12">{{ o.id }}</text
+            ><text class="muted-label mb-12"
+              >{{ paymentLabels[o.method] || o.method }} ·
+              {{ o.createdAt }}</text
+            ><button
+              class="secondary-button mb-12"
+              :disabled="busy"
+              @click="check(o.id)"
+            >
+              核对付款结果</button
+            ><button
+              v-if="
+                o.status === 'pending' &&
+                o.method !== 'app_store' &&
+                o.method !== 'google_play'
+              "
+              class="secondary-button mb-12"
+              :disabled="busy"
+              @click="resume(o.id)"
+            >
+              继续付款</button
+            ><button
+              v-if="
+                o.status === 'pending' &&
+                o.method !== 'app_store' &&
+                o.method !== 'google_play'
+              "
+              class="secondary-button"
+              :disabled="busy"
+              @click="cancel(o.id)"
+            >
+              取消待付款订单
+            </button></template
+          ></view
         ><button
           v-if="cursor"
           class="secondary-button mb-24"
           :disabled="busy"
           @click="more"
         >
-          加载更多</button
-        ></view
+          加载更多
+        </button></view
       ></scroll-view
-    ><SupportBubble /></view
-  >
+    ><SupportBubble
+  /></view>
 </template>
 <script setup lang="ts">
 import SupportBubble from '../../components/support-bubble.uvue';
 import { ref } from 'vue';
 import { nativeStore } from '../../common/store';
-import { mobileDistribution } from '../../common/build-config';
 import { onShow } from '@dcloudio/uni-app';
 import { shop, accountSession, message } from '../../common/api';
 import type { ShopOrder } from '../../common/api';
@@ -94,10 +118,11 @@ import {
 const expanded = ref('');
 function orderDate(value: string) {
   const date = new Date(value);
-  return (date.getMonth() + 1) + ' 月 ' + date.getDate() + ' 日';
+  return date.getMonth() + 1 + ' 月 ' + date.getDate() + ' 日';
 }
 const storeMode =
-    mobileDistribution === 'app_store' || mobileDistribution === 'google_play',
+    nativeStore.provider() === 'app_store' ||
+    nativeStore.provider() === 'google_play',
   notice = ref('');
 async function restore() {
   busy.value = true;
@@ -178,11 +203,39 @@ async function cancel(id: string) {
 onShow(() => void load());
 </script>
 <style>
-.bills-heading { margin-bottom: 27px; }
-.bills-intro { padding: 17px; min-height: 74px; border-radius: 19px; border: 1px solid #efdeea; margin-bottom: 18px; background-image: linear-gradient(to bottom right, #fae9f3, #ffffff); }
-.purchases__card { padding: 0 12px; background-color: #ffffff; border: 1px solid #efdeea; border-radius: 15px; }
-.bills-order { min-height: 71px; }
-.bills-order-title { color: #251c24; font-weight: 700; font-size: 14px; line-height: 21px; }
-.bills-arrow { width: 16px; height: 16px; margin-left: 8px; }
-.purchases__error { color: #ac2065; font-size: 13px; }
+.bills-heading {
+  margin-bottom: 27px;
+}
+.bills-intro {
+  padding: 17px;
+  min-height: 74px;
+  border-radius: 19px;
+  border: 1px solid #efdeea;
+  margin-bottom: 18px;
+  background-image: linear-gradient(to bottom right, #fae9f3, #ffffff);
+}
+.purchases__card {
+  padding: 0 12px;
+  background-color: #ffffff;
+  border: 1px solid #efdeea;
+  border-radius: 15px;
+}
+.bills-order {
+  min-height: 71px;
+}
+.bills-order-title {
+  color: #251c24;
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 21px;
+}
+.bills-arrow {
+  width: 16px;
+  height: 16px;
+  margin-left: 8px;
+}
+.purchases__error {
+  color: #ac2065;
+  font-size: 13px;
+}
 </style>

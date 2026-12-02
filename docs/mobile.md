@@ -160,3 +160,7 @@ ZPAY 接入的本地验证记录见 [ZPAY 专题](zpay.md)：2026-12-01 Android 
 完整 Android 云构建已成功，非调试基座，HBuilderX 5.34 发行编译通过。APK 为 `apps/mobile/unpackage/release/apk/yingke-0.1.2-android.apk`，版本 0.1.2（102），24,122,616 字节，SHA-256 `ee39b343c94c6e04725b5e7eee671fbc5c14cf7872d66952dad05111cf5ed0f9`。签名与 0.1.1 相同，包内确认含 `yingkeUpdate/AppUpdates`、安装权限及 Vercel API，未含旧占位地址或保存连接入口；完整性与签名校验通过。没有连接 Android 设备，未执行真机安装。报告在忽略目录 `.local/android-012-verification.json`。
 
 应用内更新的云端发布与分发闭环已验证：API、后台、网关已更新，0.1.2 为当前可选更新版本，最低支持版本号保持 1。真实上传、签名校验、下载摘要及撤回/恢复通过；真机安装需另行验收。
+
+## 自动支付渠道
+
+购买页不再比较安装包与 API 的单一发行策略。API 返回所有配置完整的渠道；原生商店按设备 provider 拉取目录和本地展示价，同时展示可用外部支付。订单页按原生插件能力提供历史恢复，仍以服务端核验为准。`mobileDistribution` 仅保留安装包更新来源控制，商店包不能使用直接发行 APK 更新。修改需要重新打包；控制器测试不代表真机购买已验证。

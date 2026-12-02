@@ -192,11 +192,10 @@ test('ZPAY admin configuration, durable notifications, merchant switching and re
       settings?.rowVersion ??
       (priorSettings?.row_version ? String(priorSettings.row_version) : '0'),
     pid,
-    enabled: true,
     key: config.key,
     publicBaseUrl: config.publicBaseUrl,
-    alipayEnabled: true,
-    wechatEnabled: true,
+    alipayEnabled: false,
+    wechatEnabled: false,
     alipayCid: '',
     wechatCid: '',
     ...overrides,
@@ -362,7 +361,7 @@ test('ZPAY admin configuration, durable notifications, merchant switching and re
       return id;
     };
     await t.test(
-      'GET notifications persist once; only matching channel lookup grants rights, even after merchant switch and disable',
+      'GET notifications persist once; only matching channel lookup grants rights, even after merchant switch and obsolete flags',
       async () => {
         assert.ok((await service.methods()).methods.includes('zpay_alipay'));
         const id = await newOrder();
@@ -398,7 +397,7 @@ test('ZPAY admin configuration, durable notifications, merchant switching and re
           prefix,
           input({ pid: secondPid, enabled: false }),
         );
-        assert.ok(!(await service.methods()).methods.includes('zpay_alipay'));
+        assert.ok((await service.methods()).methods.includes('zpay_alipay'));
         await assert.rejects(
           service.resume(
             { userId: ids.user, registered: true, sessionId: 'test' },
@@ -407,7 +406,7 @@ test('ZPAY admin configuration, durable notifications, merchant switching and re
         );
         const storeDistribution = process.env.PAYMENT_DISTRIBUTION;
         process.env.PAYMENT_DISTRIBUTION = 'app_store';
-        assert.deepEqual((await service.methods()).methods, []);
+        assert.ok((await service.methods()).methods.includes('zpay_alipay'));
         process.env.PAYMENT_DISTRIBUTION = storeDistribution;
         await processPaymentInbox(source);
         const [paid] = await query<{ status: string }>(

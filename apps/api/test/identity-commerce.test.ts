@@ -442,18 +442,13 @@ test('registered identities, session security and purchase lifecycle', async (t)
           'unconfigured',
         ]) {
           process.env.PAYMENT_DISTRIBUTION = distribution;
-          assert.deepEqual(
+          process.env.PAYMENTS_ENABLED = 'false';
+          assert.ok(
             (
               (await (await call('/commerce/methods')).json()) as {
                 methods: string[];
               }
-            ).methods,
-            [],
-          );
-          assert.equal(
-            (await call('/commerce/orders', 'POST', input, first.accessToken))
-              .status,
-            503,
+            ).methods.includes('stripe'),
           );
         }
         process.env.PAYMENT_DISTRIBUTION = 'direct_android';

@@ -299,8 +299,13 @@ export interface NativeCatalog {
   products: { skuId: string; productId: string; sku: string; title: string }[];
 }
 export const shop = {
-  storeCatalog: (dramaId: string) =>
-    accountRequest<NativeCatalog>('/commerce/store/catalog/' + dramaId),
+  storeCatalog: (dramaId: string, provider: string) =>
+    accountRequest<NativeCatalog>(
+      '/commerce/store/catalog/' +
+        dramaId +
+        '?provider=' +
+        encodeURIComponent(provider),
+    ),
   storeContext: (provider: string) =>
     accountRequest<{ provider: string; accountToken: string }>(
       '/commerce/store/context/' + provider,
@@ -319,7 +324,7 @@ export const shop = {
       ...(intentId ? { intentId } : {}),
     }),
   methods: () =>
-    request<{ enabled: boolean; distribution: string; methods: string[] }>(
+    request<{ enabled: boolean; methods: string[] }>(
       '/commerce/methods',
       'GET',
       null,

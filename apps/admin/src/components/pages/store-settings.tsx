@@ -43,7 +43,6 @@ function StoreForm({ initial }: { initial: StoreSettings }) {
                 method: 'PUT',
                 body: {
                   rowVersion: form.rowVersion,
-                  enabled: form.enabled,
                   environment: form.environment,
                   publicBaseUrl: form.publicBaseUrl,
                   fields: {
@@ -66,27 +65,14 @@ function StoreForm({ initial }: { initial: StoreSettings }) {
         <p className="muted">
           单集与整剧永久购买 ·{' '}
           {form.configured ? '配置完整' : '等待开发者账号及凭证'} ·{' '}
-          {form.enabled ? '渠道已启用' : '渠道已停用'}
+          {form.available ? '自动可用' : '配置完成后自动可用'}
         </p>
         {error && <Notice error>{error}</Notice>}
         {message && <Notice>{message}</Notice>}
-        {(!form.paymentsEnabled || !form.maintenanceReady) && (
-          <Notice>
-            当前未开放真实购买。开通开发者账号、配置商品并完成商店沙箱与原生验收后，由部署管理员启用支付与通知维护进程。
-          </Notice>
-        )}
         {!form.encryptionReady && (
           <Notice>需先配置服务端支付加密主密钥，才能保存凭证。</Notice>
         )}
         <fieldset className="form-stack" disabled={busy}>
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              checked={form.enabled}
-              onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
-            />
-            启用{titles[form.provider]}
-          </label>
           <div className="form-row">
             <Field label="环境">
               <select

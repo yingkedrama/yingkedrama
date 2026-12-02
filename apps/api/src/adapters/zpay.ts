@@ -11,9 +11,9 @@ export interface ZpayConfig {
   pid: string;
   key: string;
   publicBaseUrl: string;
-  enabled: boolean;
-  alipayEnabled: boolean;
-  wechatEnabled: boolean;
+  enabled?: boolean;
+  alipayEnabled?: boolean;
+  wechatEnabled?: boolean;
   alipayCid: string;
   wechatCid: string;
 }
@@ -108,11 +108,7 @@ export function zpayGateway(
       ),
     ) as unknown;
   };
-  const enabledMethods: PaymentMethod[] = [];
-  if (config.enabled && config.wechatEnabled)
-    enabledMethods.push('zpay_wechat');
-  if (config.enabled && config.alipayEnabled)
-    enabledMethods.push('zpay_alipay');
+  const enabledMethods: PaymentMethod[] = ['zpay_wechat', 'zpay_alipay'];
   return {
     name: 'zpay',
     merchantId: config.pid,

@@ -30,11 +30,8 @@ function ZpayForm({ initial }: { initial: ZpaySettings }) {
             method: 'PUT',
             body: {
               rowVersion: form.rowVersion,
-              enabled: form.enabled,
               pid: form.pid,
               publicBaseUrl: form.publicBaseUrl,
-              alipayEnabled: form.alipayEnabled,
-              wechatEnabled: form.wechatEnabled,
               alipayCid: form.alipayCid,
               wechatCid: form.wechatCid,
               ...(secret ? { key: secret } : {}),
@@ -57,19 +54,11 @@ function ZpayForm({ initial }: { initial: ZpaySettings }) {
         </Notice>
       )}
       <Notice>
-        仅支持人民币。收银台通过系统浏览器打开，付款结果以服务端查单为准。服务端支付总开关及发行策略仍需允许外部支付。
+        仅支持人民币。收银台通过系统浏览器打开，付款结果以服务端查单为准。商户配置完整后自动提供支付宝与微信支付。
       </Notice>
       {error && <Notice error>{error}</Notice>}
       {message && <Notice>{message}</Notice>}
       <fieldset disabled={busy} className="form-stack">
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
-            checked={form.enabled}
-            onChange={(e) => change('enabled', e.target.checked)}
-          />
-          启用 ZPAY
-        </label>
         <Field label="商户 PID">
           <input
             required
@@ -110,14 +99,6 @@ function ZpayForm({ initial }: { initial: ZpaySettings }) {
           API。异步通知地址：{form.publicBaseUrl.replace(/\/$/, '')}
           /payments/hooks/zpay
         </p>
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
-            checked={form.alipayEnabled}
-            onChange={(e) => change('alipayEnabled', e.target.checked)}
-          />
-          支付宝（ZPAY）
-        </label>
         <Field label="支付宝渠道 ID（可选，多个用英文逗号分隔）">
           <input
             autoComplete="off"
@@ -126,14 +107,6 @@ function ZpayForm({ initial }: { initial: ZpaySettings }) {
             onChange={(e) => change('alipayCid', e.target.value)}
           />
         </Field>
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
-            checked={form.wechatEnabled}
-            onChange={(e) => change('wechatEnabled', e.target.checked)}
-          />
-          微信支付（ZPAY）
-        </label>
         <Field label="微信渠道 ID（可选，多个用英文逗号分隔）">
           <input
             autoComplete="off"
@@ -144,8 +117,7 @@ function ZpayForm({ initial }: { initial: ZpaySettings }) {
         </Field>
       </fieldset>
       <p className="muted">
-        商户密钥加密保存且不回显。切换商户保留旧商户凭证供历史订单核对；关闭
-        ZPAY 后仍处理已经付款的订单通知。
+        商户密钥加密保存且不回显。切换商户保留旧商户凭证供历史订单核对；历史订单继续按原商户核对。
       </p>
       <p className="muted">
         退款接口响应不明时将停止重复提交，需在 ZPAY 商户后台人工核对。当前未接入

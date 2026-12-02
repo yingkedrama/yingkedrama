@@ -88,6 +88,9 @@ export function commerceRoutes(
       await storeCatalog(
         c.get('identity').userId,
         uuid.parse(c.req.param('dramaId')),
+        c.req.query('provider')
+          ? storeProvider.parse(c.req.query('provider'))
+          : undefined,
       ),
     ),
   );
