@@ -34,8 +34,10 @@ async function tick() {
 }
 validateRuntime('payments');
 await connectRuntime();
-await tick();
-void statements();
+// Fail startup if either maintenance path cannot access its dependencies.
+// Readiness must mean a successful cycle, not merely a live Node process.
+await maintainPayments(gateways);
+await processStatements(gateways);
 const statementTimer = setInterval(() => void statements(), 30000);
 const timer = setInterval(() => void tick(), 30000);
 console.log('Payment reconciliation worker ready.');

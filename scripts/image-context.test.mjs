@@ -243,3 +243,50 @@ test('Vercel API and admin uploads isolate their source contexts', async () => {
     await rm(temp, { recursive: true, force: true });
   }
 });
+
+test('payment cloud operations reject workspace uploads, mismatched daemons and escaping contexts before invoking the CLI', async () => {
+  const parent = join(root, '.local/vercel');
+  await mkdir(parent, { recursive: true });
+  const context = await mkdtemp(join(parent, 'payments-scope-'));
+  const outside = await mkdtemp(join(tmpdir(), 'sv-cloud-outside-'));
+  const escape = context + '-escape';
+  const invoke = (args) =>
+    spawnSync(
+      process.execPath,
+      [
+        join(root, 'scripts/infra.mjs'),
+        'cloud',
+        '--service',
+        'payments',
+        ...args,
+      ],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        timeout: 10000,
+      },
+    );
+  try {
+    const workspace = invoke(['deploy', '--prod', '--yes']);
+    assert.notEqual(workspace.status, 0);
+    assert.match(
+      workspace.stderr,
+      /Deployment requires an isolated generated context/,
+    );
+    await writeFile(
+      join(context, 'vercel.json'),
+      JSON.stringify({ daemons: { 'media-worker': {} } }),
+    );
+    const wrong = invoke(['--context', context, 'inspect', 'unused']);
+    assert.notEqual(wrong.status, 0);
+    assert.match(wrong.stderr, /Wrong deployment context/);
+    await symlink(outside, escape);
+    const traversal = invoke(['--context', escape, 'inspect', 'unused']);
+    assert.notEqual(traversal.status, 0);
+    assert.match(traversal.stderr, /Context is outside this service whitelist/);
+  } finally {
+    await rm(escape, { force: true });
+    await rm(context, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
+});

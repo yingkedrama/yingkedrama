@@ -40,7 +40,7 @@
 
 原生发行使用 `pnpm mobile:configure --api https://your-api.example/api/v1 --distribution app_store|google_play`，直接 Android 使用 `direct_android`。正式包无开发地址切换；发行参数仅用于打包和 Android 更新来源控制，不限制 API 支付渠道。Android 必须包含新增插件的自定义基座；iOS 最低 15.0。最终仍需匹配商店登记的 `com.yingke.drama` 及签名。
 
-云端先应用新增迁移 `0013_store_purchases.sql` 并重新授予 API / payments 受限角色权限，再部署服务端与后台。媒体 Worker 无需商店凭证。Vercel Functions 不启动维护循环；目前 Hobby 只有上传清理 Cron，开店前必须另行启用持续支付维护，配置完整性不代表维护进程运行状态。
+云端先应用新增迁移 `0013_store_purchases.sql` 并重新授予 API / payments 受限角色权限，再部署服务端与后台。媒体 Worker 无需商店凭证。Vercel Functions 不启动维护循环；2026-12-02 已另行部署 `yingkedrama-payments` 常驻维护实例，上传清理 Cron 仍由 API 承担。常驻配额、实际状态和验收限制见[部署核查](vercel-deployment.md#2026-12-02-服务部署核查与支付维护补齐)；配置完整性不代表持续运行保证。
 
 开通账号后按顺序完成：商店商品与测试账号 → 服务端凭证和回调 → SKU → 原生签名包 → 沙箱购买/取消/待付款/重复提交/断网后恢复/跨账号拒绝/退款和通知丢失恢复 → 两端真机验收。正式凭证和商品就绪后会自动提供真实购买；无需为当前开发提前开通收费服务。
 

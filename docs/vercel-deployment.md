@@ -47,7 +47,7 @@ API/后台/创作者网站仍通过 Git 构建；媒体 Worker 使用独立上�
 
 ### 免费资源接入维护（2026-12-01）
 
-本机 Vercel CLI 67.0.0 已获得 `yingkedrama` 授权。所有云操作通过根命令 `pnpm infra:cloud --service api|admin|creator|media-worker|gateway ...`；默认目录是 `.local/cloud/<service>`，只保存项目关联元数据。API/后台/创作者网站从 Git 构建；本地 `deploy` 必须显式提供 `--context .local/vercel/<对应服务>-<后缀>`，禁止上传整个工作区。CLI 的 `env add --environment production --sensitive --force --yes` 通过 stdin 接收秘密，不把值放进参数或日志。需要本机网络代理时仅对本次命令设置标准代理环境变量，不改变系统配置或关闭 TLS 校验。
+本机 Vercel CLI 67.0.0 已获得 `yingkedrama` 授权。所有云操作通过根命令 `pnpm infra:cloud --service api|admin|creator|media-worker|payments|gateway ...`；默认目录是 `.local/cloud/<service>`，只保存项目关联元数据。API/后台/创作者网站从 Git 构建；本地 `deploy` 必须显式提供 `--context .local/vercel/<对应服务>-<后缀>`，禁止上传整个工作区。CLI 的 `env add --environment production --sensitive --force --yes` 通过 stdin 接收秘密，不把值放进参数或日志。需要本机网络代理时仅对本次命令设置标准代理环境变量，不改变系统配置或关闭 TLS 校验。
 
 ### 创作者网站与支付配置更新
 
@@ -215,3 +215,28 @@ DCloud 免费云队列生成的 `0.1.3` / `103` APK 已通过旧版签名连续�
 ## 2026-12-02 支付自动可用调整
 
 本轮代码移除支付总开关和单一服务端发行策略；旧环境中的对应变量可保留但已无效。凭证、域名和商店商品未配置时没有可售渠道，不能据此认定真实商户已开通。上文关闭开关的记录为当时部署状态。持续支付维护仍需独立运行，本轮配置改动不会自动部署守护进程；不完整配置、真实渠道和原生验收边界见[支付渠道管理](payment-settings.md)。
+
+## 2026-12-02 服务部署核查与支付维护补齐
+
+通过已登录 Chrome 的 Vercel 团队面板及根 `pnpm infra:cloud` 核查：
+
+| 组件                            | 部署与职责                                                          | 本轮状态                           |
+| ------------------------------- | ------------------------------------------------------------------- | ---------------------------------- |
+| `yingkedrama-api`               | Hono Functions、支付验签入 inbox、账号与业务授权                    | Git 生产部署 Ready                 |
+| `yingkedrama-admin`             | 运营后台及同源 BFF                                                  | Git 生产部署 Ready                 |
+| `yingkedrama-creator`           | 创作者网站及同源 BFF                                                | Git 生产部署 Ready                 |
+| `yingkedrama-gateway`           | 独立 HTTP 容器、媒体鉴权与私有源站转发                              | 生产部署 Ready                     |
+| `yingkedrama-media-worker`      | 2 GiB Daemon、FFmpeg、任务恢复、outbox 与临时业务记录清理           | 1/1 Ready，iad1                    |
+| `yingkedrama-payments`          | 1 GiB Daemon、支付/商店 inbox、订单及退款补偿、日账单与过期会话清理 | 新增部署，1/1 Ready，iad1          |
+| 上传 / APK 清理                 | API 的 `/internal/maintenance/uploads`，`0 2 * * *`                 | 生产部署配置已复核，不需要独立项目 |
+| PostgreSQL、Redis、私有对象存储 | 沿用已接入的 Neon / Redis Cloud / 私有 S3 资源                      | 不重复创建、不升级付费套餐         |
+
+支付使用既有 `yingke_payments` 受限数据库账号、两条连接预算，以及与 API 相同的支付配置加密主密钥。未复制管理员密码、会话密钥、Redis 或媒体存储凭证。三种数据库身份与 20 个迁移哈希已重新核验；没有新增迁移或手工改写交易状态。新增项目不连接公共仓库自动构建，继续使用白名单独立上下文，只上传 API 与必需共享包。当前构建上下文为 `.local/vercel/payments-WWMh3h`；部署 `dpl_5MHiVBCrXh7ihfuAX5CzHv1EQ3Ep`，运行镜像摘要 `sha256:b76dd3ad7a880ba4dc16e5e2461b446237bbce7a70aacdd5468cab98cdada686`。逐文件源哈希保存在忽略目录，平台 Git metadata 不能替代上下文清单。
+
+支付入口现在先成功执行一次维护及账单扫描，才输出 `Payment reconciliation worker ready.`；启动权限/依赖失败不会报告就绪。已在云面板看到该日志及 Alive 实例，未发起真实下单、退款或商店扣款。工作区同期的其他开发改动没有进入本次支付镜像，也不纳入本次提交。
+
+Hobby 仍有团队共享的常驻配额，闲置也计算 provisioned memory；官方文档当前列出 5 Active CPU 小时和 420 GB 小时/月，耗尽停止常驻实例，不自动转为收费。该账号 Usage 页面显示 CPU 上限为 10 小时，内存为 `55.1 GB-Hrs / -`，存在与文档显示差异，不能将横线推断为无限额度，亦不据此承诺持续整月运行。两实例总配置内存 3 GiB，按文档额度从零估算约 140 小时；实际以团队可用配额为准。未绑定付款方式或升级套餐。每日 Hobby Cron 也不能替代 30 秒级支付补偿。
+
+本轮补齐的是部署进程，尚不等于正式商业上线验收：商户/验证码服务凭证与商店商品仍需配置并做真实联调；Android/iOS 的本轮购买页需要重新打包及真机验收；告警投递、完整备份恢复演练和持续运行配额方案仍待完成。部署状态检查与源码清单在 `.local/cloud/service-inventory.json`、`.local/cloud/payments/source-manifest.json`。
+
+本轮验证：独立源码快照通过 `pnpm check`、全工作区类型检查及 7 项构建上下文/云操作边界测试；根 `pnpm infra:check` 通过。在线 13 项读写保护/配置检查通过，支付与三种验证码渠道均因缺少真实凭证而无可用方式。根目录同时有其他开发中的未提交改动，其格式检查未通过，因此本轮未将根目录全量检查记录为通过；只提交并验证本次支付部署改动。
