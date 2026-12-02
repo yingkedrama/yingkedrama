@@ -97,7 +97,7 @@ Neon 主业务分支已应用并重复核验 0001–0007；`pnpm infra:cloud-db`
 
 API 的 `server.ts` 导出 Hono 应用，按实例合并初始化、失败后允许重试，接入 `attachDatabasePool`；业务模块在运行配置校验后加载，不调用 Node 监听器，不启动支付或转码循环。支付通知的冷启动验签及 inbox 提交不依赖 Redis；认证、下单和新播放仍在限流依赖失败时关闭。原 `src/index.ts` 继续供 Docker/本地服务使用。`/health` 只反映进程入口存活，不查询数据库，也不证明商户或存储已就绪。
 
-所有部署环境都使用隔离的 PostgreSQL、Redis 和 S3，不能将 Preview 连到生产数据库、BullMQ 前缀或支付商户。Neon API 使用 pooled URL、`DB_POOL_MODE=transaction` 和 `DB_POOL_MAX=2`；由于 PgBouncer 拒绝 schema/超时启动参数，每次独立语句也包在短事务内，使用 `SET LOCAL` 固定 `app,public`、UTC、5 秒语句、3 秒锁及 10 秒空闲事务超时。设置不会泄漏到池中下一事务，失败先回滚。Worker 使用 direct URL 和默认 `DB_POOL_MODE=direct`；API 区域固定 `iad1` 接近资源。用数据库池服务的实际 server connection 上限限制自动扩容总连接，而非把 `SERVICE_MAX_INSTANCES` 声明当成 Vercel 的扩容开关。Redis 必须支持 TCP/TLS、Lua 和 BullMQ，队列实例禁止淘汰；HTTP-only Redis 接口不能直接替代当前适配器。
+所有部署环境都使用隔离的 PostgreSQL、Redis 和 S3，不能将 Preview 连到生产数据库、BullMQ 前缀或支付商户。Neon API 使用 pooled URL、`DB_POOL_MODE=transaction` 和 `DB_POOL_MAX=2`；由于 PgBouncer 拒绝 schema/超时启动参数，每次独立语句也包在短事务内，使用 `SET LOCAL` 固定 `app,public`、UTC、5 秒语句、3 秒锁及 10 秒空闲事务超时。设置不会泄漏到池中下一事务，失败先回滚。Worker 使用 direct URL 和默认 `DB_POOL_MODE=direct`；API、后台与创作者 Functions 当前按下文区域迁移记录使用 `hkg1`，原有数据服务仍在美国；需验证跨区往返和数据库预算。用数据库池服务的实际 server connection 上限限制自动扩容总连接，而非把 `SERVICE_MAX_INSTANCES` 声明当成 Vercel 的扩容开关。Redis 必须支持 TCP/TLS、Lua 和 BullMQ，队列实例禁止淘汰；HTTP-only Redis 接口不能直接替代当前适配器。
 
 运行配置至少包括：
 
@@ -129,7 +129,7 @@ ADMIN_UPSTREAM_SCHEME=https
 这些是运行时配置，只有纯主机名和端口；不接受任意请求参数作为回源目标。媒体域名解析到网关，`MEDIA_PUBLIC_BASE_URL` 指向它；API/BFF 直接访问各自 Vercel 域名。网关运行时秘密文件与 API/BFF 共享网关秘密。默认回源仍是隔离 Compose 的 `api:4017` 和 `admin:3000`。网关不能作为 Daemon 运行，因为 Daemons 不接收入站 HTTP/TCP；现可生成独立 HTTP 容器 Services 上下文：
 
 ```bash
-pnpm infra:vercel --service gateway --region iad1
+pnpm infra:vercel --service gateway --region hkg1
 ```
 
 生成目录的 `services.gateway` 仅构建 `gateway/` 白名单目录，监听 8080，由顶层 rewrite 接收请求，保持 Nginx `auth_request` 与私有分片缓存。HTTP 容器沿用 Functions 的请求生命周期及临时磁盘，实例缩容后缓存可丢失；不能以缓存作为授权来源。使用平台默认的 2 GB 内存，不启动常驻 Daemon。配置依据见官方 [Container Runtime](https://vercel.com/docs/functions/runtimes/container) 和 [Services routing](https://vercel.com/docs/services/routing)。本地镜像验证不能替代真实云端头覆盖、网络、TLS 和取片验收。
@@ -266,3 +266,15 @@ Cloudflare Email Sending Beta 的当前免费收件范围及未接入原因见[�
 本轮新域名在线 22 项检查通过：六域名 HTTPS 与正确的重定向、旧 API 兼容、后台实际登录及分类/版本列表、跨站 POST 拒绝、创作者正确 Origin 接受与错误 Origin 拒绝、后台 CSP 的新媒体来源、匿名媒体拒绝。另用既有私有验收样片获取新域名 HLS，两个真实分片 AES-CBC 解密的 TS 同步字节通过；退出管理员后原列表 401、分片 403，响应未包含源站、桶名、对象路径或平台内部上游。报告为 `.local/domains/acceptance.json` 和 `.local/domains/hls-acceptance.json`；没有改变样片发布状态或购买权益。
 
 Android `0.1.5` / `105` 已用新域名重新云打包并发布为可选更新，完成九分片上传、服务端签名校验和新媒体网关完整下载摘要核对；继续使用旧包名和证书，最低支持版本号为 `1`。构建、测试与真机边界见[App 运行与验收](mobile.md#android-015-自有域名云构建2026-12-02)。
+
+## 2026-12-02 香港 Functions 与大陆访问检查
+
+API、运营后台、创作者网站的仓库 `vercel.json` 和 Vercel 项目默认 Functions 区域统一选择 `hkg1`（香港）。Hobby 保持一个区域，没有开启多区域、付费 failover 或升级套餐；以后从 Git 自动部署继续使用仓库区域配置。部署完成须从平台部署详情确认 `regions=["hkg1"]` 并核验生产域名，不以控制台默认值已修改作为上线证明。
+
+本次迁移三套 Node.js Functions，以及面向 App 的媒体网关容器 HTTP 服务。媒体 Worker、支付维护 Daemon 与 Neon PostgreSQL、Redis、私有 S3 仍保留原区域。网关独立上下文和生成工具默认区域改为 `hkg1`；后台 Daemon 生成工具继续默认 `iad1`，避免将存储侧处理进程误迁到远端。更改函数区域不会自动迁移存储、现有数据、Daemon 或用户接入的 Anycast/CDN 节点。API 到美国数据服务的跨区延迟须用登录、业务查询、加密 HLS 和更新下载验证，不能只测试无需数据库的 `/health`。
+
+大陆可达性必须用大陆出口测试 DNS、TCP、TLS 和 HTTP。此次已打开 ITDOG 并填写 `https://hulaquan.tv`、选择大陆三网，但执行时要求点击式人机验证；未完成验证前页面自带的示例结果不能计为本站实测。所有含节点的后续结果需记录时间、地区、运营商、解析 IP、状态码和耗时；本机代理链路结果只用于功能及区域核验，不能代替大陆拨测。
+
+函数位于香港不等于大陆三网保证畅通。出现 DNS 污染、入口 IP 不通或 TLS 中断时，应根据实际线路报告排查 DNS/CDN 入口，不能仅以切换计算区域或无条件开启 Cloudflare 代理认定故障已修复；不得因此放宽媒体鉴权、信任任意转发头或关闭证书验证。仍使用自有域名，已安装 App 不需要因本次区域调整重新打包。
+
+本轮验收中记录过一次业务请求 503，平台显示该次香港热实例执行约 8 ms。代码检查发现 Redis 自动重连或另一请求建连时，原逻辑会在未 ready 时立即 PING，而连接禁用离线队列，存在并发失败窗口。现将首次连接/重连合并为实例内同一 Promise；自动重连期间最多等待 3 秒，ready 后才 PING，失败/超时清理事件监听并拒绝请求，下一次可重试。不放宽限流、离线排队或数据库回源预算。四项连接状态行为测试、17 项 runtime 测试、工作区类型检查、7 项独立构建边界和 API 构建/无凭证启动检查通过。
