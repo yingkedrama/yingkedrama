@@ -6,7 +6,7 @@ export async function createVercelDaemonContext(
   root,
   destination,
   service,
-  region = 'iad1',
+  region = 'sin1',
   profile = 'standard',
 ) {
   if (

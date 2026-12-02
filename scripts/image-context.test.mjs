@@ -116,7 +116,7 @@ test('Vercel daemons build from the selected service whitelist without build sec
       const daemon = config.daemons[service];
       assert.equal(daemon.root, 'worker');
       assert.equal(daemon.entrypoint, 'Dockerfile');
-      assert.equal(daemon.instances.iad1, 1);
+      assert.deepEqual(daemon.instances, { sin1: 1 });
       assert.equal(
         daemon.resources.requests.memory,
         service === 'payments' ? '1Gi' : '4Gi',

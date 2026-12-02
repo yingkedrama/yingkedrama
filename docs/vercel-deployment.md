@@ -143,13 +143,14 @@ pnpm infra:vercel --service gateway --region sin1
 用根基础设施入口生成独立部署目录：
 
 ```bash
-pnpm infra:vercel --service media-worker --region iad1
-pnpm infra:vercel --service payments --region iad1
+pnpm infra:vercel --service media-worker --region sin1
+pnpm infra:vercel --service payments --region sin1
 # Hobby 免费档：媒体 2 GiB，FFmpeg 解码/滤镜/编码各限制为 1 线程
-pnpm infra:vercel --service media-worker --region iad1 --profile hobby
+pnpm infra:vercel --service media-worker --region sin1 --profile hobby
+pnpm infra:vercel --service payments --region sin1 --profile hobby
 ```
 
-区域应选择接近数据库/存储的位置；`iad1` 只是默认值。每次生成新的 `.local/vercel/<service>-<随机后缀>/`，工具仅准备源码，不上传或部署。目录包含顶层 `vercel.json`、无秘密的静态占位页，以及 `worker/` 白名单构建上下文；daemon 的 `root` 固定为该 `worker` 子目录，Docker 不会收到整个 monorepo。API/后台 Git 导入不会自动发布这些生成目录。核对报告后，可以在该目录通过 Vercel CLI 67.0.0 或更新兼容版本关联专用项目，配置该角色的 Production 环境变量，再显式生产部署。
+Vercel 计算服务统一使用 `sin1`（新加坡），生成工具默认同样为 `sin1`；可显式指定其他区域，但已有数据服务不会随之迁移，跨区连接仍需验收。每次生成新的 `.local/vercel/<service>-<随机后缀>/`，工具仅准备源码，不上传或部署。目录包含顶层 `vercel.json`、无秘密的静态占位页，以及 `worker/` 白名单构建上下文；daemon 的 `root` 固定为该 `worker` 子目录，Docker 不会收到整个 monorepo。API/后台 Git 导入不会自动发布这些生成目录。核对报告后，可以在该目录通过 Vercel CLI 67.0.0 或更新兼容版本关联专用项目，配置该角色的 Production 环境变量，再显式生产部署。
 
 推荐分别关联媒体与支付两个专用 Vercel 项目，避免它们继承对方的秘密。媒体项目只给受限 Worker 数据库/S3、Redis、媒体主密钥；支付项目只给受限财务数据库及渠道秘密。按[安全部署](security-deployment.md)授予数据权限，不能复制本地开发管理员凭证。
 
@@ -271,7 +272,7 @@ Android `0.1.5` / `105` 已用新域名重新云打包并发布为可选更新�
 
 API、运营后台、创作者网站的仓库 `vercel.json` 和 Vercel 项目默认 Functions 区域最终统一选择 `sin1`（新加坡）。Hobby 保持一个区域，没有开启多区域、付费 failover 或升级套餐；以后从 Git 自动部署继续使用仓库区域配置。部署完成须从平台部署详情确认 `regions=["sin1"]` 并核验生产域名，不以控制台默认值已修改作为上线证明。
 
-本次迁移三套 Node.js Functions，以及面向 App 的媒体网关容器 HTTP 服务。媒体 Worker、支付维护 Daemon 与 Neon PostgreSQL、Redis、私有 S3 仍保留原区域。网关独立上下文和生成工具默认区域改为 `sin1`；后台 Daemon 生成工具继续默认 `iad1`，避免将存储侧处理进程误迁到远端。更改函数区域不会自动迁移存储、现有数据、Daemon 或用户接入的 Anycast/CDN 节点。API 到美国数据服务的跨区延迟须用登录、业务查询、加密 HLS 和更新下载验证，不能只测试无需数据库的 `/health`。
+首次区域迁移覆盖三套 Node.js Functions，以及面向 App 的媒体网关容器 HTTP 服务；当时媒体 Worker、支付维护 Daemon 与 Neon PostgreSQL、Redis、私有 S3 保留原区域。随后按统一新加坡的要求迁移两个 Daemon，见下节。更改函数区域不会自动迁移存储、现有数据、Daemon 或用户接入的 Anycast/CDN 节点。API 到美国数据服务的跨区延迟须用登录、业务查询、加密 HLS 和更新下载验证，不能只测试无需数据库的 `/health`。
 
 大陆可达性必须用大陆出口测试 DNS、TCP、TLS 和 HTTP。此次已打开 ITDOG 并填写 `https://hulaquan.tv`、选择大陆三网，但执行时要求点击式人机验证；未完成验证前页面自带的示例结果不能计为本站实测。所有含节点的后续结果需记录时间、地区、运营商、解析 IP、状态码和耗时；本机代理链路结果只用于功能及区域核验，不能代替大陆拨测。
 
@@ -284,3 +285,18 @@ API、运营后台、创作者网站的仓库 `vercel.json` 和 Vercel 项目默
 本机取消显式 HTTP/HTTPS/ALL 代理变量后，Cloudflare 出口检查为 `CN`，Vercel CDN 日志也确认目标请求 `clientIpCountry=CN`。这是一条实际大陆出口，不代表全省份、全运营商或所有时段的保证；第三方三网测试仍被人机验证拦住。原始成功与失败状态、部署区域和业务验收报告保存在忽略目录 `.local/region-migration/`，不公开密码、验证码或媒体凭证。
 
 新加坡冷缓存验收另记录到约 5.3 秒后返回 BUSY 的查询，原公共缓存重建租约仅 3 秒。已在不延长数据库超时或增加回源并发的前提下，将租约改为 15 秒，并用带真实到期语义的存储替身覆盖 5 秒冷回源成功提交、跨实例复用，以及旧所有者不得覆盖新锁/版本的场景；细节与进程崩溃等待边界见[缓存规范](cache.md)。
+
+## 2026-12-02 计算服务统一新加坡
+
+API、后台、创作者网站和媒体网关保持新加坡；转码与支付维护也已通过各自的白名单上下文重新部署。六个项目的默认 Functions 区域均为 `sin1`，两个 Daemon 的实际配置为 `instances={"sin1":1}`。不能仅检查部署的 `regions` 字段：还需查询项目 Daemon 的当前 production 部署、实例区域、ready/desired 数量及存活状态，确认没有美国实例继续运行。Vercel 滚动更新时短暂并存的新旧进程沿用数据库任务租约与领取令牌，终止宽限仍为 60 秒。
+
+| 后台进程    | 新加坡生产部署                     | 实例                            |
+| ----------- | ---------------------------------- | ------------------------------- |
+| 媒体 Worker | `dpl_CYk9TWkytmRNo38eg3o59dSkWKTn` | 1/1 Ready，2 GiB，FFmpeg 单线程 |
+| 支付维护    | `dpl_FU2WSQvDhvhLSG4s9mjPZhco5XNY` | 1/1 Ready，1 GiB                |
+
+生成工具与帮助示例的默认区域均改为 `sin1`，以后不传 `--region` 也会生成新加坡上下文。Hobby 仍须传 `--profile hobby`，没有升级套餐、增加常驻实例或扩大运行身份权限。免费 Daemon 配额由团队共享，空闲也消耗 Provisioned Memory，耗尽后平台会暂停进程；本次区域统一不消除已有免费额度限制，见 [Vercel Daemons 限制](https://vercel.com/docs/daemons/limits)。
+
+本轮核验两个进程的生产部署各有 1 个 `sin1` 存活实例，实例总数均为 1，美国旧实例已退出；新部署日志分别出现媒体与支付维护 ready 信息，支付的启动检查已访问其数据库维护路径。通过后台认证接口在既有未发布验收剧目新增样片，294593 字节原片经媒体网关上传，由新加坡 Worker 完成真实下载、转码及成片写入；新版本的两个 AES-128 HLS 分片均可解密为 MPEG-TS，列表和响应头不包含存储地址，管理员退出后取片返回 403。样片未发布，不涉及真实支付或原生设备验收。7 项构建上下文/镜像边界测试、`pnpm check` 和 `pnpm infra:check` 通过，私有验收记录保存在 `.local/region-migration/`。
+
+数据层尚未迁移：现有 PostgreSQL、Redis 和私有对象存储继续在美国，不把“所有计算服务新加坡”写成“所有数据新加坡”。[Neon 区域规则](https://neon.com/docs/introduction/regions)支持新加坡 PostgreSQL 与对象存储，但现有项目不能原地改区域，需要新项目、数据库一致性迁移、对象复制校验与受限身份重建。[Redis Cloud 免费实例规则](https://redis.io/docs/latest/operate/rc/databases/create-database/create-essentials-database/)规定每账号仅一个免费实例，不能在保留现有免费实例的同时并行新建第二个免费实例完成切换。此次保留原数据和连接，没有删除重建、升级或引入另一家服务；数据迁移需要单独安排写入冻结、队列/会话处理、恢复验证和切换窗口。
