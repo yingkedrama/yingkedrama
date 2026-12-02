@@ -147,7 +147,8 @@ export class PublicCache {
     const token = randomUUID();
     let locked;
     try {
-      locked = await this.store.set(base + ':lock', token, 'PX', 3000, 'NX');
+      // Include the bounded DB connection/query budgets and cross-region RTTs.
+      locked = await this.store.set(base + ':lock', token, 'PX', 15000, 'NX');
     } catch {
       return this.offline(load, base, ttl);
     }
