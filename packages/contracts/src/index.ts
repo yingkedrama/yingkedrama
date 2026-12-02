@@ -290,3 +290,5 @@ export * from './creators';
 export * from './store';
 
 export * from './app-releases';
+
+export * from './verification-channels';

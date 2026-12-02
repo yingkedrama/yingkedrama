@@ -2,7 +2,7 @@
 
 ## 范围与状态
 
-已按用户确认的范围新增邮箱密码、手机号验证码、注册、找回密码、多设备、退出和注销的服务端实现及 App 页面。大陆与海外采用同一平台用户 ID；邮件通过 SMTP，`+86` 优先用已配置的阿里云短信，其余号码走 Twilio。短信签名、模板、地区可达性和邮件域名需运营开通并验收，不能仅凭本地测试认定实际发送成功。
+已按用户确认的范围新增邮箱密码、手机号验证码、注册、找回密码、多设备、退出和注销的服务端实现及 App 页面。大陆与海外采用同一平台用户 ID。系统管理员可在后台配置 Resend 邮件和短信服务。短信签名、模板、地区可达性和邮件域名需运营开通并验收，不能仅凭本地测试认定实际发送成功。
 
 现有后台管理员会话继续独立使用，用户不能拿管理员 Cookie 登录消费端。没有加入第三方社交登录、手机号一键登录、TOTP 或账号合并两个正式账号。
 
@@ -50,7 +50,19 @@ App 登录后优先使用正式会话，访问令牌过期时合并并发刷新�
 | `GET /sessions`、`DELETE /sessions/:id`        | 查看/撤销本人设备                    |
 | `POST /logout`、`POST /logout-all`             | 撤销当前/全部会话                    |
 
-环境变量见 [.env.example](../.env.example)。SMTP 默认 465 TLS，其他端口要求 STARTTLS；大陆短信需阿里云已批准模板变量 `code`，海外短信需 Twilio 发信号码/地区开通。凭证只在服务端环境，禁止放进 native manifest 或客户端变量。没有配置时发送返回服务不可用，不使用固定万能验证码。
+### 后台验证码渠道
+
+系统管理员进入「验证码渠道」(`/verification-settings`)，按邮箱、+86 短信和其他区号短信分别保存配置。保存完整的停用配置后可发测试验证码，实际收信后再启用。测试验证码不创建账号挑战，服务商受理状态不能替代收信确认。
+
+- 邮箱使用 Resend HTTPS API。先验证自有域名，然后填域名下的发件地址和有发信权限的 API Key。
+- +86 可选 Twilio Verify 或阿里云。Twilio Verify 需 Account SID、Auth Token、Verify Service SID，启用 Custom Verification Code 并确认地区权限和模板要求。映刻生成和校验验证码，校验成功后尽力向 Verify 报告对应发送记录的通过状态。阿里云需 AccessKey、已审核的短信签名及含 `code` 变量的模板，发往内地号码需内地公网出口。Vercel `iad1` 部署应先验证 Twilio Verify 的真实收信。
+- 其他区号支持 Twilio Messaging 或 Verify。Twilio Messaging 需 Account SID、Auth Token 和发件号码/Sender ID/Messaging Service SID。服务商侧需开通目标地区。
+
+后台新增 `GET /admin/api/v1/verification-settings`、`PUT /admin/api/v1/verification-settings/:channel` 和 `POST /admin/api/v1/verification-settings/:channel/test`。只允许系统管理员，写请求需有效 Origin 和 CSRF。凭证使用现有部署级加密主密钥派生的独立 AES-256-GCM 密钥加密保存在 PostgreSQL，读取仅返回公开配置及是否已保存密钥。保存带版本检查和脱敏审计。测试发信经过收件人每分钟一次和全局每小时十次限流，发送前只审计渠道及版本。
+
+Hono 在验证码限流之后读取权威渠道配置，保存启停无需重新部署。只在该渠道尚无后台记录时读取 [.env.example](../.env.example) 中的旧 SMTP 或短信变量。保存停用状态后该渠道不发业务验证码，服务商失败也不改走其他渠道。SMTP 旧配置默认 465 TLS，其他端口要求 STARTTLS。加密主密钥继续由服务端保管，服务商凭证无需配置到 Vercel 环境变量。
+
+云部署先应用 [0015 迁移](../packages/database/migrations/0015_verification_channels.sql)，通过既有角色配置流程授权 API 访问新增表，再发布 API 和后台。上线后由系统管理员录入正式凭证并完成真实收信测试。
 
 支付维护进程 `pnpm dev:payments` 同时分批清理过期挑战和会话，使用项目数据库连接池上限 3。反向代理应保证客户端 IP 来源可信；当前 API 直接使用 socket 地址限流，经过代理可能共享同一 IP 预算，上线前需结合可信网关配置和流量验证调整，禁止直接信任任意客户端转发头。
 

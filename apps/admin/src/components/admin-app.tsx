@@ -9,6 +9,7 @@ import { Dashboard, Dramas, DramaEditor } from './pages/content';
 import { Uploads, Review, Assets } from './pages/media';
 import { AppReleases } from './pages/app-releases';
 import { PaymentSettings } from './pages/payment-channels';
+import { VerificationSettingsPage } from './pages/verification-settings';
 import { Operations, Accounts, Analytics } from './pages/operations';
 import {
   CommerceProducts,
@@ -102,7 +103,19 @@ const navigation: {
     icon: 'users-round',
     permissions: [],
   },
+  {
+    path: '/verification-settings',
+    label: '验证码渠道',
+    icon: 'settings',
+    permissions: [],
+  },
 ];
+const systemPages = new Set([
+  '/accounts',
+  '/payment-settings',
+  '/app-releases',
+  '/verification-settings',
+]);
 export const can = (s: Session, p: Permission) =>
   s.actor.permissions.includes(p);
 export function AdminApp() {
@@ -138,8 +151,7 @@ export function AdminApp() {
   if (!session) return <Login onLogin={loggedIn} initialError={error} />;
   const visible = navigation.filter(
     (n) =>
-      (!['/accounts', '/payment-settings', '/app-releases'].includes(n.path) ||
-        session.actor.role === 'system_admin') &&
+      (!systemPages.has(n.path) || session.actor.role === 'system_admin') &&
       (!n.permissions.length || n.permissions.some((p) => can(session, p))),
   );
   const current = navigation.find((n) =>
@@ -147,10 +159,7 @@ export function AdminApp() {
   );
   const allowed =
     current &&
-    (!['/accounts', '/payment-settings', '/app-releases'].includes(
-      current.path,
-    ) ||
-      session.actor.role === 'system_admin') &&
+    (!systemPages.has(current.path) || session.actor.role === 'system_admin') &&
     (!current.permissions.length ||
       current.permissions.some((p) => can(session, p)));
   const logout = async () => {
@@ -209,6 +218,9 @@ export function AdminApp() {
         break;
       case '/payment-settings':
         page = <PaymentSettings />;
+        break;
+      case '/verification-settings':
+        page = <VerificationSettingsPage />;
         break;
       case '/commerce-finance':
         page = <CommerceFinance />;

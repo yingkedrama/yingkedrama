@@ -16,7 +16,7 @@
 | [后台支付渠道管理](payment-settings.md)       | 微信、支付宝、Stripe、钱包与 ZPAY 的统一配置和历史版本 |
 | [商店内购与恢复](store-purchases.md)          | StoreKit / Play Billing、SKU、核验与恢复边界           |
 | [ZPAY 与后台配置](zpay.md)                    | 商户密钥、收银台、通知查单、退款恢复与验收             |
-| [用户账号与登录](user-auth.md)                | 邮箱/手机号、会话、恢复、注销与原生验收边界            |
+| [用户账号与登录](user-auth.md)                | 邮箱/短信验证码渠道配置、会话、恢复、注销与验收        |
 | [创作者平台与作品数据](creators.md)           | 独立网页、账号开通、作品归属与统计                     |
 | [开发与 monorepo](development.md)             | 工作区边界、接口约定、代码规范与实施顺序               |
 | [基础设施手册](infrastructure.md)             | Docker 隔离、MinIO、PostgreSQL、Redis 与运维           |

@@ -18,6 +18,8 @@
 
 新增 [0012_upload_objects.sql](../packages/database/migrations/0012_upload_objects.sql)：持久化 `transport`、`source_etags` 和 `cleanup_part`，限制协议、分块大小与清单数量的组合。原生上传保留实际字节约束；独立对象完成时只冻结清单，`actual_bytes` 由 Worker 核验并成功处理后写入。未就绪媒体不能发布。
 
+新增 [0015_verification_channels.sql](../packages/database/migrations/0015_verification_channels.sql)：每个验证码渠道只有一条配置，数据库约束渠道与服务商组合。服务商秘密独立加密，只有 API 角色访问配置表。验证码挑战可保存 Twilio Verify 的发送回执，用于本地验证后的反馈，随挑战过期清理。见[用户账号](user-auth.md)。
+
 ## 建模规则
 
 - 主键 UUID，默认 `gen_random_uuid()`；时间 `timestamptz`，数据库连接统一 UTC。

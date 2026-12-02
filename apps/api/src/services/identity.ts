@@ -11,7 +11,7 @@ import { hashPassword } from './auth';
 import { ApiError, requireRow } from '../errors';
 import { budget } from '@shortvideo/runtime/security';
 import * as repo from '../repositories/identity';
-import type { CodeDelivery } from '../adapters/delivery';
+import type { CodeDelivery, DeliveryReceipt } from '../adapters/delivery';
 const token = () => randomBytes(32).toString('hex');
 const invalid = () =>
   new ApiError(400, 'INVALID_CODE', '验证码无效、过期或已使用');
@@ -23,6 +23,7 @@ interface Challenge {
   purpose: string;
   actor_id: string | null;
   code_hash: string;
+  delivery_receipt: DeliveryReceipt | null;
 }
 export interface Identity {
   userId: string;
@@ -70,6 +71,19 @@ async function limited(remote: string, name: string, max = 10) {
     throw new ApiError(429, 'AUTH_LIMIT', '操作过于频繁，请稍后重试');
 }
 export function identityService(delivery: CodeDelivery) {
+  async function consumeCode(
+    id: string,
+    code: string,
+    purpose: string,
+    actorId?: string,
+  ) {
+    const proof = await consume(id, code, purpose, actorId);
+    if (proof.delivery_receipt && delivery.approved) {
+      // Provider feedback must never invalidate a locally accepted code.
+      await delivery.approved(proof.delivery_receipt).catch(() => {});
+    }
+    return proof;
+  }
   return {
     async challenge(
       input: { kind: 'email' | 'phone'; identifier: string; purpose: string },
@@ -120,10 +134,10 @@ export function identityService(delivery: CodeDelivery) {
       );
       const id = requireRow(row).id;
       try {
-        await delivery.send(input.kind, identifier, code);
+        const receipt = await delivery.send(input.kind, identifier, code);
         await query(
-          "UPDATE identity_challenges SET state='ready' WHERE id=$1",
-          [id],
+          "UPDATE identity_challenges SET state='ready',delivery_receipt=$2 WHERE id=$1",
+          [id, receipt ?? null],
         );
       } catch {
         await query(
@@ -146,7 +160,11 @@ export function identityService(delivery: CodeDelivery) {
       deviceLabel: string;
       guestToken?: string | undefined;
     }) {
-      const proof = await consume(input.challengeId, input.code, 'register');
+      const proof = await consumeCode(
+        input.challengeId,
+        input.code,
+        'register',
+      );
       const hash = await hashPassword(input.password);
       return transaction(async (db) => {
         const [u] = await query<{ id: string }>(
@@ -209,7 +227,7 @@ export function identityService(delivery: CodeDelivery) {
       },
       mode: 'app' | 'creator_web' = 'app',
     ) {
-      const proof = await consume(input.challengeId, input.code, 'login');
+      const proof = await consumeCode(input.challengeId, input.code, 'login');
       return transaction(async (db) => {
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
           'phone:' + proof.identifier,
@@ -248,7 +266,7 @@ export function identityService(delivery: CodeDelivery) {
       code: string;
       password: string;
     }) {
-      const proof = await consume(input.challengeId, input.code, 'reset');
+      const proof = await consumeCode(input.challengeId, input.code, 'reset');
       const hash = await hashPassword(input.password);
       await transaction(async (db) => {
         const [u] = await query<{ id: string }>(
@@ -270,7 +288,7 @@ export function identityService(delivery: CodeDelivery) {
       return { ok: true };
     },
     async bind(actor: Identity, input: { challengeId: string; code: string }) {
-      const proof = await consume(
+      const proof = await consumeCode(
         input.challengeId,
         input.code,
         'bind',
@@ -319,7 +337,7 @@ export function identityService(delivery: CodeDelivery) {
       return { ok: true };
     },
     async close(actor: Identity, input: { challengeId: string; code: string }) {
-      await consume(input.challengeId, input.code, 'close', actor.userId);
+      await consumeCode(input.challengeId, input.code, 'close', actor.userId);
       await transaction(async (db) => {
         await lockUser(db, actor.userId);
         const [pending] = await query(
@@ -370,7 +388,7 @@ async function consume(
 ): Promise<Challenge> {
   const result = await transaction(async (db) => {
     const [row] = await query<Challenge>(
-      `SELECT id,kind,identifier,purpose,actor_id,code_hash FROM identity_challenges WHERE id=$1 AND state='ready' AND attempts<5 AND expires_at>now() FOR UPDATE`,
+      `SELECT id,kind,identifier,purpose,actor_id,code_hash,delivery_receipt FROM identity_challenges WHERE id=$1 AND state='ready' AND attempts<5 AND expires_at>now() FOR UPDATE`,
       [id],
       db,
     );
