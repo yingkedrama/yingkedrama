@@ -268,7 +268,7 @@ try {
     'Bearer ' + bearer,
     ids.episode,
   );
-  const path = new URL(playback.url).pathname.replace('master.m3u8', '');
+  const path = new URL('.', playback.url).pathname;
   for (const name of ['master.m3u8', 'index.m3u8']) {
     const response = await fetch(origin + path + name);
     assert.equal(response.status, 200);

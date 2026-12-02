@@ -50,8 +50,12 @@ export async function createPlayback(
         db,
       );
       if (!user) throw new ApiError(401, 'SESSION_EXPIRED', '登录已失效');
-      const [media] = await query<{ versionId: string; durationMs: number }>(
-        `SELECT v.id AS "versionId",o.duration_ms::float8 AS "durationMs" FROM episodes e JOIN dramas d ON d.id=e.drama_id JOIN media_versions v ON v.id=e.active_media_version_id JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls' JOIN media_hls h ON h.media_version_id=v.id WHERE e.id=$1 AND e.status='published' AND d.status='published' AND v.status='ready' FOR SHARE OF e,d,v`,
+      const [media] = await query<{
+        versionId: string;
+        durationMs: number;
+        accessPolicy: string;
+      }>(
+        `SELECT v.id AS "versionId",o.duration_ms::float8 AS "durationMs",e.access_policy AS "accessPolicy" FROM episodes e JOIN dramas d ON d.id=e.drama_id JOIN media_versions v ON v.id=e.active_media_version_id JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls' JOIN media_hls h ON h.media_version_id=v.id WHERE e.id=$1 AND e.status='published' AND d.status='published' AND v.status='ready' FOR SHARE OF e,d,v`,
         [episodeId],
         db,
       );
@@ -70,10 +74,14 @@ export async function createPlayback(
         );
       }
       // The same transaction sees the content policy and entitlement; request-time reads check them again.
-      await playbackEntitlement(identity.userId, episodeId, db);
-      const [{ count } = { count: 0 }] = await query<{ count: number }>(
-        `SELECT count(DISTINCT identity_ref)::int AS count FROM playback_sessions s WHERE user_id=$1 AND identity_ref<>$2 AND revoked_at IS NULL AND expires_at>now() AND absolute_expires_at>now() AND ((identity_ref LIKE 'session:%' AND EXISTS(SELECT 1 FROM user_sessions a WHERE 'session:'||a.id=s.identity_ref AND a.user_id=s.user_id AND a.revoked_at IS NULL AND a.expires_at>now())) OR (identity_ref LIKE 'guest:%' AND EXISTS(SELECT 1 FROM user_devices a WHERE 'guest:'||a.token_hash=s.identity_ref AND a.user_id=s.user_id AND a.expires_at>now())))`,
-        [identity.userId, ref],
+      if (media.accessPolicy !== 'free')
+        await playbackEntitlement(identity.userId, episodeId, db);
+      const [{ count, position } = { count: 0, position: 0 }] = await query<{
+        count: number;
+        position: number;
+      }>(
+        `SELECT count(DISTINCT identity_ref)::int AS count,COALESCE((SELECT position_ms::float8 FROM watch_progress WHERE user_id=$1 AND episode_id=$3),0) AS position FROM playback_sessions s WHERE user_id=$1 AND identity_ref<>$2 AND revoked_at IS NULL AND expires_at>now() AND absolute_expires_at>now() AND ((identity_ref LIKE 'session:%' AND EXISTS(SELECT 1 FROM user_sessions a WHERE 'session:'||a.id=s.identity_ref AND a.user_id=s.user_id AND a.revoked_at IS NULL AND a.expires_at>now())) OR (identity_ref LIKE 'guest:%' AND EXISTS(SELECT 1 FROM user_devices a WHERE 'guest:'||a.token_hash=s.identity_ref AND a.user_id=s.user_id AND a.expires_at>now())))`,
+        [identity.userId, ref, episodeId],
         db,
       );
       if (count >= limit('PLAYBACK_MAX_DEVICES', 2))
@@ -97,17 +105,16 @@ export async function createPlayback(
           media.versionId,
         ],
       );
-      const [progress] = await query<{ position: number }>(
-        'SELECT position_ms::float8 AS position FROM watch_progress WHERE user_id=$1 AND episode_id=$2',
-        [identity.userId, episodeId],
-        db,
-      );
-      return { ...media, positionMs: progress?.position ?? 0 };
+      return {
+        versionId: media.versionId,
+        durationMs: media.durationMs,
+        positionMs: position,
+      };
     });
     return {
       ...result,
       protocol: 'hls' as const,
-      url: origin + '/media/' + token + '/master.m3u8',
+      url: origin + '/media/' + token + '/index.m3u8',
       episodeId,
       playbackSessionId: id,
       expiresAt: new Date(Date.now() + 180000).toISOString(),
@@ -136,7 +143,7 @@ export async function createPreview(
     [mediaHash(token), versionId, actor.id, digest(adminToken)],
   );
   return {
-    url: mediaOrigin() + '/media/' + token + '/master.m3u8',
+    url: mediaOrigin() + '/media/' + token + '/index.m3u8',
     protocol: 'hls',
     expiresAt: new Date(Date.now() + 1800000).toISOString(),
   };
@@ -155,20 +162,24 @@ export interface AuthorizedMedia {
 export async function authorizeMedia(token: string): Promise<AuthorizedMedia> {
   if (!/^[a-f0-9]{64}$/.test(token))
     throw new ApiError(401, 'MEDIA_UNAUTHORIZED', '播放凭证无效');
-  const [session] = await query<AuthorizedMedia>(
-    `SELECT s.id,s.user_id AS "userId",s.media_version_id AS "versionId",s.episode_id AS "episodeId",o.bucket,o.object_key AS "objectKey",h.playlist,h.wrapped_key AS "wrappedKey",h.segment_count AS "segmentCount" FROM playback_sessions s JOIN users u ON u.id=s.user_id AND u.status='active' JOIN episodes e ON e.id=s.episode_id AND e.active_media_version_id=s.media_version_id AND e.status='published' JOIN dramas d ON d.id=e.drama_id AND d.status='published' JOIN media_versions v ON v.id=s.media_version_id AND v.status='ready' JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls' JOIN media_hls h ON h.media_version_id=v.id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND s.absolute_expires_at>now() AND ((s.identity_ref LIKE 'session:%' AND EXISTS(SELECT 1 FROM user_sessions a WHERE 'session:'||a.id=s.identity_ref AND a.user_id=s.user_id AND a.revoked_at IS NULL AND a.expires_at>now())) OR (s.identity_ref LIKE 'guest:%' AND EXISTS(SELECT 1 FROM user_devices a WHERE 'guest:'||a.token_hash=s.identity_ref AND a.user_id=s.user_id AND a.expires_at>now()))) AND (e.access_policy='free' OR EXISTS(SELECT 1 FROM entitlement_grants g JOIN commerce_products p ON p.id=g.product_id JOIN payment_transactions t ON t.id=g.transaction_id WHERE g.user_id=s.user_id AND g.revoked_at IS NULL AND NOT t.refunded AND p.drama_id=e.drama_id AND (p.kind='drama' OR p.episode_id=e.id)))`,
-    [mediaHash(token)],
-  );
-  if (session) return session;
-  const [preview] = await query<
-    AuthorizedMedia & { actorId: string; adminTokenHash: string }
+  // One authoritative lookup covers playback and administrator preview. A
+  // preview still revalidates the administrator session below on every request.
+  const [media] = await query<
+    AuthorizedMedia & { actorId: string | null; adminTokenHash: string | null }
   >(
-    `SELECT s.id,NULL::uuid AS "userId",s.media_version_id AS "versionId",NULL::uuid AS "episodeId",s.actor_id AS "actorId",s.admin_token_hash AS "adminTokenHash",o.bucket,o.object_key AS "objectKey",h.playlist,h.wrapped_key AS "wrappedKey",h.segment_count AS "segmentCount" FROM media_preview_sessions s JOIN media_versions v ON v.id=s.media_version_id AND v.status='ready' JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls' JOIN media_hls h ON h.media_version_id=v.id WHERE s.token_hash=$1 AND s.expires_at>now()`,
+    `WITH playback AS (SELECT s.id,s.user_id AS "userId",s.media_version_id AS "versionId",s.episode_id AS "episodeId",o.bucket,o.object_key AS "objectKey",h.playlist,h.wrapped_key AS "wrappedKey",h.segment_count AS "segmentCount" FROM playback_sessions s JOIN users u ON u.id=s.user_id AND u.status='active' JOIN episodes e ON e.id=s.episode_id AND e.active_media_version_id=s.media_version_id AND e.status='published' JOIN dramas d ON d.id=e.drama_id AND d.status='published' JOIN media_versions v ON v.id=s.media_version_id AND v.status='ready' JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls' JOIN media_hls h ON h.media_version_id=v.id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND s.absolute_expires_at>now() AND ((s.identity_ref LIKE 'session:%' AND EXISTS(SELECT 1 FROM user_sessions a WHERE 'session:'||a.id=s.identity_ref AND a.user_id=s.user_id AND a.revoked_at IS NULL AND a.expires_at>now())) OR (s.identity_ref LIKE 'guest:%' AND EXISTS(SELECT 1 FROM user_devices a WHERE 'guest:'||a.token_hash=s.identity_ref AND a.user_id=s.user_id AND a.expires_at>now()))) AND (e.access_policy='free' OR EXISTS(SELECT 1 FROM entitlement_grants g JOIN commerce_products p ON p.id=g.product_id JOIN payment_transactions t ON t.id=g.transaction_id WHERE g.user_id=s.user_id AND g.revoked_at IS NULL AND NOT t.refunded AND p.drama_id=e.drama_id AND (p.kind='drama' OR p.episode_id=e.id))))
+SELECT playback.*,NULL::text AS "actorId",NULL::text AS "adminTokenHash" FROM playback
+UNION ALL
+SELECT s.id,NULL::uuid AS "userId",s.media_version_id AS "versionId",NULL::uuid AS "episodeId",o.bucket,o.object_key AS "objectKey",h.playlist,h.wrapped_key AS "wrappedKey",h.segment_count AS "segmentCount",s.actor_id AS "actorId",s.admin_token_hash AS "adminTokenHash" FROM media_preview_sessions s JOIN media_versions v ON v.id=s.media_version_id AND v.status='ready' JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls' JOIN media_hls h ON h.media_version_id=v.id WHERE s.token_hash=$1 AND s.expires_at>now() AND NOT EXISTS(SELECT 1 FROM playback)`,
     [mediaHash(token)],
   );
-  if (!preview)
+  if (!media)
     throw new ApiError(401, 'MEDIA_UNAUTHORIZED', '播放凭证已过期或内容不可用');
-  const admin = await authenticateHash(preview.adminTokenHash);
+  if (media.actorId === null) return media;
+  if (!media.adminTokenHash)
+    throw new ApiError(401, 'MEDIA_UNAUTHORIZED', '播放凭证无效');
+  const preview = media;
+  const admin = await authenticateHash(media.adminTokenHash);
   if (
     admin.actor.id !== preview.actorId ||
     !admin.actor.permissions.some(

@@ -57,11 +57,13 @@ export async function query<T extends QueryResultRow = Record<string, unknown>>(
 export async function transaction<T>(work: (db: Db) => Promise<T>): Promise<T> {
   const db = await pool.connect();
   try {
-    await db.query('BEGIN');
-    if (transactionPooling)
-      await db.query(
-        "SET LOCAL search_path TO app,public; SET LOCAL timezone TO 'UTC'; SET LOCAL statement_timeout=5000; SET LOCAL lock_timeout=3000; SET LOCAL idle_in_transaction_session_timeout=10000",
-      );
+    // Constant setup SQL can share one protocol round trip. Business parameters
+    // stay in their own parameterized statement after all local settings apply.
+    await db.query(
+      transactionPooling
+        ? "BEGIN; SET LOCAL search_path TO app,public; SET LOCAL timezone TO 'UTC'; SET LOCAL statement_timeout=5000; SET LOCAL lock_timeout=3000; SET LOCAL idle_in_transaction_session_timeout=10000"
+        : 'BEGIN',
+    );
     const result = await work(db);
     await db.query('COMMIT');
     return result;

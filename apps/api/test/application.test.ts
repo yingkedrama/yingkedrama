@@ -39,7 +39,8 @@ const app = createApp(),
     user: '',
   };
 let cookie = '',
-  csrf = '';
+  csrf = '',
+  previewPath = '';
 async function call(
   path: string,
   method = 'GET',
@@ -603,6 +604,15 @@ test('application authorization, transactions, upload verification and publicati
             { idempotency },
           ),
         );
+        const preview = await ok<{ url: string; protocol: string }>(
+          await call('/admin/api/v1/versions/' + version.id + '/preview'),
+        );
+        assert.equal(preview.protocol, 'hls');
+        previewPath = new URL(preview.url).pathname;
+        assert.equal(previewPath.split('/').at(-1), 'index.m3u8');
+        const previewResponse = await call(previewPath);
+        assert.equal(previewResponse.status, 200);
+        assert.match(await previewResponse.text(), /seg00000\.ts/);
         await ok(
           await call(
             '/admin/api/v1/episodes/' + ids.episode + '/publish',
@@ -692,20 +702,18 @@ test('application authorization, transactions, upload verification and publicati
           false,
         );
         assert.equal(a.protocol, 'hls');
+        assert.equal(new URL(b.url).pathname.split('/').at(-1), 'index.m3u8');
         assert.ok(!b.url.includes('media/') || !b.url.includes('X-Amz'));
         assert.equal((await call(new URL(a.url).pathname)).status, 401);
         const manifest = await call(new URL(b.url).pathname);
         assert.equal(manifest.status, 200);
         assert.match(await manifest.text(), /^#EXTM3U/);
-        const sub = await call(
-          new URL(b.url).pathname.replace('master.m3u8', 'index.m3u8'),
-        );
-        const text = await sub.text();
+        const sub = await call(new URL('master.m3u8', b.url).pathname);
+        assert.match(await sub.text(), /index\.m3u8/);
+        const text = await (await call(new URL(b.url).pathname)).text();
         assert.ok(!text.includes('test/' + prefix));
         assert.ok(!text.includes('http'));
-        const keyResponse = await call(
-          new URL(b.url).pathname.replace('master.m3u8', 'key'),
-        );
+        const keyResponse = await call(new URL('key', b.url).pathname);
         assert.equal(keyResponse.status, 200);
         assert.equal((await keyResponse.arrayBuffer()).byteLength, 16);
         const d = await ok<Drama>(
@@ -725,6 +733,8 @@ test('application authorization, transactions, upload verification and publicati
     );
     await t.test('logout removes the server session', async () => {
       await ok(await call('/admin/api/v1/auth/logout', 'POST'));
+      assert.ok(previewPath);
+      assert.equal((await call(previewPath)).status, 401);
       assert.equal((await call('/admin/api/v1/session')).status, 401);
     });
   } finally {

@@ -43,20 +43,26 @@ export async function identify(
   )
     throw new ApiError(401, 'LOGIN_REQUIRED', '请先登录');
   const hash = digest(credential);
-  const [session] = await query<{ user_id: string; id: string }>(
-    `SELECT s.user_id,s.id FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.access_hash=$1 AND s.revoked_at IS NULL AND s.access_expires_at>now() AND s.expires_at>now() AND u.status='active' AND u.account_kind='registered'`,
-    [hash],
+  // Registered credentials take precedence. Web credentials must never fall
+  // through to a guest identity; both branches use the same database snapshot.
+  const [identity] = await query<{
+    user_id: string;
+    id: string | null;
+    registered: boolean;
+  }>(
+    `WITH registered_session AS (SELECT s.user_id,s.id FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.access_hash=$1 AND s.revoked_at IS NULL AND s.access_expires_at>now() AND s.expires_at>now() AND u.status='active' AND u.account_kind='registered')
+SELECT user_id,id,true AS registered FROM registered_session
+UNION ALL
+SELECT d.user_id,NULL::uuid AS id,false AS registered FROM user_devices d JOIN users u ON u.id=d.user_id WHERE $2::boolean AND d.token_hash=$1 AND d.expires_at>now() AND u.status='active' AND u.account_kind='guest' AND NOT EXISTS(SELECT 1 FROM registered_session)`,
+    [hash, !web],
   );
-  if (session)
-    return { userId: session.user_id, sessionId: session.id, registered: true };
-  if (web) throw new ApiError(401, 'SESSION_EXPIRED', '登录已过期，请重新登录');
-  const [guest] = await query<{ user_id: string }>(
-    `SELECT d.user_id FROM user_devices d JOIN users u ON u.id=d.user_id WHERE d.token_hash=$1 AND d.expires_at>now() AND u.status='active' AND u.account_kind='guest'`,
-    [hash],
-  );
-  if (!guest)
+  if (!identity)
     throw new ApiError(401, 'SESSION_EXPIRED', '登录已过期，请重新登录');
-  return { userId: guest.user_id, sessionId: null, registered: false };
+  return {
+    userId: identity.user_id,
+    sessionId: identity.id,
+    registered: identity.registered,
+  };
 }
 export function registered(identity: Identity) {
   if (!identity.registered)
