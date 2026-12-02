@@ -4,7 +4,7 @@
 
 `apps/mobile` 是 uni-app x 蒸汽模式工程源码，目标 Android/iOS。使用组合式 API、`.uvue` 页面、`main.uts` 入口和 TypeScript 逻辑；服务端 Zod、数据库、Redis、S3 SDK 不进入原生客户端。
 
-2026-11-26 已在当前 macOS arm64 开发机安装官方 HBuilderX `5.34.2026102909`，路径为 `/Applications/HBuilderX.app`，已验证应用签名与 CLI 版本。2026-12-01 最新 Android 0.1.2 已完成完整安装包云构建、下载及包内容/签名核验，包含默认直连 Vercel、安全存储、HLS 租约和商店插件；记录见下文。尚未进行真机运行，不能宣称页面、手势、视频回调或真实支付已在两端验证。`pnpm typecheck` 检查独立播放控制器、API 会话逻辑和数据类型，`pnpm test` 验证控制器竞态、生命周期与会话刷新，不检查完整 native API。`pnpm check:mobile` 额外检查 17 个 uvue 文件的 SFC/模板/TypeScript 语法、页面注册和静态资产；该检查也不等于原生编译。
+2026-11-26 已在当前 macOS arm64 开发机安装官方 HBuilderX `5.34.2026102909`，路径为 `/Applications/HBuilderX.app`，已验证应用签名与 CLI 版本。2026-12-02 最新 Android 0.1.3 已完成完整安装包云构建、签名核验和服务端可选更新发布，包含呼拉圈新界面、社区原生流式桥接、默认直连 Vercel、安全存储、HLS 租约和更新插件；记录见下文。尚未进行真机运行，不能宣称页面、手势、视频回调或真实支付已在两端验证。`pnpm typecheck` 检查独立播放控制器、API 会话逻辑和数据类型，`pnpm test` 验证控制器竞态、生命周期与会话刷新，不检查完整 native API。`pnpm check:mobile` 额外检查 17 个 uvue 文件的 SFC/模板/TypeScript 语法、页面注册和静态资产；该检查也不等于原生编译。
 
 ## 工具链与配置
 
@@ -18,6 +18,24 @@
 6. 运行至 Android、iOS 设备；测试 release 正式包中的播放与切集。App 已移除开发连接设置，发布前应核验构建常量、填写隐私政策/用户协议和内容资质，完成商店审核要求。
 
 ## 历史 Android 云打包记录与复现
+
+### Android 0.1.3 完整安装包（2026-12-02）
+
+本次打包包含当前呼拉圈品牌、20 个页面、社区评论与粉丝群、创作者入驻、客服反馈、追剧与播放交互更新。使用 HBuilderX `5.34.2026102909` 和免费 DCloud 云队列，`iscustom=false`、`sourceMap=false`、广告关闭；预检 0 错误/0 警告，本地发行编译及云端终态 `OK/success` 均通过。继续使用既有 AppID、`com.yingke.drama` 和 DCloud 云端证书，不更换安装身份。
+
+| 项目       | 结果                                                                               |
+| ---------- | ---------------------------------------------------------------------------------- |
+| 版本       | `0.1.3` / `103`，应用名「呼拉圈」                                                  |
+| APK        | `apps/mobile/unpackage/release/apk/hulahoop-0.1.3-android.apk`（忽略，不提交 Git） |
+| 大小       | `25345453` 字节                                                                    |
+| SHA-256    | `c280a54bbbd5c7736d6d60bff058f94f68b8cc5c3ffc020613b2e604c54b47be`                 |
+| 签名与标识 | v1/v2 通过、与旧版证书一致；`debuggable=false`，非 testOnly                        |
+| 原生组件   | 群消息流、安全存储、应用更新、收银台、商店桥接和 BillingClient 均存在              |
+| 更新发布   | 既有后台上传 9 个分片，服务端签名/内容核验后发布；最低支持版本为 1，可选更新       |
+
+移动端 21 项行为测试、API 74 项行为测试、独立发布源码类型检查、全仓 `pnpm check`、API 打包及后台生产构建通过。补齐云端 0019/0020 迁移、受限角色授权及配套 API/后台部署后，实测公开查询、匿名拒绝、入驻审批、客服工单归属、两个账号的 SSE 消息和退群拒绝发言。临时验收账号与数据已清理。0.1.2 查询得到 103、103 查询无更新，网关完整下载的 SHA-256 与本地 APK 一致，只有一个发布版本；支付仍关闭。
+
+产物报告 `.local/android-013-verification.json`，线上更新及接口报告分别为 `.local/cloud/android-013-update-acceptance.json`、`.local/cloud/android-013-services-acceptance.json`；发布源码快照及哈希在忽略目录保存。原始云打包日志可能包含临时认证链接，不公开。未连接 Android 真机，覆盖安装、未知来源授权、页面手势、弱网和后台恢复仍待设备验收。
 
 ### Android 0.1.1 完整安装包（2026-12-01）
 
@@ -87,9 +105,9 @@ HBUILDERX_CLI=/Applications/HBuilderX.app/Contents/MacOS/cli
 
 ## 页面与数据
 
-主导航：发现、剧场、追剧、我的。子页面：搜索、剧目详情、播放器、观看记录、播放设置、登录/注册/找回、账号与安全、购买、购买记录。分类、封面、轮播、推荐、集号、片单都来自 Hono，未上线内容通过权威播放接口拒绝。
+主导航为发现、追剧、社区、我的。发现内含推荐与剧场，追剧内含追剧与已购买。我的提供观看记录、账单、创作者入驻、设置和反馈；详情可打开全部选集。逐页设计与验收入口见[呼拉圈 App 与社区验收](hulahoop.md)。分类、封面、轮播、推荐、集号、片单都来自 Hono，未上线内容通过权威播放接口拒绝。
 
-UI 沿用[设计规范](design.md)：深色背景、暖橙按钮、安全区与 44px 图标点击区域。图标复用设计源 SVG，`pnpm design:icons` 从原始矢量生成 native/tabBar 使用的 PNG，避免依赖平台对 SVG 着色的差异。
+App 采用 Figma 粉色主题，沉浸播放使用深色背景，交互使用原生安全区与至少 44px 的主要图标点击区域。图标复用设计源 SVG，`pnpm design:icons` 从原始矢量生成 native/tabBar 使用的 PNG，避免依赖平台对 SVG 着色的差异。
 
 游客设备 token 与正式访问/刷新会话通过 UTS 存入 Android Keystore 加密存储和 iOS Keychain，服务端保存 HMAC，不在日志打印。正式账号优先，并发刷新合并，退出后旧响应不能恢复身份；正式注册/登录可迁移游客片单。详细安全边界见[用户账号](user-auth.md)。安全插件代码已接入，最终原生包与真机验收状态见上文；缺少插件时失败关闭，不回退明文。
 
