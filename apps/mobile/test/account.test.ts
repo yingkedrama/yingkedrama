@@ -155,7 +155,7 @@ test('a late unauthorized write cannot be retried under a newly signed-in accoun
   clearAccount();
 });
 
-test('public, guest and account requests use the configured Vercel API despite a saved address', async () => {
+test('public, guest and account requests use the configured production API despite a saved address', async () => {
   clearAccount();
   storage.set('yingke.apiBase', 'https://attacker.example/api/v1');
   const requests: TestRequest[] = [];
@@ -169,7 +169,7 @@ test('public, guest and account requests use the configured Vercel API despite a
     );
   };
   try {
-    assert.equal(apiBase(), 'https://yingkedrama-api.vercel.app/api/v1');
+    assert.equal(apiBase(), 'https://api.hulaquan.tv/api/v1');
     await service.categories();
     await service.library();
     storage.set('yingke.session', JSON.stringify(session('vercel')));
@@ -177,7 +177,7 @@ test('public, guest and account requests use the configured Vercel API despite a
     assert.deepEqual(
       requests.map((r) => r.url),
       ['/categories', '/devices', '/me/library', '/auth/profile'].map(
-        (path) => 'https://yingkedrama-api.vercel.app/api/v1' + path,
+        (path) => 'https://api.hulaquan.tv/api/v1' + path,
       ),
     );
     assert.equal(requests[2]?.header.Authorization, 'Bearer guest-test');

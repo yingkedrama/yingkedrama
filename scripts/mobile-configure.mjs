@@ -12,7 +12,7 @@ if (
   throw new Error('Invalid mobile distribution');
 const api = args.includes('--api')
   ? args[args.indexOf('--api') + 1]
-  : 'https://yingkedrama-api.vercel.app/api/v1';
+  : 'https://api.hulaquan.tv/api/v1';
 if (!api) throw new Error('Missing --api value');
 const url = new URL(api);
 if (
