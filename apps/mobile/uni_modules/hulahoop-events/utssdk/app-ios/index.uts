@@ -1,0 +1,9 @@
+import { StartGroupEvents, StopGroupEvents, StreamChunk, StreamEnd } from '../interface.uts'
+
+export const startGroupEvents: StartGroupEvents = function(id: string, url: string, token: string, chunk: StreamChunk, end: StreamEnd): void {
+  GroupEvents.start(id, url, token, chunk, (status: Int) => end(Number(status)))
+}
+
+export const stopGroupEvents: StopGroupEvents = function(id: string): void {
+  GroupEvents.stop(id)
+}

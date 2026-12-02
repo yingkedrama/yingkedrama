@@ -1,0 +1,172 @@
+<template>
+  <view v-if="!always && enabled"  :class="['support-bubble', player ? 'support-bubble-player' : '']" :style="positionStyle"
+    role="button" aria-label="联系客服" @touchstart.stop="start" @touchmove.stop="move" @touchend.stop="finish" @tap.stop="openFromTap">
+    <view :class="['support-mark', player ? 'support-mark-player' : '']">
+      <image class="support-icon" :src="player ? '/static/glyphs/player-support.png' : '/static/glyphs/support.png'" />
+    </view>
+  </view>
+  <view v-if="visible" class="sheet-mask" @click.stop="close">
+    <view class="sheet-panel" :style="{ height: sheetHeight + 'px' }" @click.stop>
+      <view class="row">
+        <text class="section-title">呼拉圈客服</text>
+        <view class="sheet-close" role="button" aria-label="关闭客服" @click="close"><image class="icon" src="/static/glyphs/sheet-close.png" /></view>
+      </view>
+      <scroll-view class="page-scroll" direction="vertical">
+        <view class="support-greeting">
+          <view class="support-avatar"><image class="support-icon" src="/static/glyphs/support.png" /></view>
+          <view class="list-info">
+            <text class="message-author">智能客服</text>
+            <text class="message-body">你好～有什么可以帮你，试试下方常见问题。</text>
+          </view>
+        </view>
+        <view class="support-guide-list">
+          <text v-for="(item, index) in guides" :key="item.title" class="support-guide" role="button" @click="guide = index">{{ item.title }}</text>
+        </view>
+        <text v-if="guide >= 0" class="message-body mb-10">{{ guideAnswer }}</text>
+        <text v-if="error" class="error-copy mb-10">{{ error }}</text>
+        <text class="text-button" role="button" @click="history">我的反馈与回复 ›</text>
+      </scroll-view>
+      <view class="compose-row">
+        <input class="form-input compose-input" :value="draft" maxlength="1000" placeholder="描述遇到的问题" @input="edit" />
+        <button :class="['primary-button', 'compose-button', busy || !draft.trim() ? 'button-inactive' : '']" :disabled="busy || !draft.trim()" @click="send">发送</button>
+      </view>
+      <view class="sheet-safe" />
+    </view>
+  </view>
+</template>
+
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { onPageShow } from '@dcloudio/uni-app';
+import { accountSession, clientId, community, message, openLogin } from '../common/api';
+
+const sheetHeight = ref(Math.min(530, Math.round(uni.getWindowInfo().windowHeight * 0.82)));
+onPageShow(() => { sheetHeight.value = Math.min(530, Math.round(uni.getWindowInfo().windowHeight * 0.82)); });
+const props = defineProps({ always: Boolean, opened: Boolean, player: Boolean, disabled: Boolean, defaultTop: Number });
+const emit = defineEmits(['open', 'close']);
+const enabled = ref(true);
+const localOpen = ref(false);
+const top = ref<number | null>(null);
+const positionStyle = computed(() => {
+  const defaultPosition = props.player ? Math.max(uni.getWindowInfo().statusBarHeight, 40) + 103 : props.defaultTop;
+  const position = top.value ?? (defaultPosition ? clamp(defaultPosition) : null);
+  return position === null ? {} : { top: position - 3 + 'px' };
+});
+const visible = computed(() => props.opened || localOpen.value);
+const guides = [
+  { title: '已购买在哪？', answer: '打开底部「追剧」，切换到「已购买」。交易明细在「我的 → 账单」。' },
+  { title: '怎么加入粉丝群？', answer: '打开「社区」，选择剧集或创作者，进入群聊后点「加入粉丝群」。' },
+  { title: '在哪里申请入驻？', answer: '登录后打开「我的 → 创作者入驻」，填写资料提交审核。' },
+];
+const guide = ref(-1);
+const guideAnswer = computed(() => guides[guide.value]?.answer ?? '');
+const draft = ref('');
+const error = ref('');
+const busy = ref(false);
+let startY = 0;
+let startTop = 0;
+let dragging = false;
+let pending = '';
+
+function clamp(y: number) {
+  const win = uni.getWindowInfo();
+  return Math.max(win.statusBarHeight + 52, Math.min(win.windowHeight - 84, y));
+}
+function refresh() {
+  enabled.value = uni.getStorageSync('hulahoop.support.enabled') !== false;
+  const stored = uni.getStorageSync('hulahoop.support.top');
+  top.value = typeof stored === 'number' ? clamp(stored) : null;
+}
+function start(e: { touches: { clientY: number }[] }) {
+  startY = e.touches[0]?.clientY ?? 0;
+  const viewport = uni.getWindowInfo();
+  startTop = top.value ?? (props.defaultTop ? clamp(props.defaultTop) : props.player ? Math.max(viewport.statusBarHeight, 40) + 103 : viewport.windowHeight - 156);
+  dragging = false;
+}
+function move(e: { touches: { clientY: number }[] }) {
+  const dy = (e.touches[0]?.clientY ?? startY) - startY;
+  if (Math.abs(dy) > 7 || dragging) {
+    dragging = true;
+    top.value = clamp(startTop + dy);
+  }
+}
+function finish() {
+  if (dragging && top.value !== null) uni.setStorageSync('hulahoop.support.top', top.value);
+}
+function openFromTap() {
+  if (props.disabled) return;
+  if (dragging) { dragging = false; return; }
+  sheetHeight.value = Math.min(530, Math.round(uni.getWindowInfo().windowHeight * 0.82));
+  localOpen.value = true;
+  emit('open');
+}
+function close() {
+  localOpen.value = false;
+  emit('close');
+}
+function edit(e: { detail: { value: string } }) {
+  draft.value = e.detail.value;
+  pending = '';
+}
+function history() {
+  if (!accountSession()) { openLogin(); return; }
+  close();
+  uni.navigateTo({ url: '/pages/support/index?view=tickets' });
+}
+async function send() {
+  if (!accountSession()) { openLogin(); return; }
+  const body = draft.value.trim();
+  if (busy.value || !body) return;
+  busy.value = true;
+  error.value = '';
+  const key = pending || clientId();
+  pending = key;
+  try {
+    const ticket = await community.submitFeedback(key, body);
+    if (pending === key) {
+      draft.value = '';
+      pending = '';
+    }
+    close();
+    uni.navigateTo({ url: '/pages/support/index?view=tickets&id=' + ticket.id });
+  } catch (e) { error.value = message(e); }
+  finally { busy.value = false; }
+}
+refresh();
+onPageShow(refresh);
+</script>
+<style>
+@import '../common/theme.css';
+.support-bubble {
+  position: absolute;
+  right: 1px;
+  bottom: 115px;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  z-index: 32;
+}
+.support-bubble-player {
+  top: 140px;
+}
+.support-mark {
+  width: 38px;
+  height: 38px;
+  border-radius: 13px;
+  background-color: #fae9f3;
+  border: 1px solid #efdeea;
+  box-shadow: 0 4px 6px rgba(36, 30, 38, 0.13);
+  align-items: center;
+  justify-content: center;
+}
+.support-mark-player {
+  background-color: rgba(25, 21, 27, 0.87);
+  border-color: rgba(255, 255, 255, 0.19);
+}
+.support-icon { width: 21px; height: 21px; }
+.support-greeting { flex-direction: row; margin: 5px 0 10px; }
+.support-avatar { width: 30px; height: 30px; margin-right: 10px; border-radius: 15px; background-color: #fae9f3; align-items: center; justify-content: center; }
+.support-guide-list { flex-direction: row; flex-wrap: wrap; margin-bottom: 8px; }
+.support-guide { margin-right: 6px; margin-bottom: 6px; border: 1px solid #efdeea; border-radius: 12px; background-color: #fae9f3; color: #ac2065; font-size: 12px; font-weight: 700; padding: 6px 8px; }
+</style>

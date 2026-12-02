@@ -1,0 +1,17 @@
+{
+  "id": "hulahoop-events",
+  "displayName": "呼拉圈实时消息",
+  "version": "0.1.0",
+  "description": "通过原生网络流式读取群聊事件。",
+  "engines": {
+    "HBuilderX": "^5.34",
+    "uni-app-x": "^5.21"
+  },
+  "dcloudext": {
+    "type": "uts"
+  },
+  "uni_modules": {
+    "dependencies": [],
+    "encrypt": []
+  }
+}

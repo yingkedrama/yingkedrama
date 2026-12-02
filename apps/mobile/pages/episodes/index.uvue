@@ -1,0 +1,68 @@
+<template>
+  <view class="page">
+    <image class="episodes-mascot" src="/static/brand/episode-mascot.png" mode="aspectFit" />
+    <view class="safe-top" />
+    <view class="page-content screen-inset episodes-header">
+      <view class="screen-heading"><view class="screen-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view><text class="episodes-title">{{ detail?.drama.title ? detail?.drama.title + ' · 选集' : '全部选集' }}</text></view>
+    </view>
+    <scroll-view class="page-scroll" direction="vertical">
+      <view class="page-content">
+        <Feedback :loading="loading" :error="error" :empty="!loading && !error && !detail?.episodes.length" @retry="load" />
+        <view v-for="(chunk, chunkIndex) in chunks" :key="chunk[0]?.id"
+          :style="{ minHeight: chunkIndex === chunks.length - 1 ? sectionHeight + 'px' : '0px' }">
+          <text class="episode-section-title">第 {{ chunk[0]?.episodeNo }}—{{ chunk[chunk.length - 1]?.episodeNo }} 集</text>
+          <text class="muted-label episodes-total">全 {{ detail?.episodes.length }} 集{{ detail?.drama.publishedCount === detail?.drama.episodeCount ? ' · 已完结' : '' }}</text>
+          <view class="episode-grid">
+            <view v-for="(ep, index) in chunk" :key="ep.id" :class="['episode', 'episode-cell', index % 5 === 4 ? 'episode-cell-last' : '']"
+              role="button" :aria-label="'播放第' + ep.episodeNo + '集' + (ep.accessPolicy === 'paid' ? '，付费' : '')" @click="openPlayer(ep.dramaId, ep.id)">
+              <text class="episode-text">{{ ep.episodeNo }}</text>
+              <text v-if="ep.accessPolicy === 'paid'" class="episode-paid">付费</text>
+            </view>
+          </view>
+        </view>
+      </view>
+    </scroll-view>
+    <SupportBubble />
+  </view>
+</template>
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { onLoad, onResize } from '@dcloudio/uni-app';
+import Feedback from '../../components/feedback.uvue';
+import SupportBubble from '../../components/support-bubble.uvue';
+import { message, openPlayer, service } from '../../common/api';
+import type { Detail, Episode } from '../../common/types';
+const detail = ref<Detail | null>(null);
+const loading = ref(true);
+const error = ref('');
+const sectionHeight = ref(0);
+function updateHeight() {
+  const viewport = uni.getWindowInfo();
+  sectionHeight.value = Math.max(0, viewport.windowHeight - Math.max(viewport.statusBarHeight, 40) - 88);
+}
+updateHeight();
+onResize(updateHeight);
+const chunks = computed(() => {
+  const episodes = detail.value?.episodes ?? [];
+  const groups: Episode[][] = [];
+  for (let offset = 0; offset < episodes.length; offset += 30) groups.push(episodes.slice(offset, offset + 30));
+  return groups;
+});
+let id = '';
+async function load() {
+  loading.value = true; error.value = '';
+  try { detail.value = await service.detail(id); }
+  catch (e) { error.value = message(e); }
+  finally { loading.value = false; }
+}
+const back = () => uni.navigateBack();
+onLoad((options) => { id = options?.['id'] ?? ''; void load(); });
+</script>
+<style>
+.episodes-title { color: #201420; font-weight: 700; font-size: 20px; }
+.episodes-header { padding-top: 10px; }
+.episodes-mascot { position: absolute; width: 96%; height: 310px; bottom: -12px; left: 2%; opacity: 0.12; }
+.episode-section-title { font-size: 15px; color: #201420; font-weight: 700; margin: 15px 0 12px; }
+.episodes-total { margin-bottom: 26px; }
+.episode-paid { font-size: 9px; color: #695b69; }
+</style>

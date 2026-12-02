@@ -27,14 +27,17 @@
     {
       "path": "pages/detail/index",
       "style": {
-        "navigationStyle": "custom"
+        "navigationStyle": "custom",
+        "navigationBarTextStyle": "white"
       }
     },
     {
       "path": "pages/player/index",
       "style": {
         "navigationStyle": "custom",
-        "disableScroll": true
+        "disableScroll": true,
+        "navigationBarTextStyle": "white",
+        "navigationBarBackgroundColor": "#100e16"
       }
     },
     {
@@ -90,43 +93,73 @@
       "style": {
         "navigationStyle": "custom"
       }
+    },
+    {
+      "path": "pages/community/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/fan-group/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/creator-application/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/support/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/episodes/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
     }
   ],
   "globalStyle": {
-    "navigationBarTextStyle": "white",
-    "navigationBarBackgroundColor": "#0B0D12",
-    "backgroundColor": "#0B0D12",
-    "backgroundTextStyle": "light"
+    "navigationBarTextStyle": "black",
+    "navigationBarBackgroundColor": "#fcf1f7",
+    "backgroundColor": "#fcf1f7",
+    "backgroundTextStyle": "dark"
   },
   "tabBar": {
-    "color": "#A5ACBB",
-    "selectedColor": "#FF7547",
-    "backgroundColor": "#0B0D12",
-    "borderStyle": "black",
+    "color": "#675864",
+    "selectedColor": "#a81459",
+    "backgroundColor": "#fdfcfd",
+    "borderStyle": "white",
     "list": [
       {
         "pagePath": "pages/discover/index",
         "text": "发现",
-        "iconPath": "static/tabs/house.png",
-        "selectedIconPath": "static/tabs/house-active.png"
-      },
-      {
-        "pagePath": "pages/theater/index",
-        "text": "剧场",
-        "iconPath": "static/tabs/clapperboard.png",
-        "selectedIconPath": "static/tabs/clapperboard-active.png"
+        "iconPath": "static/tabs/discover.png",
+        "selectedIconPath": "static/tabs/discover-active.png"
       },
       {
         "pagePath": "pages/library/index",
         "text": "追剧",
-        "iconPath": "static/tabs/bookmark.png",
-        "selectedIconPath": "static/tabs/bookmark-active.png"
+        "iconPath": "static/tabs/follow.png",
+        "selectedIconPath": "static/tabs/follow-active.png"
+      },
+      {
+        "pagePath": "pages/community/index",
+        "text": "社区",
+        "iconPath": "static/tabs/chat.png",
+        "selectedIconPath": "static/tabs/chat-active.png"
       },
       {
         "pagePath": "pages/profile/index",
         "text": "我的",
-        "iconPath": "static/tabs/user-round.png",
-        "selectedIconPath": "static/tabs/user-round-active.png"
+        "iconPath": "static/tabs/profile.png",
+        "selectedIconPath": "static/tabs/profile-active.png"
       }
     ]
   }

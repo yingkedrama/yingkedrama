@@ -15,7 +15,7 @@
  <button v-if="state.phase==='downloading'" class="secondary-button mb-16" @click="cancel">取消下载</button>
  <button v-if="state.phase==='error'||state.phase==='current'||state.phase==='idle'" class="secondary-button mb-16" @click="check">重新检查</button>
  <button v-if="!state.update?.required&&state.phase!=='installing'" class="secondary-button" @click="back">返回</button>
- </view><text class="muted-label">更新通过映刻服务下载，安装由 Android 系统确认。请勿卸载旧版，以保留本机数据。</text>
+ </view><text class="muted-label">更新通过呼拉圈服务下载，安装由 Android 系统确认。请勿卸载旧版，以保留本机数据。</text>
  </view></scroll-view></view>
 </template>
 <script setup lang="ts">
@@ -30,5 +30,5 @@ const cancel=()=>updater.cancel();
 const back=()=>{if(state.phase==='downloading')updater.cancel();uni.navigateBack();};
 </script>
 <style>
-.update__card {padding:20px;border-radius:16px;background:#151820;}
+.update__card {padding:20px;border-radius:16px;background:#fae9f3;}
 </style>

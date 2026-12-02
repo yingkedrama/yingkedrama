@@ -6,7 +6,7 @@
       ><view class="page-content"
         ><view class="row mb-24"
           ><text class="text-button" @click="back">返回</text
-          ><text class="section-title">登录映刻</text></view
+          ><text class="section-title">登录呼拉圈</text></view
         ><text class="title mb-24">好故事，随时续看</text
         ><text class="muted-label mb-24"
           >登录后可在不同设备同步购买、追剧与观看记录。</text
@@ -176,22 +176,22 @@ onUnload(() => {
   padding: 12px 0;
 }
 .login__input {
-  background: #151820;
-  color: #fff;
+  background: #fae9f3;
+  color: #261d25;
   height: 52px;
   padding: 0 16px;
   border-radius: 12px;
 }
 .login__code {
   flex: 1;
-  background: #151820;
-  color: #fff;
+  background: #fae9f3;
+  color: #261d25;
   height: 48px;
   padding: 0 12px;
   border-radius: 10px;
 }
 .login__error {
-  color: #ff8a80;
+  color: #a81459;
   font-size: 13px;
 }
 </style>

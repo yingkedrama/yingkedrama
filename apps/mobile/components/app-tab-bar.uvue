@@ -1,0 +1,84 @@
+<template>
+  <view v-if="ready" class="app-tabs">
+    <view class="app-tabs__row">
+      <view v-for="tab in tabs" :key="tab.id" class="app-tabs__item" role="button" :aria-label="tab.label" @click="open(tab)">
+        <view :class="['app-tabs__pill', tab.id === active ? 'app-tabs__pill-active' : '']">
+          <image class="app-tabs__icon" :src="tab.id === active ? tab.selectedIcon : tab.icon" mode="aspectFit" />
+        </view>
+        <text :class="['app-tabs__label', tab.id === active ? 'app-tabs__label-active' : '']">{{ tab.label }}</text>
+      </view>
+    </view>
+    <view class="app-tabs__safe" />
+  </view>
+</template>
+
+<script setup lang="ts">
+import { ref } from 'vue';
+import { onPageShow } from '@dcloudio/uni-app';
+
+type Tab = { id: string; label: string; icon: string; selectedIcon: string };
+const props = defineProps<{ active: string }>();
+const tabs: Tab[] = [
+  { id: 'discover', label: '发现', icon: '/static/glyphs/tab-discover.png', selectedIcon: '/static/glyphs/tab-discover-active.png' },
+  { id: 'library', label: '追剧', icon: '/static/glyphs/tab-follow.png', selectedIcon: '/static/glyphs/tab-follow-active.png' },
+  { id: 'community', label: '社区', icon: '/static/glyphs/tab-chat.png', selectedIcon: '/static/glyphs/tab-chat-active.png' },
+  { id: 'profile', label: '我的', icon: '/static/glyphs/tab-profile.png', selectedIcon: '/static/glyphs/tab-profile-active.png' },
+];
+const ready = ref(false);
+onPageShow(() => {
+  uni.hideTabBar({
+    animation: false,
+    success: () => { ready.value = true; },
+  });
+});
+function open(tab: Tab) {
+  if (tab.id !== props.active) uni.switchTab({ url: '/pages/' + tab.id + '/index' });
+}
+</script>
+
+<style>
+.app-tabs {
+  background-color: #ffffff;
+  border-top: 1px solid #efdeea;
+  flex-shrink: 0;
+}
+.app-tabs__row {
+  flex-direction: row;
+  min-height: 71px;
+  padding-top: 10px;
+}
+.app-tabs__item {
+  flex: 1;
+  align-items: center;
+}
+.app-tabs__pill {
+  width: 46px;
+  height: 31px;
+  border-radius: 20px;
+  align-items: center;
+  justify-content: center;
+}
+.app-tabs__pill-active {
+  background-color: #f54fa4;
+  background-image: linear-gradient(to bottom right, #ffb4db, #f54fa4);
+}
+.app-tabs__icon {
+  width: 22px;
+  height: 22px;
+}
+.app-tabs__label {
+  color: #6d626b;
+  font-size: 11px;
+  line-height: 16px;
+  margin-top: 5px;
+  font-family: HulaHoopUIRegular;
+}
+.app-tabs__label-active {
+  color: #ac2065;
+  font-family: HulaHoopUIBold;
+}
+.app-tabs__safe {
+  height: env(safe-area-inset-bottom);
+  min-height: 22px;
+}
+</style>

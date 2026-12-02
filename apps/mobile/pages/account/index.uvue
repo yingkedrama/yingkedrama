@@ -243,17 +243,17 @@ onShow(() => void load());
 .account__input {
   height: 48px;
   border-radius: 10px;
-  background: #151820;
-  color: #fff;
+  background: #fae9f3;
+  color: #261d25;
   padding: 0 14px;
 }
 .account__device {
-  background: #151820;
+  background: #fae9f3;
   padding: 16px;
   border-radius: 12px;
 }
 .account__error {
-  color: #ff8a80;
+  color: #a81459;
   font-size: 13px;
 }
 </style>

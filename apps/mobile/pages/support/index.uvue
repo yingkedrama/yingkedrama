@@ -1,0 +1,132 @@
+<template>
+  <view class="page">
+    <view class="safe-top" />
+    <view class="page-content screen-inset">
+      <view class="screen-heading">
+        <view class="screen-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view>
+        <text class="screen-heading-text">{{ ticketId ? '工单对话' : ticketsView ? '我的反馈' : '问题与反馈' }}</text>
+      </view>
+    </view>
+    <scroll-view class="page-scroll" direction="vertical">
+      <view v-if="!ticketsView" class="page-content support-content">
+        <view class="pink-card row support-entry mb-10">
+          <image class="support-entry-icon" src="/static/glyphs/chat.png" />
+          <view class="list-info"><text class="support-entry-title">客服悬浮气泡</text><text class="support-entry-copy">开启后，可拖动气泡调整位置</text></view>
+          <view role="switch" aria-label="客服悬浮气泡" :aria-checked="enabled" :class="['support-switch', enabled ? 'support-switch-active' : '']" @click="toggle">
+            <view class="support-switch-knob" />
+          </view>
+        </view>
+        <view class="pink-card row support-entry" role="button" @click="opened = true">
+          <image class="support-entry-icon" src="/static/glyphs/support.png" />
+          <view class="list-info"><text class="support-entry-title">联系客服</text><text class="support-entry-copy">反馈问题或查看操作引导</text></view>
+          <image class="support-chevron" src="/static/glyphs/chevron-right.png" />
+        </view>
+      </view>
+      <view v-else class="page-content">
+        <button v-if="!signedIn" class="primary-button" @click="openLogin">登录后查看反馈</button>
+        <Feedback v-else :loading="loading" :error="error" :empty="!ticketId && !loading && !error && !tickets.length" @retry="load" />
+        <template v-if="ticketId">
+          <text v-if="status" class="segment-active-text mb-10">{{ statusLabel(status) }}</text>
+          <view v-for="item in replies" :key="item.id" class="message-line">
+            <text class="message-author">{{ item.role === 'user' ? '我' : '呼拉圈客服' }}</text>
+            <text class="message-body">{{ item.body }}</text>
+          </view>
+        </template>
+        <view v-else v-for="item in tickets" :key="item.id" class="pink-card mb-10" role="button" @click="select(item.id)">
+          <text class="list-title mb-5">{{ statusLabel(item.status) }}</text>
+          <text class="muted-label" :max-lines="2">{{ item.preview }}</text>
+        </view>
+        <button v-if="cursor" class="secondary-button" :disabled="loading" @click="more">加载更多</button>
+      </view>
+    </scroll-view>
+    <view v-if="ticketId && signedIn && status && status !== 'closed'" class="page-content support-heading">
+      <view class="compose-row">
+        <input class="form-input compose-input" :value="draft" maxlength="1000" placeholder="补充问题" @input="edit" />
+        <button class="primary-button compose-button" :disabled="sending || !draft.trim()" @click="send">发送</button>
+      </view>
+    </view>
+    <SupportBubble v-if="!ticketsView" :opened="opened" :always="!enabled" @close="opened = false" />
+  </view>
+</template>
+<script setup lang="ts">
+import { ref } from 'vue';
+import { onLoad, onShow } from '@dcloudio/uni-app';
+import Feedback from '../../components/feedback.uvue';
+import SupportBubble from '../../components/support-bubble.uvue';
+import { accountSession, clientId, community, message, openLogin } from '../../common/api';
+import type { SupportMessage, SupportTicket } from '../../common/types';
+
+const ticketsView = ref(false);
+const ticketId = ref('');
+const enabled = ref(true);
+const opened = ref(false);
+const loading = ref(false);
+const sending = ref(false);
+const signedIn = ref(false);
+const error = ref('');
+const cursor = ref('');
+const status = ref('');
+const replies = ref<SupportMessage[]>([]);
+const tickets = ref<SupportTicket[]>([]);
+const draft = ref('');
+let pending = '';
+const statusLabel = (value: string) => value === 'answered' ? '客服已回复' : value === 'closed' ? '已关闭' : '待回复';
+function toggle() {
+  enabled.value = !enabled.value;
+  uni.setStorageSync('hulahoop.support.enabled', enabled.value);
+}
+function select(id: string) { uni.navigateTo({ url: '/pages/support/index?view=tickets&id=' + id }); }
+async function load(next = '') {
+  if (!signedIn.value || !ticketsView.value) return;
+  loading.value = true;
+  error.value = '';
+  try {
+    if (ticketId.value) {
+      const page = await community.ticket(ticketId.value, next);
+      status.value = page.status;
+      replies.value = next ? [...replies.value, ...page.items] : page.items;
+      cursor.value = page.nextCursor ?? '';
+    } else {
+      const page = await community.tickets(next);
+      tickets.value = next ? [...tickets.value, ...page.items] : page.items;
+      cursor.value = page.nextCursor ?? '';
+    }
+  } catch (e) { error.value = message(e); }
+  finally { loading.value = false; }
+}
+const more = () => { if (!loading.value && cursor.value) void load(cursor.value); };
+function edit(e: { detail: { value: string } }) { draft.value = e.detail.value; pending = ''; }
+async function send() {
+  const body = draft.value.trim();
+  if (!body || sending.value) return;
+  const key = pending || clientId();
+  pending = key;
+  sending.value = true;
+  try {
+    await community.reply(ticketId.value, key, body);
+    if (key === pending) { draft.value = ''; pending = ''; }
+    await load();
+  } catch (e) { uni.showToast({ title: message(e), icon: 'none' }); }
+  finally { sending.value = false; }
+}
+const back = () => uni.navigateBack();
+onLoad((options) => { ticketsView.value = options?.['view'] === 'tickets'; ticketId.value = options?.['id'] ?? ''; });
+onShow(() => {
+  signedIn.value = !!accountSession();
+  enabled.value = uni.getStorageSync('hulahoop.support.enabled') !== false;
+  if (!signedIn.value) { replies.value = []; tickets.value = []; }
+  void load();
+});
+</script>
+<style>
+.support-content { padding-top: 21px; }
+.support-entry { min-height: 62px; padding: 10px 13px; }
+.support-entry-icon { width: 21px; height: 21px; margin-right: 14px; }
+.support-entry-title { color: #251c24; font-size: 14px; font-weight: 700; line-height: 20px; }
+.support-entry-copy { color: #6d626b; font-size: 11px; line-height: 16px; }
+.support-chevron { width: 16px; height: 16px; }
+.support-switch { width: 41px; height: 24px; padding: 3px; border-radius: 20px; background-color: #d7cbd3; }
+.support-switch-active { background-color: #f54fa4; align-items: flex-end; }
+.support-switch-knob { width: 18px; height: 18px; border-radius: 9px; background-color: #fff; }
+.support-heading { padding-top: 0; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+</style>

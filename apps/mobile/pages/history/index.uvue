@@ -1,38 +1,33 @@
 <template>
-  <view class="page"
-    ><view class="safe-top" /><view class="page-content"
-      ><view class="row"
-        ><view class="tap-icon" @click="back" role="button" aria-label="返回"
-          ><image class="icon" src="/static/glyphs/chevron-left.png" /></view
-        ><text class="back-title">观看记录</text
-        ><view class="tap-icon" /></view></view
-    ><scroll-view class="page-scroll" direction="vertical"
-      ><view class="page-content"
-        ><Feedback
-          class="mb-24"
-          :loading="loading"
-          :error="error"
-          :empty="!loading && !error && items.length === 0"
-          @retry="load" /><view
-          v-for="d in items"
-          :key="d.id"
-          class="list-row mb-24"
-          @click="openPlayer(d.id, d.episodeId)"
-          ><image
-            class="list-cover mr-16"
-            :src="d.coverUrl || ''"
-            mode="aspectFill" /><view class="list-info mr-16"
-            ><text class="list-title mb-10">{{ d.title }}</text
-            ><text class="muted-label mb-10"
-              >第 {{ d.episodeNo }} 集 · 看到 {{ clock(d.positionMs) }}</text
-            ><text class="muted-label mb-10">{{ localDate(d.updatedAt) }}</text
-            ><text class="pill">继续观看</text></view
-          ><image
-            class="icon"
-            src="/static/glyphs/chevron-right.png" /></view></view></scroll-view
-  ></view>
+  <view class="page">
+    <view class="safe-top" />
+    <view class="page-content screen-inset">
+      <view class="screen-heading">
+        <view class="screen-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view>
+        <text class="screen-heading-text">观看记录</text>
+      </view>
+    </view>
+    <scroll-view class="page-scroll" direction="vertical">
+      <view class="history-content">
+        <Feedback :loading="loading" :error="error" :empty="!loading && !error && items.length === 0" @retry="load" />
+        <view v-for="(d, index) in items" :key="d.id">
+          <text v-if="index === 0 || day(d.updatedAt) !== day(items[index - 1].updatedAt)" class="history-day">{{ day(d.updatedAt) }}</text>
+          <view class="history-card" role="button" @click="openPlayer(d.id, d.episodeId)">
+            <image class="history-cover" :src="d.coverUrl || ''" mode="aspectFill" />
+            <view class="history-card-content">
+              <text class="list-title mb-8">{{ d.title }}</text>
+              <text class="muted-label">第 {{ d.episodeNo }} 集 · {{ clock(d.positionMs) }}</text>
+              <view class="history-resume"><text class="history-resume-text">继续观看</text></view>
+            </view>
+          </view>
+        </view>
+      </view>
+    </scroll-view>
+    <SupportBubble />
+  </view>
 </template>
 <script setup lang="ts">
+import SupportBubble from '../../components/support-bubble.uvue';
 import { ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import Feedback from '../../components/feedback.uvue';
@@ -53,6 +48,20 @@ async function load() {
   }
 }
 const back = () => uni.navigateBack();
-const localDate = (v: string) => new Date(v).toLocaleString();
+function day(value: string) {
+  const date = new Date(value);
+  const now = new Date();
+  if (date.toDateString() === now.toDateString()) return '今天';
+  return (date.getMonth() + 1) + ' 月 ' + date.getDate() + ' 日';
+}
 onShow(load);
 </script>
+<style>
+.history-content { padding: 23px 12px 20px; }
+.history-day { font-size: 13px; font-weight: 700; color: #201420; margin: 5px 8px 18px; }
+.history-card { flex-direction: row; min-height: 154px; background-color: #fff; border-radius: 15px; border: 1px solid #efdeea; padding: 10px; margin-bottom: 4px; }
+.history-cover { width: 85px; height: 132px; margin-right: 14px; border-radius: 10px; }
+.history-card-content { flex: 1; padding: 10px 10px 0 0; }
+.history-resume { align-self: flex-end; padding: 6px 15px; margin-top: 13px; border-radius: 16px; background-color: #fff5d7; }
+.history-resume-text { color: #201420; font-weight: 700; font-size: 11px; }
+</style>

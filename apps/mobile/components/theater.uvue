@@ -1,0 +1,107 @@
+<template>
+  <scroll-view class="page-scroll" direction="vertical" @scrolltolower="more">
+      <view class="page-content theater-content"
+        ><scroll-view class="theater-filters" direction="horizontal">
+          <view class="theater-filters__row">
+            <view :class="['theater-filter', category === '' ? 'theater-filter-active' : '']" role="button" @click="select('')">
+              <text :class="['theater-filter-label', category === '' ? 'theater-filter-label-active' : '']">全部</text>
+            </view>
+            <view v-for="c in categories" :key="c.id" :class="['theater-filter', category === c.id ? 'theater-filter-active' : '']" role="button" @click="select(c.id)">
+              <text :class="['theater-filter-label', category === c.id ? 'theater-filter-label-active' : '']">{{ c.name }}</text>
+            </view>
+          </view>
+        </scroll-view>
+        <view class="row theater-heading">
+          <view>
+            <text class="section-title">热门推荐</text>
+            <image class="theater-heading__rule" src="/static/brand/featured-underline.png" mode="scaleToFill" />
+          </view>
+          <text class="muted-label">最近上新</text>
+        </view>
+        <Feedback
+          class="mb-24"
+          :loading="loading"
+          :error="error"
+          :empty="!loading && !error && dramas.length === 0"
+          @retry="load"
+        /><view v-if="!loading && !error" class="poster-grid mb-24"
+          ><view v-for="(d, index) in dramas" :key="d.id" :class="['poster-grid-item', index % 3 === 2 ? 'poster-grid-last' : '']"
+            ><PosterCard :drama="d" :tone="index % 3" tall @open="openDrama(d.id)" /></view></view
+        ><button
+          v-if="cursor"
+          class="secondary-button"
+          :disabled="loadingMore"
+          @click="more"
+        >
+          {{ loadingMore ? '加载中…' : '加载更多' }}
+        </button></view
+      ></scroll-view>
+</template>
+<script setup lang="ts">
+import { ref } from 'vue';
+import Feedback from './feedback.uvue';
+import PosterCard from './poster-card.uvue';
+import { service, message, openDrama } from '../common/api';
+import type { Drama, Category } from '../common/types';
+const dramas = ref<Drama[]>([]),
+  categories = ref<Category[]>([]),
+  category = ref(''),
+  loading = ref(true),
+  loadingMore = ref(false),
+  error = ref(''),
+  cursor = ref<string | null>(null);
+let request = 0;
+async function load() {
+  const n = ++request;
+  loading.value = true;
+  error.value = '';
+  try {
+    const [r, c] = await Promise.all([
+      service.dramas('', category.value),
+      service.categories(),
+    ]);
+    if (n !== request) return;
+    dramas.value = r.items;
+    cursor.value = r.nextCursor;
+    categories.value = c;
+  } catch (e) {
+    if (n === request) error.value = message(e);
+  } finally {
+    if (n === request) loading.value = false;
+  }
+}
+function select(id: string) {
+  category.value = id;
+  void load();
+}
+async function more() {
+  if (!cursor.value || loadingMore.value || loading.value) return;
+  const n = request;
+  loadingMore.value = true;
+  try {
+    const r = await service.dramas('', category.value, cursor.value);
+    if (n === request) {
+      dramas.value = [...dramas.value, ...r.items];
+      cursor.value = r.nextCursor;
+    }
+  } catch (e) {
+    uni.showToast({ title: message(e), icon: 'none' });
+  } finally {
+    loadingMore.value = false;
+  }
+}
+void load();
+</script>
+
+<style>
+@import '../common/theme.css';
+.theater-content { padding-top: 16px; }
+.theater-filters { margin-bottom: 14px; }
+.theater-filters__row { flex-direction: row; }
+.theater-filter { min-width: 64px; min-height: 36px; margin-right: 8px; padding: 4px 11px; border-radius: 20px; background-color: #f1eff3; justify-content: center; align-items: center; }
+.theater-filter-active { background-image: linear-gradient(to bottom right, #ffb4db, #f54fa4); }
+.theater-filter-label { color: #695b69; font-size: 13px; }
+.theater-filter-label-active { color: #fff; font-weight: 700; }
+.theater-heading { min-height: 47px; }
+.theater-heading__rule { width: 36px; height: 7px; }
+</style>

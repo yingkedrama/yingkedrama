@@ -9,6 +9,16 @@ import type {
   HistoryItem,
   Playback,
   CreatorWorksPage,
+  CommentPage,
+  CreatorApplication,
+  CursorPage,
+  DiscussionPost,
+  FanKind,
+  FanSubject,
+  FeedItem,
+  PurchasedItem,
+  SupportMessage,
+  SupportTicket,
 } from './types';
 const DEFAULT_BASE = productionApiBase;
 let creating: Promise<string> | null = null;
@@ -198,7 +208,7 @@ async function acceptLogin(path: string, body: object) {
     generation = ++authGeneration;
   const session = await request<AccountSession>('/auth/' + path, 'POST', {
     ...body,
-    deviceLabel: '映刻 App',
+    deviceLabel: '呼拉圈 App',
     ...(guest ? { guestToken: guest } : {}),
   });
   if (apiBase() !== base || generation !== authGeneration)
@@ -408,7 +418,126 @@ export const openPlayer = (dramaId: string, episodeId = '') =>
   uni.navigateTo({
     url: '/pages/player/index?dramaId=' + dramaId + '&episodeId=' + episodeId,
   });
+export const openPlayerPurchased = (dramaId: string, episodeId: string) =>
+  uni.navigateTo({
+    url:
+      '/pages/player/index?dramaId=' +
+      dramaId +
+      '&episodeId=' +
+      episodeId +
+      '&mode=purchased',
+  });
 export const clock = (ms: number) =>
   String(Math.floor(ms / 60000)).padStart(2, '0') +
   ':' +
   String(Math.floor(ms / 1000) % 60).padStart(2, '0');
+
+const communityBase = '/community';
+const roomPath = (kind: FanKind, id: string) =>
+  communityBase + '/groups/' + kind + '/' + id;
+function withCursor(path: string, cursor: string) {
+  return path + (cursor ? '?cursor=' + encodeURIComponent(cursor) : '');
+}
+function browse<T>(path: string, cursor = '') {
+  const url = withCursor(communityBase + path, cursor);
+  return accountSession()
+    ? accountRequest<T>(url)
+    : request<T>(url, 'GET', null);
+}
+export const openGroup = (kind: FanKind, id: string) =>
+  uni.navigateTo({ url: '/pages/fan-group/index?kind=' + kind + '&id=' + id });
+export const openLogin = () => uni.navigateTo({ url: '/pages/login/index' });
+
+export function clientId() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (part) => {
+    const n = Math.floor(Math.random() * 16);
+    return (part === 'x' ? n : (n & 3) | 8).toString(16);
+  });
+}
+
+export const community = {
+  feed: (cursor = '') =>
+    browse<CursorPage<FeedItem>>('/recommendations', cursor),
+  purchased: (cursor = '') =>
+    accountRequest<CursorPage<PurchasedItem>>(
+      withCursor(communityBase + '/purchased', cursor),
+    ),
+  groups: (kind: FanKind, cursor = '') =>
+    browse<CursorPage<FanSubject>>('/groups/' + kind, cursor),
+  group: (kind: FanKind, id: string) =>
+    browse<FanSubject>('/groups/' + kind + '/' + id),
+  groupState: (
+    kind: FanKind,
+    id: string,
+    field: 'follow' | 'membership',
+    enabled: boolean,
+  ) => accountRequest(roomPath(kind, id) + '/' + field, 'PUT', { enabled }),
+  comments: (id: string, cursor = '') =>
+    browse<CommentPage>('/comments/' + id, cursor),
+  comment: (id: string, clientId: string, body: string) =>
+    accountRequest<DiscussionPost>(communityBase + '/comments/' + id, 'POST', {
+      clientId,
+      body,
+    }),
+  like: (id: string, enabled: boolean) =>
+    accountRequest(communityBase + '/likes/' + id, 'PUT', { enabled }),
+  groupMessages: (kind: FanKind, id: string, before = '') =>
+    browse<CursorPage<DiscussionPost>>(
+      '/groups/' +
+        kind +
+        '/' +
+        id +
+        '/messages' +
+        (before ? '?before=' + before : ''),
+    ),
+  groupMessage: (kind: FanKind, id: string, clientId: string, body: string) =>
+    accountRequest<DiscussionPost>(roomPath(kind, id) + '/messages', 'POST', {
+      clientId,
+      body,
+    }),
+  groupEventPath: (kind: FanKind, id: string, after: string) =>
+    roomPath(kind, id) + '/events?after=' + encodeURIComponent(after),
+  report: (id: string, reason: string) =>
+    accountRequest(communityBase + '/reports/' + id, 'POST', { reason }),
+  application: () =>
+    accountRequest<CreatorApplication | null>(
+      communityBase + '/creator-application',
+    ),
+  apply: (
+    clientId: string,
+    displayName: string,
+    contact: string,
+    introduction: string,
+  ) =>
+    accountRequest<CreatorApplication>(
+      communityBase + '/creator-application',
+      'POST',
+      { clientId, displayName, contact, introduction },
+    ),
+  tickets: (cursor = '') =>
+    accountRequest<CursorPage<SupportTicket>>(
+      withCursor(communityBase + '/support', cursor),
+    ),
+  ticket: (id: string, cursor = '') =>
+    accountRequest<
+      CursorPage<SupportMessage> & { status: SupportTicket['status'] }
+    >(withCursor(communityBase + '/support/' + id, cursor)),
+  submitFeedback: (clientId: string, body: string) =>
+    accountRequest<{ id: string }>(communityBase + '/support', 'POST', {
+      clientId,
+      body,
+    }),
+  reply: (id: string, clientId: string, body: string) =>
+    accountRequest<SupportMessage>(communityBase + '/support/' + id, 'POST', {
+      clientId,
+      body,
+    }),
+};
+
+// Use the existing refresh path before reopening a stream with an expired token.
+export async function streamCredential() {
+  const current = accountSession();
+  if (current && Date.parse(current.expiresAt) <= Date.now() + 50_000)
+    await account.profile();
+  return accountSession()?.accessToken ?? '';
+}

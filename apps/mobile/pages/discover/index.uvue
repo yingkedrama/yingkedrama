@@ -1,130 +1,115 @@
 <template>
-  <view class="page"
-    ><view class="safe-top" /><scroll-view
-      class="page-scroll"
-      direction="vertical"
-      ><view class="page-content"
-        ><view class="row mb-24"
-          ><view class="discover__brand"
-            ><text class="title mr-10">映刻</text
-            ><text class="discover__tagline">好故事，随时入戏。</text></view
-          ><view
-            class="tap-icon"
-            role="button"
-            aria-label="搜索短剧"
-            @click="search"
-            ><image class="icon" src="/static/glyphs/search.png" /></view></view
-        ><scroll-view class="mb-24" direction="horizontal"
-          ><view class="categories"
-            ><text class="category category-active mr-28">推荐</text
-            ><text class="category mr-28" @click="theater">新剧</text
-            ><text
-              v-for="c in categories"
-              :key="c.id"
-              class="category mr-28"
-              @click="chooseCategory(c.id)"
-              >{{ c.name }}</text
-            ></view
-          ></scroll-view
-        ><Feedback
-          class="mb-24"
-          :loading="loading"
-          :error="error"
-          :empty="!loading && !error && dramas.length === 0"
-          @retry="load" /><template v-if="!loading && !error"
-          ><swiper
-            v-if="heroes.length > 0"
-            class="discover__swiper mb-24"
-            :autoplay="true"
-            :circular="true"
-            :indicator-dots="heroes.length > 1"
-            :interval="5000"
-            ><swiper-item v-for="hero in heroes" :key="hero.id"
-              ><view
-                class="discover__hero"
-                @click="openDrama(hero.targetDramaId)"
-                ><image
-                  class="discover__hero-image"
-                  :src="hero.imageUrl || ''"
-                  mode="aspectFill"
-                /><view class="discover__shade" /><text class="discover__badge"
-                  >本周精选</text
-                ><view class="discover__hero-copy"
-                  ><text class="discover__hero-title mb-8" :max-lines="1">{{
-                    hero.title
-                  }}</text
-                  ><text class="discover__hero-summary mb-8" :max-lines="1"
-                    >好故事，值得即刻入戏</text
-                  ><view class="row"
-                    ><text class="discover__hero-meta">编辑精选 · 立即开播</text
-                    ><button
-                      class="discover__hero-button"
-                      @click.stop="play(hero.targetDramaId)"
-                    >
-                      立即观看
-                    </button></view
-                  ></view
-                ></view
-              ></swiper-item
-            ></swiper
-          ><template v-else-if="dramas.length > 0"
-            ><view class="discover__hero mb-24" @click="openDrama(dramas[0].id)"
-              ><image
-                class="discover__hero-image"
-                :src="dramas[0].coverUrl || ''"
-                mode="aspectFill"
-              /><view class="discover__shade" /><text class="discover__badge"
-                >编辑精选</text
-              ><view class="discover__hero-copy"
-                ><text class="discover__hero-title mb-8" :max-lines="1">{{
-                  dramas[0].title
-                }}</text
-                ><text class="discover__hero-summary mb-8" :max-lines="1">{{
-                  dramas[0].summary
-                }}</text
-                ><view class="row"
-                  ><text class="discover__hero-meta"
-                    >{{ dramas[0].categoryName }} · 已上线
-                    {{ dramas[0].publishedCount }} 集</text
-                  ><button
-                    class="discover__hero-button"
-                    @click.stop="play(dramas[0].id)"
-                  >
-                    立即观看
-                  </button></view
-                ></view
-              ></view
-            ></template
-          ><view class="row mb-24"
-            ><text class="section-title">{{ slotTitle }}</text
-            ><text class="section-link" @click="theater">更多 ›</text></view
-          ><view class="poster-grid"
-            ><view
-              class="poster-grid-item mr-12"
-              v-for="d in featured"
-              :key="d.id"
-              ><PosterCard
-                :drama="d"
-                @open="
-                  openDrama(d.id)
-                " /></view></view></template></view></scroll-view
-  ></view>
+  <view class="page discover">
+    <view class="safe-top" />
+    <view class="discover__header row">
+      <text class="title">呼拉圈</text>
+      <view class="tap-icon" role="button" aria-label="搜索短剧" @click="search">
+        <image class="discover__search" src="/static/glyphs/design-search.png" />
+      </view>
+    </view>
+    <view class="discover__segments">
+      <view class="discover__segment" role="button" @click="recommend">
+        <text :class="['segment-text', tab === 'recommend' ? 'segment-active-text' : '']">推荐</text>
+        <view v-if="tab === 'recommend'" class="discover__underline" />
+      </view>
+      <view class="discover__segment" role="button" @click="theater">
+        <text :class="['segment-text', tab === 'theater' ? 'segment-active-text' : '']">剧场</text>
+        <view v-if="tab === 'theater'" class="discover__underline" />
+      </view>
+    </view>
+    <scroll-view v-show="tab === 'recommend'" class="page-scroll" direction="vertical">
+      <view class="discover__content" @touchstart="startSwipe" @touchend="endSwipe" @touchcancel="cancelSwipe">
+        <Feedback :loading="loading" :error="error" :empty="!loading && !error && dramas.length === 0" @retry="load" />
+        <template v-if="!loading && !error && highlights.length">
+          <view class="discover__featured" :style="{ height: heroHeight + 'px' }">
+            <image class="discover__featured-back" :style="{ height: heroHeight + 'px' }" src="/static/brand/featured-backdrop.png" mode="scaleToFill" />
+            <swiper class="discover__swiper" :style="{ height: heroHeight + 'px' }" @touchstart.stop="cancelSwipe" @touchend.stop="cancelSwipe"
+              :autoplay="highlights.length > 1" :circular="highlights.length > 1" :indicator-dots="highlights.length > 1" :interval="5000">
+              <swiper-item v-for="hero in highlights" :key="hero.id">
+                <view class="discover__hero" :style="{ height: heroHeight + 'px' }" @click="openDrama(hero.targetDramaId)">
+                  <image class="discover__hero-image" :src="hero.imageUrl || ''" mode="aspectFill" />
+                  <view class="discover__shade" />
+                  <image class="discover__badge-background" src="/static/brand/featured-badge.png" mode="scaleToFill" />
+                  <text class="discover__badge">本周精选</text>
+                  <image class="discover__badge-spark" src="/static/brand/featured-spark.png" mode="aspectFit" />
+                  <view class="discover__hero-copy">
+                    <text class="discover__hero-title" :max-lines="1">{{ hero.title }}</text>
+                    <text class="discover__hero-summary" :max-lines="1">{{ hero.summary }}</text>
+                    <view class="row discover__hero-footer">
+                      <text class="discover__hero-meta" :max-lines="1">{{ hero.meta }}</text>
+                      <view class="discover__play" role="button" aria-label="立即观看" @click.stop="play(hero.targetDramaId)">
+                        <image class="discover__play-background" src="/static/brand/featured-play.png" mode="scaleToFill" />
+                        <text class="discover__hero-button-text">立即观看</text>
+                      </view>
+                    </view>
+                  </view>
+                  <image class="discover__hero-sticker" src="/static/brand/featured-sticker.png" mode="aspectFit" />
+                </view>
+              </swiper-item>
+            </swiper>
+          </view>
+          <view class="row discover__section">
+            <view>
+              <text class="section-title">{{ slotTitle }}</text>
+              <image class="discover__section-rule" src="/static/brand/featured-underline.png" mode="scaleToFill" />
+            </view>
+            <text class="section-link" @click="theater">更多 ›</text>
+          </view>
+          <view class="poster-grid">
+            <view v-for="(drama, index) in featured" :key="drama.id" :class="['poster-grid-item', index % 3 === 2 ? 'poster-grid-last' : '']">
+              <PosterCard :drama="drama" :tone="index % 3" @open="openDrama(drama.id)" />
+            </view>
+          </view>
+          <text class="text-button discover__feed-link" role="button" @click="openFeed">沉浸推荐 ›</text>
+        </template>
+      </view>
+    </scroll-view>
+    <view v-if="theaterReady" v-show="tab === 'theater'" class="page-scroll"><Theater /></view>
+    <AppTabBar active="discover" />
+    <SupportBubble />
+  </view>
 </template>
 <script setup lang="ts">
 import { ref, computed } from 'vue';
-import { onShow } from '@dcloudio/uni-app';
+import { onShow, onResize } from '@dcloudio/uni-app';
+import Theater from '../../components/theater.uvue';
+import AppTabBar from '../../components/app-tab-bar.uvue';
+import SupportBubble from '../../components/support-bubble.uvue';
+import { discoverySwipe } from '../../common/gesture';
+import type { Point } from '../../common/gesture';
 import Feedback from '../../components/feedback.uvue';
 import PosterCard from '../../components/poster-card.uvue';
 import { service, message, openDrama, openPlayer } from '../../common/api';
-import type { Drama, Category, Banner, Slot } from '../../common/types';
+import type { Drama, Banner, Slot } from '../../common/types';
 const loading = ref(true),
   error = ref(''),
   dramas = ref<Drama[]>([]),
-  categories = ref<Category[]>([]),
   heroes = ref<Banner[]>([]),
   slots = ref<Slot[]>([]);
 let request = 0;
+function featuredHeight() {
+  return Math.max(220, Math.min(320, uni.getWindowInfo().windowWidth - 73));
+}
+const heroHeight = ref(featuredHeight());
+onResize(() => { heroHeight.value = featuredHeight(); });
 const slotTitle = computed(() => slots.value[0]?.title ?? '为你精选');
+const highlights = computed(() => {
+  const fallback = dramas.value[0];
+  const banners = heroes.value.length || !fallback ? heroes.value : [{
+    id: fallback.id,
+    title: fallback.title,
+    imageUrl: fallback.coverUrl,
+    targetDramaId: fallback.id,
+  }];
+  return banners.map((banner) => {
+    const drama = dramas.value.find((item) => item.id === banner.targetDramaId);
+    return {
+      ...banner,
+      summary: drama?.summary ?? '',
+      meta: drama ? (drama.categoryName || '精选短剧') + ' · 全 ' + drama.publishedCount + ' 集' : '编辑精选',
+    };
+  });
+});
 const featured = computed(() => {
   const ids = slots.value[0]?.dramaIds ?? [];
   return ids.length
@@ -138,15 +123,11 @@ async function load() {
   loading.value = true;
   error.value = '';
   try {
-    const [home, cats] = await Promise.all([
-      service.home(),
-      service.categories(),
-    ]);
+    const home = await service.home();
     if (n !== request) return;
     dramas.value = home.dramas;
     heroes.value = home.banners;
     slots.value = home.slots;
-    categories.value = cats;
   } catch (e) {
     if (n === request) error.value = message(e);
   } finally {
@@ -154,33 +135,91 @@ async function load() {
   }
 }
 const search = () => uni.navigateTo({ url: '/pages/search/index' });
-const theater = () => uni.switchTab({ url: '/pages/theater/index' });
-const chooseCategory = (id: string) => {
-  uni.setStorageSync('yingke.category', id);
-  theater();
-};
+const tab = ref('recommend');
+const theaterReady = ref(false);
+const recommend = () => { tab.value = 'recommend'; };
+const theater = () => { theaterReady.value = true; tab.value = 'theater'; };
+const openFeed = () => uni.navigateTo({ url: '/pages/player/index?mode=feed' });
+let startPoint: Point | null = null;
+function startSwipe(e: { touches: { clientX: number; clientY: number }[] }) {
+  const touch = e.touches[0];
+  startPoint = e.touches.length === 1 && touch ? { x: touch.clientX, y: touch.clientY } : null;
+}
+function cancelSwipe() { startPoint = null; }
+function endSwipe(e: { changedTouches: { clientX: number; clientY: number }[] }) {
+  const start = startPoint;
+  startPoint = null;
+  const touch = e.changedTouches[0];
+  if (start && touch && discoverySwipe(start, { x: touch.clientX, y: touch.clientY }, uni.getWindowInfo().windowWidth)) openFeed();
+}
 const play = (id: string) => openPlayer(id);
-onShow(load);
+onShow(() => {
+  if (uni.getStorageSync('hulahoop.discover.theater') === true) {
+    uni.removeStorageSync('hulahoop.discover.theater');
+    theater();
+  }
+  if (!dramas.value.length) void load();
+});
 </script>
 <style>
-.discover__brand {
+.discover {
+  background-image: linear-gradient(to bottom, #fdf0f7, #ffffff);
+}
+.discover__header {
+  padding: 0 14px 0 20px;
+  min-height: 48px;
+}
+.discover__search {
+  width: 24px;
+  height: 24px;
+}
+.discover__segments {
   flex-direction: row;
+  padding-left: 11px;
+  min-height: 39px;
+}
+.discover__segment {
+  width: 48px;
+  min-height: 39px;
+  justify-content: center;
   align-items: center;
+  margin-right: 13px;
 }
-.discover__tagline {
-  color: #a5acbb;
-  font-size: 10px;
-  margin-top: 5px;
+.discover__underline {
+  position: absolute;
+  bottom: 0;
+  width: 28px;
+  height: 3px;
+  border-radius: 3px;
+  background-color: #f54fa4;
 }
-.discover__swiper {
-  height: 320px;
+.discover__content {
+  padding: 25px 20px 14px;
 }
-.discover__hero {
-  height: 320px;
-  border-radius: 22px;
-  overflow: hidden;
+.discover__featured {
   position: relative;
-  background: #151820;
+  overflow: visible;
+  margin-bottom: 20px;
+  height: 320px;
+}
+.discover__featured-back {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 20px;
+  width: 100%;
+  transform: rotate(4.49deg);
+  z-index: 1;
+}
+.discover__swiper, .discover__hero {
+  height: 320px;
+  border-radius: 20px;
+  overflow: hidden;
+}
+.discover__swiper { z-index: 2; }
+.discover__hero {
+  position: relative;
+  background-color: #201420;
 }
 .discover__hero-image {
   width: 100%;
@@ -191,19 +230,33 @@ onShow(load);
   left: 0;
   right: 0;
   bottom: 0;
-  height: 210px;
-  background: linear-gradient(to top, #0b0d12, transparent);
+  height: 155px;
+  background-image: linear-gradient(to top, rgba(25, 15, 25, 0.50), transparent);
+}
+.discover__badge-background {
+  position: absolute;
+  width: 90px;
+  height: 38px;
+  top: 12px;
+  left: 9px;
+}
+.discover__badge-spark {
+  position: absolute;
+  top: 7px;
+  left: 90px;
+  width: 21px;
+  height: 21px;
 }
 .discover__badge {
   position: absolute;
   left: 16px;
   top: 16px;
-  background: #ff7547;
-  color: #0b0d12;
-  border-radius: 7px;
-  padding: 6px 12px;
-  font-weight: 600;
+  width: 77px;
+  line-height: 24px;
+  text-align: center;
+  color: #26101f;
   font-size: 11px;
+  font-family: HulaHoopUIBold;
 }
 .discover__hero-copy {
   position: absolute;
@@ -212,26 +265,62 @@ onShow(load);
   bottom: 20px;
 }
 .discover__hero-title {
-  color: #fff;
-  font-size: 30px;
-  font-weight: 700;
+  color: #ffffff;
+  font-size: 32px;
+  line-height: 42px;
+  margin-bottom: 8px;
+  font-family: HulaHoopUIBold;
 }
 .discover__hero-summary {
-  color: #e0e5ec;
+  color: #e5e7eb;
   font-size: 13px;
-  text-overflow: ellipsis;
+  line-height: 20px;
+  font-family: HulaHoopUIRegular;
+}
+.discover__hero-footer {
+  align-items: flex-start;
+  margin-top: 8px;
 }
 .discover__hero-meta {
-  color: #a5acbb;
-  font-size: 11px;
+  flex: 1;
+  color: #f7e3f0;
+  font-size: 12px;
+  line-height: 19px;
+  font-family: HulaHoopUIRegular;
 }
-.discover__hero-button {
-  margin: 0;
-  background: #ff7547;
-  color: #0b0d12;
-  border-radius: 12px;
+.discover__play {
+  width: 111px;
+  height: 40px;
+  justify-content: center;
+  align-items: center;
+}
+.discover__play-background {
+  position: absolute;
+  width: 135px;
+  height: 64px;
+  left: -12px;
+  top: -8px;
+}
+.discover__hero-sticker {
+  position: absolute;
+  width: 64px;
+  height: 66px;
+  bottom: 9px;
+  right: 94px;
+  pointer-events: none;
+}
+.discover__hero-button-text {
+  color: #fff9fc;
+  margin-left: 27px;
   font-size: 14px;
-  padding: 0 22px;
-  font-weight: 650;
+  font-family: HulaHoopUIBold;
+}
+.discover__section {
+  min-height: 46px;
+}
+.discover__feed-link { margin-top: 15px; }
+.discover__section-rule {
+  width: 36px;
+  height: 7px;
 }
 </style>

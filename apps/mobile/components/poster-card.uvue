@@ -4,18 +4,18 @@
     @click="$emit('open')"
     role="button"
     :aria-label="drama.title"
-    ><view class="poster__picture mb-6"
+    ><view  :class="['poster__picture', 'poster__image-space', tall ? 'poster__picture-tall' : '']"
       ><image
         v-if="drama.coverUrl"
         class="poster__image"
         :src="drama.coverUrl"
         mode="aspectFill"
       /><view v-else class="poster__missing"
-        ><text class="poster__missing-text">映刻</text></view
-      ><view class="poster__scrim" /><text class="poster__count"
+        ><text class="poster__missing-text">呼拉圈</text></view
+      ><text v-if="drama.publishedCount > 0" :class="['poster__count', tone === 1 ? 'poster__count-yellow' : tone === 2 ? 'poster__count-lilac' : '']"
         >{{ drama.publishedCount }} 集</text
       ></view
-    ><text class="poster__title mb-6" :max-lines="1">{{ drama.title }}</text
+    ><text class="poster__title poster__text-space" :max-lines="1">{{ drama.title }}</text
     ><text class="poster__category">{{
       drama.categoryName || '精选短剧'
     }}</text></view
@@ -23,7 +23,7 @@
 </template>
 <script setup lang="ts">
 import type { Drama } from '../common/types';
-defineProps<{ drama: Drama }>();
+defineProps<{ drama: Drama; tone?: number; tall?: boolean }>();
 defineEmits(['open']);
 </script>
 <style>
@@ -32,40 +32,55 @@ defineEmits(['open']);
 }
 .poster__picture {
   width: 100%;
-  height: 180px;
-  border-radius: 12px;
+  height: calc((100vw - 60px) * 4 / 9);
+  max-height: 300px;
+  border-radius: 10px 10px 3px 3px;
   overflow: hidden;
   position: relative;
-  background: #151820;
+  background: #fae9f3;
+}
+.poster__picture-tall {
+  height: calc((100vw - 60px) * 175 / 333);
+  border-radius: 10px;
 }
 .poster__image {
   width: 100%;
   height: 100%;
 }
-.poster__scrim {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 60px;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.8), transparent);
-}
 .poster__count {
   position: absolute;
-  left: 10px;
-  bottom: 8px;
-  color: #fff;
+  left: 5px;
+  bottom: 4px;
+  color: #201420;
+  background-color: #ffe3f2;
+  border: 1px solid #ffffff;
+  border-radius: 10px;
+  padding: 0 4px;
+  min-width: 38px;
+  line-height: 18px;
+  text-align: center;
   font-size: 11px;
+  font-family: HulaHoopUIRegular;
 }
+.poster__count-yellow {
+  background-color: #fff2bf;
+}
+.poster__count-lilac {
+  background-color: #f1e8ff;
+}
+.poster__image-space { margin-bottom: 7px; }
 .poster__title {
-  color: #fff;
+  color: #261d25;
   font-size: 14px;
-  font-weight: 600;
+  line-height: 17px;
   text-overflow: ellipsis;
+  font-family: HulaHoopUIBold;
 }
+.poster__text-space { margin-bottom: 5px; }
 .poster__category {
-  color: #a5acbb;
+  color: #675864;
   font-size: 11px;
+  font-family: HulaHoopUIRegular;
 }
 .poster__missing {
   height: 100%;
@@ -73,7 +88,7 @@ defineEmits(['open']);
   justify-content: center;
 }
 .poster__missing-text {
-  color: #a5acbb;
+  color: #675864;
   font-size: 20px;
 }
 </style>

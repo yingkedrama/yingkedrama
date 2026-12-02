@@ -155,7 +155,7 @@ onUnload(reset);
 
 <style>
 .creator-card {
-  background-color: #151820;
+  background-color: #fae9f3;
   border-radius: 16px;
   padding: 18px;
 }
@@ -167,12 +167,12 @@ onUnload(reset);
   flex: 1;
 }
 .creator-number {
-  color: #fff;
+  color: #261d25;
   font-size: 18px;
   font-weight: 600;
 }
 .creator-amount {
-  color: #ff9775;
+  color: #a81459;
   font-size: 22px;
   font-weight: 600;
 }

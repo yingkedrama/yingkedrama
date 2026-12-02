@@ -1,0 +1,98 @@
+<template>
+  <view class="sheet-mask" @click.stop="emit('close')">
+    <view class="sheet-panel" :style="{ height: sheetHeight + 'px' }" @click.stop>
+      <view class="row">
+        <text class="section-title">评论</text>
+        <view class="sheet-close" role="button" aria-label="关闭评论" @click="emit('close')"><image class="icon" src="/static/glyphs/sheet-close.png" /></view>
+      </view>
+      <view class="comment-summary">
+        <image v-if="cover" class="comment-cover" :src="cover" mode="aspectFill" />
+        <view class="list-info">
+          <text class="list-title" :max-lines="1">{{ title }} · 第 {{ episodeNo }} 集</text>
+          <text v-if="creatorName" class="muted-label">{{ creatorName }}</text>
+        </view>
+      </view>
+      <view class="comment-links">
+        <button v-if="dramaId" class="secondary-button comment-link" @click="openGroup('drama', dramaId)">剧集粉丝群 ›</button>
+        <button v-if="creatorId" class="secondary-button comment-link comment-link-last" @click="openGroup('creator', creatorId)">创作者粉丝群 ›</button>
+      </view>
+      <scroll-view class="page-scroll" direction="vertical">
+        <Feedback :loading="loading" :error="error" :empty="!loading && !error && !posts.length" empty-title="还没有评论" @retry="load" />
+        <DiscussionRow v-for="post in posts" :key="post.id" :post="post" />
+        <button v-if="cursor" class="secondary-button" :disabled="loading" @click="more">更多评论</button>
+      </scroll-view>
+      <view class="compose-row">
+        <input class="form-input compose-input" :value="draft" maxlength="500" placeholder="说说你的想法" @input="edit" />
+        <button :class="['primary-button', 'compose-button', sending || !draft.trim() ? 'button-inactive' : '']" :disabled="sending || !draft.trim()" @click="send">发送</button>
+      </view>
+      <view class="sheet-safe" />
+    </view>
+  </view>
+</template>
+<script setup lang="ts">
+import { onUnmounted, ref } from 'vue';
+import { onPageShow } from '@dcloudio/uni-app';
+import Feedback from './feedback.uvue';
+import DiscussionRow from './discussion-row.uvue';
+import { accountSession, clientId, community, message, openGroup, openLogin } from '../common/api';
+import type { DiscussionPost } from '../common/types';
+
+const sheetHeight = ref(Math.min(530, Math.round(uni.getWindowInfo().windowHeight * 0.82)));
+onPageShow(() => { sheetHeight.value = Math.min(530, Math.round(uni.getWindowInfo().windowHeight * 0.82)); });
+const props = defineProps<{ episodeId: string; episodeNo: number; title: string; cover: string }>();
+const emit = defineEmits(['close']);
+const loading = ref(true);
+const sending = ref(false);
+const error = ref('');
+const draft = ref('');
+const posts = ref<DiscussionPost[]>([]);
+const cursor = ref('');
+const dramaId = ref('');
+const creatorId = ref('');
+const creatorName = ref('');
+let pending = '';
+let loadVersion = 0;
+async function load(next = '') {
+  const request = ++loadVersion;
+  loading.value = true;
+  error.value = '';
+  try {
+    const response = await community.comments(props.episodeId, next);
+    if (request !== loadVersion) return;
+    posts.value = next ? [...posts.value, ...response.items.filter((post) => !posts.value.some((item) => item.id === post.id))] : response.items;
+    cursor.value = response.nextCursor ?? '';
+    dramaId.value = response.dramaId;
+    creatorId.value = response.creatorId ?? '';
+    creatorName.value = response.creatorName ?? '';
+  } catch (e) { if (request === loadVersion) error.value = message(e); }
+  finally { if (request === loadVersion) loading.value = false; }
+}
+function edit(e: { detail: { value: string } }) { draft.value = e.detail.value; pending = ''; }
+function more() { if (!loading.value && cursor.value) void load(cursor.value); }
+async function send() {
+  if (!accountSession()) { openLogin(); return; }
+  const body = draft.value.trim();
+  if (!body || sending.value) return;
+  sending.value = true;
+  const key = pending || clientId();
+  pending = key;
+  try {
+    const post = await community.comment(props.episodeId, key, body);
+    if (!posts.value.some((item) => item.id === post.id)) posts.value = [post, ...posts.value];
+    if (key === pending) { draft.value = ''; pending = ''; }
+  } catch (e) { uni.showToast({ title: message(e), icon: 'none' }); }
+  finally { sending.value = false; }
+}
+void load();
+onPageShow(() => void load());
+onUnmounted(() => { loadVersion++; });
+</script>
+<style>
+@import '../common/theme.css';
+.comment-summary { flex-direction: row; align-items: center; margin-top: 8px; margin-bottom: 8px; }
+.comment-cover { margin-right: 10px; width: 44px; height: 48px; border-radius: 11px; }
+.comment-links { flex-direction: row; margin-bottom: 6px; }
+.comment-link { margin-right: 8px; flex: 1; min-width: 0; min-height: 38px; border: 1px solid #efdeea; color: #ac2065; font-size: 12px; font-weight: 700; }
+.comment-link-last { margin-right: 0; }
+
+</style>

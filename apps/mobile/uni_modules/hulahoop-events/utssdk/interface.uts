@@ -1,0 +1,4 @@
+export type StreamChunk = (chunk: string) => void
+export type StreamEnd = (status: number) => void
+export type StartGroupEvents = (id: string, url: string, token: string, chunk: StreamChunk, end: StreamEnd) => void
+export type StopGroupEvents = (id: string) => void

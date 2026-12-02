@@ -1,0 +1,44 @@
+<template>
+  <view class="message-line discussion-row">
+    <view class="discussion-avatar"><text class="segment-active-text">{{ post.displayName.slice(0, 1) }}</text></view>
+    <view class="list-info">
+      <text class="message-author">{{ post.displayName }}</text>
+      <text class="message-body">{{ post.body }}</text>
+    </view>
+    <view class="tap-icon" role="button" aria-label="举报内容" @click="confirm">
+      <text class="message-author">···</text>
+    </view>
+  </view>
+</template>
+<script setup lang="ts">
+import { ref } from 'vue';
+import { accountSession, community, message, openLogin } from '../common/api';
+import type { DiscussionPost } from '../common/types';
+const props = defineProps<{ post: DiscussionPost }>();
+const busy = ref(false);
+function confirm() {
+  if (busy.value) return;
+  if (!accountSession()) { openLogin(); return; }
+  uni.showActionSheet({
+    itemList: ['不当内容', '垃圾信息', '骚扰或攻击'],
+    success: (result) => {
+      const reason = ['不当内容', '垃圾信息', '骚扰或攻击'][result.tapIndex];
+      if (reason) void send(reason);
+    },
+  });
+}
+async function send(reason: string) {
+  busy.value = true;
+  try {
+    await community.report(props.post.id, reason);
+    uni.showToast({ title: '举报已提交', icon: 'none' });
+  } catch (e) { uni.showToast({ title: message(e), icon: 'none' }); }
+  finally { busy.value = false; }
+}
+</script>
+
+<style>
+@import '../common/theme.css';
+.discussion-row { flex-direction: row; align-items: flex-start; }
+.discussion-avatar { margin-right: 10px; width: 30px; height: 30px; border-radius: 15px; background: #fae9f3; align-items: center; justify-content: center; }
+</style>

@@ -1,0 +1,110 @@
+<template>
+  <view class="page">
+    <view class="safe-top" />
+    <view class="page-content community-header">
+      <text class="title community-title">社区</text>
+      <view class="community-intro">
+        <image class="icon mr-16" src="/static/glyphs/community-banner.png" />
+        <view class="list-info">
+          <text class="list-title mb-5">找到一起追剧的人</text>
+          <text class="muted-label">进群聊剧情，也能关注喜欢的创作者。</text>
+        </view>
+      </view>
+      <view class="community-segments">
+        <view v-for="kind in kinds" :key="kind" role="button" :class="['community-segment', selected === kind ? 'community-segment-active' : '']" @click="select(kind)">
+          <text :class="['community-segment-text', selected === kind ? 'segment-active-text' : '']">{{ label(kind) }}</text>
+        </view>
+      </view>
+    </view>
+    <scroll-view class="page-scroll" direction="vertical" @scrolltolower="more">
+      <view class="page-content community-list">
+        <Feedback :loading="loading" :error="error" :empty="!loading && !error && !items.length" empty-title="暂无粉丝群" @retry="load" />
+        <view v-for="group in items" :key="group.id" class="pink-card fan-list-row" @click="openGroup(group.kind, group.id)">
+          <image v-if="group.coverUrl" class="fan-avatar" :src="group.coverUrl" mode="aspectFill" />
+          <view v-else class="fan-avatar fan-avatar-empty"><text class="segment-active-text">{{ group.title.slice(0, 1) }}</text></view>
+          <view class="list-info">
+            <text class="fan-list-title" :max-lines="1">{{ group.title }}</text>
+            <text class="muted-label" :max-lines="1">{{ group.memberCount }} 人{{ group.joined ? ' · 已加入' : '' }}</text>
+          </view>
+          <text class="fan-list-link">{{ group.joined ? '进入群聊' : '查看群聊' }}</text>
+        </view>
+        <button v-if="cursor" class="secondary-button" :disabled="moreBusy" @click="more">加载更多</button>
+      </view>
+    </scroll-view>
+    <AppTabBar active="community" />
+    <SupportBubble />
+  </view>
+</template>
+
+<script setup lang="ts">
+import { ref } from 'vue';
+import { onShow } from '@dcloudio/uni-app';
+import Feedback from '../../components/feedback.uvue';
+import AppTabBar from '../../components/app-tab-bar.uvue';
+import SupportBubble from '../../components/support-bubble.uvue';
+import { community, message, openGroup } from '../../common/api';
+import type { FanKind, FanSubject } from '../../common/types';
+
+const kinds: FanKind[] = ['drama', 'creator'];
+const selected = ref<FanKind>('drama');
+const items = ref<FanSubject[]>([]);
+const cursor = ref('');
+const loading = ref(true);
+const moreBusy = ref(false);
+const error = ref('');
+let loadId = 0;
+
+const label = (kind: FanKind) => kind === 'drama' ? '剧集粉丝群' : '创作者粉丝群';
+function select(kind: FanKind) {
+  if (kind === selected.value) return;
+  selected.value = kind;
+  items.value = [];
+  cursor.value = '';
+  void load();
+}
+async function load() {
+  const id = ++loadId;
+  loading.value = true;
+  error.value = '';
+  try {
+    const result = await community.groups(selected.value);
+    if (id !== loadId) return;
+    items.value = result.items;
+    cursor.value = result.nextCursor ?? '';
+  } catch (e) {
+    if (id === loadId) error.value = message(e);
+  } finally {
+    if (id === loadId) loading.value = false;
+  }
+}
+async function more() {
+  if (!cursor.value || loading.value || moreBusy.value) return;
+  const id = loadId;
+  moreBusy.value = true;
+  try {
+    const result = await community.groups(selected.value, cursor.value);
+    if (id !== loadId) return;
+    items.value = [...items.value, ...result.items];
+    cursor.value = result.nextCursor ?? '';
+  } catch (e) {
+    if (id === loadId) uni.showToast({ title: message(e), icon: 'none' });
+  } finally { moreBusy.value = false; }
+}
+onShow(load);
+</script>
+
+<style>
+.community-header { padding-top: 0; padding-bottom: 15px; }
+.community-title { line-height: 44px; margin-bottom: 27px; }
+.community-intro { flex-direction: row; align-items: center; min-height: 74px; padding: 12px 16px; background-image: linear-gradient(to bottom right, #fae9f3, #ffffff); border: 1px solid #efdeea; border-radius: 19px; margin-bottom: 18px; }
+.community-segments { flex-direction: row; align-items: center; min-height: 44px; padding: 3px; border: 1px solid #efdeea; border-radius: 15px; background-color: #fff9fc; }
+.community-segment { flex: 1; min-height: 36px; border-radius: 12px; align-items: center; justify-content: center; }
+.community-segment-active { background-color: #fae9f3; }
+.community-segment-text { font-size: 13px; color: #6d626b; }
+.community-list { padding-top: 0; }
+.fan-list-row { flex-direction: row; align-items: center; min-height: 79px; padding: 8px; margin-bottom: 10px; }
+.fan-avatar { width: 52px; height: 61px; border-radius: 10px; margin-right: 11px; }
+.fan-avatar-empty { background-color: #fae9f3; align-items: center; justify-content: center; }
+.fan-list-title { color: #251c24; font-weight: 700; font-size: 14px; line-height: 21px; }
+.fan-list-link { color: #ac2065; font-weight: 700; font-size: 11px; padding: 7px 10px; margin-left: 8px; border-radius: 18px; background-color: #fae9f3; }
+</style>

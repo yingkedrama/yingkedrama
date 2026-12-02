@@ -1489,3 +1489,22 @@ legend {
   gap: 12px;
   margin: 20px 0;
 }
+
+.community-admin-entry {
+  border-bottom: 1px solid var(--line);
+  margin: 0 0 16px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+
+.community-admin-entry p,
+.community-admin-entry blockquote {
+  white-space: pre-wrap;
+}
+
+.community-admin-form {
+  display: grid;
+  gap: 12px;
+  max-width: 580px;
+  margin-top: 16px;
+}

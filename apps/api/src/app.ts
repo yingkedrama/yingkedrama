@@ -109,7 +109,7 @@ export function createApp(
   app.route('/payments/hooks', paymentHooks(gateways));
   app.get('/payments/return', (c) =>
     c.html(
-      '<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>返回映刻</title><body><h1>请返回映刻查看订单</h1><p>支付状态以服务端核验结果为准，可在“我的订单”中刷新确认。</p></body></html>',
+      '<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>返回呼拉圈</title><body><h1>请返回呼拉圈查看订单</h1><p>支付状态以服务端核验结果为准，可在“我的订单”中刷新确认。</p></body></html>',
     ),
   );
   app.route('/api/v1/app-updates', appUpdateRoutes);

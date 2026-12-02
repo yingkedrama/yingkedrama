@@ -1,0 +1,203 @@
+<template>
+  <view class="page">
+    <view class="safe-top" />
+    <view class="page-content fan-head">
+      <view class="screen-heading fan-title">
+        <view class="screen-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view>
+        <text class="screen-heading-text">粉丝群</text>
+      </view>
+      <Feedback :loading="loading" :error="error" @retry="load" />
+      <template v-if="group">
+        <view class="pink-card fan-subject mb-10">
+          <image v-if="group.coverUrl" class="fan-cover" :src="group.coverUrl || ''" mode="aspectFill" />
+          <view class="list-info">
+            <text class="fan-kind mb-5">{{ kind === 'drama' ? '剧集粉丝群' : '创作者粉丝群' }}</text>
+            <text class="section-title mb-5">{{ group.title }}</text>
+            <text class="muted-label" :max-lines="2">{{ group.summary }}</text>
+          </view>
+        </view>
+        <view class="segment-row mb-16">
+          <button class="secondary-button fan-action" :disabled="sending" @click="toggle('follow')">{{ group.following ? '已关注' : kind === 'drama' ? '关注剧集' : '关注创作者' }}</button>
+          <button class="primary-button fan-action" :disabled="sending" @click="toggle('membership')">{{ group.joined ? '退出粉丝群' : '加入粉丝群' }}</button>
+        </view>
+        <text class="fan-chat-title">群聊</text>
+        <text v-if="group.joined && !connected" class="muted-label">正在连接实时消息…</text>
+      </template>
+    </view>
+    <scroll-view v-if="group" class="page-scroll" direction="vertical">
+      <view class="page-content fan-messages">
+        <view class="message-line"><text class="message-author">群公告</text><text class="message-body">欢迎新朋友！聊到后续剧情时，请先提醒大家有剧透。</text></view>
+        <DiscussionRow v-for="post in posts" :key="post.id" :post="post" />
+        <button v-if="cursor" class="secondary-button mb-10" @click="older">更早消息</button>
+        <text v-if="!posts.length" class="muted-label">还没有群消息</text>
+      </view>
+    </scroll-view>
+    <view v-if="group" class="fan-compose">
+      <view v-if="group.joined" class="compose-row">
+        <input class="form-input compose-input" :value="draft" maxlength="500" placeholder="聊聊剧情和作品" @input="edit" />
+        <button class="secondary-button compose-button" :disabled="sending || !draft.trim()" @click="send">发送</button>
+      </view>
+      <text v-else class="muted-label">加入群聊后即可发言</text>
+    </view>
+    <SupportBubble :default-top="230" />
+  </view>
+</template>
+<script setup lang="ts">
+import { ref } from 'vue';
+import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app';
+import Feedback from '../../components/feedback.uvue';
+import DiscussionRow from '../../components/discussion-row.uvue';
+import SupportBubble from '../../components/support-bubble.uvue';
+import { accountSession, apiBase, clientId, community, message, openLogin, streamCredential } from '../../common/api';
+import { startGroupEvents, stopGroupEvents } from '../../uni_modules/hulahoop-events';
+import { GroupEventDecoder } from '../../common/group-events';
+import type { DiscussionPost, FanKind, FanSubject } from '../../common/types';
+
+const group = ref<FanSubject | null>(null);
+const loading = ref(true);
+const error = ref('');
+const connected = ref(false);
+const posts = ref<DiscussionPost[]>([]);
+const cursor = ref('');
+const draft = ref('');
+const sending = ref(false);
+let kind: FanKind = 'drama';
+let id = '';
+let pending = '';
+let after = '0';
+let visible = false;
+let version = 0;
+let reconnect = 0;
+let stopRequest: (() => void) | null = null;
+
+function greater(a: string, b: string) {
+  return a.length !== b.length ? a.length > b.length : a > b;
+}
+function include(post: DiscussionPost, advance: boolean) {
+  if (advance && post.sequence && greater(post.sequence, after)) after = post.sequence;
+  if (!posts.value.some((item) => item.id === post.id)) posts.value = [post, ...posts.value];
+}
+function stop() {
+  version++;
+  connected.value = false;
+  if (reconnect) clearTimeout(reconnect);
+  reconnect = 0;
+  if (stopRequest) stopRequest();
+  stopRequest = null;
+}
+async function connect(delay = 800) {
+  if (!visible || !group.value?.joined || !accountSession()) return;
+  const current = ++version;
+  const startAccount = accountSession()?.user.id;
+  const retry = (next: number) => {
+    if (current !== version || !visible) return;
+    connected.value = false;
+    reconnect = setTimeout(() => void connect(next), next);
+  };
+  try {
+    const token = await streamCredential();
+    if (current !== version || !visible || !token || accountSession()?.user.id !== startAccount) return;
+    const decoder = new GroupEventDecoder();
+    const streamId = clientId();
+    stopRequest = () => stopGroupEvents(streamId);
+    startGroupEvents(
+      streamId,
+      apiBase() + community.groupEventPath(kind, id, after),
+      token,
+      (chunk: string) => {
+        if (current !== version || !visible || accountSession()?.user.id !== startAccount) return;
+        try {
+          decoder.push(chunk, (event) => {
+            if (event.event === 'ready') connected.value = true;
+            else if (event.event === 'message') include(JSON.parse(event.data) as DiscussionPost, true);
+            else if (event.event === 'refresh') void load();
+            else if (event.event === 'reconnect') connected.value = false;
+          });
+        } catch {
+          stopGroupEvents(streamId);
+          stopRequest = null;
+          retry(Math.min(12000, delay * 2));
+        }
+      },
+      (status: number) => {
+        if (current !== version) return;
+        stopRequest = null;
+        if (status === 401 || status === 403 || status === 404) void load();
+        else retry(status === 200 ? 400 : Math.min(12000, delay * 2));
+      },
+    );
+  } catch { retry(Math.min(12000, delay * 2)); }
+}
+async function load() {
+  stop();
+  const current = version;
+  error.value = '';
+  loading.value = !group.value;
+  try {
+    const [info, page] = await Promise.all([community.group(kind, id), community.groupMessages(kind, id)]);
+    if (current !== version || !visible) return;
+    group.value = info;
+    posts.value = page.items;
+    after = page.items[0]?.sequence ?? '0';
+    cursor.value = page.nextCursor ?? '';
+    if (info.joined) void connect();
+  } catch (e) {
+    if (current === version && visible) { group.value = null; error.value = message(e); }
+  } finally { if (visible) loading.value = false; }
+}
+async function older() {
+  if (!cursor.value) return;
+  const before = cursor.value;
+  try {
+    const result = await community.groupMessages(kind, id, before);
+    if (!visible || cursor.value !== before) return;
+    for (const item of result.items) {
+      if (!posts.value.some((post) => post.id === item.id)) posts.value = [...posts.value, item];
+    }
+    cursor.value = result.nextCursor ?? '';
+  } catch (e) { uni.showToast({ title: message(e), icon: 'none' }); }
+}
+function edit(e: { detail: { value: string } }) { draft.value = e.detail.value; pending = ''; }
+async function send() {
+  if (!accountSession()) { openLogin(); return; }
+  if (sending.value || !draft.value.trim()) return;
+  sending.value = true;
+  const body = draft.value.trim();
+  const key = pending || clientId();
+  pending = key;
+  try {
+    const post = await community.groupMessage(kind, id, key, body);
+    if (!visible) return;
+    include(post, false);
+    if (pending === key) { draft.value = ''; pending = ''; }
+  } catch (e) { uni.showToast({ title: message(e), icon: 'none' }); }
+  finally { sending.value = false; }
+}
+async function toggle(field: 'follow' | 'membership') {
+  if (!accountSession()) { openLogin(); return; }
+  if (!group.value || sending.value) return;
+  const enabled = field === 'follow' ? !group.value.following : !group.value.joined;
+  sending.value = true;
+  try {
+    await community.groupState(kind, id, field, enabled);
+    await load();
+  } catch (e) { uni.showToast({ title: message(e), icon: 'none' }); }
+  finally { sending.value = false; }
+}
+const back = () => uni.navigateBack();
+onLoad((options) => { id = options?.['id'] ?? ''; kind = options?.['kind'] === 'creator' ? 'creator' : 'drama'; });
+onShow(() => { visible = true; void load(); });
+onHide(() => { visible = false; stop(); });
+onUnload(() => { visible = false; stop(); });
+</script>
+<style>
+.fan-head { padding-top: 0; padding-bottom: 0; }
+.fan-title { margin-bottom: 18px; }
+.fan-subject { flex-direction: row; align-items: center; min-height: 96px; border-radius: 20px; }
+.fan-cover { margin-right: 13px; width: 60px; height: 66px; border-radius: 12px; }
+.fan-kind { color: #ac2065; font-size: 11px; font-weight: 700; }
+.fan-action { margin-right: 8px; flex: 1; min-height: 38px; font-size: 12px; font-weight: 700; }
+.fan-chat-title { color: #251c24; font-size: 16px; font-weight: 700; }
+.fan-messages { padding-top: 6px; }
+.fan-compose { padding: 12px 20px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+</style>

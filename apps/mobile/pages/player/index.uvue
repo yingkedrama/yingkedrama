@@ -1,127 +1,94 @@
 <template>
-  <view class="player" @touchstart="touchStart" @touchend="touchEnd"
-    ><video
-      v-if="playback && !error"
-      :id="videoId"
-      :key="playback.generation"
-      class="player__video"
-      :src="playback.authorization.url"
-      :autoplay="true"
-      :controls="true"
-      :show-fullscreen-btn="false"
-      :initial-time="startSeconds"
-      object-fit="contain"
-      :show-center-play-btn="true"
-      @timeupdate="onTimeUpdate"
-      @play="onPlay"
-      @pause="onPause"
-      @ended="onEnded"
-      @error="onVideoError"
-    /><view class="player__top"
-      ><view class="safe-top" /><view class="row"
-        ><view
-          class="tap-icon"
-          role="button"
-          aria-label="返回剧目"
-          @click="back"
-          ><image class="icon" src="/static/glyphs/chevron-left.png" /></view
-        ><text class="player__heading" :max-lines="1"
-          >{{ detail?.drama.title || '正在加载' }} · 第
-          {{ current?.episodeNo || 1 }} 集</text
-        ><view
-          class="tap-icon"
-          @click="toggleFavorite"
-          role="button"
-          :aria-label="favorite ? '取消追剧' : '追剧'"
-          ><image
-            class="icon"
-            :src="
-              favorite
-                ? '/static/tabs/bookmark-active.png'
-                : '/static/glyphs/bookmark.png'
-            " /></view></view></view
-    ><view v-if="loading || error" class="player__feedback"
-      ><text class="player__feedback-title mb-20">{{
-        loading ? '好故事，马上开始' : '播放暂时中断'
-      }}</text
-      ><text class="player__feedback-copy mb-20">{{
-        loading ? '正在获取安全播放地址…' : error
-      }}</text
-      ><button v-if="error" class="primary-button mb-20" @click="retry">
-        重新播放</button
-      ><button
-        v-if="error && purchaseRequired"
-        class="secondary-button mb-20"
-        @click="purchase"
-      >
-        购买本集 / 整剧</button
-      ><text v-if="error" class="text-button" @click="back"
-        >返回剧目</text
-      ></view
-    ><view v-if="!loading && !error" class="player__bottom"
-      ><view class="row mb-16"
-        ><view class="player__bottom-copy"
-          ><text class="player__title mb-6">{{ detail?.drama.title }}</text
-          ><text class="player__summary">{{ current?.title }}</text></view
-        ><view
-          class="player__episode-trigger"
-          @click="openSheet"
-          role="button"
-          aria-label="打开选集"
-          ><image class="icon mb-5" src="/static/glyphs/list-video.png" /><text
-            class="player__episode-label"
-            >选集</text
-          ></view
-        ></view
-      ><view class="row mb-16"
-        ><text class="player__hint">向上滑动，继续下一集</text
-        ><text class="player__quality" @click="quality">标准清晰度</text></view
-      ><text v-if="notice" class="player__notice">{{ notice }}</text></view
-    ><view v-if="sheet" class="player__sheet-mask" @click="closeSheet"
-      ><view class="player__sheet" @click.stop
-        ><view class="row mb-20"
-          ><text class="section-title"
-            >全部选集 · {{ detail?.episodes.length || 0 }} 集</text
-          ><view
-            class="tap-icon"
-            @click="closeSheet"
-            role="button"
-            aria-label="关闭选集"
-            ><image class="icon" src="/static/glyphs/x.png" /></view></view
-        ><scroll-view class="player__episode-scroll" direction="vertical"
-          ><view class="episode-grid"
-            ><view
-              class="mr-12"
-              v-for="ep in detail?.episodes"
-              :key="ep.id"
-              :class="[
-                'episode',
-                ep.id === current?.id ? 'episode-selected' : '',
-              ]"
-              @click="choose(ep.id)"
-              role="button"
-              :aria-label="'播放第' + ep.episodeNo + '集'"
-              ><text
-                :class="[
-                  'episode-text',
-                  ep.id === current?.id ? 'episode-selected-text' : '',
-                ]"
-                >{{ ep.episodeNo }}</text
-              ></view
-            ></view
-          ></scroll-view
-        ></view
-      ></view
-    ></view
-  >
+  <view class="player" @touchstart="touchStart" @touchend="touchEnd">
+    <image v-if="(!playback || error) && (feedItem?.coverUrl || detail?.drama.coverUrl)" :class="['player__poster', feedMode ? 'player__video-feed' : '']" :src="feedItem?.coverUrl || detail?.drama.coverUrl || ''" mode="aspectFill" />
+    <video v-if="playback && !error" :id="videoId" :key="playback.generation" :class="['player__video', feedMode ? 'player__video-feed' : '']"
+      :src="playback.authorization.url" :autoplay="!anySheet()" :controls="false" :loop="feedMode"
+      :show-fullscreen-btn="false" :initial-time="startSeconds" object-fit="cover"
+      :show-center-play-btn="false" @timeupdate="onTimeUpdate" @play="onPlay" @pause="onPause"
+      @ended="onEnded" @error="onVideoError" />
+    <view class="player__top">
+      <view class="safe-top" />
+      <view class="row">
+        <view class="tap-icon" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left-light.png" /></view>
+        <view class="player__heading-box">
+          <text  :class="['player__heading', feedMode ? 'player__heading-feed' : '']" :max-lines="1">{{ feedMode ? '沉浸推荐' : detail?.drama.title || '正在加载' }}</text>
+          <text v-if="!feedMode && current" class="player__summary">第 {{ current?.episodeNo }} 集 / 全 {{ episodes.length }} 集</text>
+        </view>
+        <text v-if="feedMode" class="player__theater" role="button" @click="showTheater">剧场 ›</text>
+      </view>
+    </view>
+    <view v-if="error" class="player__error-scrim" />
+    <view v-if="loading || error" class="player__feedback">
+      <view v-if="error" class="player__retry-icon"><image class="player__retry-mark" src="/static/glyphs/player-retry.png" /></view>
+      <text class="player__feedback-title mb-20">{{ loading ? '好故事，马上开始' : '播放暂时中断' }}</text>
+      <text class="player__feedback-copy mb-20">{{ loading ? '正在获取安全播放地址…' : error }}</text>
+      <button v-if="error" class="primary-button player__retry-button mb-16" @click="retry">重新播放</button>
+      <button v-if="error && purchaseRequired" class="secondary-button mb-20" @click="purchase">购买本集 / 整剧</button>
+      <text v-if="error" class="player__return" @click="returnToDrama">返回剧目</text>
+    </view>
+    <view v-if="!loading" :class="['player__bottom', feedMode ? 'player__bottom-feed' : '']">
+      <text v-if="feedMode && feedItem" class="player__summary mb-6">{{ feedItem.categoryName }} · 第 {{ feedItem.episodeNo }} 集</text>
+      <text :class="['player__title', feedMode ? 'player__title-feed' : '']">{{ feedItem?.title || detail?.drama.title }}{{ !feedMode && current ? ' · 第 ' + current.episodeNo + ' 集' : '' }}</text>
+      <text class="player__summary mb-6" :max-lines="2">{{ feedMode ? feedItem?.summary : '向上滑动，进入下一集' }}</text>
+      <view v-if="feedMode" class="player__feed-rule" />
+      <text v-if="feedMode" class="player__hint">继续刷推荐 ↓</text>
+      <view v-else-if="playback && !error" class="player__position">
+        <slider class="player__seek" :value="seekValue" :max="seekMax" :step="1"
+          activeColor="#f54fa4" backgroundColor="#6d626b" block-color="#f54fa4" :block-size="12"
+          track-class="player__seek-track" track-active-class="player__seek-fill" thumb-class="player__seek-handle"
+          @changing="seekPreview" @change="seek" />
+        <view class="row">
+          <view class="player__play-toggle" role="button" :aria-label="paused ? '播放' : '暂停'" @click="togglePlayback">
+            <image class="player__toggle-icon" :src="paused ? '/static/glyphs/play-light.png' : '/static/glyphs/pause-light.png'" />
+            <text class="player__time">{{ clock(seekValue * 1000) }} / {{ clock(seekMax * 1000) }}</text>
+          </view>
+          <text class="player__quality" @click="quality">清晰度 · 自动</text>
+        </view>
+      </view>
+      <text v-if="notice" class="player__notice">{{ notice }}</text>
+    </view>
+    <view v-if="playback && !error" class="player__actions">
+      <view class="player__episode-trigger" role="button" aria-label="评论" @click="openComments"><view class="player__action-circle"><image class="player__action-icon" src="/static/glyphs/player-comment.png" /></view><text class="player__episode-label">评论</text></view>
+      <view class="player__episode-trigger" role="button" :aria-label="liked ? '取消喜欢' : '喜欢'" @click="toggleLike"><view class="player__action-circle"><image class="player__action-icon" :src="liked ? '/static/glyphs/player-heart-liked.png' : '/static/glyphs/player-heart.png'" /></view><text :class="liked ? 'player__selected-label' : 'player__episode-label'">{{ liked ? '已喜欢' : '喜欢' }}</text></view>
+      <view class="player__episode-trigger" role="button" :aria-label="favorite ? '取消追剧' : '追剧'" @click="toggleFavorite"><view class="player__action-circle"><image class="player__action-icon" src="/static/glyphs/player-follow.png" /></view><text :class="favorite ? 'player__selected-label' : 'player__episode-label'">{{ favorite ? '已追剧' : '追剧' }}</text></view>
+      <view class="player__episode-trigger" role="button" aria-label="选集" @click="openSheet"><view class="player__action-circle"><image class="player__action-icon" src="/static/glyphs/player-episodes.png" /></view><text class="player__episode-label">选集</text></view>
+    </view>
+    <view v-if="sheet" class="player__sheet-mask" @click="closeSheet" @touchstart.stop @touchend.stop>
+      <view class="player__sheet" :style="{ height: episodeSheetHeight + 'px' }" @click.stop>
+        <view class="player__sheet-handle" />
+        <view class="row mb-10">
+          <text class="section-title">{{ detail?.drama.title || feedItem?.title }}</text>
+          <view class="sheet-close" role="button" aria-label="关闭选集" @click="closeSheet"><image class="icon" src="/static/glyphs/sheet-close.png" /></view>
+        </view>
+        <view class="row mb-10"><text class="muted-label">全 {{ episodes.length }} 集</text><text class="muted-label">正序</text></view>
+        <scroll-view class="player__episode-scroll" direction="vertical">
+          <view class="episode-grid">
+            <view v-for="(ep, index) in episodes" :key="ep.id" :class="['episode', 'episode-cell', 'player__episode-cell', index % 5 === 4 ? 'episode-cell-last' : '', ep.id === episodeId ? 'episode-selected' : '']"
+              @click="selectFromSheet(ep.id)" role="button" :aria-label="'播放第' + ep.episodeNo + '集'">
+              <text :class="['episode-text', ep.id === episodeId ? 'episode-selected-text' : '']">{{ ep.episodeNo < 10 ? '0' : '' }}{{ ep.episodeNo }}{{ ep.accessPolicy === 'paid' && !purchased ? ' ·' : '' }}</text>
+            </view>
+          </view>
+        </scroll-view>
+        <text v-if="episodes.length > 30" class="muted-label player__sheet-note">上滑继续查看 {{ episodes[30]?.episodeNo }}—{{ episodes[episodes.length - 1]?.episodeNo }} 集</text>
+        <view class="sheet-safe" />
+      </view>
+    </view>
+    <CommentSheet v-if="commentOpen && episodeId" :key="episodeId" :episode-id="episodeId"
+      :episode-no="feedItem?.episodeNo || current?.episodeNo || 1"
+      :title="feedItem?.title || detail?.drama.title || ''" :cover="feedItem?.coverUrl || detail?.drama.coverUrl || ''"
+      @close="closeComments" />
+    <SupportBubble player :disabled="commentOpen || sheet" @open="openSupport" @close="closeSupport" />
+  </view>
 </template>
 <script setup lang="ts">
-import { ref, computed, nextTick } from 'vue';
-import { onLoad, onHide, onShow, onUnload } from '@dcloudio/uni-app';
-import { service, message, NetworkError } from '../../common/api';
+import { ref, computed, nextTick, onUnmounted } from 'vue';
+import { onLoad, onHide, onShow, onResize } from '@dcloudio/uni-app';
+import CommentSheet from '../../components/comment-sheet.uvue';
+import SupportBubble from '../../components/support-bubble.uvue';
+import { accountSession, clientId, clock, community, openDrama, openLogin, openPlayer, shop, service, message, NetworkError } from '../../common/api';
 import { PlaybackController } from '../../common/playback-controller';
 import type { ActivePlayback } from '../../common/playback-controller';
-import type { Detail, Episode } from '../../common/types';
+import type { Detail, Episode, FeedItem } from '../../common/types';
 const controller = new PlaybackController(service, (generation, text) => {
     if (playback.value?.generation !== generation || hidden || unloaded) return;
     pause();
@@ -138,6 +105,30 @@ const controller = new PlaybackController(service, (generation, text) => {
   favoriteBusy = ref(false),
   dramaId = ref(''),
   episodeId = ref('');
+const feedMode = ref(false);
+const episodeSheetHeight = ref(Math.min(498, Math.round(uni.getWindowInfo().windowHeight * 0.82)));
+onResize(() => { episodeSheetHeight.value = Math.min(498, Math.round(uni.getWindowInfo().windowHeight * 0.82)); });
+const purchased = ref(false);
+const feed = ref<FeedItem[]>([]);
+const feedIndex = ref(-1);
+const feedCursor = ref('');
+const feedItem = computed(() => feed.value[feedIndex.value]);
+const commentOpen = ref(false);
+const supportOpen = ref(false);
+const liked = ref(false);
+const likeBusy = ref(false);
+const entitled = ref<string[] | null>(null);
+const episodes = computed(() => {
+  const all = detail.value?.episodes ?? [];
+  return purchased.value && entitled.value !== null ? all.filter((item) => entitled.value?.includes(item.id)) : all;
+});
+const anySheet = () => sheet.value || commentOpen.value || supportOpen.value;
+let wasPlaying = false;
+let playing = false;
+const paused = ref(true);
+const seekValue = ref(0);
+const scrubbing = ref(false);
+const seekMax = computed(() => Math.max(1, Math.ceil((playback.value?.authorization.durationMs ?? 0) / 1000)));
 let hidden = false,
   unloaded = false,
   request = 0,
@@ -152,22 +143,36 @@ const videoId = computed(
 );
 const startSeconds = computed(() => (playback.value?.positionMs ?? 0) / 1000);
 const context = () => uni.createVideoContext(videoId.value);
+function togglePlayback() {
+  if (!playback.value || error.value || anySheet()) return;
+  if (playing) context().pause();
+  else context().play();
+}
+function seekPreview(event: { detail: { value: number } }) {
+  scrubbing.value = true;
+  seekValue.value = event.detail.value;
+}
+function seek(event: { detail: { value: number } }) {
+  scrubbing.value = false;
+  if (!playback.value || error.value || anySheet()) return;
+  seekValue.value = event.detail.value;
+  context().seek(event.detail.value);
+}
 const pause = () => {
   if (playback.value) context().pause();
 };
-// IDs only provide analytics deduplication, never credentials or authentication.
-function eventId() {
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const n = Math.floor(Math.random() * 16);
-    return (c === 'x' ? n : (n & 3) | 8).toString(16);
-  });
-}
 function report(type: string) {
   const a = playback.value;
   if (a)
     void service
-      .event(eventId(), a.authorization.playbackSessionId, type)
+      .event(clientId(), a.authorization.playbackSessionId, type)
       .catch(() => {});
+}
+function returnToDrama() {
+  if (feedMode.value || !dramaId.value) { back(); return; }
+  const pages = getCurrentPages();
+  if (pages[pages.length - 2]?.route === 'pages/detail/index') back();
+  else openDrama(dramaId.value);
 }
 const purchase = () =>
   uni.navigateTo({
@@ -181,16 +186,22 @@ async function choose(id: string) {
   const n = ++request;
   pause();
   sheet.value = false;
+  wasPlaying = false;
   loading.value = true;
   error.value = '';
   purchaseRequired.value = false;
   episodeId.value = id;
+  void refreshDiscussion(id, n);
   playback.value = null;
+  seekValue.value = 0;
+  scrubbing.value = false;
+  paused.value = true;
   firstFrame = false;
   try {
     const result = await controller.select(id);
     if (n !== request || hidden || unloaded || !result) return;
     playback.value = result;
+    seekValue.value = Math.floor(result.positionMs / 1000);
     lastSaved = Date.now();
     await nextTick();
     report('start');
@@ -212,9 +223,13 @@ async function load() {
   try {
     const d = await service.detail(dramaId.value);
     if (n !== request || unloaded || hidden) return;
+    if (purchased.value) {
+      const owned = await shop.entitlements(dramaId.value);
+      if (n !== request || hidden || unloaded) return;
+      entitled.value = owned.wholeDrama ? null : owned.episodeIds;
+    }
     detail.value = d;
-    const ep =
-      d.episodes.find((e) => e.id === episodeId.value) ?? d.episodes[0];
+    const ep = episodes.value.find((e) => e.id === episodeId.value) ?? episodes.value[0];
     if (!ep) throw new Error('暂无可播放分集');
     await choose(ep.id);
   } catch (e) {
@@ -224,8 +239,55 @@ async function load() {
         e instanceof NetworkError && e.code === 'PURCHASE_REQUIRED';
     }
   } finally {
-    if (!unloaded) loading.value = false;
+    if (n === request && !unloaded) loading.value = false;
   }
+}
+async function showFeed(position: number) {
+  if (position < 0 || hidden || unloaded) return;
+  if (!feed.value[position] && (position === 0 || feedCursor.value)) {
+    const n = ++request;
+    loading.value = true;
+    try {
+      const page = await community.feed(position === 0 ? '' : feedCursor.value);
+      if (n !== request || hidden || unloaded) return;
+      feed.value = position === 0 ? page.items : [...feed.value, ...page.items.filter((item) => !feed.value.some((row) => row.id === item.id))];
+      feedCursor.value = page.nextCursor ?? '';
+    } catch (e) {
+      if (n === request) {
+        if (position === 0) error.value = message(e);
+        else notice.value = message(e);
+      }
+    } finally { if (n === request) loading.value = false; }
+  }
+  const item = feed.value[position];
+  if (!item) {
+    if (position === 0 && !error.value) error.value = '暂无可播放的推荐视频';
+    if (position > 0 && !feedCursor.value) notice.value = '已经刷到最后一条推荐';
+    return;
+  }
+  feedIndex.value = position;
+  notice.value = '';
+  dramaId.value = item.id;
+  detail.value = null;
+  await choose(item.episodeId);
+}
+async function refreshDiscussion(id: string, currentRequest: number) {
+  liked.value = false;
+  favorite.value = false;
+  const drama = dramaId.value;
+  try {
+    if (accountSession()) {
+      const state = await community.comments(id);
+      if (currentRequest === request && episodeId.value === id && !unloaded && !hidden) {
+        liked.value = state.liked;
+        favorite.value = state.following;
+      }
+    } else {
+      const items = await service.library();
+      if (currentRequest === request && episodeId.value === id && !unloaded && !hidden)
+        favorite.value = items.some((item) => item.id === drama);
+    }
+  } catch {}
 }
 function onTimeUpdate(e: {
   target?: { id?: string };
@@ -235,6 +297,7 @@ function onTimeUpdate(e: {
   if (!a || e.target?.id !== videoId.value || !controller.current(a.generation))
     return;
   controller.update(a.generation, e.detail.currentTime * 1000);
+  if (!scrubbing.value) seekValue.value = Math.floor(e.detail.currentTime);
   if (!firstFrame) {
     firstFrame = true;
     report('first_frame');
@@ -250,14 +313,18 @@ type VideoSignal = { target?: { id?: string } };
 const matches = (e: VideoSignal) => !unloaded && e.target?.id === videoId.value;
 function onPlay(e: VideoSignal) {
   if (!matches(e)) return;
-  if (hidden || sheet.value) {
+  if (hidden || anySheet()) {
     pause();
     return;
   }
+  playing = true;
+  paused.value = false;
   report('resume');
 }
 function onPause(e: VideoSignal) {
   if (!matches(e)) return;
+  playing = false;
+  paused.value = true;
   report('pause');
   void controller.flush().catch(() => {});
 }
@@ -270,41 +337,84 @@ function onVideoError(e: VideoSignal) {
 }
 function onEnded(e: VideoSignal) {
   if (!matches(e)) return;
+  playing = false;
+  paused.value = true;
   report('end');
   void controller.flush().catch(() => {});
-  if (uni.getStorageSync('yingke.autoNext') !== false) next();
+  if (!feedMode.value && !anySheet() && uni.getStorageSync('yingke.autoNext') !== false) next();
 }
 function next() {
-  const episodes = detail.value?.episodes ?? [];
-  const i = episodes.findIndex((e) => e.id === episodeId.value);
-  const ep = episodes[i + 1];
+  if (feedMode.value) { void showFeed(feedIndex.value + 1); return; }
+  const list = episodes.value;
+  const i = list.findIndex((e) => e.id === episodeId.value);
+  const ep = list[i + 1];
   if (ep) void choose(ep.id);
   else {
     notice.value = '已经看到最新一集';
   }
 }
 function previous() {
-  const episodes = detail.value?.episodes ?? [];
-  const i = episodes.findIndex((e) => e.id === episodeId.value);
-  const ep = episodes[i - 1];
+  if (feedMode.value) { void showFeed(feedIndex.value - 1); return; }
+  const list = episodes.value;
+  const i = list.findIndex((e) => e.id === episodeId.value);
+  const ep = list[i - 1];
   if (ep) void choose(ep.id);
 }
 function touchStart(e: { touches: { clientY: number }[] }) {
   touchY = e.touches[0]?.clientY ?? 0;
 }
 function touchEnd(e: { changedTouches: { clientY: number }[] }) {
-  if (sheet.value || loading.value) return;
+  if (anySheet() || loading.value || scrubbing.value) return;
   const delta = (e.changedTouches[0]?.clientY ?? touchY) - touchY;
   if (delta < -90) next();
   if (delta > 90) previous();
 }
-function openSheet() {
-  sheet.value = true;
-  pause();
+function pauseForOverlay() { wasPlaying = playing; pause(); }
+function resumeAfterOverlay() {
+  if (wasPlaying && !hidden && !error.value && playback.value && !anySheet()) context().play();
+  wasPlaying = false;
 }
-function closeSheet() {
-  sheet.value = false;
-  if (!hidden && !error.value && playback.value) context().play();
+async function openSheet() {
+  episodeSheetHeight.value = Math.min(498, Math.round(uni.getWindowInfo().windowHeight * 0.82));
+  if (anySheet()) return;
+  sheet.value = true;
+  pauseForOverlay();
+  if (feedMode.value && !detail.value) {
+    const id = dramaId.value;
+    try {
+      const result = await service.detail(id);
+      if (id === dramaId.value && sheet.value && !unloaded) detail.value = result;
+    } catch (e) { uni.showToast({ title: message(e), icon: 'none' }); closeSheet(); }
+  }
+}
+function selectFromSheet(id: string) {
+  if (feedMode.value) { sheet.value = false; openPlayer(dramaId.value, id); }
+  else void choose(id);
+}
+function closeSheet() { sheet.value = false; resumeAfterOverlay(); }
+function openComments() {
+  if (anySheet()) return;
+  commentOpen.value = true;
+  pauseForOverlay();
+}
+function closeComments() { commentOpen.value = false; resumeAfterOverlay(); }
+function openSupport() { supportOpen.value = true; pauseForOverlay(); }
+function closeSupport() { supportOpen.value = false; resumeAfterOverlay(); }
+function showTheater() {
+  uni.setStorageSync('hulahoop.discover.theater', true);
+  uni.switchTab({ url: '/pages/discover/index' });
+}
+async function toggleLike() {
+  if (!accountSession()) { openLogin(); return; }
+  if (likeBusy.value) return;
+  const id = dramaId.value;
+  const state = !liked.value;
+  likeBusy.value = true;
+  try {
+    await community.like(id, state);
+    if (dramaId.value === id) liked.value = state;
+  } catch (e) { notice.value = message(e); }
+  finally { likeBusy.value = false; }
 }
 function quality() {
   uni.showToast({ title: '当前提供加密 HLS 标准清晰度', icon: 'none' });
@@ -313,8 +423,10 @@ async function toggleFavorite() {
   if (favoriteBusy.value) return;
   favoriteBusy.value = true;
   try {
-    await service.favorite(dramaId.value, !favorite.value);
-    favorite.value = !favorite.value;
+    const id = dramaId.value;
+    const state = !favorite.value;
+    await service.favorite(id, state);
+    if (id === dramaId.value) favorite.value = state;
   } catch (e) {
     notice.value = message(e);
   } finally {
@@ -322,17 +434,15 @@ async function toggleFavorite() {
   }
 }
 const back = () => uni.navigateBack();
-const retry = () => (detail.value ? choose(episodeId.value) : load());
+const retry = () => feedMode.value
+  ? (feedIndex.value >= 0 ? choose(episodeId.value) : showFeed(0))
+  : (purchased.value || !detail.value ? load() : choose(episodeId.value));
 onLoad((options) => {
   dramaId.value = options?.['dramaId'] ?? '';
   episodeId.value = options?.['episodeId'] ?? '';
-  void load();
-  service
-    .library()
-    .then((items) => {
-      if (!unloaded) favorite.value = items.some((d) => d.id === dramaId.value);
-    })
-    .catch(() => {});
+  feedMode.value = options?.['mode'] === 'feed';
+  purchased.value = options?.['mode'] === 'purchased';
+  void retry();
 });
 onHide(() => {
   hidden = true;
@@ -344,10 +454,11 @@ onShow(() => {
   if (hidden && !unloaded) {
     hidden = false;
     controller.show();
-    void retry();
+    const rememberPlaying = wasPlaying;
+    void retry().then(() => { if (anySheet()) wasPlaying = rememberPlaying; });
   }
 });
-onUnload(() => {
+onUnmounted(() => {
   unloaded = true;
   ++request;
   pause();
@@ -355,112 +466,49 @@ onUnload(() => {
 });
 </script>
 <style>
-.player {
-  flex: 1;
-  background: #000;
-  position: relative;
-}
-.player__video {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  bottom: 100px;
-  width: 100%;
-  height: 85%;
-}
-.player__top {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  padding: 0 12px;
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.65), transparent);
-}
-.player__heading {
-  color: #fff;
-  font-size: 13px;
-  flex: 1;
-  text-align: center;
-}
-.player__bottom {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: 20px 24px;
-  padding-bottom: calc(20px + env(safe-area-inset-bottom));
-  background: linear-gradient(to top, #0b0d12, rgba(11, 13, 18, 0.8));
-}
-.player__bottom-copy {
-  flex: 1;
-}
-.player__title {
-  color: #fff;
-  font-size: 22px;
-  font-weight: 650;
-}
-.player__summary {
-  color: #c4cbd8;
-  font-size: 12px;
-}
-.player__episode-trigger {
-  align-items: center;
-  min-width: 44px;
-  min-height: 44px;
-}
-.player__episode-label {
-  color: #fff;
-  font-size: 11px;
-}
-.player__hint {
-  color: #a5acbb;
-  font-size: 11px;
-}
-.player__quality {
-  color: #c4cbd8;
-  font-size: 11px;
-  padding: 12px 0 12px 12px;
-}
-.player__notice {
-  color: #ff9477;
-  font-size: 12px;
-}
-.player__feedback {
-  position: absolute;
-  left: 24px;
-  right: 24px;
-  top: 32%;
-  align-items: center;
-}
-.player__feedback-title {
-  color: #fff;
-  font-size: 22px;
-  font-weight: 650;
-}
-.player__feedback-copy {
-  color: #a5acbb;
-  font-size: 13px;
-  line-height: 23px;
-  text-align: center;
-}
-.player__sheet-mask {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  background: rgba(0, 0, 0, 0.6);
-  justify-content: flex-end;
-}
-.player__sheet {
-  background: #151820;
-  border-radius: 24px 24px 0 0;
-  padding: 20px 24px;
-  padding-bottom: calc(30px + env(safe-area-inset-bottom));
-  height: 60%;
-}
-.player__episode-scroll {
-  flex: 1;
-}
+.player { flex: 1; background-color: #15131a; position: relative; }
+.player__video, .player__poster { position: absolute; width: 100%; height: 100%; top: 0; left: 0; }
+.player__video-feed { top: 22%; height: 41%; }
+.player__top { margin-top: 6px; position: absolute; left: 0; right: 0; top: 0; padding: 0 12px 0 7px; }
+.player__heading-box { flex: 1; }
+.player__theater { color: #fff; font-size: 12px; padding: 9px 11px; border-radius: 12px; background-color: #2b2830; }
+.player__heading { color: #fff; font-size: 16px; font-weight: 700; line-height: 22px; }
+.player__heading-feed { font-size: 25px; line-height: 32px; }
+.player__bottom { position: absolute; left: 0; right: 0; bottom: 0; min-height: 166px; padding: 12px 20px 22px; padding-bottom: calc(22px + env(safe-area-inset-bottom)); background-image: linear-gradient(to top, #0b080d, rgba(15, 9, 18, 0.65)); }
+.player__bottom-feed { min-height: 0; bottom: 11%; padding-right: 78px; background-image: none; background-color: #15131a; }
+.player__title { color: #fff; font-size: 18px; font-weight: 700; line-height: 31px; }
+.player__title-feed { font-size: 28px; line-height: 37px; margin-bottom: 7px; }
+.player__summary { color: #e4d8e0; font-size: 12px; line-height: 18px; }
+.player__actions { position: absolute; right: 13px; bottom: 19%; }
+.player__episode-trigger { align-items: center; width: 50px; min-height: 76px; }
+.player__action-circle { width: 48px; height: 48px; border-radius: 24px; background-color: rgba(49, 18, 36, .83); align-items: center; justify-content: center; }
+.player__action-icon { width: 22px; height: 22px; }
+.player__episode-label, .player__selected-label { color: #fff; font-size: 11px; line-height: 16px; margin-top: 5px; text-align: center; }
+.player__selected-label { color: #ffb4db; }
+.player__feed-rule { margin: 16px 0 9px; border-top: 1px solid #413942; }
+.player__hint, .player__quality { color: #ffb4db; font-size: 11px; line-height: 18px; }
+.player__quality { color: #e4d8e0; padding: 8px 0 8px 12px; }
+.player__position { margin-top: 12px; }
+.player__seek { margin: 0; }
+.player__seek-track { background-color: #6d626b; height: 3px; }
+.player__seek-fill { background-color: #f54fa4; height: 3px; }
+.player__seek-handle { background-color: #f54fa4; width: 8px; height: 8px; border-radius: 4px; }
+.player__play-toggle { flex-direction: row; min-height: 34px; align-items: center; }
+.player__toggle-icon { width: 19px; height: 19px; margin-right: 12px; }
+.player__time { color: #e4d8e0; font-size: 11px; font-family: HulaHoopUIRegular; }
+.player__notice { color: #ff9ccc; font-size: 12px; }
+.player__error-scrim { position: absolute; top: 0; bottom: 0; left: 0; right: 0; background-color: rgba(16, 11, 21, .48); z-index: 3; }
+.player__feedback { position: absolute; left: 20px; right: 20px; top: 30.6%; padding: 17px 18px 24px; border-radius: 28px; border: 1px solid rgba(255, 255, 255, .12); align-items: center; background-color: rgba(31, 22, 39, .96); z-index: 4; }
+.player__retry-icon { width: 64px; height: 64px; border-radius: 32px; background-color: #423545; align-items: center; justify-content: center; margin-bottom: 12px; }
+.player__retry-mark { width: 32px; height: 32px; }
+.player__feedback-title { color: #fff; font-size: 22px; font-weight: 700; text-align: center; }
+.player__feedback-copy { color: #e4d8e0; font-size: 13px; line-height: 19px; text-align: center; }
+.player__retry-button, .player__return { width: 201px; min-height: 44px; border-radius: 24px; text-align: center; }
+.player__return { background-color: #32243a; border: 1px solid #4b394f; color: #fff; font-size: 13px; font-weight: 700; padding: 14px 0; }
+.player__sheet-mask { z-index: 36; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background-color: rgba(16, 11, 21, .64); justify-content: flex-end; }
+.player__sheet { background-color: #fff9fc; border-radius: 25px 25px 0 0; padding: 12px 20px 2px; flex-shrink: 1; background-image: linear-gradient(to bottom, #fff2f8, #ffffff); }
+.player__sheet-handle { background-color: #eaddE7; width: 48px; height: 4px; border-radius: 2px; align-self: center; margin-bottom: 14px; }
+.player__episode-scroll { flex: 1; }
+.player__sheet-note { margin-top: 8px; margin-bottom: 9px; }
+.player__episode-cell { height: 40px; margin-bottom: 8px; }
 </style>

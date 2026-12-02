@@ -1,0 +1,121 @@
+<template>
+  <view class="page">
+    <view class="safe-top" />
+    <scroll-view class="page-scroll" direction="vertical">
+      <view class="page-content apply-content">
+        <view class="apply-title">
+          <view class="apply-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view>
+          <text class="title">创作者入驻</text>
+        </view>
+        <view class="apply-intro">
+          <image class="apply-mark" src="/static/glyphs/creator-application.png" />
+          <view class="list-info">
+            <text class="list-title mb-5">让更多人看到你的故事</text>
+            <text class="muted-label">填写资料，提交入驻申请。</text>
+          </view>
+        </view>
+        <button v-if="!signedIn" class="primary-button" @click="openLogin">登录后申请</button>
+        <Feedback v-else-if="loading || loadError" :loading="loading" :error="loadError" @retry="load" />
+        <view v-else-if="creatorEnabled" class="pink-card">
+          <text class="section-title mb-16">已开通创作者身份</text>
+          <button class="primary-button" @click="center">进入创作者中心</button>
+        </view>
+        <view v-else-if="application?.status === 'pending'" class="pink-card">
+          <text class="section-title mb-8">申请正在审核</text>
+          <text class="body-copy">可回到本页查看审核结果。</text>
+        </view>
+        <view v-else-if="application?.status === 'approved'" class="pink-card">
+          <text class="section-title mb-8">入驻已审核通过</text>
+          <text class="body-copy">当前账号的创作者身份已停用，请联系客服。</text>
+        </view>
+        <template v-else>
+          <view v-if="application?.status === 'rejected'" class="pink-card mb-16">
+            <text class="list-title mb-5">请补充资料后重新提交</text>
+            <text class="body-copy">{{ application?.reviewNote }}</text>
+          </view>
+          <text class="apply-label">创作者名称</text>
+          <input v-model="name" class="form-input apply-input" maxlength="60" aria-label="创作者名称" />
+          <text class="apply-label">联系方式</text>
+          <input v-model="contact" class="form-input apply-input" maxlength="160" placeholder="邮箱或手机号" />
+          <text class="apply-label">作品简介</text>
+          <textarea v-model="introduction" class="form-area apply-area" maxlength="1000" placeholder="介绍一下你的作品（选填）" />
+          <text v-if="error" class="error-copy mb-10">{{ error }}</text>
+          <button :class="['primary-button', 'apply-submit', canSubmit ? '' : 'button-inactive']" :disabled="!canSubmit" @click="submit">提交申请</button>
+        </template>
+      </view>
+    </scroll-view>
+    <SupportBubble :default-top="598" />
+  </view>
+</template>
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { onShow } from '@dcloudio/uni-app';
+import Feedback from '../../components/feedback.uvue';
+import SupportBubble from '../../components/support-bubble.uvue';
+import { account, accountSession, clientId, community, message, openLogin } from '../../common/api';
+import type { CreatorApplication } from '../../common/types';
+const signedIn = ref(false);
+const creatorEnabled = ref(false);
+const loading = ref(false);
+const sending = ref(false);
+const application = ref<CreatorApplication | null>(null);
+const error = ref('');
+const loadError = ref('');
+const name = ref('');
+const contact = ref('');
+const introduction = ref('');
+const canSubmit = computed(() => !sending.value && !!name.value.trim() && !!contact.value.trim());
+let pending = '';
+let fingerprint = '';
+let owner = '';
+async function load() {
+  const id = accountSession()?.user.id ?? '';
+  signedIn.value = !!id;
+  if (id !== owner) {
+    owner = id;
+    application.value = null;
+    creatorEnabled.value = false;
+    name.value = ''; contact.value = ''; introduction.value = '';
+    pending = ''; fingerprint = '';
+  }
+  if (!id) return;
+  loading.value = true;
+  loadError.value = '';
+  try {
+    const [latest, profile] = await Promise.all([community.application(), account.profile()]);
+    if (accountSession()?.user.id !== id) return;
+    application.value = latest;
+    creatorEnabled.value = profile.creatorEnabled === true;
+    if (latest?.status === 'rejected' && !name.value) {
+      name.value = latest.displayName; contact.value = latest.contact; introduction.value = latest.introduction;
+    }
+  } catch (e) { loadError.value = message(e); }
+  finally { loading.value = false; }
+}
+async function submit() {
+  if (!canSubmit.value) return;
+  const value = JSON.stringify([name.value.trim(), contact.value.trim(), introduction.value.trim()]);
+  if (value !== fingerprint) { fingerprint = value; pending = clientId(); }
+  sending.value = true;
+  error.value = '';
+  try { application.value = await community.apply(pending, name.value.trim(), contact.value.trim(), introduction.value.trim()); }
+  catch (e) { error.value = message(e); }
+  finally { sending.value = false; }
+}
+const back = () => uni.navigateBack();
+const center = () => uni.navigateTo({ url: '/pages/creator/index' });
+onShow(load);
+</script>
+<style>
+.apply-content { padding-top: 0; padding-bottom: 26px; }
+.apply-title { flex-direction: row; min-height: 44px; align-items: center; margin: 0 0 27px -10px; }
+.apply-back { width: 40px; min-height: 44px; justify-content: center; align-items: center; margin-right: 3px; }
+.apply-intro { flex-direction: row; align-items: center; min-height: 74px; padding: 14px 17px; border: 1px solid #efdeea; border-radius: 19px; margin-bottom: 16px; background-image: linear-gradient(to bottom right, #fae9f3, #ffffff); }
+.apply-mark { width: 26px; height: 26px; margin-right: 13px; }
+.apply-label { font-size: 13px; color: #251c24; line-height: 20px; margin-bottom: 8px;
+  font-family: HulaHoopUIBold;
+}
+.apply-input { width: 100%; min-height: 41px; height: 41px; font-size: 13px; margin-bottom: 12px; }
+.apply-area { width: 100%; min-height: 100px; height: 100px; font-size: 13px; margin-bottom: 19px; }
+.apply-submit { min-height: 44px; font-size: 12px; }
+</style>

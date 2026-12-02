@@ -21,13 +21,17 @@ onLaunch(() => {
   uni.removeStorageSync('yingke.apiBase');
   uni.removeStorageSync('yingke.session');
   uni.removeStorageSync('yingke.device');
-  uni.setNavigationBarColor({
-    frontColor: '#ffffff',
-    backgroundColor: '#0B0D12',
-  });
 });
 onShow(()=>{setTimeout(()=>{void checkUpdateOnResume();},500);});
 </script>
 <style>
 @import './common/theme.css';
+@font-face {
+  font-family: HulaHoopUIRegular;
+  src: url('/static/fonts/hulahoop-ui-regular.ttf');
+}
+@font-face {
+  font-family: HulaHoopUIBold;
+  src: url('/static/fonts/hulahoop-ui-bold.ttf');
+}
 </style>

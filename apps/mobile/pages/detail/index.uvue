@@ -1,85 +1,55 @@
 <template>
-  <view class="page"
-    ><view class="safe-top" /><scroll-view
-      class="page-scroll"
-      direction="vertical"
-      ><view class="detail__top"
-        ><view class="tap-icon" role="button" aria-label="返回" @click="back"
-          ><image
-            class="icon"
-            src="/static/glyphs/chevron-left.png" /></view></view
-      ><Feedback :loading="loading" :error="error" @retry="load" /><template
-        v-if="detail && !loading && !error"
-        ><view class="detail__hero"
-          ><image
-            class="detail__poster"
-            :src="detail.drama.coverUrl || ''"
-            mode="aspectFill"
-          /><view class="detail__shade" /><view class="detail__hero-copy"
-            ><text class="detail__title mb-12">{{ detail.drama.title }}</text
-            ><text class="detail__meta"
-              >{{ detail.drama.categoryName || '精选短剧' }} · 已上线
-              {{ detail.episodes.length }} 集</text
-            ></view
-          ></view
-        ><view class="page-content"
-          ><view class="detail__actions mb-24"
-            ><button
-              class="detail__play primary-button mr-12"
-              :disabled="detail.episodes.length === 0"
-              @click="play('')"
-            >
-              开始观看</button
-            ><button
-              class="detail__favorite secondary-button"
-              :disabled="favoriteBusy"
-              @click="toggleFavorite"
-            >
-              {{ favorite ? '已追剧' : '+ 追剧' }}
-            </button></view
-          ><button
-            v-if="detail.episodes.some((e) => e.accessPolicy === 'paid')"
-            class="secondary-button mb-24"
-            @click="purchase"
-          >
-            购买单集 / 整剧</button
-          ><text v-if="actionError" class="error-copy mb-24">{{
-            actionError
-          }}</text
-          ><text class="section-title mb-24">剧情简介</text
-          ><text class="body-copy mb-24">{{
-            detail.drama.summary || '精彩故事，即刻开启。'
-          }}</text
-          ><view class="row mb-24"
-            ><text class="section-title">选集</text
-            ><text class="muted-label"
-              >共 {{ detail.episodes.length }} 集</text
-            ></view
-          ><view class="episode-grid mb-24"
-            ><view
-              v-for="episode in detail.episodes"
-              :key="episode.id"
-              class="episode mr-12"
-              role="button"
-              :aria-label="'播放第' + episode.episodeNo + '集'"
-              @click="play(episode.id)"
-              ><text class="episode-text"
-                >{{ episode.episodeNo
-                }}{{
-                  episode.accessPolicy === 'paid'
-                    ? whole || owned.includes(episode.id)
-                      ? '✓'
-                      : '锁'
-                    : ''
-                }}</text
-              ></view
-            ></view
-          ><view class="footer-space" /></view></template></scroll-view
-  ></view>
+  <view class="page">
+    <scroll-view class="page-scroll" direction="vertical">
+      <Feedback :loading="loading" :error="error" @retry="load" />
+      <template v-if="detail && !loading && !error">
+        <view class="detail__hero">
+          <image class="detail__poster" :src="detail.drama.coverUrl || ''" mode="aspectFill" />
+          <view class="detail__shade" />
+          <view class="detail__hero-copy">
+            <text class="detail__title">{{ detail.drama.title }}</text>
+            <text class="detail__meta">{{ detail.drama.categoryName || '精选短剧' }} / 全 {{ detail.episodes.length }} 集{{ detail.drama.publishedCount >= detail.drama.episodeCount ? ' / 已完结' : '' }}</text>
+          </view>
+        </view>
+        <view class="page-content detail__content">
+          <text class="detail__badge">编辑精选</text>
+          <text class="detail__summary-title">{{ detail.drama.summary || '精彩故事，即刻开启。' }}</text>
+          <text v-if="actionError" class="error-copy">{{ actionError }}</text>
+          <view class="row detail__episodes-heading" role="button" aria-label="全部选集" @click="viewEpisodes">
+            <text class="section-title">选集</text>
+            <text class="section-link">全 {{ detail.episodes.length }} 集</text>
+          </view>
+          <view class="episode-grid">
+            <view v-for="(episode, index) in detail.episodes.slice(0, 5)" :key="episode.id"
+              :class="['episode', 'episode-cell', index === 4 ? 'episode-cell-last' : '', index === 0 ? 'episode-selected' : '']"
+              role="button" :aria-label="'播放第' + episode.episodeNo + '集'" @click="play(episode.id)">
+              <text class="episode-text">{{ episode.episodeNo < 10 ? '0' : '' }}{{ episode.episodeNo }}</text>
+              <text v-if="episode.accessPolicy === 'paid' && !whole && !owned.includes(episode.id)" class="detail__lock">锁</text>
+            </view>
+          </view>
+          <text class="muted-label">连播开启时，播完自动进入下一集</text>
+        </view>
+      </template>
+    </scroll-view>
+    <view class="detail__navigation">
+      <view class="safe-top" />
+      <view class="tap-icon" role="button" aria-label="返回" @click="back"><image class="icon" :src="detail ? '/static/glyphs/chevron-left-light.png' : '/static/glyphs/chevron-left.png'" /></view>
+    </view>
+    <view v-if="detail && !loading && !error" class="detail__footer">
+      <view class="detail__actions">
+        <button class="secondary-button detail__favorite" :disabled="favoriteBusy" @click="toggleFavorite">{{ favorite ? '已追剧' : '+　追剧' }}</button>
+        <button class="primary-button detail__play" :disabled="detail.episodes.length === 0" @click="play('')">开始观看{{ detail.episodes[0] ? ' · 第 ' + detail.episodes[0].episodeNo + ' 集' : '' }}</button>
+      </view>
+      <text v-if="detail.episodes.some((episode) => episode.accessPolicy === 'paid')" class="detail__purchase" role="button" @click="purchase">购买单集 / 整剧</text>
+      <view class="detail__safe" />
+    </view>
+    <SupportBubble />
+  </view>
 </template>
 <script setup lang="ts">
 import { ref } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
+import SupportBubble from '../../components/support-bubble.uvue';
 import Feedback from '../../components/feedback.uvue';
 import {
   service,
@@ -89,6 +59,7 @@ import {
   accountSession,
 } from '../../common/api';
 import type { Detail } from '../../common/types';
+const viewEpisodes = () => uni.navigateTo({ url: '/pages/episodes/index?id=' + (detail.value?.drama.id ?? '') });
 const whole = ref(false),
   owned = ref<string[]>([]);
 const id = ref(''),
@@ -152,50 +123,22 @@ onShow(() => {
 });
 </script>
 <style>
-.detail__top {
-  position: absolute;
-  top: var(--status-bar-height);
-  left: 12px;
-  z-index: 2;
-}
-.detail__hero {
-  height: 430px;
-  position: relative;
-}
-.detail__poster {
-  width: 100%;
-  height: 100%;
-}
-.detail__shade {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 250px;
-  background: linear-gradient(to top, #0b0d12, transparent);
-}
-.detail__hero-copy {
-  position: absolute;
-  left: 24px;
-  right: 24px;
-  bottom: 24px;
-}
-.detail__title {
-  font-size: 32px;
-  font-weight: 700;
-  color: #fff;
-}
-.detail__meta {
-  color: #c1c8d5;
-  font-size: 13px;
-}
-.detail__actions {
-  flex-direction: row;
-}
-.detail__play {
-  flex: 2;
-}
-.detail__favorite {
-  flex: 1;
-}
+.detail__navigation { position: absolute; top: 0; left: 10px; z-index: 2; }
+.detail__hero { height: 406px; position: relative; background-color: #251c24; }
+.detail__poster { width: 100%; height: 100%; }
+.detail__shade { position: absolute; left: 0; right: 0; bottom: 0; height: 210px; background-image: linear-gradient(to top, rgba(25, 14, 24, .83), transparent); }
+.detail__hero-copy { position: absolute; left: 20px; right: 20px; bottom: 24px; }
+.detail__title { font-size: 32px; line-height: 44px; font-weight: 700; color: #fff; margin-bottom: 8px; }
+.detail__meta { color: #f7e3f0; font-size: 13px; }
+.detail__content { margin-top: -12px; padding: 18px 20px 15px; border-radius: 13px 13px 0 0; background-color: #fff9fc; }
+.detail__badge { font-size: 11px; align-self: flex-start; color: #ac2065; background-color: #fae9f3; border: 1px solid #fff; padding: 5px 16px; border-radius: 18px; margin-bottom: 8px; }
+.detail__summary-title { color: #201420; font-size: 15px; line-height: 23px; }
+.detail__episodes-heading { margin-top: 22px; margin-bottom: 8px; }
+.detail__lock { color: #695b69; font-size: 10px; }
+.detail__footer { padding: 0 20px; background-color: #fff; }
+.detail__actions { flex-direction: row; margin-top: 6px; }
+.detail__favorite { width: 30%; border-radius: 26px; margin-right: 12px; border: 1px solid #efdeea; }
+.detail__play { flex: 1; min-height: 48px; border-radius: 25px; }
+.detail__purchase { padding: 5px 0; text-align: center; color: #ac2065; font-size: 12px; }
+.detail__safe { min-height: 15px; height: env(safe-area-inset-bottom); }
 </style>

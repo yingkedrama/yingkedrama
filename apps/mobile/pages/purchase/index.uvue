@@ -305,7 +305,7 @@ onShow(() => {
 </script>
 <style>
 .purchase__card {
-  background: #151820;
+  background: #fae9f3;
   border-radius: 14px;
   padding: 18px;
 }
@@ -318,12 +318,12 @@ onShow(() => {
 .purchase__method {
   flex-direction: row;
   justify-content: space-between;
-  background: #151820;
+  background: #fae9f3;
   border-radius: 12px;
   padding: 16px;
 }
 .purchase__error {
-  color: #ff8a80;
+  color: #a81459;
   font-size: 13px;
 }
 </style>

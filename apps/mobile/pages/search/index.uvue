@@ -1,66 +1,47 @@
 <template>
-  <view class="page"
-    ><view class="safe-top" /><view class="page-content"
-      ><view class="row"
-        ><view class="tap-icon" role="button" aria-label="返回" @click="back"
-          ><image class="icon" src="/static/glyphs/chevron-left.png" /></view
-        ><view class="search-box"
-          ><image class="icon mr-10" src="/static/glyphs/search.png" /><input
-            v-model="q"
-            class="search-field"
-            placeholder="搜索剧名，发现好故事"
-            maxlength="100"
-            confirm-type="search"
-            @confirm="search" /></view
-        ><text class="text-button" @click="search">搜索</text></view
-      ></view
-    ><scroll-view class="page-scroll" direction="vertical"
-      ><view class="page-content"
-        ><text v-if="searched" class="muted-label mb-24"
-          >“{{ submitted }}” 的搜索结果</text
-        ><text v-else class="subtitle mb-24">输入剧名，开启下一段故事。</text
-        ><Feedback
-          class="mb-24"
-          :loading="loading"
-          :error="error"
-          :empty="searched && !loading && !error && results.length === 0"
-          @retry="search"
-        /><view v-for="d in results" :key="d.id" class="list-row mb-24"
-          ><image
-            class="list-cover mr-16"
-            :src="d.coverUrl || ''"
-            mode="aspectFill"
-            @click="openDrama(d.id)" /><view
-            class="list-info mr-16"
-            @click="openDrama(d.id)"
-            ><text class="list-title mb-10">{{ d.title }}</text
-            ><text class="muted-label mb-10"
-              >{{ d.categoryName || '精选短剧' }} ·
-              {{ d.publishedCount }} 集</text
-            ><text class="search__summary" :max-lines="2">{{
-              d.summary
-            }}</text></view
-          ><view
-            class="tap-icon"
-            @click="openPlayer(d.id)"
-            role="button"
-            aria-label="立即播放"
-            ><image class="icon" src="/static/glyphs/play.png" /></view></view
-        ><button
-          v-if="cursor && !error"
-          class="secondary-button"
-          :disabled="loading"
-          @click="more"
-        >
-          加载更多
-        </button></view
-      ></scroll-view
-    ></view
-  >
+  <view class="page search-page">
+    <view class="safe-top" />
+    <view class="search-header">
+      <view class="screen-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view>
+      <view class="search-box">
+        <image class="icon mr-10" src="/static/glyphs/design-search.png" />
+        <input v-model="q" class="search-field" placeholder="搜索短剧" maxlength="100" confirm-type="search" @confirm="search" />
+        <view v-if="q" class="search-clear" role="button" aria-label="清除搜索" @click="clear"><image class="search-clear-icon" src="/static/glyphs/sheet-close.png" /></view>
+      </view>
+      <text class="text-button" role="button" @click="search">搜索</text>
+    </view>
+    <scroll-view class="page-scroll" direction="vertical">
+      <view class="page-content search-content">
+        <text v-if="searched && !loading && !error" class="muted-label mb-20">找到 {{ results.length }} 部相关短剧</text>
+        <Feedback :loading="loading" :error="error" :empty="searched && !loading && !error && results.length === 0" @retry="search" />
+        <view v-for="d in results" :key="d.id" class="search-result">
+          <image class="search-cover" :src="d.coverUrl || ''" mode="aspectFill" @click="openDrama(d.id)" />
+          <view class="list-info">
+            <text class="section-title mb-12" @click="openDrama(d.id)">{{ d.title }}</text>
+            <text class="muted-label mb-10">{{ d.categoryName || '精选短剧' }}</text>
+            <text class="muted-label mb-16">全 {{ d.publishedCount }} 集{{ d.publishedCount >= d.episodeCount ? ' · 已完结' : '' }}</text>
+            <button class="primary-button search-play" @click="openPlayer(d.id)">开始观看</button>
+          </view>
+        </view>
+        <button v-if="cursor && !error" class="secondary-button" :disabled="loading" @click="more">加载更多</button>
+        <view v-if="suggested.length" class="search-suggested">
+          <text class="section-title mb-16">大家都在看</text>
+          <view class="poster-grid">
+            <view v-for="(d, index) in suggested" :key="d.id" :class="['poster-grid-item', index === 2 ? 'poster-grid-last' : '']">
+              <PosterCard :drama="d" :tone="index" tall @open="openDrama(d.id)" />
+            </view>
+          </view>
+        </view>
+      </view>
+    </scroll-view>
+    <SupportBubble />
+  </view>
 </template>
 <script setup lang="ts">
-import { ref } from 'vue';
+import SupportBubble from '../../components/support-bubble.uvue';
+import { computed, ref } from 'vue';
 import { onUnload } from '@dcloudio/uni-app';
+import PosterCard from '../../components/poster-card.uvue';
 import Feedback from '../../components/feedback.uvue';
 import { service, message, openDrama, openPlayer } from '../../common/api';
 import type { Drama } from '../../common/types';
@@ -72,6 +53,19 @@ const q = ref(''),
   error = ref(''),
   cursor = ref<string | null>(null);
 let request = 0;
+const allSuggestions = ref<Drama[]>([]);
+const suggested = computed(() => allSuggestions.value.filter((d) => !results.value.some((item) => item.id === d.id)).slice(0, 3));
+void service.home().then((home) => { allSuggestions.value = home.dramas; }).catch(() => {});
+function clear() {
+  request++;
+  q.value = '';
+  submitted.value = '';
+  results.value = [];
+  searched.value = false;
+  loading.value = false;
+  error.value = '';
+  cursor.value = null;
+}
 async function search() {
   if (!q.value.trim()) return;
   const n = ++request;
@@ -111,10 +105,13 @@ const back = () => uni.navigateBack();
 onUnload(() => request++);
 </script>
 <style>
-.search__summary {
-  color: #a5acbb;
-  font-size: 12px;
-  line-height: 20px;
-  text-overflow: ellipsis;
-}
+.search-page { background-image: linear-gradient(to bottom, #fdf0f7, #ffffff); }
+.search-header { flex-direction: row; align-items: center; padding: 10px 6px 0 9px; }
+.search-content { padding-top: 32px; }
+.search-clear { width: 30px; height: 38px; align-items: center; justify-content: center; }
+.search-clear-icon { width: 16px; height: 16px; }
+.search-result { flex-direction: row; min-height: 168px; margin-bottom: 28px; }
+.search-cover { width: 112px; height: 168px; margin-right: 16px; }
+.search-play { width: 140px; min-height: 44px; border-radius: 24px; color: #fff; align-self: flex-start; }
+.search-suggested { border-top: 1px solid #efdeea; padding-top: 26px; }
 </style>

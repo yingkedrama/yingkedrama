@@ -5,7 +5,7 @@
         ? '正在寻找好故事…'
         : error.length > 0
           ? '暂时无法加载'
-          : '故事即将登场'
+          : emptyTitle
     }}</text
     ><text class="feedback__copy mb-14">{{
       loading
@@ -28,6 +28,7 @@ defineProps({
   loading: { type: Boolean, default: false },
   error: { type: String, default: '' },
   empty: { type: Boolean, default: false },
+  emptyTitle: { type: String, default: '故事即将登场' },
 });
 defineEmits(['retry']);
 </script>
@@ -39,18 +40,18 @@ defineEmits(['retry']);
 }
 .feedback__title {
   font-size: 18px;
-  color: #fff;
+  color: #261d25;
   font-weight: 600;
 }
 .feedback__copy {
   font-size: 13px;
   line-height: 22px;
-  color: #a5acbb;
+  color: #675864;
   text-align: center;
 }
 .feedback__button {
-  background: #ff7547;
-  color: #0b0d12;
+  background: #f54fa4;
+  color: #261d25;
   border-radius: 10px;
   font-size: 14px;
   padding: 0 24px;

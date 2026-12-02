@@ -8,9 +8,9 @@ import { message, request } from '../lib/client';
 export function Brand() {
   return (
     <div className="brand">
-      <img src="/brand.svg" alt="" width={40} height={40} />
+      <img src="/brand.png" alt="" width={40} height={40} />
       <div>
-        <strong>映刻</strong>
+        <strong>呼拉圈</strong>
         <span>创作者平台</span>
       </div>
     </div>
@@ -80,14 +80,14 @@ export function Login({
       <section className="login-intro">
         <Brand />
         <div className="login-intro-copy">
-          <h1>映刻创作者平台</h1>
+          <h1>呼拉圈创作者平台</h1>
           <p>查看每部作品的净销售额、播放表现和观众增长。</p>
         </div>
       </section>
       <section className="login-panel">
         <form onSubmit={signIn} className="login-form">
           <h2>登录创作者工作台</h2>
-          <p className="muted">使用已开通创作者身份的映刻 App 账号。</p>
+          <p className="muted">使用已开通创作者身份的呼拉圈 App 账号。</p>
           <div
             className="segmented login-modes"
             role="group"
@@ -196,7 +196,8 @@ export function Login({
             {busy ? '正在处理…' : '登录工作台'}
           </button>
           <p className="login-help">
-            开通创作者身份请联系运营。注册或找回密码可在映刻 App 完成。
+            请在呼拉圈 App 的「我的 → 创作者入驻」申请开通，也可在 App
+            注册或找回密码。
           </p>
         </form>
       </section>

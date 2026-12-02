@@ -268,10 +268,10 @@ export function AdminApp() {
       <aside className="sidebar">
         <Link href="/" className="brand">
           <span className="brand-mark">
-            <Icon name="play" size={24} />
+            <img src="/brand.png" alt="" width={38} height={38} />
           </span>
           <span>
-            <strong>映刻</strong>
+            <strong>呼拉圈</strong>
             <small>运营管理平台</small>
           </span>
         </Link>
@@ -354,9 +354,9 @@ function Login({
       <section className="login-story">
         <div className="brand">
           <span className="brand-mark">
-            <Icon name="play" size={28} />
+            <img src="/brand.png" alt="" width={40} height={40} />
           </span>
-          <strong>映刻 · 内容工作区</strong>
+          <strong>呼拉圈 · 内容工作区</strong>
         </div>
         <div className="story-copy">
           <span className="eyebrow">让每个好故事，都有自己的舞台</span>
@@ -372,7 +372,7 @@ function Login({
           </p>
         </div>
         <img src="/design/night.jpg" alt="" className="login-poster" />
-        <small>映刻 YINGKE · 运营管理平台</small>
+        <small>呼拉圈 HulaHoop · 运营管理平台</small>
       </section>
       <section className="login-form">
         <form
@@ -436,7 +436,7 @@ function Login({
           </Button>
           <small>账号由系统管理员分配。如需开通权限，请联系管理员。</small>
         </form>
-        <footer>映刻 · 好故事，随时入戏。</footer>
+        <footer>呼拉圈 · 好故事，随时入戏。</footer>
       </section>
     </main>
   );
