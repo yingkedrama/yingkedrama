@@ -4,7 +4,7 @@
 
 `apps/mobile` 是 uni-app x 蒸汽模式工程源码，目标 Android/iOS。使用组合式 API、`.uvue` 页面、`main.uts` 入口和 TypeScript 逻辑；服务端 Zod、数据库、Redis、S3 SDK 不进入原生客户端。
 
-2026-11-26 已在当前 macOS arm64 开发机安装官方 HBuilderX `5.34.2026102909`，路径为 `/Applications/HBuilderX.app`，已验证应用签名与 CLI 版本。2026-12-02 最新 Android 0.1.3 已完成完整安装包云构建、签名核验和服务端可选更新发布，包含呼拉圈新界面、社区原生流式桥接、默认直连 Vercel、安全存储、HLS 租约和更新插件；记录见下文。尚未进行真机运行，不能宣称页面、手势、视频回调或真实支付已在两端验证。`pnpm typecheck` 检查独立播放控制器、API 会话逻辑和数据类型，`pnpm test` 验证控制器竞态、生命周期与会话刷新，不检查完整 native API。`pnpm check:mobile` 额外检查 17 个 uvue 文件的 SFC/模板/TypeScript 语法、页面注册和静态资产；该检查也不等于原生编译。
+2026-11-26 已在当前 macOS arm64 开发机安装官方 HBuilderX `5.34.2026102909`，路径为 `/Applications/HBuilderX.app`，已验证应用签名与 CLI 版本。2026-12-02 Android 0.1.3 已完成完整安装包云构建、签名核验和服务端可选更新发布，包含呼拉圈新界面、社区原生流式桥接、默认直连 Vercel、安全存储、HLS 租约和更新插件；记录见下文。尚未进行真机运行，不能宣称页面、手势、视频回调或真实支付已在两端验证。`pnpm typecheck` 检查独立播放控制器、API 会话逻辑和数据类型，`pnpm test` 验证控制器竞态、生命周期与会话刷新，不检查完整 native API。`pnpm check:mobile` 额外检查 17 个 uvue 文件的 SFC/模板/TypeScript 语法、页面注册和静态资产；该检查也不等于原生编译。
 
 ## 工具链与配置
 
@@ -12,10 +12,18 @@
 
 1. 在 HBuilderX 中打开 `apps/mobile`，确认识别为 uni-app x，并在 manifest 可视化界面核对蒸汽模式与最低系统版本。
 2. 当前项目已绑定开发者账号下的 DCloud AppID `__UNI__117FC0E`。本次 Android 测试包名为 `com.yingke.drama`，使用该账号的 DCloud 云端证书。后续版本需要保持 AppID、包名和签名一致；iOS 本轮使用测试 Bundle ID `com.yingke.drama`，发行证书/描述文件仍未匹配。仓库不保存签名私钥或登录凭证。
-3. 默认构建直接连接 `https://yingkedrama-api.vercel.app/api/v1`，启动无需填写或保存地址，设置页不提供地址切换。旧版保存的 `yingke.apiBase` 不再参与请求并在启动时清理。开发者如需测试其他服务，只能在打包前执行 `pnpm mobile:configure --api https://your-domain/api/v1`；`--development` 仅允许开发 HTTP，不开放运行时地址设置。
+3. 默认构建直接连接 `https://api.hulaquan.tv/api/v1`，启动无需填写或保存地址，设置页不提供地址切换。旧版保存的 `yingke.apiBase` 不再参与请求并在启动时清理。开发者如需测试其他服务，只能在打包前执行 `pnpm mobile:configure --api https://your-domain/api/v1`；`--development` 仅允许开发 HTTP，不开放运行时地址设置。
 4. 业务 API 与 `MEDIA_PUBLIC_BASE_URL` 统一媒体网关必须都能从设备访问。视频播放无需暴露 S3 endpoint；后台上传另配可达的受限签名上传入口。
 5. 正式环境使用 HTTPS。开发 HTTP 的 Android 网络配置、iOS ATS 例外只应在开发构建中处理，不能全局放宽系统安全策略或改动其他项目配置。
 6. 运行至 Android、iOS 设备；测试 release 正式包中的播放与切集。App 已移除开发连接设置，发布前应核验构建常量、填写隐私政策/用户协议和内容资质，完成商店审核要求。
+
+## Android 0.1.5 自有域名云构建（2026-12-02）
+
+使用官方 HBuilderX `5.34.2026102909`、既有 AppID `__UNI__117FC0E`、包名 `com.yingke.drama` 和原 DCloud 云端证书，免费队列生成 `0.1.5` / `105` 正式 APK；`iscustom=false`、`sourceMap=false`。预检 0 错误/0 警告，云任务终态 `OK/success`，没有付费加速。
+
+构建配置固定为 `direct_android`，默认 API 为 `https://api.hulaquan.tv/api/v1`。APK 资源确认包含新域名，未包含旧 API 地址、示例地址或手动保存地址入口；页面字节码与当前构建一致，安全存储、群聊、应用更新、支付及商店原生类存在。APK v2 签名与上一版一致，release 标识通过，大小 `25,346,533` 字节，SHA-256 为 `fc00c5b8666fd9dc5a59e147e9e6896a8a46978658033f81ce04f95fddba30fb`。
+
+产物为 `apps/mobile/unpackage/release/apk/hulahoop-0.1.5-android.apk`，仅保存在忽略目录。已通过新后台上传九个分片、服务端签名核验并发布为可选更新，最低支持版本保持 `1`；104 得到 105，105 无更新，完整私有网关下载 SHA-256 一致。线上报告为 `.local/cloud/android-015-update-acceptance.json`。源文件摘要、打包终态与校验报告分别为 `.local/android-015-source-record.json`、`.local/android-015-cloud-build.json`、`.local/android-015-verification.json`。本轮 21 项移动行为测试、工作区类型检查与 28 页 uvue 静态检查通过；没有连接 Android 真机，覆盖安装、播放拖动/弱网/后台恢复与真实支付仍待验收，iOS 未重新打包。
 
 ## 历史 Android 云打包记录与复现
 

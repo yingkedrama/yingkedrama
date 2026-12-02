@@ -27,7 +27,7 @@ API 首次发布发现共享包的 TypeScript 运行引用缺失，已按下述�
 
 ## admin 与 API
 
-App 的构建默认地址为 `https://yingkedrama-api.vercel.app/api/v1`，用户启动后直接连接，无需输入或保存链接。旧版保存地址不再使用；媒体继续使用 API 授权返回的统一网关。此变更需要重新生成 App 安装包，不要求更改服务器环境或重新开通资源，支付仍关闭，构建与验证边界见 [App 运行与验收](mobile.md)。
+App 的构建默认地址为 `https://api.hulaquan.tv/api/v1`，用户启动后直接连接，无需输入或保存链接。旧版保存地址不再使用；媒体继续使用 API 授权返回的统一网关。此变更需要重新生成 App 安装包，不要求更改服务器环境或重新开通资源，支付仍关闭，构建与验证边界见 [App 运行与验收](mobile.md)。
 
 ### 免费存储链路复验（2026-12-01）
 
@@ -240,3 +240,29 @@ Hobby 仍有团队共享的常驻配额，闲置也计算 provisioned memory；�
 本轮补齐的是部署进程，尚不等于正式商业上线验收：商户/验证码服务凭证与商店商品仍需配置并做真实联调；Android/iOS 的本轮购买页需要重新打包及真机验收；告警投递、完整备份恢复演练和持续运行配额方案仍待完成。部署状态检查与源码清单在 `.local/cloud/service-inventory.json`、`.local/cloud/payments/source-manifest.json`。
 
 本轮验证：独立源码快照通过 `pnpm check`、全工作区类型检查及 7 项构建上下文/云操作边界测试；根 `pnpm infra:check` 通过。在线 13 项读写保护/配置检查通过，支付与三种验证码渠道均因缺少真实凭证而无可用方式。根目录同时有其他开发中的未提交改动，其格式检查未通过，因此本轮未将根目录全量检查记录为通过；只提交并验证本次支付部署改动。
+
+## 2026-12-02 自有域名切换
+
+当前生产域名如下；此前章节中的 Vercel 地址属于历史记录。
+
+| 域名                                     | 应用                                 |
+| ---------------------------------------- | ------------------------------------ |
+| `https://hulaquan.tv`                    | 创作者网站，唯一网页登录 origin      |
+| `https://admin.hulaquan.tv`              | 运营后台                             |
+| `https://api.hulaquan.tv`                | Hono API，App 使用 `/api/v1`         |
+| `https://media.hulaquan.tv`              | 私有媒体、上传和 APK 下载网关        |
+| `www.hulaquan.tv`、`creator.hulaquan.tv` | 307 重定向到 `hulaquan.tv`，保留路径 |
+
+Cloudflare 添加六条 DNS-only CNAME，分别使用 Vercel 对应项目返回的目标；根域名使用 Cloudflare 的 CNAME flattening。Vercel 域名均已核验，配置检查 `misconfigured=false`，HTTPS 验证通过，没有关闭证书验证或启用挑战代理。后台与创作者旧默认域名重定向到各自正式入口；旧 `yingkedrama-api.vercel.app` 保留 API 服务，供已安装 App 继续使用。媒体与支付维护进程不需要新增公众域名。
+
+API 的 `ADMIN_ORIGIN`、`MEDIA_PUBLIC_BASE_URL`、`UPLOAD_RELAY_PUBLIC_BASE_URL`、`PAYMENT_PUBLIC_BASE_URL`，后台的 API/CSP 来源，创作者的精确 `CREATOR_WEB_ORIGIN` 与 API 上游，以及网关上传 Origin 均已同步。支付维护使用相同的公开 API origin。没有更换长期秘密、扩大存储身份或修改历史订单回调快照；历史订单仍按原渠道配置核验。网关内部使用原有平台 HTTPS 主机名作为服务上游；实测切换自有 API 上游时曾出现 502，因此保留可用的平台内部链路，客户端返回的媒体和 APK 地址仍为自有域名，不公开源站。网关的生产项目环境必须显式保存 `PORT=8080`：本次单纯 redeploy 曾丢失配置级端口，平台默认转发 80 而 Nginx 监听 8080；补齐项目环境后重新部署。以后重新发布必须实际请求 `/health`，不能只看部署 Ready。
+
+API、后台和创作者使用既有 Git 构建版本重新部署并读取新环境；网关和支付维护重新部署各自既有独立产物，不上传整个工作区。资源仍沿用免费档，没有绑定付款方式、增加付费套餐或开启打包加速。域名与部署报告在忽略目录 `.local/domains/`；原始运行日志、云打包链接与秘密不进入公开仓库。免费时数、流量和实际商户/真机验收限制沿用上文。
+
+Cloudflare Email Sending Beta 的当前免费收件范围及未接入原因见[用户账号](user-auth.md#cloudflare-邮件边界2026-12-02)。
+
+支付维护新部署已输出就绪日志，未发现本轮错误日志。网关单独检查新后台上传 Origin 预检 204、非信任 Origin 403。
+
+本轮新域名在线 22 项检查通过：六域名 HTTPS 与正确的重定向、旧 API 兼容、后台实际登录及分类/版本列表、跨站 POST 拒绝、创作者正确 Origin 接受与错误 Origin 拒绝、后台 CSP 的新媒体来源、匿名媒体拒绝。另用既有私有验收样片获取新域名 HLS，两个真实分片 AES-CBC 解密的 TS 同步字节通过；退出管理员后原列表 401、分片 403，响应未包含源站、桶名、对象路径或平台内部上游。报告为 `.local/domains/acceptance.json` 和 `.local/domains/hls-acceptance.json`；没有改变样片发布状态或购买权益。
+
+Android `0.1.5` / `105` 已用新域名重新云打包并发布为可选更新，完成九分片上传、服务端签名校验和新媒体网关完整下载摘要核对；继续使用旧包名和证书，最低支持版本号为 `1`。构建、测试与真机边界见[App 运行与验收](mobile.md#android-015-自有域名云构建2026-12-02)。
