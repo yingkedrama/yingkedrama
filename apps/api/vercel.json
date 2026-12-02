@@ -4,11 +4,16 @@
   "installCommand": "pnpm install --frozen-lockfile",
   "buildCommand": "pnpm build:vercel",
   "outputDirectory": "dist",
-  "regions": ["iad1"],
+  "regions": ["hkg1"],
   "crons": [
-    { "path": "/internal/maintenance/uploads", "schedule": "0 2 * * *" }
+    {
+      "path": "/internal/maintenance/uploads",
+      "schedule": "0 2 * * *"
+    }
   ],
   "functions": {
-    "dist/server.mjs": { "maxDuration": 60 }
+    "dist/server.mjs": {
+      "maxDuration": 60
+    }
   }
 }
