@@ -28,8 +28,22 @@ publicApi.use('*', async (c, next) => {
 publicApi.get('/categories', async (c) =>
   c.json(
     await cache.get(
-      'categories',
-      async () => ({ value: await repo.categories(), revision: '1' }),
+      'categories:default',
+      () =>
+        transaction(async (db) => {
+          await db.query(
+            'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY',
+          );
+          const [generation] = await query<{ revision: string }>(
+            "SELECT revision::text FROM cache_generations WHERE domain='categories' AND entity_key='default'",
+            [],
+            db,
+          );
+          return {
+            value: await repo.categories(db),
+            revision: generation?.revision ?? '0',
+          };
+        }),
       120000,
     ),
   ),

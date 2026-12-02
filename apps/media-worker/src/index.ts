@@ -1,5 +1,6 @@
 import { materializePlatformSecrets } from '@shortvideo/runtime/platform-secrets';
 import { validateRuntime } from '@shortvideo/runtime';
+import { advanceCacheRevision } from '@shortvideo/runtime/cache';
 import { randomUUID } from 'node:crypto';
 import { Worker } from 'bullmq';
 import { z } from 'zod';
@@ -81,17 +82,10 @@ async function maintain() {
       );
       if (!claimed.length) continue;
       try {
-        const base =
-          e.aggregate_type === 'home'
-            ? 'home:default'
-            : e.aggregate_type === 'episodes'
-              ? 'episodes:' + e.aggregate_id
-              : null;
-        if (base)
-          await redis.eval(
-            "local old=redis.call('GET',KEYS[1]);local new=ARGV[1];if not old or string.len(new)>string.len(old) or(string.len(new)==string.len(old) and new>old) then redis.call('SET',KEYS[1],new,'EX',300) end;return 1",
-            1,
-            key(base + ':revision'),
+        if (['home', 'episodes', 'categories'].includes(e.aggregate_type))
+          await advanceCacheRevision(
+            redis,
+            key(e.aggregate_type + ':' + e.aggregate_id),
             e.aggregate_revision,
           );
         await query(

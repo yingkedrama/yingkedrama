@@ -409,6 +409,7 @@ function DramaForm({
     assets = useResource<Asset[]>('/assets');
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
+  const [categoryId, setCategoryId] = useState(drama?.categoryId ?? '');
   const [creator, setCreator] = useState<CreatorOption | null>(
     drama?.creatorUserId
       ? { id: drama.creatorUserId, displayName: drama.creatorName ?? '' }
@@ -476,9 +477,22 @@ function DramaForm({
             defaultValue={drama?.summary}
           />
         </Field>
-        <Field label="题材">
-          <select name="categoryId" defaultValue={drama?.categoryId ?? ''}>
+        <Field
+          label="题材"
+          hint={categories.error || '在左侧「题材管理」新增或启用题材。'}
+        >
+          <select
+            name="categoryId"
+            value={categoryId}
+            onChange={(e) => setCategoryId(e.target.value)}
+          >
             <option value="">未分类</option>
+            {drama?.categoryId &&
+              !categories.data?.some((c) => c.id === drama.categoryId) && (
+                <option value={drama.categoryId}>
+                  {drama.categoryName ?? '当前题材'}（当前关联）
+                </option>
+              )}
             {categories.data?.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}

@@ -15,11 +15,14 @@ import {
   env,
   storage,
 } from '@shortvideo/runtime';
-import { query, pool } from '@shortvideo/database';
+import { changed, query, pool, transaction } from '@shortvideo/database';
 import type {
+  AdminCategory,
+  Category,
   Session,
   Drama,
   Episode,
+  Page,
   UploadTicket,
   Playback,
 } from '@shortvideo/contracts';
@@ -27,6 +30,8 @@ const app = createApp(),
   prefix = 'test-' + randomUUID(),
   ids = {
     drama: '',
+    category: '',
+    categorizedDrama: '',
     episode: '',
     operator: '',
     asset: '',
@@ -169,6 +174,94 @@ test('application authorization, transactions, upload verification and publicati
         ).id;
       },
     );
+    await t.test(
+      'managing categories updates cached options and preserves existing drama assignments',
+      async () => {
+        const adminPath = '/admin/api/v1/categories';
+        const publicPath = '/api/v1/categories';
+        await ok<Category[]>(await call(publicPath));
+        const input = { name: prefix, sortOrder: 0, enabled: true };
+        const idempotency = randomUUID();
+        const created = await call(adminPath, 'POST', input, { idempotency });
+        const category = await ok<AdminCategory>(created, 201);
+        ids.category = category.id;
+        const replay = await ok<AdminCategory>(
+          await call(adminPath, 'POST', input, { idempotency }),
+          201,
+        );
+        assert.equal(replay.id, category.id);
+        assert.ok(
+          (await ok<Category[]>(await call(publicPath))).some(
+            ({ id }) => id === category.id,
+          ),
+        );
+        const dramaInput = {
+          title: prefix + '-categorized',
+          categoryId: category.id,
+        };
+        ids.categorizedDrama = (
+          await ok<{ id: string }>(
+            await call('/admin/api/v1/dramas', 'POST', dramaInput),
+            201,
+          )
+        ).id;
+        const categoryPath = adminPath + '/' + category.id;
+        const update = {
+          name: prefix + '-renamed',
+          sortOrder: 1,
+          enabled: false,
+          rowVersion: category.rowVersion,
+        };
+        const edits = await Promise.all([
+          call(categoryPath, 'PATCH', update),
+          call(categoryPath, 'PATCH', update),
+        ]);
+        assert.deepEqual(edits.map((r) => r.status).sort(), [200, 409]);
+        const managed = await ok<Page<AdminCategory>>(
+          await call(adminPath + '/manage?limit=100'),
+        );
+        const disabled = managed.items.find(({ id }) => id === category.id);
+        assert.equal(disabled?.name, update.name);
+        assert.equal(disabled.sortOrder, 1);
+        assert.equal(disabled.enabled, false);
+        for (const path of [adminPath, publicPath]) {
+          assert.ok(
+            !(await ok<Category[]>(await call(path))).some(
+              ({ id }) => id === category.id,
+            ),
+          );
+        }
+        const rejected = await call('/admin/api/v1/dramas', 'POST', dramaInput);
+        assert.equal(rejected.status, 409);
+        assert.equal(
+          (await rejected.json()).error.code,
+          'CATEGORY_UNAVAILABLE',
+        );
+        const dramaPath = '/admin/api/v1/dramas/' + ids.categorizedDrama;
+        const drama = await ok<Drama>(await call(dramaPath));
+        await ok(
+          await call(dramaPath, 'PATCH', {
+            ...dramaInput,
+            rowVersion: drama.rowVersion,
+          }),
+        );
+        assert.equal(
+          (await ok<Drama>(await call(dramaPath))).categoryId,
+          category.id,
+        );
+        await ok(
+          await call(categoryPath, 'PATCH', {
+            ...input,
+            rowVersion: disabled.rowVersion,
+          }),
+        );
+        assert.ok(
+          (await ok<Category[]>(await call(publicPath))).some(
+            ({ id }) => id === category.id,
+          ),
+        );
+      },
+    );
     let operatorSession: { cookie: string; csrf: string };
     const operatorName =
         'test_' + randomUUID().replaceAll('-', '').slice(0, 20),
@@ -188,6 +281,7 @@ test('application authorization, transactions, upload verification and publicati
         ).id;
         operatorSession = await login(operatorName, password);
         for (const path of [
+          '/categories/manage',
           '/commerce/products',
           '/commerce/orders',
           '/commerce/users',
@@ -239,6 +333,22 @@ test('application authorization, transactions, upload verification and publicati
         assert.equal(
           (await call('/admin/api/v1/dramas', 'POST', {}, operatorSession))
             .status,
+          403,
+        );
+        assert.equal(
+          (await call('/admin/api/v1/categories', 'POST', {}, operatorSession))
+            .status,
+          403,
+        );
+        assert.equal(
+          (
+            await call(
+              '/admin/api/v1/categories/' + randomUUID(),
+              'PATCH',
+              {},
+              operatorSession,
+            )
+          ).status,
           403,
         );
         assert.equal(
@@ -631,6 +741,15 @@ test('application authorization, transactions, upload verification and publicati
       await query('DELETE FROM episodes WHERE drama_id=$1', [ids.drama]);
       await query('DELETE FROM dramas WHERE id=$1', [ids.drama]);
     }
+    if (ids.category)
+      await transaction(async (db) => {
+        if (ids.categorizedDrama)
+          await db.query('DELETE FROM dramas WHERE id=$1', [
+            ids.categorizedDrama,
+          ]);
+        await db.query('DELETE FROM categories WHERE id=$1', [ids.category]);
+        await changed(db, 'categories', 'default');
+      });
     await storage.remove(
       env.S3_BUCKET_MEDIA,
       'test/' + prefix + '/seg00000.ts',
@@ -671,7 +790,15 @@ test('application authorization, transactions, upload verification and publicati
     }
     await query(
       'DELETE FROM admin_audit_logs WHERE resource_id=ANY($1::text[])',
-      [[ids.drama, ids.episode, ...ids.uploads]],
+      [
+        [
+          ids.drama,
+          ids.episode,
+          ids.category,
+          ids.categorizedDrama,
+          ...ids.uploads,
+        ],
+      ],
     );
     await rm(dir, { recursive: true, force: true });
     await closeRuntime();

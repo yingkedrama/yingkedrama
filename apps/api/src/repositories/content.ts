@@ -7,6 +7,7 @@ import type {
   Asset,
   Banner,
   Category,
+  AdminCategory,
   Overview,
   Recommendation,
   Analytics,
@@ -24,10 +25,57 @@ export interface BannerRow extends Banner {
   bucket: string;
   objectKey: string;
 }
-export const categories = () =>
+export const categories = (db?: Db) =>
   query<Category>(
     'SELECT id,name,slug FROM categories WHERE enabled ORDER BY sort_order,id LIMIT 100',
+    [],
+    db,
   );
+const adminCategoryColumns =
+  'id,name,slug,sort_order AS "sortOrder",enabled,row_version::text AS "rowVersion"';
+export const adminCategories = (limit: number, cursor?: string) =>
+  query<AdminCategory>(
+    `SELECT ${adminCategoryColumns} FROM categories
+     WHERE $1::uuid IS NULL OR (sort_order,id) >
+       (SELECT sort_order,id FROM categories WHERE id=$1)
+     ORDER BY sort_order,id LIMIT $2`,
+    [cursor ?? null, limit + 1],
+  );
+export const createCategory = async (
+  db: Db,
+  input: Pick<AdminCategory, 'name' | 'sortOrder' | 'enabled'>,
+) =>
+  (
+    await query<AdminCategory>(
+      `INSERT INTO categories(slug,name,sort_order,enabled)
+       VALUES('category-'||gen_random_uuid()::text,$1,$2,$3) RETURNING ${adminCategoryColumns}`,
+      [input.name, input.sortOrder, input.enabled],
+      db,
+    )
+  )[0];
+export const updateCategory = async (
+  db: Db,
+  id: string,
+  version: string,
+  input: Pick<AdminCategory, 'name' | 'sortOrder' | 'enabled'>,
+) =>
+  (
+    await query<AdminCategory>(
+      `UPDATE categories SET name=$3,sort_order=$4,enabled=$5,
+       row_version=row_version+1,updated_at=now()
+       WHERE id=$1 AND row_version=$2 RETURNING ${adminCategoryColumns}`,
+      [id, version, input.name, input.sortOrder, input.enabled],
+      db,
+    )
+  )[0];
+export const enabledCategory = async (db: Db, id: string) =>
+  (
+    await query<{ id: string }>(
+      'SELECT id FROM categories WHERE id=$1 AND enabled FOR SHARE',
+      [id],
+      db,
+    )
+  )[0];
 const dramaColumns = `d.id,d.title,d.summary,d.category_id AS "categoryId",c.name AS "categoryName",d.cover_asset_id AS "coverAssetId",a.bucket AS "coverBucket",a.object_key AS "coverKey",d.status,d.row_version::text AS "rowVersion",(to_jsonb(d.created_at)#>>'{}') AS "createdAt",(to_jsonb(d.updated_at)#>>'{}') AS "updatedAt",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id) AS "episodeCount",(SELECT count(*)::int FROM episodes e JOIN media_versions v ON v.id=e.active_media_version_id WHERE e.drama_id=d.id AND v.status='ready') AS "readyCount",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND e.status='published') AS "publishedCount"`;
 const creatorBindingLocked = `(d.creator_user_id IS NOT NULL AND (d.published_at IS NOT NULL OR EXISTS (
   SELECT FROM episodes e JOIN upload_sessions s ON s.episode_id=e.id
@@ -46,8 +94,11 @@ export async function adminDramaById(id: string) {
   return row;
 }
 export async function lockDramaBinding(db: Db, id: string, version: string) {
-  const [row] = await query<{ creatorUserId: string | null }>(
-    'SELECT creator_user_id AS "creatorUserId" FROM dramas WHERE id=$1 AND row_version=$2 FOR UPDATE',
+  const [row] = await query<{
+    creatorUserId: string | null;
+    categoryId: string | null;
+  }>(
+    'SELECT creator_user_id AS "creatorUserId",category_id AS "categoryId" FROM dramas WHERE id=$1 AND row_version=$2 FOR UPDATE',
     [id, version],
     db,
   );

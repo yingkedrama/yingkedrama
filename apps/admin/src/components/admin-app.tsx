@@ -6,6 +6,7 @@ import type { Session, Permission } from '@shortvideo/contracts';
 import { api, setSession, errorText } from '../lib/client';
 import { Button, Icon, Notice, State } from './ui';
 import { Dashboard, Dramas, DramaEditor } from './pages/content';
+import { Categories } from './pages/categories';
 import { Uploads, Review, Assets } from './pages/media';
 import { AppReleases } from './pages/app-releases';
 import { PaymentSettings } from './pages/payment-channels';
@@ -35,6 +36,12 @@ const navigation: {
     label: '剧集管理',
     icon: 'clapperboard',
     permissions: ['content:write', 'content:publish', 'media:upload'],
+  },
+  {
+    path: '/categories',
+    label: '题材管理',
+    icon: 'list-video',
+    permissions: ['content:write'],
   },
   {
     path: '/uploads',
@@ -214,6 +221,9 @@ export function AdminApp() {
         ) : (
           <Dramas session={session} />
         );
+        break;
+      case '/categories':
+        page = <Categories />;
         break;
       case '/creator-applications':
         page = <CreatorApplications />;

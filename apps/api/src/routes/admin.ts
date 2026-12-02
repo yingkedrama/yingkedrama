@@ -19,6 +19,8 @@ import {
   bannerInput,
   recommendationInput,
   creatorSearch,
+  categoryInput,
+  categoryPageQuery,
 } from '@shortvideo/contracts';
 import type { Session, Permission } from '@shortvideo/contracts';
 import { createPreview } from '../services/media';
@@ -119,6 +121,40 @@ export function admin(gateways: GatewaySource) {
     return c.json({ ok: true });
   });
   admin.get('/categories', async (c) => c.json(await repo.categories()));
+  admin.get('/categories/manage', permit('content:write'), async (c) => {
+    const { limit, cursor } = categoryPageQuery.parse(c.req.query());
+    const rows = await repo.adminCategories(limit, cursor);
+    const items = rows.slice(0, limit);
+    return c.json({
+      items,
+      nextCursor: rows.length > limit ? (items.at(-1)?.id ?? null) : null,
+    });
+  });
+  admin.post('/categories', permit('content:write'), async (c) =>
+    c.json(
+      await content.createCategory(
+        c.get('session').actor,
+        c.get('requestId'),
+        id(c.req.header('idempotency-key') ?? ''),
+        categoryInput.parse(await c.req.json()),
+      ),
+      201,
+    ),
+  );
+  admin.patch('/categories/:id', permit('content:write'), async (c) => {
+    const { rowVersion: version, ...input } = categoryInput
+      .extend({ rowVersion })
+      .parse(await c.req.json());
+    return c.json(
+      await content.updateCategory(
+        c.get('session').actor,
+        c.get('requestId'),
+        id(c.req.param('id')),
+        version,
+        input,
+      ),
+    );
+  });
   admin.get('/overview', async (c) => c.json(await repo.overview()));
   admin.get('/creators', permit('content:write'), async (c) => {
     const input = z

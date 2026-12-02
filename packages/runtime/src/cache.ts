@@ -33,6 +33,18 @@ if not old or string.len(new)>string.len(old) or (string.len(new)==string.len(ol
 redis.call('SET',KEYS[3],ARGV[3],'PX',ARGV[4]);redis.call('SET',KEYS[2],new,'PX',ARGV[4]);return 1 end;return 0`;
 const release =
   "if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) end;return 0";
+export async function advanceCacheRevision(
+  store: Pick<CacheStore, 'eval'>,
+  base: string,
+  revision: string,
+) {
+  await store.eval(
+    "local old=redis.call('GET',KEYS[1]);local new=ARGV[1];if not old or string.len(new)>string.len(old) or(string.len(new)==string.len(old) and new>old) then redis.call('SET',KEYS[1],new,'EX',300) end;return 1",
+    1,
+    base + ':revision',
+    revision,
+  );
+}
 export class PublicCache {
   private flights = new Map<string, Promise<unknown>>();
   private local = new Map<string, Snapshot<unknown>>();

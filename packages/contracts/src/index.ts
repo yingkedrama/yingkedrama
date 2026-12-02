@@ -24,7 +24,7 @@ export const permissionLabels: Record<Permission, string> = {
   'support:write': '处理客服工单',
   'finance:reconcile': '执行财务核对与失败重试',
   'media:upload': '上传原片与查看处理状态',
-  'content:write': '创建、编辑剧目与分集',
+  'content:write': '创建、编辑剧目与分集，管理题材',
   'content:publish': '验收、发布与下架内容',
   'banner:write': '管理首页轮播',
   'asset:write': '上传与管理运营图片',
@@ -59,6 +59,17 @@ export const dramaInput = z
     creatorUserId: uuid.nullable().optional(),
   })
   .strict();
+export const categoryInput = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    sortOrder: z.number().int().min(0).max(2_147_483_647),
+    enabled: z.boolean(),
+  })
+  .strict();
+export const categoryPageQuery = pageQuery.pick({
+  cursor: true,
+  limit: true,
+});
 export const episodeInput = z
   .object({
     episodeNo: z.number().int().min(1).max(10000),
@@ -170,6 +181,11 @@ export interface Category {
   id: string;
   name: string;
   slug: string;
+}
+export interface AdminCategory extends Category {
+  sortOrder: number;
+  enabled: boolean;
+  rowVersion: string;
 }
 export interface Drama {
   id: string;

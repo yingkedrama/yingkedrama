@@ -1,12 +1,14 @@
 import { transaction, query, changed } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
-import { storage } from '@shortvideo/runtime';
+import { key, redis, storage } from '@shortvideo/runtime';
+import { advanceCacheRevision } from '@shortvideo/runtime/cache';
 import type { Actor, Drama, Asset, Banner } from '@shortvideo/contracts';
 import type { z } from 'zod';
 import {
   dramaInput,
   episodeInput,
   bannerInput,
+  categoryInput,
   recommendationInput,
 } from '@shortvideo/contracts';
 import * as repo from '../repositories/content';
@@ -61,6 +63,58 @@ async function verifyCreator(db: Db, id: string | null) {
       '请选择已开通创作者身份的正常账号',
     );
 }
+async function verifyCategory(db: Db, id: string | null) {
+  if (id && !(await repo.enabledCategory(db, id)))
+    throw new ApiError(409, 'CATEGORY_UNAVAILABLE', '请选择已启用的题材');
+}
+export async function createCategory(
+  actor: Actor,
+  requestId: string,
+  requestKey: string,
+  input: z.infer<typeof categoryInput>,
+) {
+  const { row, revision } = await transaction((db) =>
+    idempotent(db, actor.id, 'category.create', requestKey, input, async () => {
+      const row = requireRow(await repo.createCategory(db, input));
+      const revision = await changed(db, 'categories', 'default');
+      await audit(
+        db,
+        actor,
+        requestId,
+        'category.create',
+        'category',
+        row.id,
+        input,
+      );
+      return { row, revision };
+    }),
+  );
+  await advanceCacheRevision(redis, key('categories:default'), revision).catch(
+    () => {},
+  );
+  return row;
+}
+export async function updateCategory(
+  actor: Actor,
+  requestId: string,
+  id: string,
+  version: string,
+  input: z.infer<typeof categoryInput>,
+) {
+  const { row, revision, homeRevision } = await transaction(async (db) => {
+    const row = await repo.updateCategory(db, id, version, input);
+    if (!row) throw conflict();
+    const revision = await changed(db, 'categories', 'default');
+    const homeRevision = await changed(db, 'home', 'default');
+    await audit(db, actor, requestId, 'category.update', 'category', id, input);
+    return { row, revision, homeRevision };
+  });
+  await Promise.allSettled([
+    advanceCacheRevision(redis, key('categories:default'), revision),
+    advanceCacheRevision(redis, key('home:default'), homeRevision),
+  ]);
+  return row;
+}
 export async function createDrama(
   actor: Actor,
   requestId: string,
@@ -70,6 +124,7 @@ export async function createDrama(
   return transaction((db) =>
     idempotent(db, actor.id, 'drama.create', key, input, async () => {
       await verifyAssets(db, input.coverAssetId);
+      await verifyCategory(db, input.categoryId);
       const creatorUserId = input.creatorUserId ?? null;
       await verifyCreator(db, creatorUserId);
       const row = requireRow(
@@ -105,6 +160,8 @@ export async function updateDrama(
   return transaction(async (db) => {
     const binding = await repo.lockDramaBinding(db, id, version);
     if (!binding) throw conflict();
+    if (input.categoryId !== binding.categoryId)
+      await verifyCategory(db, input.categoryId);
     const creatorUserId =
       input.creatorUserId === undefined
         ? binding.creatorUserId

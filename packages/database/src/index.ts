@@ -83,4 +83,5 @@ export async function changed(db: Db, domain: string, entityKey: string) {
     `INSERT INTO outbox_events(event_type,aggregate_type,aggregate_id,aggregate_revision,payload) VALUES('cache.invalidate',$1,$2,$3,$4)`,
     [domain, entityKey, g.revision, JSON.stringify({ domain, entityKey })],
   );
+  return g.revision;
 }
