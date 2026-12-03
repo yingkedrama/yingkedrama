@@ -479,7 +479,9 @@ onLoad((options) => {
   episodeId.value = options?.['episodeId'] ?? '';
   feedMode.value = options?.['mode'] === 'feed';
   purchased.value = options?.['mode'] === 'purchased';
-  void retry();
+  const showComments = options?.['panel'] === 'comments' && !!episodeId.value;
+  commentOpen.value = showComments;
+  void loadPlayback(!showComments);
 });
 onHide(() => {
   if (hidden || unloaded) return;

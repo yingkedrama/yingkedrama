@@ -7,11 +7,11 @@ import {
   secureSet,
   secureRemove,
 } from './uni_modules/yingke-secure-store';
-import { updateCall } from './uni_modules/yingke-update';
+import { updateCall, updateProgress } from './uni_modules/yingke-update';
 import { installUpdateBridge,checkUpdateOnResume } from './common/updates';
 import { onLaunch,onShow } from '@dcloudio/uni-app';
 onLaunch(() => {
-  installUpdateBridge(updateCall);
+  installUpdateBridge(updateCall, updateProgress);
   installStoreBridge({ provider: storePlatform, call: storeCall });
   installCredentialStore({
     get: secureGet,

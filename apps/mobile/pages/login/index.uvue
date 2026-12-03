@@ -4,49 +4,118 @@
     <scroll-view class="page-scroll" direction="vertical">
       <view v-if="mode === 'welcome'" class="welcome">
         <view class="welcome-brand">
-          <view class="wordmark">
-            <view class="wordmark-orbit" />
-            <text class="wordmark-spark">✦</text>
-            <text class="wordmark-title">呼拉圈</text>
-            <text class="wordmark-english">HulaHoop</text>
-          </view>
+          <!-- #ifdef WEB -->
+          <image
+            class="wordmark"
+            src="/static/brand/login-wordmark.png"
+            mode="aspectFit"
+            role="img"
+            aria-label="呼拉圈 HulaHoop"
+          />
+          <!-- #endif -->
+          <!-- #ifndef WEB -->
+          <image
+            class="wordmark"
+            src="/static/brand/login-wordmark.png"
+            mode="aspectFit"
+          />
+          <!-- #endif -->
           <text class="welcome-tagline">好故事，随时入戏。</text>
         </view>
-        <image class="welcome-art" src="/static/brand/login-illustration.png" mode="aspectFit" />
+        <image
+          class="welcome-art"
+          src="/static/brand/login-illustration.png"
+          mode="aspectFit"
+        />
         <button class="login-button" @click="change('login')">邮箱登录</button>
-        <button v-if="showPhoneLogin" class="login-button login-button-dark" @click="change('phone')">手机号登录</button>
+        <button class="login-button login-button-dark" @click="change('phone')">
+          手机号登录
+        </button>
         <view class="welcome-links">
-          <button class="login-link login-link-muted" @click="leave">游客体验</button>
+          <button class="login-link login-link-muted" @click="leave">
+            游客体验
+          </button>
           <view class="welcome-divider" />
-          <button class="login-link" @click="change('register')">注册账号</button>
+          <button class="login-link" @click="change('register')">
+            注册账号
+          </button>
         </view>
       </view>
 
       <view v-else class="login-form">
         <view class="login-back" role="button" aria-label="返回" @click="back">
-          <image class="login-back-icon" src="/static/glyphs/chevron-left.png" />
+          <image
+            class="login-back-icon"
+            src="/static/glyphs/chevron-left.png"
+          />
         </view>
         <text class="login-title">{{ titles[mode] }}</text>
         <text class="login-description">{{ description }}</text>
 
         <template v-if="mode === 'phone'">
           <view class="phone-field login-field">
-            <input :value="countryCode" class="phone-prefix" type="tel" :maxlength="4" :disabled="busy" aria-label="国际区号" @input="editCountryCode" />
+            <input
+              :value="countryCode"
+              class="phone-prefix"
+              type="tel"
+              :maxlength="4"
+              :disabled="busy"
+              aria-label="国际区号"
+              @input="editCountryCode"
+            />
             <view class="phone-divider" />
-            <input :value="identifier" class="login-input" type="tel" placeholder="请输入手机号" placeholder-style="color: #695b69" :maxlength="16" :disabled="busy" @confirm="requestPhoneCode" @input="editIdentifier" />
+            <input
+              :value="identifier"
+              class="login-input"
+              type="tel"
+              placeholder="请输入手机号"
+              placeholder-style="color: #695b69"
+              :maxlength="16"
+              :disabled="busy"
+              @confirm="requestPhoneCode"
+              @input="editIdentifier"
+            />
           </view>
         </template>
 
         <template v-else-if="mode === 'verify'">
           <view class="verification-field">
             <view class="verification-cells">
-              <view v-for="index in 6" :key="index" :class="['verification-cell', codeFocused && code.length === index - 1 ? 'verification-cell-active' : '']">
-                <text class="verification-digit">{{ code.slice(index - 1, index) }}</text>
+              <view
+                v-for="index in 6"
+                :key="index"
+                :class="[
+                  'verification-cell',
+                  codeFocused && code.length === index - 1
+                    ? 'verification-cell-active'
+                    : '',
+                ]"
+              >
+                <text class="verification-digit">{{
+                  code.slice(index - 1, index)
+                }}</text>
               </view>
             </view>
-            <input :value="code" class="verification-input" type="number" text-content-type="oneTimeCode" :maxlength="6" :focus="focusCode" :disabled="busy" aria-label="短信验证码" @focus="codeFocused = true" @blur="blurCode" @confirm="submit" @input="editCode" />
+            <input
+              :value="code"
+              class="verification-input"
+              type="number"
+              text-content-type="oneTimeCode"
+              :maxlength="6"
+              :focus="focusCode"
+              :disabled="busy"
+              aria-label="短信验证码"
+              @focus="codeFocused = true"
+              @blur="blurCode"
+              @confirm="submit"
+              @input="editCode"
+            />
           </view>
-          <button class="login-link verification-resend" :disabled="busy || cooldown > 0" @click="send">
+          <button
+            class="login-link verification-resend"
+            :disabled="busy || cooldown > 0"
+            @click="send"
+          >
             {{ cooldown > 0 ? cooldown + ' 秒后重新发送' : '重新发送' }}
           </button>
         </template>
@@ -54,40 +123,102 @@
         <template v-else>
           <text class="login-label">邮箱</text>
           <view class="login-field">
-            <input :value="identifier" class="login-input" type="email" placeholder="请输入邮箱" placeholder-style="color: #695b69" :maxlength="254" :disabled="busy" @input="editIdentifier" />
+            <input
+              :value="identifier"
+              class="login-input"
+              type="email"
+              placeholder="请输入邮箱"
+              placeholder-style="color: #695b69"
+              :maxlength="254"
+              :disabled="busy"
+              @input="editIdentifier"
+            />
           </view>
           <template v-if="mode !== 'login'">
             <text class="login-label">验证码</text>
             <view class="login-field">
-              <input :value="code" class="login-input" placeholder="请输入邮箱验证码" placeholder-style="color: #695b69" type="number" :maxlength="6" :disabled="busy" @input="editCode" />
-              <button class="code-button" :disabled="busy || cooldown > 0" @click="send">
+              <input
+                :value="code"
+                class="login-input"
+                placeholder="请输入邮箱验证码"
+                placeholder-style="color: #695b69"
+                type="number"
+                :maxlength="6"
+                :disabled="busy"
+                @input="editCode"
+              />
+              <button
+                class="code-button"
+                :disabled="busy || cooldown > 0"
+                @click="send"
+              >
                 {{ cooldown > 0 ? cooldown + ' 秒后重发' : '获取验证码' }}
               </button>
             </view>
           </template>
-          <text class="login-label">{{ mode === 'reset' ? '新密码' : '密码' }}</text>
+          <text class="login-label">{{
+            mode === 'reset' ? '新密码' : '密码'
+          }}</text>
           <view class="login-field">
-            <input :value="password" class="login-input" :password="true" :placeholder="mode === 'login' ? '请输入密码' : '请输入至少 12 位密码'" placeholder-style="color: #695b69" :maxlength="128" :disabled="busy" confirm-type="done" @confirm="submit" @input="editPassword" />
+            <input
+              :value="password"
+              class="login-input"
+              :password="true"
+              :placeholder="
+                mode === 'login' ? '请输入密码' : '请输入至少 12 位密码'
+              "
+              placeholder-style="color: #695b69"
+              :maxlength="128"
+              :disabled="busy"
+              confirm-type="done"
+              @confirm="submit"
+              @input="editPassword"
+            />
           </view>
           <template v-if="mode === 'register'">
             <text class="login-label">昵称</text>
             <view class="login-field">
-              <input :value="name" class="login-input" placeholder="选填，默认故事收藏家" placeholder-style="color: #695b69" :maxlength="80" :disabled="busy" @input="editName" />
+              <input
+                :value="name"
+                class="login-input"
+                placeholder="选填，默认故事收藏家"
+                placeholder-style="color: #695b69"
+                :maxlength="80"
+                :disabled="busy"
+                @input="editName"
+              />
             </view>
           </template>
         </template>
 
         <text v-if="error" class="login-error">{{ error }}</text>
         <text v-if="notice" class="login-notice">{{ notice }}</text>
-        <button class="login-button form-submit" :disabled="busy" @click="primaryAction">
+        <button
+          class="login-button form-submit"
+          :disabled="busy"
+          @click="primaryAction"
+        >
           {{ busy ? '处理中…' : actions[mode] }}
         </button>
         <view v-if="mode === 'login'" class="form-links">
-          <button class="login-link" :disabled="busy" @click="change('register')">注册账号</button>
+          <button
+            class="login-link"
+            :disabled="busy"
+            @click="change('register')"
+          >
+            注册账号
+          </button>
           <view class="welcome-divider" />
-          <button class="login-link" :disabled="busy" @click="change('reset')">忘记密码</button>
+          <button class="login-link" :disabled="busy" @click="change('reset')">
+            忘记密码
+          </button>
         </view>
-        <button v-else-if="mode === 'register' || mode === 'reset'" class="login-link form-link" :disabled="busy" @click="change('login')">
+        <button
+          v-else-if="mode === 'register' || mode === 'reset'"
+          class="login-link form-link"
+          :disabled="busy"
+          @click="change('login')"
+        >
           {{ mode === 'register' ? '已有账号？去登录' : '返回邮箱登录' }}
         </button>
       </view>
@@ -97,12 +228,17 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { onBackPress, onUnload } from '@dcloudio/uni-app';
+import { onBackPress, onLoad, onUnload } from '@dcloudio/uni-app';
 import { account, message } from '../../common/api';
 
-type LoginMode = 'welcome' | 'login' | 'register' | 'reset' | 'phone' | 'verify';
+type LoginMode =
+  | 'welcome'
+  | 'login'
+  | 'register'
+  | 'reset'
+  | 'phone'
+  | 'verify';
 
-const showPhoneLogin = false;
 const mode = ref<LoginMode>('welcome');
 const identifier = ref('');
 const countryCode = ref('+86');
@@ -140,12 +276,24 @@ const actions = {
 };
 const description = computed(() => {
   switch (mode.value) {
-    case 'login': return '登录后同步追剧、观看记录与已购短剧。';
-    case 'register': return '使用邮箱创建呼拉圈账号。';
-    case 'reset': return '验证账号邮箱后，即可设置新密码。';
-    case 'phone': return '使用手机号获取验证码，首次验证将自动注册。';
-    case 'verify': return '输入发送到 ' + phone.value.slice(0, 3) + '****' + phone.value.slice(-4) + ' 的短信验证码。';
-    default: return '';
+    case 'login':
+      return '登录后同步追剧、观看记录与已购短剧。';
+    case 'register':
+      return '使用邮箱创建呼拉圈账号。';
+    case 'reset':
+      return '验证账号邮箱后，即可设置新密码。';
+    case 'phone':
+      return '使用手机号获取验证码，首次验证将自动注册。';
+    case 'verify':
+      return (
+        '输入发送到 ' +
+        phone.value.slice(0, 3) +
+        '****' +
+        phone.value.slice(-4) +
+        ' 的短信验证码。'
+      );
+    default:
+      return '';
   }
 });
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -185,6 +333,9 @@ function editName(event: UniInputEvent) {
   name.value = event.detail.value;
 }
 
+onLoad((options) => {
+  if (options?.mode === 'phone') change('phone');
+});
 function change(next: LoginMode) {
   if (busy.value) return;
   mode.value = next;
@@ -226,11 +377,22 @@ function startCooldown() {
 
 async function send() {
   const current = mode.value;
-  if (busy.value || cooldown.value > 0 || current === 'welcome' || current === 'login') return;
+  if (
+    busy.value ||
+    cooldown.value > 0 ||
+    current === 'welcome' ||
+    current === 'login'
+  )
+    return;
   const byPhone = current === 'phone' || current === 'verify';
   const target = byPhone ? phone.value : identifier.value.trim().toLowerCase();
-  const purpose = current === 'register' || current === 'reset' ? current : 'login';
-  if (byPhone ? !identifier.value.trim() || !/^\+[1-9]\d{7,14}$/.test(target) : !target) {
+  const purpose =
+    current === 'register' || current === 'reset' ? current : 'login';
+  if (
+    byPhone
+      ? !identifier.value.trim() || !/^\+[1-9]\d{7,14}$/.test(target)
+      : !target
+  ) {
     error.value = byPhone ? '请输入有效的手机号和国际区号' : '请输入邮箱';
     return;
   }
@@ -238,7 +400,11 @@ async function send() {
   error.value = '';
   notice.value = '';
   try {
-    const response = await account.challenge(byPhone ? 'phone' : 'email', target, purpose);
+    const response = await account.challenge(
+      byPhone ? 'phone' : 'email',
+      target,
+      purpose,
+    );
     if (!active) return;
     challenge.value = response.challengeId;
     code.value = '';
@@ -281,8 +447,12 @@ async function submit() {
   error.value = '';
   try {
     if (current === 'login') {
-      if (!identifier.value.trim() || !password.value) throw new Error('请输入邮箱和密码');
-      await account.login(identifier.value.trim().toLowerCase(), password.value);
+      if (!identifier.value.trim() || !password.value)
+        throw new Error('请输入邮箱和密码');
+      await account.login(
+        identifier.value.trim().toLowerCase(),
+        password.value,
+      );
     } else {
       if (!challenge.value) throw new Error('请先获取验证码');
       if (!/^\d{6}$/.test(code.value)) throw new Error('请输入六位验证码');
@@ -291,7 +461,12 @@ async function submit() {
       } else {
         if (password.value.length < 12) throw new Error('请输入至少 12 位密码');
         if (current === 'register') {
-          await account.register(challenge.value, code.value, password.value, name.value.trim() || '故事收藏家');
+          await account.register(
+            challenge.value,
+            code.value,
+            password.value,
+            name.value.trim() || '故事收藏家',
+          );
         } else {
           await account.reset(challenge.value, code.value, password.value);
           if (!active) return;
@@ -339,39 +514,10 @@ onUnload(() => {
   margin-top: 64px;
 }
 .wordmark {
-  position: relative;
   width: 224px;
   height: 88px;
-  align-items: center;
-}
-.wordmark-orbit {
-  position: absolute;
-  top: 10px;
-  left: 3px;
-  width: 215px;
-  height: 47px;
-  border: 2px solid #efca49;
-  border-radius: 50%;
-  transform: rotate(-10deg);
-}
-.wordmark-spark {
-  position: absolute;
-  top: 0;
-  right: 0;
-  color: #efca49;
-  font-size: 23px;
-}
-.wordmark-title {
-  color: #201420;
-  font-family: HulaHoopUIBold;
-  font-size: 47px;
-  line-height: 60px;
-}
-.wordmark-english {
-  color: #201420;
-  font-family: HulaHoopUIBold;
-  font-size: 20px;
-  line-height: 25px;
+  /* Center the lettering while allowing the star to extend to its right. */
+  margin-left: 16px;
 }
 .welcome-tagline {
   color: #695b69;

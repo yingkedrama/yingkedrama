@@ -104,12 +104,14 @@ export type FanSubject = {
   following: boolean;
   joined: boolean;
   memberCount: number;
+  representativeTitle?: string | null;
 };
 export type DiscussionPost = {
   id: string;
   displayName: string;
   body: string;
   sequence: string | null;
+  liked?: boolean;
   createdAt: string;
 };
 export type CommentPage = CursorPage<DiscussionPost> & {
@@ -139,4 +141,47 @@ export type SupportMessage = {
   role: 'user' | 'operator';
   body: string;
   createdAt: string;
+};
+
+export type CreatorOverview = {
+  workCount: number;
+  plays: number;
+  viewers: number;
+  favorites: number;
+  sales: CreatorSale[];
+};
+export type InboxKind = 'comment' | 'like' | 'follow' | 'notice';
+export type InboxCounts = {
+  comment: number;
+  like: number;
+  follow: number;
+  notice: number;
+};
+export type InboxItem = {
+  id: string;
+  title: string;
+  body: string;
+  createdAt: string;
+  unread: boolean;
+  dramaId: string | null;
+  episodeId: string | null;
+  creatorId: string | null;
+  groupId: string | null;
+  groupKind: FanKind | null;
+  section: 'episode' | 'system' | null;
+};
+export type PublicCreator = {
+  id: string;
+  name: string;
+  introduction: string;
+  followers: number;
+  workCount: number;
+  following: boolean;
+  works: {
+    id: string;
+    title: string;
+    coverUrl: string | null;
+    publishedCount: number;
+  }[];
+  nextCursor: string | null;
 };

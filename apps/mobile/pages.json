@@ -102,6 +102,24 @@
       }
     },
     {
+      "path": "pages/community-inbox/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/creator-profile/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/account-security/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
       "path": "pages/fan-group/index",
       "style": {
         "navigationStyle": "custom"

@@ -7,7 +7,7 @@
  <text v-if="state.phase==='current'" class="body-copy mb-16">当前已是最新版本</text>
  <text v-if="state.update" class="body-copy mb-16">{{state.update.notes}}</text>
  <text v-if="state.update" class="muted-label mb-16">安装包 {{Math.round(state.update.sizeBytes/1048576*10)/10}} MiB · {{state.update.required?'此版本需要升级后继续使用':'可稍后更新'}}</text>
- <text v-if="state.phase==='downloading'" class="body-copy mb-16">下载进度 {{state.progress}}% · 下载后将自动校验</text>
+ <text v-if="state.phase==='downloading'" class="body-copy mb-16">{{state.progress === 100 ? '正在校验安装包…' : state.progress === 0 ? '正在连接下载服务…' : '下载进度 ' + state.progress + '%'}}</text>
  <text v-if="state.phase==='downloaded'" class="body-copy mb-16">安装包校验通过，请确认安装。</text>
  <text v-if="state.error" class="error-copy mb-16">{{state.error}}</text>
  <button v-if="state.phase==='available'" class="primary-button mb-16" @click="download">下载更新</button>

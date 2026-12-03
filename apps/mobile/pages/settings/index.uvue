@@ -3,18 +3,44 @@
     <view class="safe-top" />
     <view class="page-content screen-inset">
       <view class="screen-heading">
-        <view class="screen-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view>
+        <view class="screen-back" role="button" aria-label="返回" @click="back"
+          ><image class="icon" src="/static/glyphs/chevron-left.png"
+        /></view>
         <text class="screen-heading-text">设置</text>
       </view>
     </view>
     <scroll-view class="page-scroll" direction="vertical">
       <view class="page-content settings-content">
-        <view class="pink-card row settings-entry" role="button" @click="support">
+        <view
+          class="pink-card row settings-entry"
+          role="button"
+          @click="support"
+        >
           <image class="icon mr-12" src="/static/glyphs/support.png" />
           <text class="list-info settings-label">问题与反馈</text>
-          <image class="settings-chevron" src="/static/glyphs/chevron-right.png" />
+          <image
+            class="settings-chevron"
+            src="/static/glyphs/chevron-right.png"
+          />
         </view>
-        <text class="settings-expand" role="button" @click="expanded = !expanded">{{ expanded ? '收起播放与版本' : '播放与版本设置' }}</text>
+        <view
+          class="pink-card row settings-entry settings-account"
+          role="button"
+          @click="security"
+        >
+          <text class="list-info settings-label">账号与安全</text>
+          <text class="muted-label mr-12">手机号 · 邮箱 · 密码</text>
+          <image
+            class="settings-chevron"
+            src="/static/glyphs/chevron-right.png"
+          />
+        </view>
+        <text
+          class="settings-expand"
+          role="button"
+          @click="expanded = !expanded"
+          >{{ expanded ? '收起播放与版本' : '播放与版本设置' }}</text
+        >
         <view v-if="expanded" class="settings-more">
           <view class="pink-card row mb-10">
             <text class="settings-label">自动播放下一集</text>
@@ -22,7 +48,10 @@
           </view>
           <view class="pink-card row mb-10" role="button" @click="updates">
             <text class="settings-label">检查更新</text>
-            <image class="settings-chevron" src="/static/glyphs/chevron-right.png" />
+            <image
+              class="settings-chevron"
+              src="/static/glyphs/chevron-right.png"
+            />
           </view>
           <text class="muted-label">呼拉圈 HulaHoop</text>
         </view>
@@ -34,10 +63,19 @@
 <script setup lang="ts">
 import SupportBubble from '../../components/support-bubble.uvue';
 import { ref } from 'vue';
+import { onLoad } from '@dcloudio/uni-app';
+import { accountSession } from '../../common/api';
 const expanded = ref(false);
+onLoad((options) => {
+  expanded.value = options?.playback === '1';
+});
+const security = () =>
+  uni.navigateTo({
+    url: accountSession() ? '/pages/account/index' : '/pages/login/index',
+  });
 const autoNext = ref(uni.getStorageSync('yingke.autoNext') !== false);
 const support = () => uni.navigateTo({ url: '/pages/support/index' });
-const updates=()=>uni.navigateTo({url:'/pages/update/index'});
+const updates = () => uni.navigateTo({ url: '/pages/update/index' });
 const back = () => uni.navigateBack();
 const toggle = (e: { detail: { value: boolean } }) => {
   autoNext.value = e.detail.value;
@@ -45,10 +83,32 @@ const toggle = (e: { detail: { value: boolean } }) => {
 };
 </script>
 <style>
-.settings-content { padding-top: 21px; }
-.settings-entry { min-height: 62px; }
-.settings-label { color: #251c24; font-size: 14px; font-weight: 700; }
-.settings-chevron { width: 16px; height: 16px; }
-.settings-expand { align-self: flex-start; padding: 14px 2px; font-family: HulaHoopUIRegular; font-size: 12px; color: #695b69; }
-.settings-more { margin-top: 4px; }
+.settings-content {
+  padding-top: 21px;
+}
+.settings-entry {
+  min-height: 62px;
+}
+.settings-account {
+  margin-top: 10px;
+}
+.settings-label {
+  color: #251c24;
+  font-size: 14px;
+  font-weight: 700;
+}
+.settings-chevron {
+  width: 16px;
+  height: 16px;
+}
+.settings-expand {
+  align-self: flex-start;
+  padding: 14px 2px;
+  font-family: HulaHoopUIRegular;
+  font-size: 12px;
+  color: #695b69;
+}
+.settings-more {
+  margin-top: 4px;
+}
 </style>

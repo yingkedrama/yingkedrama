@@ -2,8 +2,34 @@
   <view class="page">
     <view class="safe-top" />
     <view class="page-content community-header">
-      <text class="title community-title">社区</text>
-      <view class="community-intro">
+      <view class="row community-heading">
+        <text class="title community-title">社区</text>
+        <view
+          class="tap-icon notice-button"
+          role="button"
+          aria-label="通知"
+          @click="openInbox('notice')"
+        >
+          <image class="icon" src="/static/glyphs/inbox-bell.png" />
+          <view v-if="counts.notice > 0" class="notice-dot" />
+        </view>
+      </view>
+      <view v-if="selected === 'drama'" class="inbox-shortcuts">
+        <view
+          v-for="kind in shortcuts"
+          :key="kind"
+          class="inbox-shortcut"
+          role="button"
+          @click="openInbox(kind)"
+        >
+          <view :class="['inbox-symbol', 'inbox-symbol-' + kind]">
+            <image class="icon" :src="inboxIcon(kind)" />
+          </view>
+          <text v-if="badge(kind)" class="inbox-badge">{{ badge(kind) }}</text>
+          <text class="inbox-label">{{ inboxTitle(kind) }}</text>
+        </view>
+      </view>
+      <view v-else class="community-intro">
         <image class="icon mr-16" src="/static/glyphs/community-banner.png" />
         <view class="list-info">
           <text class="list-title mb-5">找到一起追剧的人</text>
@@ -11,24 +37,77 @@
         </view>
       </view>
       <view class="community-segments">
-        <view v-for="kind in kinds" :key="kind" role="button" :class="['community-segment', selected === kind ? 'community-segment-active' : '']" @click="select(kind)">
-          <text :class="['community-segment-text', selected === kind ? 'segment-active-text' : '']">{{ label(kind) }}</text>
+        <view
+          v-for="kind in kinds"
+          :key="kind"
+          role="button"
+          :class="[
+            'community-segment',
+            selected === kind ? 'community-segment-active' : '',
+          ]"
+          @click="select(kind)"
+        >
+          <text
+            :class="[
+              'community-segment-text',
+              selected === kind
+                ? 'segment-active-text community-segment-selected'
+                : '',
+            ]"
+            >{{ label(kind) }}</text
+          >
         </view>
       </view>
     </view>
     <scroll-view class="page-scroll" direction="vertical" @scrolltolower="more">
       <view class="page-content community-list">
-        <Feedback :loading="loading" :error="error" :empty="!loading && !error && !items.length" empty-title="暂无粉丝群" @retry="load" />
-        <view v-for="group in items" :key="group.id" class="pink-card fan-list-row" @click="openGroup(group.kind, group.id)">
-          <image v-if="group.coverUrl" class="fan-avatar" :src="group.coverUrl" mode="aspectFill" />
-          <view v-else class="fan-avatar fan-avatar-empty"><text class="segment-active-text">{{ group.title.slice(0, 1) }}</text></view>
+        <Feedback
+          :loading="loading"
+          :error="error"
+          :empty="!loading && !error && !items.length"
+          empty-title="暂无粉丝群"
+          @retry="load"
+        />
+        <view
+          v-for="group in items"
+          :key="group.id"
+          class="pink-card fan-list-row"
+          @click="openSubject(group)"
+        >
+          <image
+            v-if="group.coverUrl"
+            class="fan-avatar"
+            :src="group.coverUrl"
+            mode="aspectFill"
+          />
+          <view v-else class="fan-avatar fan-avatar-empty"
+            ><text class="segment-active-text">{{
+              group.title.slice(0, 1)
+            }}</text></view
+          >
           <view class="list-info">
             <text class="fan-list-title" :max-lines="1">{{ group.title }}</text>
-            <text class="muted-label" :max-lines="1">{{ group.memberCount }} 人{{ group.joined ? ' · 已加入' : '' }}</text>
+            <text class="muted-label" :max-lines="1">{{
+              group.kind === 'creator' && group.representativeTitle
+                ? '代表作《' + group.representativeTitle + '》'
+                : group.memberCount + ' 人' + (group.joined ? ' · 已加入' : '')
+            }}</text>
           </view>
-          <text class="fan-list-link">{{ group.joined ? '进入群聊' : '查看群聊' }}</text>
+          <text
+            class="fan-list-link"
+            role="button"
+            @click.stop="openGroup(group.kind, group.id)"
+            >{{ group.joined ? '进入群聊' : '查看群聊' }}</text
+          >
         </view>
-        <button v-if="cursor" class="secondary-button" :disabled="moreBusy" @click="more">加载更多</button>
+        <button
+          v-if="cursor"
+          class="secondary-button"
+          :disabled="moreBusy"
+          @click="more"
+        >
+          加载更多
+        </button>
       </view>
     </scroll-view>
     <AppTabBar active="community" />
@@ -42,8 +121,21 @@ import { onShow } from '@dcloudio/uni-app';
 import Feedback from '../../components/feedback.uvue';
 import AppTabBar from '../../components/app-tab-bar.uvue';
 import SupportBubble from '../../components/support-bubble.uvue';
-import { community, message, openGroup } from '../../common/api';
-import type { FanKind, FanSubject } from '../../common/types';
+import {
+  accountSession,
+  community,
+  message,
+  openCreator,
+  openGroup,
+  openLogin,
+} from '../../common/api';
+import { inboxIcon, inboxTitle } from '../../common/inbox';
+import type {
+  FanKind,
+  FanSubject,
+  InboxCounts,
+  InboxKind,
+} from '../../common/types';
 
 const kinds: FanKind[] = ['drama', 'creator'];
 const selected = ref<FanKind>('drama');
@@ -54,7 +146,45 @@ const moreBusy = ref(false);
 const error = ref('');
 let loadId = 0;
 
-const label = (kind: FanKind) => kind === 'drama' ? '剧集粉丝群' : '创作者粉丝群';
+const shortcuts: InboxKind[] = ['comment', 'like', 'follow'];
+const counts = ref<InboxCounts>({ comment: 0, like: 0, follow: 0, notice: 0 });
+const badge = (kind: InboxKind) =>
+  counts.value[kind] >= 100
+    ? '99+'
+    : counts.value[kind]
+      ? String(counts.value[kind])
+      : '';
+let inboxRequest = 0;
+let inboxUser = '';
+function openInbox(kind: InboxKind) {
+  if (!accountSession()) {
+    openLogin();
+    return;
+  }
+  uni.navigateTo({ url: '/pages/community-inbox/index?kind=' + kind });
+}
+function openSubject(group: FanSubject) {
+  if (group.kind === 'creator') openCreator(group.id);
+  else openGroup(group.kind, group.id);
+}
+async function loadInbox() {
+  const request = ++inboxRequest;
+  const user = accountSession()?.user.id;
+  if ((user ?? '') !== inboxUser) {
+    inboxUser = user ?? '';
+    counts.value = { comment: 0, like: 0, follow: 0, notice: 0 };
+  }
+  if (!user) return;
+  try {
+    const next = await community.inboxSummary();
+    if (request === inboxRequest && accountSession()?.user.id === user)
+      counts.value = next;
+  } catch {
+    // Keep this account's last known counts when the network is temporarily down.
+  }
+}
+const label = (kind: FanKind) =>
+  kind === 'drama' ? '剧集粉丝群' : '创作者粉丝群';
 function select(kind: FanKind) {
   if (kind === selected.value) return;
   selected.value = kind;
@@ -88,23 +218,160 @@ async function more() {
     cursor.value = result.nextCursor ?? '';
   } catch (e) {
     if (id === loadId) uni.showToast({ title: message(e), icon: 'none' });
-  } finally { moreBusy.value = false; }
+  } finally {
+    moreBusy.value = false;
+  }
 }
-onShow(load);
+onShow(() => {
+  void load();
+  void loadInbox();
+});
 </script>
 
 <style>
-.community-header { padding-top: 0; padding-bottom: 15px; }
-.community-title { line-height: 44px; margin-bottom: 27px; }
-.community-intro { flex-direction: row; align-items: center; min-height: 74px; padding: 12px 16px; background-image: linear-gradient(to bottom right, #fae9f3, #ffffff); border: 1px solid #efdeea; border-radius: 19px; margin-bottom: 18px; }
-.community-segments { flex-direction: row; align-items: center; min-height: 44px; padding: 3px; border: 1px solid #efdeea; border-radius: 15px; background-color: #fff9fc; }
-.community-segment { flex: 1; min-height: 36px; border-radius: 12px; align-items: center; justify-content: center; }
-.community-segment-active { background-color: #fae9f3; }
-.community-segment-text { font-size: 13px; color: #6d626b; }
-.community-list { padding-top: 0; }
-.fan-list-row { flex-direction: row; align-items: center; min-height: 79px; padding: 8px; margin-bottom: 10px; }
-.fan-avatar { width: 52px; height: 61px; border-radius: 10px; margin-right: 11px; }
-.fan-avatar-empty { background-color: #fae9f3; align-items: center; justify-content: center; }
-.fan-list-title { color: #251c24; font-weight: 700; font-size: 14px; line-height: 21px; }
-.fan-list-link { color: #ac2065; font-weight: 700; font-size: 11px; padding: 7px 10px; margin-left: 8px; border-radius: 18px; background-color: #fae9f3; }
+.community-heading {
+  min-height: 48px;
+  margin-bottom: 18px;
+}
+.notice-button {
+  border-radius: 22px;
+  background-color: #fffafd;
+}
+.notice-dot {
+  position: absolute;
+  right: 8px;
+  top: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background-color: #d51b69;
+}
+.inbox-shortcuts {
+  flex-direction: row;
+  background-color: #fffdfd;
+  border-radius: 16px;
+  padding: 12px 8px;
+  margin-bottom: 18px;
+}
+.inbox-shortcut {
+  position: relative;
+  flex: 1;
+  align-items: center;
+}
+.inbox-symbol {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  align-items: center;
+  justify-content: center;
+}
+.inbox-symbol-comment {
+  background-color: #f1e8fb;
+}
+.inbox-symbol-like {
+  background-color: #fae3ee;
+}
+.inbox-symbol-follow {
+  background-color: #e3f3ed;
+}
+.inbox-badge {
+  position: absolute;
+  left: 55%;
+  top: 0;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 3px;
+  line-height: 19px;
+  text-align: center;
+  border-radius: 10px;
+  color: #ffffff;
+  background-color: #d51b69;
+  font-size: 10px;
+}
+.inbox-label {
+  color: #201420;
+  font-size: 13px;
+  font-family: HulaHoopUIBold;
+  margin-top: 7px;
+}
+
+.community-header {
+  padding-top: 0;
+  padding-bottom: 15px;
+}
+.community-title {
+  line-height: 44px;
+}
+.community-intro {
+  flex-direction: row;
+  align-items: center;
+  min-height: 74px;
+  padding: 12px 16px;
+  background-image: linear-gradient(to bottom right, #fae9f3, #ffffff);
+  border: 1px solid #efdeea;
+  border-radius: 19px;
+  margin-bottom: 18px;
+}
+.community-segments {
+  flex-direction: row;
+  align-items: center;
+  min-height: 44px;
+  padding: 3px;
+  border: 1px solid #efdeea;
+  border-radius: 15px;
+  background-color: #fff9fc;
+}
+.community-segment {
+  flex: 1;
+  min-height: 36px;
+  border-radius: 12px;
+  align-items: center;
+  justify-content: center;
+}
+.community-segment-active {
+  background-color: #fae9f3;
+}
+.community-segment-text {
+  font-size: 13px;
+  color: #6d626b;
+}
+.community-segment-selected {
+  color: #a81459;
+}
+.community-list {
+  padding-top: 0;
+}
+.fan-list-row {
+  flex-direction: row;
+  align-items: center;
+  min-height: 79px;
+  padding: 8px;
+  margin-bottom: 10px;
+}
+.fan-avatar {
+  width: 52px;
+  height: 61px;
+  border-radius: 10px;
+  margin-right: 11px;
+}
+.fan-avatar-empty {
+  background-color: #fae9f3;
+  align-items: center;
+  justify-content: center;
+}
+.fan-list-title {
+  color: #251c24;
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 21px;
+}
+.fan-list-link {
+  color: #ac2065;
+  font-weight: 700;
+  font-size: 11px;
+  padding: 7px 10px;
+  margin-left: 8px;
+  border-radius: 18px;
+  background-color: #fae9f3;
+}
 </style>

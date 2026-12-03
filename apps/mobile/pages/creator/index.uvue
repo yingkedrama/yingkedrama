@@ -1,12 +1,74 @@
 <template>
   <view class="page">
     <view class="safe-top" />
+    <view class="page-content screen-inset">
+      <view class="screen-heading">
+        <view class="screen-back" role="button" aria-label="返回" @click="back"
+          ><image class="icon" src="/static/glyphs/chevron-left.png"
+        /></view>
+        <text class="screen-heading-text">创作者中心</text>
+      </view>
+    </view>
     <scroll-view class="page-scroll" direction="vertical">
-      <view class="page-content">
-        <view class="row mb-24">
-          <text class="text-button" @click="back">返回</text>
-          <text class="section-title">创作者中心</text>
-        </view>
+      <view class="page-content creator-content">
+        <Feedback
+          :loading="dashboardLoading"
+          :error="dashboardError"
+          @retry="loadDashboard"
+        />
+        <template v-if="dashboard">
+          <view class="creator-welcome row">
+            <image
+              class="creator-brand"
+              src="/static/brand/hulahoop.png"
+              mode="aspectFill"
+            />
+            <view class="list-info">
+              <view class="creator-name-line">
+                <text class="section-title" :max-lines="1">{{
+                  dashboard.name
+                }}</text>
+                <text class="creator-badge">已入驻</text>
+              </view>
+              <text class="muted-label">管理你的剧集和创作者资料</text>
+            </view>
+          </view>
+          <view class="pink-card creator-totals">
+            <view class="creator-total"
+              ><text class="creator-number">{{ dashboard.workCount }}</text
+              ><text class="muted-label">已发布</text></view
+            >
+            <view class="creator-total creator-total-middle"
+              ><text class="creator-number">{{ dashboard.plays }}</text
+              ><text class="muted-label">近 30 天播放</text></view
+            >
+            <view class="creator-total"
+              ><text class="creator-number">{{ dashboard.followers }}</text
+              ><text class="muted-label">关注者</text></view
+            >
+          </view>
+          <view class="pink-card creator-action-card">
+            <text class="section-title mb-5">发布新作品</text>
+            <text class="body-copy mb-16"
+              >前往创作者工作台上传剧集、编辑分集。</text
+            >
+            <button class="creator-primary" @click="workbench">
+              打开创作者工作台
+            </button>
+          </view>
+          <view
+            class="pink-card row creator-link"
+            role="button"
+            @click="publicProfile"
+          >
+            <text class="list-title">创作者公开主页</text>
+            <image
+              class="creator-chevron"
+              src="/static/glyphs/chevron-right.png"
+            />
+          </view>
+        </template>
+        <text class="section-title mb-16">作品数据</text>
         <view class="row mb-24">
           <button
             :class="days === 7 ? 'primary-button' : 'secondary-button'"
@@ -85,9 +147,29 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { onHide, onShow, onUnload } from '@dcloudio/uni-app';
-import { accountSession, creator, message } from '../../common/api';
+import Feedback from '../../components/feedback.uvue';
+// #ifdef APP
+import { openCreatorWorkbench } from '../../uni_modules/yingke-checkout';
+// #endif
+import {
+  accountSession,
+  community,
+  creator,
+  message,
+  openCreator,
+} from '../../common/api';
 import type { CreatorSale, CreatorWork } from '../../common/types';
 
+type CreatorDashboard = {
+  name: string;
+  followers: number;
+  workCount: number;
+  plays: number;
+};
+const dashboard = ref<CreatorDashboard | null>(null);
+const dashboardLoading = ref(false);
+const dashboardError = ref('');
+let dashboardRequest = 0;
 const days = ref(7);
 const items = ref<CreatorWork[]>([]);
 const nextCursor = ref('');
@@ -96,6 +178,42 @@ const error = ref('');
 let requestId = 0;
 
 const back = () => uni.navigateBack();
+function publicProfile() {
+  const id = accountSession()?.user.id;
+  if (id) openCreator(id);
+}
+function workbench() {
+  // #ifdef APP
+  if (openCreatorWorkbench()) return;
+  // #endif
+  uni.setClipboardData({
+    data: 'https://hulaquan.tv',
+    success: () => uni.showToast({ title: '已复制工作台地址', icon: 'none' }),
+  });
+}
+async function loadDashboard() {
+  const id = accountSession()?.user.id;
+  if (!id) return;
+  const current = ++dashboardRequest;
+  dashboardLoading.value = true;
+  dashboardError.value = '';
+  try {
+    const overview = await creator.overview(30);
+    const profile = await community.creatorProfile(id);
+    if (current === dashboardRequest && accountSession()?.user.id === id) {
+      dashboard.value = {
+        name: profile.name,
+        followers: profile.followers,
+        workCount: profile.workCount,
+        plays: overview.plays,
+      };
+    }
+  } catch (e) {
+    if (current === dashboardRequest) dashboardError.value = message(e);
+  } finally {
+    if (current === dashboardRequest) dashboardLoading.value = false;
+  }
+}
 function money(sale: CreatorSale) {
   if (sale.currency === 'JPY') return sale.currency + ' ' + sale.netMinor;
   const value = sale.netMinor.padStart(3, '0');
@@ -148,12 +266,82 @@ function changeDays(value: number) {
 function loadMore() {
   if (!busy.value && nextCursor.value) void load(nextCursor.value);
 }
-onShow(reload);
-onHide(reset);
-onUnload(reset);
+onShow(() => {
+  reload();
+  void loadDashboard();
+});
+function resetAll() {
+  reset();
+  dashboardRequest++;
+  dashboard.value = null;
+  dashboardLoading.value = false;
+}
+onHide(resetAll);
+onUnload(resetAll);
 </script>
 
 <style>
+.creator-content {
+  padding-top: 12px;
+}
+.creator-welcome {
+  padding: 16px;
+  min-height: 96px;
+  border-radius: 19px;
+  background-color: #fae2f0;
+  margin-bottom: 16px;
+}
+.creator-brand {
+  width: 54px;
+  height: 54px;
+  border-radius: 14px;
+  margin-right: 12px;
+}
+.creator-name-line {
+  flex-direction: row;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.creator-badge {
+  color: #a81459;
+  background-color: #fff9fc;
+  border-radius: 10px;
+  padding: 2px 7px;
+  margin-left: 8px;
+  font-size: 11px;
+}
+.creator-totals {
+  flex-direction: row;
+  margin-bottom: 16px;
+}
+.creator-total {
+  flex: 1;
+  align-items: center;
+  min-height: 60px;
+  justify-content: center;
+}
+.creator-total-middle {
+  border-left-width: 1px;
+  border-right-width: 1px;
+  border-style: solid;
+  border-color: #eee1e9;
+}
+.creator-action-card,
+.creator-link {
+  margin-bottom: 16px;
+}
+.creator-chevron {
+  width: 16px;
+  height: 16px;
+}
+.creator-primary {
+  height: 44px;
+  line-height: 44px;
+  border-radius: 22px;
+  color: #ffffff;
+  background-color: #e32983;
+  font-family: HulaHoopUIBold;
+}
 .creator-card {
   background-color: #fae9f3;
   border-radius: 16px;

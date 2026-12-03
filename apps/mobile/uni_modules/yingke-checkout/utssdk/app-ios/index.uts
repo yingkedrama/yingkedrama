@@ -3,6 +3,12 @@ import {URL} from 'Foundation'
 import {OpenCheckout} from '../interface.uts'
 export const openCheckout:OpenCheckout=function(url:string):boolean {
  if(!url.startsWith('https://checkout.stripe.com/')&&!url.startsWith('https://zpayz.cn/submit.php?'))return false
+ return openBrowser(url)
+}
+export function openCreatorWorkbench():boolean {
+ return openBrowser('https://hulaquan.tv')
+}
+function openBrowser(url:string):boolean {
  const uri=new URL(string=url)
  if(uri==null)return false
  // Foundation URL 的构造可能失败；上方已拒绝 null，显式解包供 Swift 原生调用。

@@ -110,17 +110,22 @@ export class UpdateController {
     this.patch({ phase: 'downloading', progress: 0, error: '' });
     try {
       const path = await this.port.download(update, (n) => {
-        if (generation === this.generation)
-          this.patch({ progress: Math.max(0, Math.min(100, n)) });
+        if (generation === this.generation && Number.isFinite(n)) {
+          const progress = Math.max(this.state.progress, Math.min(100, n));
+          if (progress !== this.state.progress) this.patch({ progress });
+        }
       });
       if (generation !== this.generation) return;
       this.path = path;
       this.patch({ phase: 'downloaded', progress: 100 });
-    } catch {
+    } catch (error) {
       if (generation === this.generation)
         this.patch({
           phase: 'error',
-          error: '下载或安装包校验失败，请检查网络后重新检查更新',
+          error:
+            error instanceof Error && error.message
+              ? error.message
+              : '下载或安装包校验失败，请重新检查更新',
         });
     }
   }

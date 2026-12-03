@@ -4,3 +4,7 @@ export const updateCall:UpdateCall=function(request:string,callback:(result:stri
  if(activity==null){callback('{"error":"UPDATE_UNAVAILABLE"}');return}
  AppUpdates.call(activity,request,callback)
 }
+
+export function updateProgress():number {
+ return AppUpdates.progress().toDouble()
+}

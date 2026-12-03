@@ -1,0 +1,304 @@
+<template>
+  <view class="page">
+    <scroll-view class="page-scroll" direction="vertical" @scrolltolower="more">
+      <view class="creator-hero">
+        <image
+          v-if="cover"
+          class="creator-hero-image"
+          :src="cover"
+          mode="aspectFill"
+        />
+        <view class="creator-hero-shade" />
+        <view class="safe-top" />
+        <view
+          class="tap-icon creator-back"
+          role="button"
+          aria-label="返回"
+          @click="back"
+          ><image class="icon" src="/static/glyphs/chevron-left.png"
+        /></view>
+      </view>
+      <view class="page-content creator-profile-content">
+        <Feedback
+          :loading="loading && !profile"
+          :error="error"
+          @retry="retry"
+        />
+        <template v-if="profile">
+          <view class="row creator-identity">
+            <image
+              class="creator-avatar"
+              src="/static/brand/hulahoop.png"
+              mode="aspectFill"
+            />
+            <view class="list-info">
+              <text class="section-title" :max-lines="1">{{
+                profile.name
+              }}</text>
+              <text class="muted-label"
+                >{{ profile.followers }} 位关注者 ·
+                {{ profile.workCount }} 部作品</text
+              >
+            </view>
+            <button
+              :class="[
+                'creator-follow',
+                profile.following ? 'creator-followed' : '',
+              ]"
+              :disabled="saving"
+              @click="follow"
+            >
+              {{ profile.following ? '已关注' : '＋ 关注' }}
+            </button>
+          </view>
+          <text v-if="profile.introduction" class="body-copy creator-intro">{{
+            profile.introduction
+          }}</text>
+          <view
+            class="pink-card row creator-room"
+            role="button"
+            @click="fanGroup"
+          >
+            <view class="creator-room-icon"
+              ><image class="icon" src="/static/glyphs/community-banner.png"
+            /></view>
+            <view class="list-info">
+              <text class="list-title" :max-lines="1"
+                >{{ profile.name }} · 粉丝群</text
+              >
+              <text class="muted-label">聊聊作品和最新一集</text>
+            </view>
+            <image
+              class="creator-chevron"
+              src="/static/glyphs/chevron-right.png"
+            />
+          </view>
+          <view class="row mb-16">
+            <text class="section-title">已发布作品</text>
+            <text class="muted-label">共 {{ profile.workCount }} 部</text>
+          </view>
+          <Feedback
+            v-if="!profile.works.length"
+            :empty="true"
+            empty-title="暂无已发布作品"
+          />
+          <view v-else class="poster-grid">
+            <view
+              v-for="(work, index) in profile.works"
+              :key="work.id"
+              :class="[
+                'poster-grid-item',
+                (index + 1) % 3 === 0 ? 'poster-grid-last' : '',
+              ]"
+              role="button"
+              @click="openDrama(work.id)"
+            >
+              <image
+                v-if="work.coverUrl"
+                class="creator-poster"
+                :src="work.coverUrl || ''"
+                mode="aspectFill"
+              />
+              <view v-else class="creator-poster creator-poster-fallback"
+                ><text class="muted-label">{{
+                  work.title.slice(0, 1)
+                }}</text></view
+              >
+              <text class="list-title" :max-lines="1">{{ work.title }}</text>
+              <text class="muted-label">{{ work.publishedCount }} 集</text>
+            </view>
+          </view>
+          <button
+            v-if="profile.nextCursor && !error"
+            class="secondary-button"
+            :disabled="loading"
+            @click="more"
+          >
+            查看更多作品
+          </button>
+        </template>
+      </view>
+    </scroll-view>
+  </view>
+</template>
+
+<script setup lang="ts">
+import { ref } from 'vue';
+import { onLoad, onShow, onUnload } from '@dcloudio/uni-app';
+import Feedback from '../../components/feedback.uvue';
+import {
+  accountSession,
+  community,
+  message,
+  openDrama,
+  openGroup,
+  openLogin,
+} from '../../common/api';
+import type { PublicCreator } from '../../common/types';
+
+const profile = ref<PublicCreator | null>(null);
+const loading = ref(false);
+const saving = ref(false);
+const error = ref('');
+const cover = ref('');
+let id = '';
+let request = 0;
+let viewer = '';
+let failed = '';
+const back = () => uni.navigateBack();
+const fanGroup = () => openGroup('creator', id);
+
+onLoad((options) => {
+  id = options?.id ?? '';
+});
+onShow(() => {
+  if (!profile.value || viewer !== (accountSession()?.user.id ?? ''))
+    void load('');
+});
+onUnload(() => {
+  request++;
+});
+async function load(cursor: string) {
+  if (loading.value) return;
+  error.value = '';
+  if (!id) {
+    error.value = '找不到创作者';
+    return;
+  }
+  loading.value = true;
+  const current = ++request;
+  viewer = accountSession()?.user.id ?? '';
+  const initial = profile.value;
+  try {
+    const next = await community.creatorProfile(id, cursor);
+    if (request !== current || viewer !== (accountSession()?.user.id ?? ''))
+      return;
+    profile.value =
+      cursor && initial
+        ? { ...next, works: [...initial.works, ...next.works] }
+        : next;
+    if (!cursor)
+      cover.value = next.works.find((work) => work.coverUrl)?.coverUrl ?? '';
+  } catch (e) {
+    if (request === current) {
+      failed = cursor;
+      error.value = message(e);
+    }
+  } finally {
+    if (request === current) loading.value = false;
+  }
+}
+const retry = () => void load(failed);
+function more() {
+  const cursor = profile.value?.nextCursor;
+  if (cursor) void load(cursor);
+}
+async function follow() {
+  const previous = profile.value;
+  const user = accountSession()?.user.id;
+  if (!user) {
+    openLogin();
+    return;
+  }
+  if (!previous || saving.value) return;
+  saving.value = true;
+  try {
+    await community.groupState('creator', id, 'follow', !previous.following);
+    if (accountSession()?.user.id === user) await load('');
+  } catch (e) {
+    uni.showToast({ title: message(e), icon: 'none' });
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<style>
+.creator-hero {
+  height: 295px;
+  background-color: #f7e2ef;
+}
+.creator-hero-image,
+.creator-hero-shade {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 295px;
+}
+.creator-hero-shade {
+  background-image: linear-gradient(
+    to bottom,
+    rgba(32, 20, 32, 0.14),
+    rgba(255, 249, 252, 0),
+    #fff9fc
+  );
+}
+.creator-back {
+  margin: 8px 20px;
+  background-color: #fff9fc;
+  border-radius: 22px;
+}
+.creator-profile-content {
+  margin-top: -34px;
+  padding-top: 0;
+}
+.creator-identity {
+  min-height: 72px;
+  margin-bottom: 10px;
+}
+.creator-avatar {
+  width: 68px;
+  height: 68px;
+  border-radius: 34px;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #ffffff;
+  margin-right: 12px;
+}
+.creator-follow {
+  height: 44px;
+  line-height: 44px;
+  padding: 0 12px;
+  border-radius: 22px;
+  font-size: 13px;
+  color: #ffffff;
+  background-color: #e32983;
+  font-family: HulaHoopUIBold;
+}
+.creator-followed {
+  color: #a81459;
+  background-color: #fae3ee;
+}
+.creator-intro {
+  margin: 2px 0 10px;
+}
+.creator-room {
+  min-height: 76px;
+  margin-bottom: 18px;
+}
+.creator-room-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  margin-right: 12px;
+  background-color: #fff0c8;
+  align-items: center;
+  justify-content: center;
+}
+.creator-chevron {
+  width: 16px;
+  height: 16px;
+}
+.creator-poster {
+  width: 100%;
+  height: 150px;
+  border-radius: 12px;
+  background-color: #f4dce9;
+  margin-bottom: 4px;
+}
+.creator-poster-fallback {
+  align-items: center;
+  justify-content: center;
+}
+</style>

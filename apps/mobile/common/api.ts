@@ -9,6 +9,11 @@ import type {
   HistoryItem,
   Playback,
   CreatorWorksPage,
+  CreatorOverview,
+  InboxKind,
+  InboxItem,
+  InboxCounts,
+  PublicCreator,
   CommentPage,
   CreatorApplication,
   CursorPage,
@@ -146,7 +151,12 @@ async function accountRequest<T>(
       idempotencyKey,
     );
   } catch (e) {
-    if (!(e instanceof NetworkError) || e.status !== 401) throw e;
+    if (
+      !(e instanceof NetworkError) ||
+      e.status !== 401 ||
+      e.code === 'INVALID_LOGIN'
+    )
+      throw e;
     if (generation !== authGeneration)
       throw new NetworkError(401, '登录状态已改变', 'LOGIN_REQUIRED');
     const latest = accountSession();
@@ -249,7 +259,7 @@ export interface PayCheckout {
 }
 export const account = {
   challenge: (kind: string, identifier: string, purpose: string) =>
-    ['bind', 'close'].includes(purpose)
+    ['bind', 'close', 'change_phone_old', 'change_phone_new'].includes(purpose)
       ? accountRequest<{ challengeId: string; expiresIn: number }>(
           '/auth/challenges',
           'POST',
@@ -277,6 +287,16 @@ export const account = {
     accountRequest('/auth/profile', 'PUT', { displayName }),
   bind: (challengeId: string, code: string) =>
     accountRequest('/auth/bind', 'POST', { challengeId, code }),
+  changePhone: async (
+    current: { challengeId: string; code: string },
+    replacement: { challengeId: string; code: string },
+  ) => {
+    await accountRequest('/auth/phone-change', 'POST', {
+      current,
+      replacement,
+    });
+    clearAccount();
+  },
   password: (oldPassword: string, password: string) =>
     accountRequest('/auth/password', 'POST', { oldPassword, password }),
   sessions: () => accountRequest<SessionDevice[]>('/auth/sessions'),
@@ -363,6 +383,8 @@ export const shop = {
     accountRequest('/commerce/orders/' + id + '/cancel', 'POST', {}),
 };
 export const creator = {
+  overview: (days: number) =>
+    accountRequest<CreatorOverview>('/creator/overview?days=' + days),
   works: (days: number, cursor: string) =>
     accountRequest<CreatorWorksPage>(
       '/creator/works?days=' +
@@ -439,6 +461,15 @@ export const openPlayer = (dramaId: string, episodeId = '') =>
   uni.navigateTo({
     url: '/pages/player/index?dramaId=' + dramaId + '&episodeId=' + episodeId,
   });
+export const openEpisodeComments = (dramaId: string, episodeId: string) =>
+  uni.navigateTo({
+    url:
+      '/pages/player/index?dramaId=' +
+      dramaId +
+      '&episodeId=' +
+      episodeId +
+      '&panel=comments',
+  });
 export const openPlayerPurchased = (dramaId: string, episodeId: string) =>
   uni.navigateTo({
     url:
@@ -467,6 +498,10 @@ function browse<T>(path: string, cursor = '') {
 }
 export const openGroup = (kind: FanKind, id: string) =>
   uni.navigateTo({ url: '/pages/fan-group/index?kind=' + kind + '&id=' + id });
+export const openCreator = (id: string) =>
+  uni.navigateTo({
+    url: '/pages/creator-profile/index?id=' + encodeURIComponent(id),
+  });
 export const openLogin = () => uni.navigateTo({ url: '/pages/login/index' });
 
 export function clientId() {
@@ -477,6 +512,23 @@ export function clientId() {
 }
 
 export const community = {
+  inboxSummary: () => accountRequest<InboxCounts>(communityBase + '/inbox'),
+  inbox: (kind: InboxKind, cursor = '') =>
+    accountRequest<CursorPage<InboxItem>>(
+      withCursor(communityBase + '/inbox/' + kind, cursor),
+    ),
+  readInbox: (kind: InboxKind, through: string) =>
+    accountRequest(communityBase + '/inbox/' + kind + '/read', 'PUT', {
+      through,
+    }),
+  creatorProfile: (id: string, cursor = '') =>
+    browse<PublicCreator>('/creators/' + id, cursor),
+  postLike: (id: string, enabled: boolean) =>
+    accountRequest<{ liked: boolean }>(
+      communityBase + '/posts/' + id + '/like',
+      'PUT',
+      { enabled },
+    ),
   feed: (cursor = '') =>
     browse<CursorPage<FeedItem>>('/recommendations', cursor),
   purchased: (cursor = '') =>
@@ -495,10 +547,11 @@ export const community = {
   ) => accountRequest(roomPath(kind, id) + '/' + field, 'PUT', { enabled }),
   comments: (id: string, cursor = '') =>
     browse<CommentPage>('/comments/' + id, cursor),
-  comment: (id: string, clientId: string, body: string) =>
+  comment: (id: string, clientId: string, body: string, replyTo = '') =>
     accountRequest<DiscussionPost>(communityBase + '/comments/' + id, 'POST', {
       clientId,
       body,
+      ...(replyTo ? { replyTo } : {}),
     }),
   like: (id: string, enabled: boolean) =>
     accountRequest(communityBase + '/likes/' + id, 'PUT', { enabled }),

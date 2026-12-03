@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { UpdateController } from '../common/update-controller';
+import { createNativeUpdateClient } from '../common/update-native';
 import type { UpdatePort, UpdateRelease } from '../common/update-controller';
 const info = {
   platform: 'android',
@@ -133,4 +134,73 @@ test('failed integrity verification never invokes the installer', async () => {
   await c.download();
   await c.install();
   assert.equal(installs, 0);
+});
+
+test('native download reads progress separately and accepts one verified completion', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const requests: string[] = [];
+  const samples: number[] = [];
+  let percent = 0;
+  let finish: (result: string) => void = () => {};
+  const native = createNativeUpdateClient(
+    (raw, callback) => {
+      requests.push(JSON.parse(raw).operation);
+      finish = callback;
+    },
+    () => percent,
+  );
+  const pending = native.download(update, (value) => samples.push(value));
+  t.mock.timers.tick(500);
+  percent = 37;
+  t.mock.timers.tick(500);
+  percent = 100;
+  t.mock.timers.tick(500);
+  assert.deepEqual(requests, ['download']);
+  assert.deepEqual(samples, [0, 37, 100]);
+  finish(JSON.stringify({ verified: true, path: '/private/new.apk' }));
+  assert.equal(await pending, '/private/new.apk');
+  t.mock.timers.tick(1000);
+  assert.deepEqual(samples, [0, 37, 100]);
+});
+
+test('native download with no terminal callback fails and stops polling', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  let samples = 0;
+  const native = createNativeUpdateClient(
+    () => {},
+    () => 0,
+  );
+  const failure = assert.rejects(
+    native.download(update, () => {
+      samples++;
+    }),
+    /响应超时/,
+  );
+  t.mock.timers.tick(660000);
+  await failure;
+  const before = samples;
+  t.mock.timers.tick(1000);
+  assert.equal(samples, before);
+});
+
+test('native download distinguishes expired links and integrity failures', async () => {
+  for (const [error, message] of [
+    ['UPDATE_LINK_EXPIRED', /链接已失效/],
+    ['UPDATE_VERIFY_FAILED', /安装包校验失败/],
+  ] as const) {
+    const native = createNativeUpdateClient(
+      (_, finish) => {
+        finish(JSON.stringify({ error }));
+      },
+      () => 0,
+    );
+    const controller = new UpdateController(
+      port({ download: native.download }),
+      () => {},
+    );
+    await controller.check();
+    await controller.download();
+    assert.equal(controller.state.phase, 'error');
+    assert.match(controller.state.error, message);
+  }
 });

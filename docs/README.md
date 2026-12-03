@@ -4,7 +4,7 @@
 
 | 文档                                              | 内容                                                   |
 | ------------------------------------------------- | ------------------------------------------------------ |
-| [呼拉圈 App 与社区验收](hulahoop.md)              | 22 个 Figma 对照、群聊、已购、入驻空状态兼容与客服     |
+| [呼拉圈 App 与社区验收](hulahoop.md)              | Figma 对照、社区消息、创作者主页、账号安全与客服       |
 | [GitHub 与 Vercel 部署](vercel-deployment.md)     | 免费接入、自有域名、新加坡计算服务、数据区域与大陆拨测 |
 | [新加坡数据服务迁移](cloud-data-migration.md)     | 数据库、私有对象、Redis 备份恢复、停写切换与免费边界   |
 | [安全部署与镜像](security-deployment.md)          | 加密视频、可信入口、支付恢复、密钥、镜像和切换         |
@@ -12,7 +12,7 @@
 | [系统架构](architecture.md)                       | 技术选型、组件关系、业务边界、部署与演进               |
 | [数据库规范](database.md)                         | 关系模型、约束、事务、索引、迁移与连接预算             |
 | [缓存与高并发](cache.md)                          | 防穿透、防击穿、防雪崩、失效与受控回源                 |
-| [媒体流水线](media-pipeline.md)                   | 私有存储、免费入口分块、加密播放与开播链路优化         |
+| [媒体流水线](media-pipeline.md)                   | 私有存储、首页展示图、免费入口分块、加密播放           |
 | [连续播放卡顿排查](video-playback-performance.md) | 分片 Range 缓存、鉴权与回源耗时、连续播放验证          |
 | [管理后台与权限](admin-security.md)               | Next.js、环境变量管理员、运营账号、题材管理与资源控制  |
 | [单集与整剧购买](commerce.md)                     | 价格、订单、权益、渠道适配、退款与发行限制             |
@@ -25,8 +25,8 @@
 | [基础设施手册](infrastructure.md)                 | Docker 隔离、MinIO、PostgreSQL、Redis 与运维           |
 | [产品界面设计](design.md)                         | Figma、后台与 App 视图、视觉规范与设计源稿             |
 | [开发实现与验证](implementation.md)               | 分集管理、播放统计、连载状态与接口                     |
-| [App 运行与验收](mobile.md)                       | 0.1.7 登录/播放云打包、源码匹配、签名与真机验收        |
-| [Android 应用内更新](app-updates.md)              | 0.1.7 发布记录、APK 校验、自动检测与安装更新           |
+| [App 运行与验收](mobile.md)                       | 0.1.8 更新修复包、签名校验与真机验收                   |
+| [Android 应用内更新](app-updates.md)              | APK 发布与校验、下载进度及失败恢复                     |
 
 AI 开发统一遵循 [AGENT.md](../AGENT.md)。
 

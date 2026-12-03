@@ -7,54 +7,20 @@ import type {
   UpdateRelease,
   UpdateState,
 } from './update-controller';
-type NativeEvent = {
-  error?: string;
-  progress?: number;
-  verified?: boolean;
-  path?: string;
-  platform?: string;
-  packageName?: string;
-  versionName?: string;
-  versionCode?: number;
-  sdk?: number;
+import { createNativeUpdateClient } from './update-native';
+import type { NativeUpdateCall } from './update-native';
+
+let bridge: ReturnType<typeof createNativeUpdateClient> | null = null;
+export const installUpdateBridge = (
+  call: NativeUpdateCall,
+  readProgress: () => number,
+) => {
+  bridge = createNativeUpdateClient(call, readProgress);
 };
-type NativeCall = (
-  request: string,
-  callback: (response: string) => void,
-) => void;
-let call: NativeCall | null = null;
-export const installUpdateBridge = (native: NativeCall) => {
-  call = native;
-};
-const native = (body: object, progress?: (n: number) => void) =>
-  new Promise<NativeEvent>((resolve, reject) => {
-    if (!call) {
-      reject(new Error('原生更新组件尚未就绪'));
-      return;
-    }
-    call(JSON.stringify(body), (raw) => {
-      try {
-        const data = JSON.parse(raw) as NativeEvent;
-        if (data.error) {
-          reject(
-            new Error(
-              data.error === 'UPDATE_UNSUPPORTED'
-                ? '请通过应用商店更新'
-                : '更新组件暂不可用',
-            ),
-          );
-          return;
-        }
-        if (data.progress !== undefined) {
-          progress?.(data.progress);
-          return;
-        }
-        resolve(data);
-      } catch {
-        reject(new Error('原生更新响应无效'));
-      }
-    });
-  });
+function requireBridge() {
+  if (!bridge) throw new Error('原生更新组件尚未就绪');
+  return bridge;
+}
 export const updateState = reactive<UpdateState>({
   phase: 'idle',
   progress: 0,
@@ -67,7 +33,7 @@ export const updater = new UpdateController(
     info: async () => {
       if (['app_store', 'google_play'].includes(mobileDistribution))
         throw new Error('此发行版本请通过应用商店更新');
-      const result = await native({ operation: 'info' });
+      const result = await requireBridge().request({ operation: 'info' });
       return result as AndroidInfo;
     },
     check: (info) =>
@@ -86,16 +52,14 @@ export const updater = new UpdateController(
           fail: () => reject(new Error('网络连接失败，请稍后重试')),
         });
       }),
-    download: async (update, progress) => {
-      const result = await native(
-        { operation: 'download', ...update },
-        progress,
-      );
-      if (!result.verified || !result.path) throw new Error('校验未完成');
-      return result.path;
-    },
+    download: async (update, progress) =>
+      requireBridge().download(update, progress),
     verify: async (update, path) => {
-      const result = await native({ operation: 'verify', ...update, path });
+      const result = await requireBridge().request({
+        operation: 'verify',
+        ...update,
+        path,
+      });
       if (!result.verified) throw new Error('安装包校验失败');
     },
     install: (path) =>
@@ -106,9 +70,7 @@ export const updater = new UpdateController(
           fail: () => reject(new Error('安装未完成')),
         }),
       ),
-    cancel: () => {
-      if (call) call('{"operation":"cancel"}', () => {});
-    },
+    cancel: () => bridge?.cancel(),
   },
   (state) => Object.assign(updateState, state),
 );

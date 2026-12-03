@@ -1,0 +1,217 @@
+<template>
+  <view class="page">
+    <view class="safe-top" />
+    <view class="page-content screen-inset">
+      <view class="screen-heading">
+        <view class="screen-back" role="button" aria-label="返回" @click="back"
+          ><image class="icon" src="/static/glyphs/chevron-left.png"
+        /></view>
+        <text class="screen-heading-text">{{ inboxTitle(kind) }}</text>
+      </view>
+    </view>
+    <scroll-view class="page-scroll" direction="vertical" @scrolltolower="more">
+      <view class="page-content inbox-content">
+        <Feedback
+          :loading="loading && !items.length"
+          :error="error"
+          :empty="!loading && !error && !items.length"
+          :empty-title="'暂无' + inboxTitle(kind)"
+          @retry="retry"
+        />
+        <view v-for="(entry, index) in displayItems" :key="entry.id">
+          <text
+            v-if="
+              entry.section &&
+              (index === 0 ||
+                displayItems[index - 1]?.section !== entry.section)
+            "
+            class="inbox-section"
+            >{{ entry.section === 'episode' ? '剧集动态' : '系统消息' }}</text
+          >
+          <view class="inbox-row" @click="open(entry)">
+            <view :class="['inbox-glyph', 'inbox-glyph-' + kind]">
+              <text v-if="kind === 'follow'" class="inbox-initial">{{
+                entry.title.slice(0, 1)
+              }}</text>
+              <image
+                v-else
+                class="icon"
+                :src="
+                  kind === 'notice' && entry.section === 'system'
+                    ? '/static/glyphs/receipt-pink.png'
+                    : inboxIcon(kind)
+                "
+              />
+            </view>
+            <view class="list-info">
+              <text class="list-title" :max-lines="1">{{ entry.title }}</text>
+              <text class="body-copy" :max-lines="2">{{ entry.body }}</text>
+            </view>
+            <view class="inbox-meta">
+              <text class="muted-label">{{ inboxTime(entry.createdAt) }}</text>
+              <view v-if="entry.unread" class="inbox-unread" />
+            </view>
+          </view>
+        </view>
+        <button
+          v-if="cursor && !error"
+          class="secondary-button"
+          :disabled="loading"
+          @click="more"
+        >
+          查看更多
+        </button>
+      </view>
+    </scroll-view>
+  </view>
+</template>
+
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { onLoad, onShow, onUnload } from '@dcloudio/uni-app';
+import Feedback from '../../components/feedback.uvue';
+import {
+  accountSession,
+  community,
+  message,
+  openCreator,
+  openEpisodeComments,
+  openGroup,
+  openPlayer,
+} from '../../common/api';
+import { inboxIcon, inboxTime, inboxTitle } from '../../common/inbox';
+import type { InboxItem, InboxKind } from '../../common/types';
+
+const kind = ref<InboxKind>('notice');
+const cursor = ref('');
+const items = ref<InboxItem[]>([]);
+const displayItems = computed(() =>
+  kind.value === 'notice'
+    ? [
+        ...items.value.filter((entry) => entry.section === 'episode'),
+        ...items.value.filter((entry) => entry.section === 'system'),
+      ]
+    : items.value,
+);
+const loading = ref(false);
+const error = ref('');
+let requestId = 0;
+let failedCursor = '';
+const back = () => uni.navigateBack();
+
+onLoad((options) => {
+  const value = options?.kind;
+  if (
+    value === 'comment' ||
+    value === 'like' ||
+    value === 'follow' ||
+    value === 'notice'
+  )
+    kind.value = value;
+});
+onShow(() => {
+  if (!items.value.length && !loading.value) void load('');
+});
+onUnload(() => {
+  requestId++;
+});
+
+async function load(next: string) {
+  if (loading.value) return;
+  const user = accountSession()?.user.id;
+  if (!user) {
+    uni.redirectTo({ url: '/pages/login/index' });
+    return;
+  }
+  const request = ++requestId;
+  loading.value = true;
+  error.value = '';
+  try {
+    const page = await community.inbox(kind.value, next);
+    if (request !== requestId || accountSession()?.user.id !== user) return;
+    items.value = next ? [...items.value, ...page.items] : page.items;
+    cursor.value = page.nextCursor ?? '';
+    const first = page.items[0];
+    if (!next && first && page.items.some((entry) => entry.unread))
+      void community.readInbox(kind.value, first.createdAt).catch(() => {});
+  } catch (e) {
+    if (request === requestId) {
+      failedCursor = next;
+      error.value = message(e);
+    }
+  } finally {
+    if (request === requestId) loading.value = false;
+  }
+}
+const retry = () => void load(failedCursor);
+const more = () => {
+  if (cursor.value) void load(cursor.value);
+};
+function open(entry: InboxItem) {
+  if (entry.dramaId && entry.episodeId) {
+    if (kind.value === 'notice') openPlayer(entry.dramaId, entry.episodeId);
+    else openEpisodeComments(entry.dramaId, entry.episodeId);
+  } else if (entry.groupKind && entry.groupId)
+    openGroup(entry.groupKind, entry.groupId);
+  else if (entry.creatorId) openCreator(entry.creatorId);
+  else if (entry.section === 'system')
+    uni.navigateTo({ url: '/pages/creator-application/index' });
+}
+</script>
+
+<style>
+.inbox-content {
+  padding-top: 12px;
+}
+.inbox-section {
+  margin: 12px 0 10px;
+  color: #64505d;
+  font-size: 13px;
+  font-family: HulaHoopUIBold;
+}
+.inbox-row {
+  flex-direction: row;
+  align-items: center;
+  border-radius: 18px;
+  padding: 12px;
+  min-height: 76px;
+  margin-bottom: 10px;
+  background-color: #fffdfd;
+}
+.inbox-glyph {
+  width: 43px;
+  height: 43px;
+  margin-right: 10px;
+  border-radius: 14px;
+  align-items: center;
+  justify-content: center;
+}
+.inbox-glyph-comment {
+  background-color: #f1e8fb;
+}
+.inbox-glyph-like {
+  background-color: #fae3ee;
+}
+.inbox-glyph-follow {
+  background-color: #e3f3ed;
+}
+.inbox-glyph-notice {
+  background-color: #fff0c8;
+}
+.inbox-initial {
+  color: #3b7865;
+  font-family: HulaHoopUIBold;
+}
+.inbox-meta {
+  align-self: flex-start;
+  align-items: flex-end;
+  margin-left: 8px;
+}
+.inbox-unread {
+  background-color: #d51b69;
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  margin-top: 8px;
+}
+</style>

@@ -109,6 +109,8 @@ for (const name of ['creator-application', 'player-comment', 'sheet-close']) {
 
 for (const [source, name, color] of [
   ['chat', 'community-banner', '#ac2065'],
+  ['bell', 'inbox-bell', '#a81459'],
+  ['heart', 'inbox-heart', '#a81459'],
   ['volume-2', 'volume', '#695b69'],
   ['shield-check', 'account-shield', '#695b69'],
 ]) {

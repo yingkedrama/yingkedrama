@@ -4,9 +4,11 @@ import android.app.Activity
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
@@ -16,6 +18,8 @@ object AppUpdates {
     private val busy = AtomicBoolean(false)
     private val generation = AtomicInteger(0)
     @Volatile private var connection: HttpURLConnection? = null
+    @Volatile private var downloadProgress = 0
+    @JvmStatic fun progress(): Int = downloadProgress
     private val uuid = Regex("^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$")
     private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it.toInt() and 255) }
     private fun code(p: PackageInfo): Long = if (Build.VERSION.SDK_INT >= 28) p.longVersionCode else p.versionCode.toLong()
@@ -46,45 +50,91 @@ object AppUpdates {
                 send(JSONObject().put("platform","android").put("packageName",activity.packageName).put("versionCode",code(p)).put("versionName",p.versionName).put("sdk",Build.VERSION.SDK_INT))
             }catch(_:Exception){send(JSONObject().put("error","UPDATE_UNAVAILABLE"))}
             "cancel" -> { generation.incrementAndGet();connection?.disconnect();send(JSONObject().put("cancelled",true)) }
-            "download","verify" -> {
-                if(!busy.compareAndSet(false,true)){send(JSONObject().put("error","UPDATE_BUSY"));return}
-                val current=generation.incrementAndGet()
+            "download", "verify" -> {
+                if (!busy.compareAndSet(false, true)) {
+                    send(JSONObject().put("error", "UPDATE_BUSY"))
+                    return
+                }
+                val current = generation.incrementAndGet()
+                val downloading = r.optString("operation") == "download"
+                if (downloading) downloadProgress = 0
                 Thread {
-                    var partial:File?=null
-                    try {
-                        val id=r.getString("releaseId");require(uuid.matches(id))
-                        val directory=File(activity.cacheDir,"yingke-updates").apply { mkdirs() }
-                        val file=File(directory,"$id.apk")
-                        require(r.getLong("sizeBytes") in 100..67108864)
-                        if(r.getString("operation")=="download"){
-                            directory.listFiles()?.filter{it.name!="$id.apk"}?.forEach{it.delete()}
-                            val url=URL(r.getString("downloadUrl"));require(url.protocol=="https" && url.userInfo==null && url.ref==null)
+                    var partial: File? = null
+                    var failureCode = if (downloading) "UPDATE_DOWNLOAD_FAILED" else "UPDATE_VERIFY_FAILED"
+                    val result = try {
+                        val id = r.getString("releaseId")
+                        require(uuid.matches(id))
+                        val directory = File(activity.cacheDir, "yingke-updates").apply { mkdirs() }
+                        val file = File(directory, "$id.apk")
+                        val expectedBytes = r.getLong("sizeBytes")
+                        require(expectedBytes in 100..67108864)
+                        if (downloading) {
+                            require(generation.get() == current)
+                            directory.listFiles()?.filter { it.name != "$id.apk" }?.forEach { it.delete() }
+                            val url = URL(r.getString("downloadUrl"))
+                            require(url.protocol == "https" && url.userInfo == null && url.ref == null)
                             require(url.path.startsWith("/app-downloads/$id/"))
-                            val conn=url.openConnection() as HttpURLConnection;connection=conn
-                            conn.instanceFollowRedirects=false;conn.useCaches=false;conn.connectTimeout=15000;conn.readTimeout=20000
-                            conn.setRequestProperty("Accept-Encoding","identity")
-                            require(conn.responseCode==200)
-                            val expected=r.getLong("sizeBytes");val advertised=conn.getHeaderField("Content-Length")?.toLongOrNull()
-                            require(advertised==null||advertised==expected)
-                            partial=File(directory,"$id.part");val deadline=System.currentTimeMillis()+600000
-                            conn.inputStream.use { input -> partial!!.outputStream().use { out ->
-                                val bytes=ByteArray(65536);var total=0L;var last=-1
-                                while(true){
-                                    require(generation.get()==current && System.currentTimeMillis()<deadline)
-                                    val n=input.read(bytes);if(n<0)break;total+=n;require(total<=expected);out.write(bytes,0,n)
-                                    val progress=(total*100/expected).toInt();if(progress!=last){last=progress;send(JSONObject().put("progress",progress))}
+                            val conn = url.openConnection() as HttpURLConnection
+                            connection = conn
+                            conn.instanceFollowRedirects = false
+                            conn.useCaches = false
+                            conn.connectTimeout = 15000
+                            conn.readTimeout = 20000
+                            conn.setRequestProperty("Accept-Encoding", "identity")
+                            require(generation.get() == current)
+                            val status = conn.responseCode
+                            if (status == 403) failureCode = "UPDATE_LINK_EXPIRED"
+                            require(status == 200)
+                            val advertised = conn.getHeaderField("Content-Length")?.toLongOrNull()
+                            require(advertised == null || advertised == expectedBytes)
+                            val destination = File(directory, "$id.part")
+                            partial = destination
+                            val deadline = SystemClock.elapsedRealtime() + 600000
+                            conn.inputStream.use { input ->
+                                destination.outputStream().use { out ->
+                                    val bytes = ByteArray(65536)
+                                    var total = 0L
+                                    while (true) {
+                                        require(generation.get() == current)
+                                        if (SystemClock.elapsedRealtime() >= deadline) throw SocketTimeoutException()
+                                        val count = input.read(bytes)
+                                        if (count < 0) break
+                                        total += count
+                                        require(total <= expectedBytes)
+                                        out.write(bytes, 0, count)
+                                        downloadProgress = (total * 100 / expectedBytes).toInt()
+                                    }
+                                    require(total == expectedBytes)
                                 }
-                                require(total==expected)
-                            } }
-                            verifyFile(activity,partial!!,r);require(generation.get()==current)
-                            if(file.exists())require(file.delete());require(partial!!.renameTo(file))
+                            }
+                            failureCode = "UPDATE_VERIFY_FAILED"
+                            verifyFile(activity, destination, r)
+                            require(generation.get() == current)
+                            if (file.exists()) require(file.delete())
+                            require(destination.renameTo(file))
                         } else {
-                            require(r.getString("path")==file.absolutePath && file.canonicalFile.parentFile==directory.canonicalFile)
-                            verifyFile(activity,file,r);require(generation.get()==current)
+                            require(r.getString("path") == file.absolutePath && file.canonicalFile.parentFile == directory.canonicalFile)
+                            verifyFile(activity, file, r)
+                            require(generation.get() == current)
                         }
-                        send(JSONObject().put("verified",true).put("path",file.absolutePath))
-                    }catch(_:Exception){send(JSONObject().put("error",if(generation.get()!=current)"UPDATE_CANCELLED" else "UPDATE_VERIFY_FAILED"))}
-                    finally { partial?.delete();connection?.disconnect();connection=null;busy.set(false) }
+                        JSONObject().put("verified", true).put("path", file.absolutePath)
+                    } catch (error: Exception) {
+                        val code = when {
+                            generation.get() != current -> "UPDATE_CANCELLED"
+                            error is SocketTimeoutException -> "UPDATE_DOWNLOAD_TIMEOUT"
+                            else -> failureCode
+                        }
+                        JSONObject().put("error", code)
+                    } finally {
+                        try {
+                            partial?.delete()
+                            connection?.disconnect()
+                        } finally {
+                            connection = null
+                            busy.set(false)
+                        }
+                    }
+                    send(result)
                 }.start()
             }
             else -> send(JSONObject().put("error","UPDATE_INVALID"))

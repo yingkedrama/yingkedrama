@@ -1,132 +1,159 @@
 <template>
-  <view class="page"
-    ><view class="safe-top" /><scroll-view
-      class="page-scroll"
-      direction="vertical"
-      ><view class="page-content"
-        ><view class="row mb-24"
-          ><text class="text-button" @click="back">返回</text
-          ><text class="section-title">账号与安全</text></view
-        ><text v-if="error" class="account__error mb-24">{{ error }}</text
-        ><text v-if="notice" class="muted-label mb-24">{{ notice }}</text
-        ><text class="section-title mb-24">{{ profile?.displayName }}</text
-        ><button v-if="profile" class="secondary-button mb-24" @click="copyId">
-          复制用户 ID</button
-        ><text class="muted-label mb-24"
-          >邮箱：{{ profile?.email || '未绑定' }} · 手机：{{
-            profile?.phone || '未绑定'
-          }}</text
-        ><input
-          class="account__input mb-24"
-          v-model="name"
-          placeholder="昵称"
-          :maxlength="80"
-        /><button
-          class="secondary-button mb-24"
-          :disabled="busy"
-          @click="saveName"
-        >
-          保存昵称</button
-        ><text class="section-title mb-24">绑定登录方式</text
-        ><view class="row mb-24"
-          ><text
-            class="text-button"
-            @click="
-              bindKind = 'email';
-              challenge = '';
-            "
-            >邮箱</text
-          ><text
-            class="text-button"
-            @click="
-              bindKind = 'phone';
-              challenge = '';
-            "
-            >手机号</text
-          ></view
-        ><input
-          class="account__input mb-24"
-          v-model="identifier"
-          :placeholder="
-            bindKind === 'email'
-              ? '新邮箱（尚未绑定时）'
-              : '新手机号（含国际区号）'
-          "
-          @input="challenge = ''"
-        /><button
-          class="secondary-button mb-24"
-          :disabled="busy"
-          @click="sendBind"
-        >
-          发送绑定验证码</button
-        ><input
-          class="account__input mb-24"
-          v-model="code"
-          placeholder="验证码"
-          :maxlength="6"
-        /><button class="secondary-button mb-24" :disabled="busy" @click="bind">
-          确认绑定</button
-        ><text class="section-title mb-24">修改密码</text
-        ><text class="muted-label mb-24"
-          >手机号注册用户请先绑定邮箱，再从登录页找回密码设置。</text
-        ><input
-          class="account__input mb-24"
-          v-model="oldPassword"
-          :password="true"
-          placeholder="原密码"
-        /><input
-          class="account__input mb-24"
-          v-model="password"
-          :password="true"
-          placeholder="新密码（至少 12 位）"
-        /><button
-          class="secondary-button mb-24"
-          :disabled="busy"
-          @click="changePassword"
-        >
-          修改并退出全部设备</button
-        ><text class="section-title mb-24">登录设备</text
-        ><view v-for="d in devices" :key="d.id" class="account__device mb-24"
-          ><text class="body-text mb-8"
-            >{{ d.label }} {{ d.current ? '（当前设备）' : '' }}</text
-          ><text class="muted-label mb-8">{{ d.lastSeenAt }}</text
-          ><text class="text-button" @click="revoke(d)">退出此设备</text></view
-        ><button
-          class="secondary-button mb-24"
-          :disabled="busy"
-          @click="logout(false)"
-        >
-          退出登录</button
-        ><button
-          class="secondary-button mb-24"
-          :disabled="busy"
-          @click="logout(true)"
-        >
-          退出全部设备</button
-        ><text class="section-title mb-24">注销账号</text
-        ><text class="muted-label mb-24"
-          >注销会删除昵称、登录方式、追剧与进度，购买权益将无法找回。订单与退款记录按财务要求保留。请先完成或取消待付款订单。</text
-        ><button
-          class="secondary-button mb-24"
-          :disabled="busy"
-          @click="sendClose"
-        >
-          向已绑定登录方式发送注销验证码</button
-        ><input
-          class="account__input mb-24"
-          v-model="closeCode"
-          placeholder="注销验证码"
-          :maxlength="6"
-        /><button class="secondary-button" :disabled="busy" @click="close">
-          确认注销账号
-        </button></view
-      ></scroll-view
-    ></view
-  >
+  <view class="page">
+    <view class="safe-top" />
+    <view class="page-content screen-inset">
+      <view class="screen-heading">
+        <view class="screen-back" role="button" aria-label="返回" @click="back"
+          ><image class="icon" src="/static/glyphs/chevron-left.png"
+        /></view>
+        <text class="screen-heading-text">账号与安全</text>
+      </view>
+    </view>
+    <scroll-view class="page-scroll" direction="vertical">
+      <view class="page-content account-content">
+        <Feedback :loading="busy && !profile" :error="error" @retry="load" />
+        <text v-if="notice" class="muted-label mb-16">{{ notice }}</text>
+        <template v-if="profile">
+          <view class="pink-card account-summary">
+            <text class="section-title mb-5">登录与身份验证</text>
+            <text class="body-copy"
+              >保持手机号和邮箱可用，方便登录及找回账号。</text
+            >
+          </view>
+          <text class="account-group-title">绑定方式</text>
+          <view
+            class="pink-card row account-entry"
+            role="button"
+            @click="security('phone')"
+          >
+            <text class="list-title">手机号</text>
+            <view class="row">
+              <text class="muted-label">{{ maskPhone(profile.phone) }}</text>
+              <image
+                class="account-chevron"
+                src="/static/glyphs/chevron-right.png"
+              />
+            </view>
+          </view>
+          <view
+            class="pink-card row account-entry"
+            role="button"
+            @click="security('email')"
+          >
+            <text class="list-title">邮箱</text>
+            <view class="row">
+              <text class="muted-label" :max-lines="1">{{
+                maskEmail(profile.email)
+              }}</text>
+              <image
+                v-if="!profile.email"
+                class="account-chevron"
+                src="/static/glyphs/chevron-right.png"
+              />
+            </view>
+          </view>
+          <text class="account-group-title">密码管理</text>
+          <view
+            class="pink-card row account-entry"
+            role="button"
+            @click="security('password')"
+          >
+            <text class="list-title">登录密码</text>
+            <view class="row">
+              <text class="muted-label">{{
+                profile.hasPassword ? '修改密码' : '设置密码'
+              }}</text>
+              <image
+                class="account-chevron"
+                src="/static/glyphs/chevron-right.png"
+              />
+            </view>
+          </view>
+          <view
+            class="pink-card row account-entry account-more"
+            role="button"
+            @click="toggleManage"
+          >
+            <text class="list-title">账号管理</text>
+            <text class="muted-label">{{
+              expanded ? '收起' : '昵称、登录设备与注销 ›'
+            }}</text>
+          </view>
+          <view v-if="expanded" class="account-management">
+            <text class="section-title mb-16">账号资料</text>
+            <button class="secondary-button mb-16" @click="copyId">
+              复制用户 ID
+            </button>
+            <input
+              class="account__input mb-16"
+              v-model="name"
+              placeholder="昵称"
+              :maxlength="80"
+            />
+            <button
+              class="secondary-button mb-24"
+              :disabled="busy"
+              @click="saveName"
+            >
+              保存昵称
+            </button>
+            <text class="section-title mb-24">登录设备</text>
+            <view
+              v-for="d in devices"
+              :key="d.id"
+              class="account__device mb-24"
+            >
+              <text class="body-text mb-8"
+                >{{ d.label }} {{ d.current ? '（当前设备）' : '' }}</text
+              >
+              <text class="muted-label mb-8">{{ d.lastSeenAt }}</text>
+              <text class="text-button" @click="revoke(d)">退出此设备</text>
+            </view>
+            <button
+              class="secondary-button mb-24"
+              :disabled="busy"
+              @click="logout(false)"
+            >
+              退出登录
+            </button>
+            <button
+              class="secondary-button mb-24"
+              :disabled="busy"
+              @click="logout(true)"
+            >
+              退出全部设备
+            </button>
+            <text class="section-title mb-24">注销账号</text>
+            <text class="muted-label mb-24"
+              >注销会删除昵称、登录方式、追剧与进度，购买权益将无法找回。订单与退款记录按财务要求保留。请先完成或取消待付款订单。</text
+            >
+            <button
+              class="secondary-button mb-24"
+              :disabled="busy"
+              @click="sendClose"
+            >
+              向已绑定登录方式发送注销验证码
+            </button>
+            <input
+              class="account__input mb-24"
+              v-model="closeCode"
+              placeholder="注销验证码"
+              :maxlength="6"
+            />
+            <button class="secondary-button" :disabled="busy" @click="close">
+              确认注销账号
+            </button>
+          </view>
+        </template>
+      </view>
+    </scroll-view>
+  </view>
 </template>
 <script setup lang="ts">
 import { ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
+import Feedback from '../../components/feedback.uvue';
+import { maskEmail, maskPhone } from '../../common/account-contact';
 import {
   account,
   accountSession,
@@ -137,23 +164,30 @@ import type { AccountProfile, SessionDevice } from '../../common/api';
 const profile = ref<AccountProfile | null>(null),
   devices = ref<SessionDevice[]>([]),
   name = ref(''),
-  bindKind = ref('email'),
-  identifier = ref(''),
-  code = ref(''),
-  challenge = ref(''),
   closeChallenge = ref(''),
   closeCode = ref(''),
-  oldPassword = ref(''),
-  password = ref(''),
   busy = ref(false),
   error = ref(''),
-  notice = ref('');
+  notice = ref(''),
+  expanded = ref(false);
 const back = () => uni.navigateBack();
+function security(mode: string) {
+  if (mode === 'email' && profile.value?.email) return;
+  uni.navigateTo({ url: '/pages/account-security/index?mode=' + mode });
+}
+async function toggleManage() {
+  expanded.value = !expanded.value;
+  if (expanded.value)
+    await run(async () => {
+      devices.value = await account.sessions();
+    });
+}
 function copyId() {
   const id = profile.value?.id;
   if (id) uni.setClipboardData({ data: id });
 }
 async function run(work: () => Promise<void>) {
+  if (busy.value) return;
   busy.value = true;
   error.value = '';
   notice.value = '';
@@ -173,33 +207,13 @@ async function load() {
   await run(async () => {
     profile.value = await account.profile();
     name.value = profile.value.displayName;
-    devices.value = await account.sessions();
+    if (expanded.value) devices.value = await account.sessions();
   });
 }
 const saveName = () =>
   run(async () => {
     await account.name(name.value);
     notice.value = '昵称已更新';
-  });
-const sendBind = () =>
-  run(async () => {
-    challenge.value = (
-      await account.challenge(bindKind.value, identifier.value.trim(), 'bind')
-    ).challengeId;
-    notice.value = '验证码已发送';
-  });
-const bind = () =>
-  run(async () => {
-    if (!challenge.value) throw new Error('请先获取绑定验证码');
-    await account.bind(challenge.value, code.value);
-    profile.value = await account.profile();
-    notice.value = '绑定成功';
-  });
-const changePassword = () =>
-  run(async () => {
-    await account.password(oldPassword.value, password.value);
-    clearAccount();
-    uni.redirectTo({ url: '/pages/login/index' });
   });
 const logout = (all: boolean) =>
   run(async () => {
@@ -240,6 +254,36 @@ function close() {
 onShow(() => void load());
 </script>
 <style>
+.account-content {
+  padding-top: 12px;
+}
+.account-summary {
+  margin-bottom: 22px;
+  border-color: #eddee7;
+}
+.account-entry {
+  min-height: 60px;
+  margin-bottom: 10px;
+  border-color: #eddee7;
+}
+.account-group-title {
+  color: #695b69;
+  font-family: HulaHoopUIBold;
+  font-size: 14px;
+  margin: 2px 0 8px;
+}
+.account-chevron {
+  width: 16px;
+  height: 16px;
+  margin-left: 8px;
+}
+.account-more {
+  margin-top: 14px;
+}
+.account-management {
+  padding: 8px 0 12px;
+}
+
 .account__input {
   height: 48px;
   border-radius: 10px;
@@ -251,9 +295,5 @@ onShow(() => void load());
   background: #fae9f3;
   padding: 16px;
   border-radius: 12px;
-}
-.account__error {
-  color: #a81459;
-  font-size: 13px;
 }
 </style>
