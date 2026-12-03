@@ -48,6 +48,7 @@ export const internalMedia = new Hono<{ Variables: Variables }>();
 internalMedia.get('/authorize', async (c) => {
   try {
     return await budget('media', 4, async () => {
+      const started = performance.now();
       const secret = process.env.GATEWAY_AUTH_SECRET_FILE
         ? readFileSync(process.env.GATEWAY_AUTH_SECRET_FILE, 'utf8').trim()
         : process.env.GATEWAY_AUTH_SECRET;
@@ -70,6 +71,7 @@ internalMedia.get('/authorize', async (c) => {
         await segmentUpstream(media, match[2] ?? ''),
       );
       c.header('X-Media-Resource', media.versionId + '/' + match[2]);
+      c.header('X-Media-Auth-Ms', (performance.now() - started).toFixed(1));
       return c.body(null, 204);
     });
   } catch (error) {

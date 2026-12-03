@@ -279,7 +279,59 @@ try {
   assert.deepEqual(Buffer.from(await keyResponse.arrayBuffer()), encryptionKey);
   const first = await fetch(origin + path + 'seg00000.ts');
   assert.equal(first.status, 200);
+  assert.equal(first.headers.get('x-media-cache'), 'MISS');
+  assert.match(
+    first.headers.get('server-timing') ?? '',
+    /^media_auth;dur=\d+(?:\.\d+)?$/,
+  );
   assert.deepEqual(Buffer.from(await first.arrayBuffer()), segment);
+  // A first partial read must fill the full-object cache, not repeatedly fetch
+  // uncached 206 responses from private storage when a native player seeks.
+  await storage.put(
+    bucket,
+    objectPrefix + 'seg00001.ts',
+    segment,
+    'video/mp2t',
+  );
+  const rangeFirst = await fetch(origin + path + 'seg00001.ts', {
+    headers: { range: 'bytes=188-375', 'accept-encoding': 'identity' },
+  });
+  assert.equal(rangeFirst.status, 206);
+  assert.equal(rangeFirst.headers.get('x-media-cache'), 'MISS');
+  assert.deepEqual(
+    Buffer.from(await rangeFirst.arrayBuffer()),
+    segment.subarray(188, 376),
+  );
+  await storage.remove(bucket, objectPrefix + 'seg00001.ts');
+  const fullAfterRange = await fetch(origin + path + 'seg00001.ts', {
+    headers: { 'accept-encoding': 'gzip, deflate' },
+  });
+  assert.equal(fullAfterRange.status, 200);
+  assert.equal(fullAfterRange.headers.get('x-media-cache'), 'HIT');
+  assert.deepEqual(Buffer.from(await fullAfterRange.arrayBuffer()), segment);
+  const suffix = await fetch(origin + path + 'seg00001.ts', {
+    headers: { range: 'bytes=-16' },
+  });
+  assert.equal(suffix.status, 206);
+  assert.deepEqual(
+    Buffer.from(await suffix.arrayBuffer()),
+    segment.subarray(-16),
+  );
+  const changedRange = await fetch(origin + path + 'seg00001.ts', {
+    headers: { range: 'bytes=0-15', 'if-range': '"different-etag"' },
+  });
+  assert.equal(changedRange.status, 200);
+  assert.deepEqual(Buffer.from(await changedRange.arrayBuffer()), segment);
+  const outsideRange = await fetch(origin + path + 'seg00001.ts', {
+    headers: { range: 'bytes=999999-' },
+  });
+  assert.equal(outsideRange.status, 416);
+  await cleanResponse(outsideRange);
+  // Keep the missing-object and cache-revocation assertions below independent.
+  await query(
+    "UPDATE media_hls SET playlist=replace(playlist,'seg00001.ts','seg00002.ts'),segment_count=3 WHERE media_version_id=$1",
+    [ids.version],
+  );
   await storage.remove(bucket, objectPrefix + 'seg00000.ts');
   const hit = await fetch(origin + path + 'seg00000.ts');
   assert.equal(
@@ -287,8 +339,9 @@ try {
     200,
     'Previously cached segment should survive origin removal',
   );
+  assert.equal(hit.headers.get('x-media-cache'), 'HIT');
   assert.deepEqual(Buffer.from(await hit.arrayBuffer()), segment);
-  const missing = await fetch(origin + path + 'seg00001.ts');
+  const missing = await fetch(origin + path + 'seg00002.ts');
   assert.equal(missing.status, 503);
   await cleanResponse(missing);
   const range = await fetch(origin + path + 'seg00000.ts', {
