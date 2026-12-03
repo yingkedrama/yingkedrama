@@ -24,7 +24,7 @@
 | [开发与 monorepo](development.md)                 | 工作区边界、接口约定、代码规范与实施顺序               |
 | [基础设施手册](infrastructure.md)                 | Docker 隔离、MinIO、PostgreSQL、Redis 与运维           |
 | [产品界面设计](design.md)                         | Figma、后台与 App 视图、视觉规范与设计源稿             |
-| [开发实现与验证](implementation.md)               | 分集批量上传与排序、连载状态、启动、接口与测试         |
+| [开发实现与验证](implementation.md)               | 选择原片添加分集、拖动排序、连载状态与接口             |
 | [App 运行与验收](mobile.md)                       | 0.1.7 登录/播放云打包、源码匹配、签名与真机验收        |
 | [Android 应用内更新](app-updates.md)              | 0.1.7 发布记录、APK 校验、自动检测与安装更新           |
 

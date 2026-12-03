@@ -252,10 +252,14 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
                       编辑名称与顺序
                     </Button>
                   ) : null}
-                  {canEdit && (
+                  {canEdit && canUpload && (
                     <Button
                       icon="plus"
-                      disabled={!episodesLoaded || Boolean(episodes.error)}
+                      disabled={
+                        !dramaData.creatorUserId ||
+                        !episodesLoaded ||
+                        Boolean(episodes.error)
+                      }
                       onClick={() => open({ type: 'add' })}
                     >
                       添加分集
@@ -299,8 +303,8 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
                 empty={episodeList?.length === 0}
                 emptyTitle="还没有分集"
                 emptyText={
-                  canEdit
-                    ? '添加第一集后即可管理原片和观看规则。'
+                  canEdit && canUpload
+                    ? '上传视频原片后即可管理分集和观看规则。'
                     : '剧目添加分集后会显示在这里。'
                 }
               >
@@ -497,7 +501,6 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
         <AddEpisodeDialog
           dramaId={id}
           episodes={episodeList ?? []}
-          canUploadNow={canUpload && Boolean(dramaData?.creatorUserId)}
           onClose={close}
           onBusyChange={setBusy}
           onRefresh={refreshContent}

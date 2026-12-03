@@ -1,6 +1,7 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { PointerEvent } from 'react';
 import {
   maxDramaEpisodes,
   maxEpisodeBatch,
@@ -9,7 +10,7 @@ import {
 import type { CreatedEpisode, Episode } from '@shortvideo/contracts';
 import { api, createFileUpload, errorText, RequestError } from '../lib/client';
 import { UploadProgress } from './episode-media';
-import { Button, Field, Icon, Modal, Notice } from './ui';
+import { Button, Icon, Modal, Notice } from './ui';
 
 type EpisodeDraft = { id: string; title: string; file?: File };
 type FileDraft = EpisodeDraft & { file: File };
@@ -24,6 +25,31 @@ type UploadRow = {
 const byFilename = new Intl.Collator('zh-CN', { numeric: true });
 const videoTypes = 'video/mp4,video/quicktime,.mp4,.mov';
 
+function dropIndex(list: HTMLOListElement, from: number, y: number) {
+  let low = 0;
+  let high = list.children.length;
+  // Find the first row whose midpoint follows the pointer, including gaps.
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    const row = list.children[middle];
+    if (!row) return from;
+    const { top, height } = row.getBoundingClientRect();
+    if (y < top + height / 2) high = middle;
+    else low = middle + 1;
+  }
+  return low > from ? low - 1 : low;
+}
+
+function listHit(list: HTMLOListElement, x: number, y: number) {
+  const rect = list.getBoundingClientRect();
+  const modal = list.closest('dialog')?.getBoundingClientRect();
+  const top = Math.max(rect.top, modal?.top ?? 0);
+  const bottom = Math.min(rect.bottom, modal?.bottom ?? window.innerHeight);
+  return x >= rect.left && x <= rect.right && y >= top && y <= bottom
+    ? { top, bottom }
+    : null;
+}
+
 function EpisodeOrderFields<T extends EpisodeDraft>({
   rows,
   numbers,
@@ -35,61 +61,178 @@ function EpisodeOrderFields<T extends EpisodeDraft>({
   onChange: (rows: T[]) => void;
   removable?: boolean;
 }) {
-  const move = (from: number, to: number) => {
+  const listRef = useRef<HTMLOListElement>(null);
+  const dragRef = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+    frame: number;
+  } | null>(null);
+  const [drag, setDrag] = useState<{ from: number; to: number | null } | null>(
+    null,
+  );
+  const [announcement, setAnnouncement] = useState('');
+
+  useEffect(() => {
+    return () => {
+      if (dragRef.current) cancelAnimationFrame(dragRef.current.frame);
+    };
+  }, []);
+
+  const labelAt = (index: number) =>
+    numbers ? `第 ${numbers[index]} 集` : `顺序 ${index + 1}`;
+
+  function move(from: number, to: number, handle: HTMLButtonElement) {
     const row = rows[from];
-    if (!row || to < 0 || to >= rows.length) return;
+    if (!row || from === to || to < 0 || to >= rows.length) return;
     const next = [...rows];
     next.splice(from, 1);
     next.splice(to, 0, row);
     onChange(next);
-  };
+    setAnnouncement(`${row.title}已移至${labelAt(to)}`);
+    requestAnimationFrame(() => handle.focus());
+  }
+
+  function startDrag(event: PointerEvent<HTMLButtonElement>, from: number) {
+    const list = listRef.current;
+    if (event.button !== 0 || dragRef.current || !list) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const pointer = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      frame: 0,
+    };
+    dragRef.current = pointer;
+    setDrag({ from, to: from });
+
+    let previous: number | null = from;
+    function update() {
+      if (!list || dragRef.current !== pointer) return;
+      const { x, y } = pointer;
+      const hit = listHit(list, x, y);
+      if (hit) {
+        const edge = Math.min(32, (hit.bottom - hit.top) / 3);
+        const scroll =
+          Math.max(0, y - (hit.bottom - edge)) -
+          Math.max(0, hit.top + edge - y);
+        list.scrollTop += scroll / 2;
+      }
+      const to = hit ? dropIndex(list, from, y) : null;
+      if (to !== previous) {
+        previous = to;
+        setDrag({ from, to });
+      }
+      pointer.frame = requestAnimationFrame(update);
+    }
+    pointer.frame = requestAnimationFrame(update);
+  }
+
+  function stopDrag(pointerId: number) {
+    const pointer = dragRef.current;
+    if (pointer?.pointerId !== pointerId) return false;
+    cancelAnimationFrame(pointer.frame);
+    dragRef.current = null;
+    setDrag(null);
+    return true;
+  }
+
   return (
-    <ol className="episode-editor-list">
-      {rows.map((row, index) => {
-        const label = numbers ? `第 ${numbers[index]} 集` : `顺序 ${index + 1}`;
-        return (
-          <li key={row.id} className="episode-editor-row">
-            <strong>{label}</strong>
-            <div className="episode-editor-title">
-              <input
-                aria-label={label + '标题'}
-                placeholder="分集标题"
-                value={row.title}
-                maxLength={150}
-                required
-                onChange={(event) =>
-                  onChange(
-                    rows.map((entry) =>
-                      entry.id === row.id
-                        ? { ...entry, title: event.target.value }
-                        : entry,
-                    ),
+    <>
+      <ol
+        ref={listRef}
+        className="episode-editor-list episode-order-list"
+        data-dragging={drag ? '' : undefined}
+      >
+        {rows.map((row, index) => {
+          const label = labelAt(index);
+          const dropSide =
+            drag?.to === index && drag.from !== index
+              ? drag.from > index
+                ? 'before'
+                : 'after'
+              : undefined;
+          return (
+            <li
+              key={row.id}
+              className="episode-editor-row episode-order-row"
+              data-grabbed={drag?.from === index ? '' : undefined}
+              data-drop-side={dropSide}
+            >
+              <Button
+                type="button"
+                variant="secondary"
+                className="episode-drag-handle"
+                aria-label={label + '排序'}
+                aria-keyshortcuts="ArrowUp ArrowDown"
+                title="拖动或按上下方向键排序"
+                disabled={rows.length < 2}
+                onPointerDown={(event) => startDrag(event, index)}
+                onPointerMove={(event) => {
+                  const pointer = dragRef.current;
+                  if (pointer?.pointerId !== event.pointerId) return;
+                  pointer.x = event.clientX;
+                  pointer.y = event.clientY;
+                }}
+                onPointerUp={(event) => {
+                  const list = listRef.current;
+                  if (
+                    stopDrag(event.pointerId) &&
+                    list &&
+                    listHit(list, event.clientX, event.clientY)
                   )
-                }
-              />
-              {row.file && <small className="muted">{row.file.name}</small>}
-            </div>
-            <div className="episode-editor-actions">
-              <Button
-                type="button"
-                variant="secondary"
-                aria-label={label + '上移'}
-                title="上移"
-                disabled={index === 0}
-                onClick={() => move(index, index - 1)}
+                    move(
+                      index,
+                      dropIndex(list, index, event.clientY),
+                      event.currentTarget,
+                    );
+                }}
+                onLostPointerCapture={(event) => stopDrag(event.pointerId)}
+                onPointerCancel={(event) => stopDrag(event.pointerId)}
+                onKeyDown={(event) => {
+                  const pointer = dragRef.current;
+                  if (pointer) {
+                    if (event.key === 'Escape') {
+                      event.preventDefault();
+                      stopDrag(pointer.pointerId);
+                      event.currentTarget.releasePointerCapture(
+                        pointer.pointerId,
+                      );
+                    }
+                    return;
+                  }
+                  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')
+                    return;
+                  event.preventDefault();
+                  move(
+                    index,
+                    index + (event.key === 'ArrowUp' ? -1 : 1),
+                    event.currentTarget,
+                  );
+                }}
               >
-                ↑
+                <Icon name="grip-vertical" size={18} />
               </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                aria-label={label + '下移'}
-                title="下移"
-                disabled={index === rows.length - 1}
-                onClick={() => move(index, index + 1)}
-              >
-                ↓
-              </Button>
+              <strong>{label}</strong>
+              <div className="episode-editor-title">
+                <input
+                  aria-label={label + '标题'}
+                  placeholder="分集标题"
+                  value={row.title}
+                  maxLength={150}
+                  required
+                  onChange={(event) =>
+                    onChange(
+                      rows.map((entry) =>
+                        entry.id === row.id
+                          ? { ...entry, title: event.target.value }
+                          : entry,
+                      ),
+                    )
+                  }
+                />
+                {row.file && <small className="muted">{row.file.name}</small>}
+              </div>
               {removable && (
                 <Button
                   type="button"
@@ -102,18 +245,20 @@ function EpisodeOrderFields<T extends EpisodeDraft>({
                   移除
                 </Button>
               )}
-            </div>
-          </li>
-        );
-      })}
-    </ol>
+            </li>
+          );
+        })}
+      </ol>
+      <span className="episode-order-announcement" role="status">
+        {announcement}
+      </span>
+    </>
   );
 }
 
 export function AddEpisodeDialog({
   dramaId,
   episodes,
-  canUploadNow,
   onClose,
   onBusyChange,
   onRefresh,
@@ -121,7 +266,6 @@ export function AddEpisodeDialog({
 }: {
   dramaId: string;
   episodes: Episode[];
-  canUploadNow: boolean;
   onClose: () => void;
   onBusyChange: (busy: boolean) => void;
   onRefresh: () => void;
@@ -147,7 +291,7 @@ export function AddEpisodeDialog({
     ),
   );
   const submittedCount = uploads?.filter((row) => row.submitted).length ?? 0;
-  const endpoint = '/dramas/' + dramaId + '/episodes';
+  const endpoint = '/dramas/' + dramaId + '/episodes/batch';
   const keyFor = (body: unknown) => {
     const payload = JSON.stringify(body);
     if (attempt.current?.payload !== payload)
@@ -225,21 +369,20 @@ export function AddEpisodeDialog({
         className="form-stack"
         onSubmit={async (event) => {
           event.preventDefault();
-          if (busy) return;
-          const form = new FormData(event.currentTarget);
+          if (busy || (!uploads && !files.length)) return;
           setBusy(true);
           onBusyChange(true);
           setError('');
           try {
             if (uploads) {
               await uploadRemaining(uploads);
-            } else if (files.length) {
+            } else {
               const body = { titles: files.map((row) => row.title.trim()) };
               if (body.titles.some((title) => !title))
                 throw new Error('请填写每集的标题。');
               let result: { episodes: CreatedEpisode[] };
               try {
-                result = await api(endpoint + '/batch', {
+                result = await api(endpoint, {
                   method: 'POST',
                   key: keyFor(body),
                   body,
@@ -266,13 +409,6 @@ export function AddEpisodeDialog({
               setUploads(rows);
               onRefresh();
               await uploadRemaining(rows);
-            } else {
-              const episodeNo = Number(form.get('episodeNo'));
-              const title = String(form.get('title') ?? '').trim();
-              if (!title) throw new Error('请填写分集标题。');
-              const body = { episodeNo, title };
-              await api(endpoint, { method: 'POST', key: keyFor(body), body });
-              onFinish(`第 ${episodeNo} 集已添加。`);
             }
           } catch (failure) {
             setError(errorText(failure));
@@ -317,7 +453,7 @@ export function AddEpisodeDialog({
             className="episode-editor-fields"
             disabled={busy || confirmingBatch}
           >
-            {canUploadNow && capacity > 0 && (
+            {capacity > 0 ? (
               <label
                 className="dropzone episode-batch-picker"
                 onDragOver={(event) => event.preventDefault()}
@@ -341,13 +477,15 @@ export function AddEpisodeDialog({
                   }}
                 />
               </label>
+            ) : (
+              <Notice>本剧已达到可追加的分集上限。</Notice>
             )}
             {fileError && <Notice error>{fileError}</Notice>}
-            {files.length ? (
+            {files.length > 0 && (
               <>
                 <p className="muted">
                   已选 {files.length}{' '}
-                  个文件，可修改标题并上移或下移。分集将按列表顺序接续编号。
+                  个文件。可修改标题，拖动手柄调整顺序，集号按列表接续。
                 </p>
                 <EpisodeOrderFields
                   rows={files}
@@ -355,22 +493,6 @@ export function AddEpisodeDialog({
                   removable
                 />
               </>
-            ) : (
-              <div className="form-row">
-                <Field label="集号">
-                  <input
-                    type="number"
-                    name="episodeNo"
-                    min={1}
-                    max={maxEpisodeNo}
-                    defaultValue={Math.min(maxEpisodeNo, lastEpisodeNo + 1)}
-                    required
-                  />
-                </Field>
-                <Field label="分集标题">
-                  <input name="title" maxLength={150} required />
-                </Field>
-              </div>
             )}
           </fieldset>
         )}
@@ -386,7 +508,7 @@ export function AddEpisodeDialog({
           >
             {uploads ? '返回分集列表' : '取消'}
           </Button>
-          <Button type="submit" disabled={busy}>
+          <Button type="submit" disabled={busy || (!uploads && !files.length)}>
             {uploads
               ? busy
                 ? '上传中…'
@@ -397,7 +519,7 @@ export function AddEpisodeDialog({
                   ? '重试本批'
                   : files.length
                     ? `添加并上传 ${files.length} 集`
-                    : '添加分集'}
+                    : '添加并上传'}
           </Button>
         </div>
       </form>
@@ -467,7 +589,7 @@ export function EditEpisodeDialog({
         }}
       >
         <p className="muted">
-          可直接修改标题，用上移和下移调整集号。保存后，已发布分集的名称与顺序也会更新。
+          可直接修改标题，拖动手柄调整集号。保存后，已发布分集的名称与顺序也会更新。
         </p>
         {error && <Notice error>{error}</Notice>}
         <fieldset className="episode-editor-fields" disabled={busy}>
