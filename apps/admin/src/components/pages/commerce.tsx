@@ -1,6 +1,5 @@
 'use client';
 import Link from 'next/link';
-import { currencyDigits } from '@shortvideo/contracts';
 import { useState } from 'react';
 import type {
   Session,
@@ -14,6 +13,7 @@ import type {
 } from '@shortvideo/contracts';
 import { api, useResource, errorText, dateText } from '../../lib/client';
 import { Button, PageHeader, State, Notice, Modal, Field, Badge } from '../ui';
+import { money, ProductPriceForm } from '../product-price-form';
 const methodNames: Record<PaymentMethod, string> = {
   app_store: 'App Store 内购',
   google_play: 'Google Play 内购',
@@ -25,13 +25,6 @@ const methodNames: Record<PaymentMethod, string> = {
   apple_pay: 'Apple Pay',
   google_pay: 'Google Pay',
 };
-const money = (n: number, currency: string) =>
-  new Intl.NumberFormat('zh-CN', {
-    style: 'currency',
-    currency,
-    minimumFractionDigits: currencyDigits(currency),
-    maximumFractionDigits: currencyDigits(currency),
-  }).format(n / 10 ** currencyDigits(currency));
 export function CommerceProducts({ session }: { session: Session }) {
   const list = useResource<Product[]>('/commerce/products'),
     dramas = useResource<Page<Drama>>('/dramas?limit=100');
@@ -43,9 +36,6 @@ export function CommerceProducts({ session }: { session: Session }) {
     [dramaId, setDrama] = useState(''),
     [episodeId, setEpisode] = useState(''),
     [kind, setKind] = useState<'episode' | 'drama'>('episode'),
-    [amount, setAmount] = useState(''),
-    [currency, setCurrency] = useState('CNY'),
-    [status, setStatus] = useState<'active' | 'disabled'>('disabled'),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [message, setMessage] = useState('');
@@ -57,9 +47,6 @@ export function CommerceProducts({ session }: { session: Session }) {
     setDrama(p?.dramaId ?? '');
     setEpisode(p?.episodeId ?? '');
     setKind(p?.kind ?? 'episode');
-    setCurrency(p?.prices[0]?.currency ?? 'CNY');
-    setAmount(String(p?.prices[0]?.amountMinor ?? ''));
-    setStatus(p?.status ?? 'disabled');
     setError('');
   };
   return (
@@ -137,137 +124,75 @@ export function CommerceProducts({ session }: { session: Session }) {
       {editing !== undefined && (
         <Modal
           title={editing ? '编辑商品价格' : '新增商品'}
-          onClose={() => setEditing(undefined)}
+          onClose={() => {
+            if (!busy) setEditing(undefined);
+          }}
         >
-          <form
-            className="form-stack"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setBusy(true);
-              setError('');
-              try {
-                await api('/commerce/products', {
-                  method: 'POST',
-                  body: {
-                    kind,
-                    dramaId,
-                    episodeId: kind === 'episode' ? episodeId : null,
-                    status,
-                    amountMinor: Number(amount),
-                    currency,
-                    ...(editing ? { rowVersion: editing.rowVersion } : {}),
-                  },
-                });
-                setEditing(undefined);
-                setMessage('商品已保存，价格变更不影响既有订单。');
-                list.reload();
-              } catch (e) {
-                setError(errorText(e));
-              } finally {
-                setBusy(false);
-              }
+          <ProductPriceForm
+            product={editing}
+            target={{
+              kind,
+              dramaId,
+              episodeId: kind === 'episode' ? episodeId : null,
             }}
-          >
-            {error && <Notice error>{error}</Notice>}
-            <Field label="剧目">
-              <select
-                required
-                value={dramaId}
-                disabled={!!editing}
-                onChange={(e) => {
-                  setDrama(e.target.value);
-                  setEpisode('');
-                }}
-              >
-                <option value="">选择剧目</option>
-                {dramas.data?.items.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.title}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="购买范围">
-              <select
-                value={kind}
-                disabled={!!editing}
-                onChange={(e) => setKind(e.target.value as 'episode' | 'drama')}
-              >
-                <option value="episode">单集</option>
-                <option value="drama">整剧（包含本剧后续更新）</option>
-              </select>
-            </Field>
-            {kind === 'episode' && (
-              <Field label="分集">
-                <select
-                  required
-                  value={episodeId}
-                  disabled={!!editing}
-                  onChange={(e) => setEpisode(e.target.value)}
-                >
-                  <option value="">选择分集</option>
-                  {episodes.data?.map((ep) => (
-                    <option key={ep.id} value={ep.id}>
-                      第 {ep.episodeNo} 集 · {ep.title}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            )}
-            <div className="form-row">
-              <Field label="币种">
-                <select
-                  value={currency}
-                  onChange={(e) => setCurrency(e.target.value)}
-                >
-                  {['CNY', 'USD', 'EUR', 'GBP', 'HKD', 'JPY'].map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
-                </select>
-              </Field>
-              <Field
-                label={
-                  currency === 'JPY'
-                    ? '价格（日元整数）'
-                    : '价格（最小货币单位，如 299 分）'
-                }
-              >
-                <input
-                  required
-                  type="number"
-                  min="1"
-                  max="100000000"
-                  step="1"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                />
-              </Field>
-            </div>
-            <Field label="售卖状态">
-              <select
-                value={status}
-                onChange={(e) =>
-                  setStatus(e.target.value as 'active' | 'disabled')
-                }
-              >
-                <option value="disabled">停用</option>
-                <option value="active">启用</option>
-              </select>
-            </Field>
-            <Notice>
-              单集商品启用后，仍需在下方独立设置免费/付费。整剧已购用户不重复购买分集；已购单集购买整剧暂不抵扣。
-            </Notice>
-            <div className="modal-actions">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => setEditing(undefined)}
-              >
-                取消
-              </Button>
-              <Button disabled={busy}>{busy ? '保存中…' : '保存商品'}</Button>
-            </div>
-          </form>
+            onBusyChange={setBusy}
+            onSaved={() => {
+              setEditing(undefined);
+              setMessage('商品已保存，价格变更不影响既有订单。');
+              list.reload();
+            }}
+            fields={
+              <>
+                <Field label="剧目">
+                  <select
+                    required
+                    value={dramaId}
+                    disabled={busy || !!editing}
+                    onChange={(e) => {
+                      setDrama(e.target.value);
+                      setEpisode('');
+                    }}
+                  >
+                    <option value="">选择剧目</option>
+                    {dramas.data?.items.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.title}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="购买范围">
+                  <select
+                    value={kind}
+                    disabled={busy || !!editing}
+                    onChange={(e) =>
+                      setKind(e.target.value as 'episode' | 'drama')
+                    }
+                  >
+                    <option value="episode">单集</option>
+                    <option value="drama">整剧（包含本剧后续更新）</option>
+                  </select>
+                </Field>
+                {kind === 'episode' && (
+                  <Field label="分集">
+                    <select
+                      required
+                      value={episodeId}
+                      disabled={busy || !!editing}
+                      onChange={(e) => setEpisode(e.target.value)}
+                    >
+                      <option value="">选择分集</option>
+                      {episodes.data?.map((ep) => (
+                        <option key={ep.id} value={ep.id}>
+                          第 {ep.episodeNo} 集 · {ep.title}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                )}
+              </>
+            }
+          />
         </Modal>
       )}
       <section className="panel">

@@ -177,6 +177,7 @@ export function admin(gateways: GatewaySource) {
       'media:upload',
       'banner:write',
       'recommendation:write',
+      'commerce:write',
     ),
     async (c) => {
       const filters = pageQuery.parse(c.req.query());
@@ -191,7 +192,12 @@ export function admin(gateways: GatewaySource) {
   );
   admin.get(
     '/dramas/:id',
-    permit('content:write', 'content:publish', 'media:upload'),
+    permit(
+      'content:write',
+      'content:publish',
+      'media:upload',
+      'commerce:write',
+    ),
     async (c) => {
       const row = await repo.adminDramaById(id(c.req.param('id')));
       if (!row) throw new ApiError(404, 'NOT_FOUND', '剧目不存在');
@@ -239,9 +245,25 @@ export function admin(gateways: GatewaySource) {
   });
   admin.get(
     '/episodes',
-    permit('media:upload', 'content:write', 'content:publish'),
+    permit(
+      'media:upload',
+      'content:write',
+      'content:publish',
+      'commerce:write',
+    ),
     async (c) => {
       const dramaId = c.req.query('dramaId');
+      if (
+        !dramaId &&
+        !c
+          .get('session')
+          .actor.permissions.some((permission) =>
+            ['media:upload', 'content:write', 'content:publish'].includes(
+              permission,
+            ),
+          )
+      )
+        throw new ApiError(403, 'FORBIDDEN', '请选择要查询的剧目');
       return c.json(await repo.episodes(dramaId ? id(dramaId) : null));
     },
   );

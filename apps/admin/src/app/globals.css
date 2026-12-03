@@ -730,21 +730,79 @@ progress::-webkit-progress-value {
   gap: 24px;
 }
 .drama-summary > .cover {
-  width: 112px;
-  height: 160px;
+  width: 88px;
+  height: 124px;
   border-radius: 10px;
   flex-shrink: 0;
 }
-.drama-summary h2 {
-  margin: 10px 0;
-}
 .drama-summary p {
   color: var(--muted);
-  max-width: 700px;
-  margin-bottom: 16px;
+  margin: 10px 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 .drama-summary small {
   color: var(--muted);
+}
+.drama-workspace {
+  display: grid;
+  gap: 20px;
+}
+.drama-workspace.has-pricing {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+}
+.drama-workspace > .panel {
+  margin-bottom: 0;
+}
+.drama-workspace > .panel:last-child {
+  grid-column: 1 / -1;
+}
+.drama-workspace .panel-heading p,
+.drama-pricing > p {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.drama-pricing > p a {
+  white-space: nowrap;
+}
+.drama-episodes tr:target {
+  background: var(--tint);
+}
+.drama-episodes td {
+  vertical-align: middle;
+}
+.drama-episodes td:first-child,
+.drama-episodes .error-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.episode-actions {
+  gap: 6px;
+}
+.episode-actions .button {
+  padding-inline: 10px;
+}
+.price-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+.price-dialog > .form-stack {
+  padding: 0;
+}
+.price-access.form-stack {
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+}
+.modal .upload-form,
+.modal > .review-main {
+  padding: 24px;
+}
+.upload-progress progress {
+  width: 100%;
 }
 .workflow {
   display: flex;
@@ -886,23 +944,6 @@ progress::-webkit-progress-value {
   width: 18px;
   height: 18px;
   flex-shrink: 0;
-}
-.confirm-card {
-  text-align: center;
-  background: #f8fafc;
-  padding: 24px;
-  border-radius: 12px;
-}
-.confirm-card h3 {
-  margin-top: 12px;
-}
-.confirm-card p {
-  color: var(--muted);
-  margin: 6px;
-}
-.confirm-card code {
-  font-size: 11px;
-  color: var(--muted);
 }
 .asset-grid {
   display: grid;
@@ -1317,6 +1358,9 @@ legend {
   }
 }
 @media (max-width: 1000px) {
+  .drama-workspace.has-pricing {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .sidebar {
     width: 180px;
   }

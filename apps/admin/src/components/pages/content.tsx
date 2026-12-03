@@ -1,12 +1,12 @@
 'use client';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useRef, useState } from 'react';
 import type {
   Session,
   Drama,
   AdminDrama,
   CreatorOption,
-  Episode,
   Category,
   Asset,
   Page,
@@ -17,7 +17,7 @@ import {
   useResource,
   errorText,
   dateText,
-  duration,
+  uploadFile,
 } from '../../lib/client';
 import {
   Badge,
@@ -30,30 +30,23 @@ import {
   PageHeader,
   State,
 } from '../ui';
-import { can } from '../admin-app';
+import { can, dramaPermissions } from '../admin-app';
 
 export function Dashboard({ session }: { session: Session }) {
   const stats = useResource<Overview>('/overview', 15000);
+  const canOpenDramas = dramaPermissions.some((permission) =>
+    can(session, permission),
+  );
   const recent = useResource<Page<Drama>>(
-    session.actor.permissions.some((p) =>
-      [
-        'content:write',
-        'media:upload',
-        'content:publish',
-        'banner:write',
-        'recommendation:write',
-      ].includes(p),
-    )
-      ? '/dramas?limit=4'
-      : null,
+    canOpenDramas ? '/dramas?limit=4' : null,
   );
   const quick = [
     {
-      url: '/uploads',
-      icon: 'cloud-upload',
-      title: '上传剧集',
-      text: '选择原片，匹配分集并自动处理',
-      show: can(session, 'media:upload'),
+      url: '/dramas',
+      icon: 'clapperboard',
+      title: '剧集管理',
+      text: '进入剧目后上传、验收和定价',
+      show: canOpenDramas,
     },
     {
       url: '/operations',
@@ -129,11 +122,7 @@ export function Dashboard({ session }: { session: Session }) {
         <section className="panel">
           <div className="panel-heading">
             <h2>内容待办</h2>
-            <Link
-              href={can(session, 'content:publish') ? '/review' : '/uploads'}
-            >
-              查看全部
-            </Link>
+            {canOpenDramas && <Link href="/dramas">剧集管理</Link>}
           </div>
           {[
             {
@@ -199,42 +188,45 @@ export function Dashboard({ session }: { session: Session }) {
           )}
         </section>
       </div>
-      <section className="panel">
-        <div className="panel-heading">
-          <h2>最近创建</h2>
-          {recent.data && <Link href="/dramas">全部剧目 →</Link>}
-        </div>
-        <State
-          loading={recent.loading}
-          error={recent.error}
-          empty={recent.data?.items.length === 0}
-          retry={recent.reload}
-        >
-          <div className="recent-grid">
-            {recent.data?.items.map((d) => (
-              <Link
-                className="recent-drama"
-                href={'/dramas/' + d.id}
-                key={d.id}
-              >
-                <Cover url={d.coverUrl} title={d.title} />
-                <div>
-                  <b>{d.title}</b>
-                  <p>{d.categoryName ?? '未分类'}</p>
-                  <p>
-                    {d.episodeCount} 集 · 已发布 {d.publishedCount} 集
-                  </p>
-                  <Badge status={d.status} />
-                </div>
-              </Link>
-            ))}
+      {canOpenDramas && (
+        <section className="panel">
+          <div className="panel-heading">
+            <h2>最近创建</h2>
+            {recent.data && <Link href="/dramas">全部剧目 →</Link>}
           </div>
-        </State>
-      </section>
+          <State
+            loading={recent.loading}
+            error={recent.error}
+            empty={recent.data?.items.length === 0}
+            retry={recent.reload}
+          >
+            <div className="recent-grid">
+              {recent.data?.items.map((d) => (
+                <Link
+                  className="recent-drama"
+                  href={'/dramas/' + d.id}
+                  key={d.id}
+                >
+                  <Cover url={d.coverUrl} title={d.title} />
+                  <div>
+                    <b>{d.title}</b>
+                    <p>{d.categoryName ?? '未分类'}</p>
+                    <p>
+                      {d.episodeCount} 集 · 已发布 {d.publishedCount} 集
+                    </p>
+                    <Badge status={d.status} />
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </State>
+        </section>
+      )}
     </>
   );
 }
 export function Dramas({ session }: { session: Session }) {
+  const router = useRouter();
   const [q, setQ] = useState(''),
     [search, setSearch] = useState(''),
     [status, setStatus] = useState(''),
@@ -257,8 +249,23 @@ export function Dramas({ session }: { session: Session }) {
     <>
       <PageHeader
         title="剧集管理"
-        subtitle="管理每一个故事，从第一集到最后一幕。"
+        subtitle="选择一部剧目，完成资料、原片上传、定价和验收发布。"
       >
+        {can(session, 'media:upload') && (
+          <Link href="/uploads" className="button secondary">
+            处理队列
+          </Link>
+        )}
+        {can(session, 'content:publish') && (
+          <Link href="/review" className="button secondary">
+            验收队列
+          </Link>
+        )}
+        {can(session, 'commerce:write') && (
+          <Link href="/commerce-products" className="button secondary">
+            商品总览
+          </Link>
+        )}
         {can(session, 'content:write') && (
           <Button icon="plus" onClick={() => setCreating(true)}>
             新建剧目
@@ -359,7 +366,7 @@ export function Dramas({ session }: { session: Session }) {
                     </td>
                     <td className="muted">{dateText(d.updatedAt)}</td>
                     <td>
-                      <Link href={'/dramas/' + d.id}>管理分集</Link>
+                      <Link href={'/dramas/' + d.id}>打开剧目</Link>
                     </td>
                   </tr>
                 ))}
@@ -384,31 +391,45 @@ export function Dramas({ session }: { session: Session }) {
           </Button>
         </div>
       </div>
-      {creating && (
+      {creating && can(session, 'content:write') && (
         <DramaForm
+          canUploadCover={can(session, 'asset:write')}
           onClose={() => setCreating(false)}
-          onSaved={() => {
+          onSaved={(id) => {
             setCreating(false);
-            list.reload();
+            router.push('/dramas/' + id);
           }}
         />
       )}
     </>
   );
 }
-function DramaForm({
+export function DramaForm({
   drama,
+  canUploadCover,
   onClose,
   onSaved,
 }: {
   drama?: AdminDrama;
+  canUploadCover: boolean;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (id: string) => void;
 }) {
   const categories = useResource<Category[]>('/categories'),
     assets = useResource<Asset[]>('/assets');
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
+  const [coverId, setCoverId] = useState(drama?.coverAssetId ?? '');
+  const [uploadedCover, setUploadedCover] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [coverProgress, setCoverProgress] = useState<number | null>(null);
+  const [coverError, setCoverError] = useState('');
+  const attempt = useRef<{ payload: string; key: string } | null>(null);
+  const close = () => {
+    if (!busy && coverProgress === null) onClose();
+  };
   const [categoryId, setCategoryId] = useState(drama?.categoryId ?? '');
   const [creator, setCreator] = useState<CreatorOption | null>(
     drama?.creatorUserId
@@ -430,28 +451,36 @@ function DramaForm({
     setCreatorSearch(creatorQuery.trim());
   };
   return (
-    <Modal title={drama ? '编辑剧目资料' : '创建新剧目'} onClose={onClose}>
+    <Modal title={drama ? '编辑剧目资料' : '创建新剧目'} onClose={close}>
       <form
         className="form-stack"
         onSubmit={async (e) => {
           e.preventDefault();
-          setBusy(true);
+          if (busy || coverProgress !== null) return;
           setError('');
           const f = new FormData(e.currentTarget);
+          const body = {
+            title: f.get('title'),
+            summary: f.get('summary'),
+            categoryId: categoryId || null,
+            coverAssetId: coverId || null,
+            creatorUserId: creator?.id ?? null,
+            ...(drama ? { rowVersion: drama.rowVersion } : {}),
+          };
+          const payload = JSON.stringify(body);
+          if (attempt.current?.payload !== payload)
+            attempt.current = { payload, key: crypto.randomUUID() };
+          setBusy(true);
           try {
-            await api(drama ? '/dramas/' + drama.id : '/dramas', {
-              method: drama ? 'PATCH' : 'POST',
-              key: crypto.randomUUID(),
-              body: {
-                title: f.get('title'),
-                summary: f.get('summary'),
-                categoryId: f.get('categoryId') || null,
-                coverAssetId: f.get('coverAssetId') || null,
-                creatorUserId: creator?.id ?? null,
-                ...(drama ? { rowVersion: drama.rowVersion } : {}),
+            const saved = await api<{ id: string }>(
+              drama ? '/dramas/' + drama.id : '/dramas',
+              {
+                method: drama ? 'PATCH' : 'POST',
+                key: attempt.current.key,
+                body,
               },
-            });
-            onSaved();
+            );
+            onSaved(saved.id);
           } catch (e) {
             setError(errorText(e));
           } finally {
@@ -500,12 +529,19 @@ function DramaForm({
             ))}
           </select>
         </Field>
-        <Field
-          label="封面素材"
-          hint="可先保存草稿；发布前必须选择已就绪封面。素材在素材库上传。"
-        >
-          <select name="coverAssetId" defaultValue={drama?.coverAssetId ?? ''}>
+        <Field label="封面素材" hint="可以先保存草稿，发布前须设置封面。">
+          <select value={coverId} onChange={(e) => setCoverId(e.target.value)}>
             <option value="">暂不选择</option>
+            {coverId &&
+              !assets.data?.some(
+                (asset) => asset.id === coverId && asset.status === 'ready',
+              ) && (
+                <option value={coverId}>
+                  {uploadedCover?.id === coverId
+                    ? uploadedCover.name
+                    : '当前封面'}
+                </option>
+              )}
             {assets.data
               ?.filter((a) => a.status === 'ready')
               .map((a) => (
@@ -515,6 +551,36 @@ function DramaForm({
               ))}
           </select>
         </Field>
+        {canUploadCover && (
+          <Field label="上传新封面" hint="上传成功后自动选为本剧封面。">
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              disabled={busy || coverProgress !== null}
+              onChange={async (event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (!file) return;
+                setCoverProgress(0);
+                setCoverError('');
+                try {
+                  const id = await uploadFile(file, 'image', setCoverProgress);
+                  setUploadedCover({ id, name: file.name });
+                  setCoverId(id);
+                  assets.reload();
+                } catch (uploadError) {
+                  setCoverError(errorText(uploadError));
+                } finally {
+                  setCoverProgress(null);
+                }
+              }}
+            />
+          </Field>
+        )}
+        {coverProgress !== null && (
+          <progress aria-label="封面上传进度" value={coverProgress} max={100} />
+        )}
+        {coverError && <Notice error>{coverError}</Notice>}
         <div className="form-stack">
           {drama?.creatorBindingLocked ? (
             <p className="muted">
@@ -603,258 +669,19 @@ function DramaForm({
         </div>
         {assets.error && <Notice error>{assets.error}</Notice>}
         <div className="modal-actions">
-          <Button type="button" variant="secondary" onClick={onClose}>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={close}
+            disabled={busy || coverProgress !== null}
+          >
             取消
           </Button>
-          <Button type="submit" disabled={busy}>
-            {busy ? '保存中…' : '保存剧目'}
+          <Button type="submit" disabled={busy || coverProgress !== null}>
+            {busy ? '保存中…' : drama ? '保存剧目' : '创建并继续'}
           </Button>
         </div>
       </form>
     </Modal>
-  );
-}
-export function DramaEditor({ id, session }: { id: string; session: Session }) {
-  const drama = useResource<AdminDrama>('/dramas/' + id),
-    episodes = useResource<Episode[]>('/episodes?dramaId=' + id, 10000);
-  const [editing, setEditing] = useState(false),
-    [adding, setAdding] = useState(false),
-    [offline, setOffline] = useState(false),
-    [error, setError] = useState(''),
-    [busy, setBusy] = useState(false);
-  const reload = () => {
-    drama.reload();
-    episodes.reload();
-  };
-  return (
-    <>
-      <Link className="back-link" href="/dramas">
-        ← 返回剧集管理
-      </Link>
-      <PageHeader
-        title={drama.data?.title ?? '剧目详情'}
-        subtitle="完善资料并管理每一集的内容状态。"
-      >
-        {can(session, 'content:write') && (
-          <Button variant="secondary" onClick={() => setEditing(true)}>
-            编辑资料
-          </Button>
-        )}
-        {can(session, 'content:publish') &&
-          drama.data?.status === 'published' && (
-            <Button variant="danger" onClick={() => setOffline(true)}>
-              下架剧目
-            </Button>
-          )}
-      </PageHeader>
-      {error && <Notice error>{error}</Notice>}
-      <State loading={drama.loading} error={drama.error} retry={drama.reload}>
-        {drama.data && (
-          <div className="panel drama-summary">
-            <Cover url={drama.data.coverUrl} title={drama.data.title} />
-            <div>
-              <Badge status={drama.data.status} />
-              <h2>{drama.data.title}</h2>
-              <p>{drama.data.summary || '尚未填写剧情简介'}</p>
-              <p className="muted">
-                {drama.data.creatorUserId
-                  ? '创作者 · ' +
-                    drama.data.creatorName +
-                    ' · ' +
-                    drama.data.creatorUserId
-                  : '尚未绑定创作者'}
-              </p>
-              <small>
-                {drama.data.categoryName ?? '未分类'} · 共{' '}
-                {drama.data.episodeCount} 集 · 已发布{' '}
-                {drama.data.publishedCount} 集
-              </small>
-            </div>
-          </div>
-        )}
-      </State>
-      <section className="panel">
-        <div className="panel-heading">
-          <h2>分集列表</h2>
-          <div className="actions">
-            {can(session, 'media:upload') && (
-              <Link
-                href={'/uploads?dramaId=' + id}
-                className="button secondary"
-              >
-                <Icon name="cloud-upload" size={18} />
-                上传原片
-              </Link>
-            )}
-            {can(session, 'content:write') && (
-              <Button icon="plus" onClick={() => setAdding(true)}>
-                添加分集
-              </Button>
-            )}
-          </div>
-        </div>
-        <State
-          loading={episodes.loading}
-          error={episodes.error}
-          retry={episodes.reload}
-          empty={episodes.data?.length === 0}
-        >
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>集号 / 标题</th>
-                  <th>时长</th>
-                  <th>内容状态</th>
-                  <th>最新原片处理</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {episodes.data?.map((e) => (
-                  <tr key={e.id}>
-                    <td>
-                      <b>第 {e.episodeNo} 集</b>
-                      <p className="muted">{e.title}</p>
-                    </td>
-                    <td>{duration(e.durationMs)}</td>
-                    <td>
-                      <Badge status={e.status} />
-                    </td>
-                    <td>
-                      {e.versionStatus ? (
-                        <Badge status={e.versionStatus} />
-                      ) : (
-                        <span className="muted">待上传原片</span>
-                      )}
-                    </td>
-                    <td>
-                      {e.candidateVersionId &&
-                      e.versionStatus === 'ready' &&
-                      can(session, 'content:publish') ? (
-                        <Link href={'/review?episodeId=' + e.id}>验收内容</Link>
-                      ) : can(session, 'media:upload') ? (
-                        <Link href={'/uploads?dramaId=' + id}>
-                          上传 / 查看处理
-                        </Link>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </State>
-      </section>
-      {editing && drama.data && (
-        <DramaForm
-          drama={drama.data}
-          onClose={() => setEditing(false)}
-          onSaved={() => {
-            setEditing(false);
-            reload();
-          }}
-        />
-      )}
-      {adding && (
-        <Modal title="添加分集" onClose={() => setAdding(false)}>
-          <form
-            className="form-stack"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setBusy(true);
-              setError('');
-              const f = new FormData(e.currentTarget);
-              try {
-                await api('/dramas/' + id + '/episodes', {
-                  method: 'POST',
-                  key: crypto.randomUUID(),
-                  body: {
-                    episodeNo: Number(f.get('episodeNo')),
-                    title: f.get('title'),
-                  },
-                });
-                setAdding(false);
-                reload();
-              } catch (e) {
-                setError(errorText(e));
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            {error && <Notice error>{error}</Notice>}
-            <Field label="集号">
-              <input
-                type="number"
-                name="episodeNo"
-                min={1}
-                max={10000}
-                defaultValue={
-                  (episodes.data?.reduce(
-                    (n, e) => Math.max(n, e.episodeNo),
-                    0,
-                  ) ?? 0) + 1
-                }
-                required
-              />
-            </Field>
-            <Field label="分集标题">
-              <input
-                name="title"
-                maxLength={150}
-                required
-                placeholder="例如：不期而遇"
-              />
-            </Field>
-            <div className="modal-actions">
-              <Button type="submit" disabled={busy}>
-                添加分集
-              </Button>
-            </div>
-          </form>
-        </Modal>
-      )}
-      {offline && drama.data && (
-        <Modal title="确认下架剧目" onClose={() => setOffline(false)}>
-          <div className="form-stack">
-            <p>
-              下架《{drama.data.title}
-              》后，将立即停止新的播放授权。已经获得的播放链接最多仍可使用 5
-              分钟。
-            </p>
-            {error && <Notice error>{error}</Notice>}
-            <div className="modal-actions">
-              <Button variant="secondary" onClick={() => setOffline(false)}>
-                取消
-              </Button>
-              <Button
-                variant="danger"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    await api('/dramas/' + id + '/offline', {
-                      method: 'POST',
-                      body: { rowVersion: drama.data?.rowVersion },
-                    });
-                    setOffline(false);
-                    reload();
-                  } catch (e) {
-                    setError(errorText(e));
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                确认下架
-              </Button>
-            </div>
-          </div>
-        </Modal>
-      )}
-    </>
   );
 }

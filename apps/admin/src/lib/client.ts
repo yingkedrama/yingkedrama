@@ -132,6 +132,7 @@ export async function uploadFile(
   onProgress: (n: number) => void,
   episodeId?: string,
 ): Promise<string> {
+  if (!file.size) throw new Error('文件为空，请重新选择。');
   const ticket = await api<UploadTicket>('/uploads', {
     method: 'POST',
     key: crypto.randomUUID(),

@@ -1,0 +1,300 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import type { Episode } from '@shortvideo/contracts';
+import { api, errorText, uploadFile } from '../lib/client';
+import { HlsPreview } from './hls-preview';
+import { Button, Field, Icon, Notice } from './ui';
+
+export function needsReview(episode: Episode) {
+  return Boolean(
+    episode.candidateVersionId &&
+      episode.versionStatus === 'ready' &&
+      (episode.candidateVersionId !== episode.activeMediaVersionId ||
+        episode.status !== 'published'),
+  );
+}
+
+export function VideoFileField({
+  file,
+  disabled,
+  required,
+  onChange,
+}: {
+  file: File | null;
+  disabled: boolean;
+  required: boolean;
+  onChange: (file: File | null) => void;
+}) {
+  return (
+    <label className="dropzone">
+      <Icon name="cloud-upload" size={32} />
+      <b>{file?.name ?? '选择要上传的视频原片'}</b>
+      <p>MP4 / MOV · 单个文件最大 2 GB</p>
+      <input
+        type="file"
+        aria-label="选择视频原片"
+        accept="video/mp4,video/quicktime,.mp4,.mov"
+        required={required}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.files?.[0] ?? null)}
+      />
+    </label>
+  );
+}
+
+export function UploadProgress({ progress }: { progress: number }) {
+  return (
+    <div className="upload-progress" aria-live="polite">
+      <progress aria-label="上传进度" max={100} value={progress} />
+      <p>{progress < 95 ? `上传中 ${progress}%` : '上传完成，正在提交处理…'}</p>
+    </div>
+  );
+}
+
+export function EpisodeUploadForm({
+  episodeId,
+  disabled,
+  fields,
+  onUploaded,
+  onBusyChange,
+}: {
+  episodeId: string;
+  disabled: boolean;
+  fields?: (busy: boolean) => ReactNode;
+  onUploaded: () => void;
+  onBusyChange?: (busy: boolean) => void;
+}) {
+  const [file, setFile] = useState<File | null>(null);
+  const [fileVersion, setFileVersion] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [error, setError] = useState('');
+  return (
+    <form
+      className="upload-form"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (busy || disabled || !file || !episodeId) return;
+        setBusy(true);
+        onBusyChange?.(true);
+        setProgress(0);
+        setError('');
+        try {
+          await uploadFile(file, 'video', setProgress, episodeId);
+          setFile(null);
+          setFileVersion((version) => version + 1);
+          onUploaded();
+        } catch (uploadError) {
+          setError(errorText(uploadError));
+        } finally {
+          setBusy(false);
+          onBusyChange?.(false);
+        }
+      }}
+    >
+      {fields?.(busy)}
+      {error && <Notice error>{error}</Notice>}
+      <VideoFileField
+        key={fileVersion}
+        file={file}
+        onChange={setFile}
+        disabled={busy}
+        required
+      />
+      {busy && <UploadProgress progress={progress} />}
+      <div className="actions">
+        <Button
+          type="submit"
+          icon="cloud-upload"
+          disabled={busy || disabled || !file || !episodeId}
+        >
+          {busy ? '上传与核验中…' : '开始上传'}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+const reviewChecks = [
+  '画面清晰、方向正确，无黑屏或花屏',
+  '声音正常，音画同步',
+  '字幕正确，无错字、遮挡或缺失',
+  '集号、剧名与内容对应正确',
+];
+
+export function EpisodeReview({
+  episode,
+  versionId,
+  hasCover,
+  onPublished,
+  onBusyChange,
+}: {
+  episode: Episode;
+  versionId: string;
+  hasCover?: boolean;
+  onPublished: () => void;
+  onBusyChange?: (busy: boolean) => void;
+}) {
+  const [preview, setPreview] = useState('');
+  const [previewError, setPreviewError] = useState('');
+  const [previewNonce, setPreviewNonce] = useState(0);
+  const [checks, setChecks] = useState(reviewChecks.map(() => false));
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [published, setPublished] = useState(false);
+  const attempt = useRef<{ payload: string; key: string } | null>(null);
+  const currentVersion =
+    episode.candidateVersionId === versionId && needsReview(episode);
+  useEffect(() => {
+    const controller = new AbortController();
+    api<{ url: string }>('/versions/' + versionId + '/preview', {
+      signal: controller.signal,
+    })
+      .then((data) => {
+        if (!controller.signal.aborted) setPreview(data.url);
+      })
+      .catch((previewFailure) => {
+        if (!controller.signal.aborted)
+          setPreviewError(errorText(previewFailure));
+      });
+    return () => controller.abort();
+  }, [versionId, previewNonce]);
+
+  return (
+    <div className="review-main">
+      <div className="video-preview">
+        {preview ? (
+          <HlsPreview
+            url={preview}
+            onError={() =>
+              setPreviewError('播放链接可能已过期，请重新获取预览')
+            }
+          />
+        ) : (
+          !previewError && <p>正在获取安全预览…</p>
+        )}
+        {previewError && (
+          <div className="video-error">
+            <p>{previewError}</p>
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() => {
+                setPreview('');
+                setPreviewError('');
+                setPreviewNonce((n) => n + 1);
+              }}
+            >
+              重新加载预览
+            </Button>
+          </div>
+        )}
+      </div>
+      <form
+        className="review-checks"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (
+            busy ||
+            published ||
+            !currentVersion ||
+            hasCover === false ||
+            !checks.every(Boolean) ||
+            !preview ||
+            previewError
+          )
+            return;
+          const body = {
+            rowVersion: episode.rowVersion,
+            versionId,
+            checks,
+            note,
+          };
+          const payload = JSON.stringify(body);
+          if (attempt.current?.payload !== payload)
+            attempt.current = { payload, key: crypto.randomUUID() };
+          setBusy(true);
+          onBusyChange?.(true);
+          setError('');
+          try {
+            await api('/episodes/' + episode.id + '/publish', {
+              method: 'POST',
+              key: attempt.current.key,
+              body,
+            });
+            setPublished(true);
+            onPublished();
+          } catch (publishError) {
+            setError(errorText(publishError));
+          } finally {
+            setBusy(false);
+            onBusyChange?.(false);
+          }
+        }}
+      >
+        <h3>上线前检查</h3>
+        <p className="muted">请完整预览本集，确认画面、声音、字幕和集号。</p>
+        {reviewChecks.map((label, index) => (
+          <label className="checkbox-row" key={label}>
+            <input
+              type="checkbox"
+              checked={checks[index] ?? false}
+              disabled={busy}
+              onChange={(event) =>
+                setChecks((values) =>
+                  values.map((value, i) =>
+                    i === index ? event.target.checked : value,
+                  ),
+                )
+              }
+            />
+            {label}
+          </label>
+        ))}
+        <Field label="验收备注（选填）">
+          <textarea
+            rows={2}
+            value={note}
+            disabled={busy}
+            onChange={(event) => setNote(event.target.value)}
+            maxLength={1000}
+          />
+        </Field>
+        {error && <Notice error>{error}</Notice>}
+        {!currentVersion && (
+          <Notice error>待验收版本已变化，请重新打开验收。</Notice>
+        )}
+        {hasCover === false && (
+          <Notice error>请先在剧目资料中设置封面。</Notice>
+        )}
+        <p>
+          当前观看规则 ·{' '}
+          {episode.accessPolicy === 'paid' ? '付费观看' : '免费观看'}
+        </p>
+        <p className="muted">
+          {episode.activeMediaVersionId
+            ? '发布后，新的播放请求将使用本次验收的成片。'
+            : '发布后，观众即可按本集的观看规则播放。'}
+        </p>
+        <Button
+          type="submit"
+          icon="check"
+          disabled={
+            busy ||
+            published ||
+            !currentVersion ||
+            hasCover === false ||
+            !checks.every(Boolean) ||
+            !preview ||
+            !!previewError
+          }
+        >
+          {busy ? '发布中…' : '确认发布本集'}
+        </Button>
+      </form>
+    </div>
+  );
+}

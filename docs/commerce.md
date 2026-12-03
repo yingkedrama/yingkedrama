@@ -59,7 +59,7 @@ Apple Pay 是钱包，Google Pay 也是钱包，分别不等于 StoreKit 和 Pla
 
 ZPAY 商户配置仅系统管理员可读写，支持密钥加密、配置版本与历史商户核对，详见 [ZPAY 专题](zpay.md)。
 
-后台新增 `commerce:write`、`orders:read`、`refunds:write`、`users:write`、`finance:reconcile`，Hono 最终验证。上传/发布不隐含商品、订单或退款权限；成功操作与审计同事务。创建和改价有乐观锁，禁止公开“标记已支付”入口。当前部分列表仍有限上限，商品与选择器前 100 条、大规模运营的搜索/完整游标需补齐。
+后台新增 `commerce:write`、`orders:read`、`refunds:write`、`users:write`、`finance:reconcile`，Hono 最终验证。上传/发布不隐含商品、订单或退款权限；成功操作与审计同事务。创建和改价有乐观锁，禁止公开“标记已支付”入口。剧目详情使用按剧目筛选的商品列表，最多返回按集号排列的 500 个单集商品和 1 个整剧商品。分集商品价格和观看规则在同一个窗口独立保存，付费规则仍由服务端检查可用支付渠道。全局商品列表和部分选择器上限为 100 条。
 
 全额退款先持久化请求，再事务外调用渠道；响应未知保留 pending，用同一退款号重试，成功后事务撤销对应交易权益。乱序/重复回调不能重新授予已退款权益或把已完成退款退回处理中。渠道主动全额退款通过验签通知与查单交叉核验后撤销；Stripe 查单也核对 full refund。**当前不开放部分退款或拒付/争议管理；已实现日账单对账代码，实际商户账单仍需验收**。
 
@@ -94,7 +94,7 @@ App Store / Google Play 已实现内购商品映射、原生桥接、服务端�
 ## 接口与验收
 
 - 用户：`/api/v1/commerce/methods`、`products/:dramaId`、`entitlements/:dramaId`、`orders`、`orders/:id`、`orders/:id/checkout`、`orders/:id/reconcile`、`orders/:id/cancel`。下单使用 UUID `Idempotency-Key`，用户态全程 bearer 及 `no-store`。
-- 管理：`/admin/api/v1/commerce/products`、`products/episodes/:id`、`products/capabilities`、`orders`、`orders/:id/reconcile`、`orders/:id/refund`、`users`、`users/:id`。沿用后台 Cookie、Origin 和 CSRF 校验。
+- 管理：`/admin/api/v1/commerce/products`（GET 可传 UUID `dramaId`）、`products/episodes/:id`、`products/capabilities`、`orders`、`orders/:id/reconcile`、`orders/:id/refund`、`users`、`users/:id`。沿用后台 Cookie、Origin 和 CSRF 校验。
 - 财务：`/admin/api/v1/commerce/finance` 下的 `GET runs/issues/alerts/inbox`、`POST runs` 及 `POST retry/:kind/:id`，Cookie、Origin、CSRF 和财务权限均需验证。
 - ZPAY 配置与通知：`GET/PUT /admin/api/v1/commerce/settings/zpay`（仅系统管理员）、`GET /payments/hooks/zpay`；完整启用与限制见 [ZPAY 专题](zpay.md)。
 - 通知：`POST /payments/hooks/wechat|alipay|stripe`，只使用验签后的原始请求数据；不能由客户端成功回调发权益。

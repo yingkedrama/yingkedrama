@@ -27,6 +27,8 @@
 | `community:moderate`   | 处理评论与粉丝群内容举报                  |
 | `support:write`        | 查看、回复和关闭客服工单                  |
 
+「剧集管理」按 `content:write`、`media:upload`、`content:publish`、`commerce:write` 授权进入。仅有商品权限时可查询剧目及指定剧目的分集；原片、验收和资料写入仍分别检查对应权限。
+
 剧目作者绑定由 `content:write` 管理，原片上传申请检查剧目归属，见[创作者专题](creators.md)。
 
 统一“支付渠道”页及 `/commerce/settings` 下全部配置接口读写均仅系统管理员可用，密钥加密保存、不回显，写操作检查 Origin/CSRF、版本并脱敏审计，见 [后台支付渠道管理](payment-settings.md)。

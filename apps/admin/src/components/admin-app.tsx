@@ -5,7 +5,8 @@ import { useEffect, useState } from 'react';
 import type { Session, Permission } from '@shortvideo/contracts';
 import { api, setSession, errorText } from '../lib/client';
 import { Button, Icon, Notice, State } from './ui';
-import { Dashboard, Dramas, DramaEditor } from './pages/content';
+import { Dashboard, Dramas } from './pages/content';
+import { DramaEditor } from './pages/drama-workspace';
 import { Categories } from './pages/categories';
 import { Uploads, Review, Assets } from './pages/media';
 import { AppReleases } from './pages/app-releases';
@@ -24,6 +25,13 @@ import {
   CommerceFinance,
 } from './pages/commerce';
 
+export const dramaPermissions: Permission[] = [
+  'content:write',
+  'content:publish',
+  'media:upload',
+  'commerce:write',
+];
+
 const navigation: {
   path: string;
   label: string;
@@ -35,7 +43,7 @@ const navigation: {
     path: '/dramas',
     label: '剧集管理',
     icon: 'clapperboard',
-    permissions: ['content:write', 'content:publish', 'media:upload'],
+    permissions: dramaPermissions,
   },
   {
     path: '/categories',
@@ -146,6 +154,7 @@ const systemPages = new Set([
   '/app-releases',
   '/verification-settings',
 ]);
+const dramaSubpages = new Set(['/uploads', '/review', '/commerce-products']);
 export const can = (s: Session, p: Permission) =>
   s.actor.permissions.includes(p);
 export function AdminApp() {
@@ -181,12 +190,17 @@ export function AdminApp() {
   if (!session) return <Login onLogin={loggedIn} initialError={error} />;
   const visible = navigation.filter(
     (n) =>
+      !dramaSubpages.has(n.path) &&
       (!systemPages.has(n.path) || session.actor.role === 'system_admin') &&
       (!n.permissions.length || n.permissions.some((p) => can(session, p))),
   );
-  const current = navigation.find((n) =>
-    n.path === '/' ? pathname === '/' : pathname.startsWith(n.path),
+  const current = navigation.find(
+    (n) =>
+      pathname === n.path ||
+      (n.path !== '/' && pathname.startsWith(n.path + '/')),
   );
+  const selectedPath =
+    current && dramaSubpages.has(current.path) ? '/dramas' : current?.path;
   const allowed =
     current &&
     (!systemPages.has(current.path) || session.actor.role === 'system_admin') &&
@@ -217,7 +231,11 @@ export function AdminApp() {
         break;
       case '/dramas':
         page = pathname.split('/')[2] ? (
-          <DramaEditor id={pathname.split('/')[2] ?? ''} session={session} />
+          <DramaEditor
+            key={pathname}
+            id={pathname.split('/')[2] ?? ''}
+            session={session}
+          />
         ) : (
           <Dramas session={session} />
         );
@@ -291,7 +309,7 @@ export function AdminApp() {
             <Link
               key={n.path}
               href={n.path}
-              className={current?.path === n.path ? 'selected' : ''}
+              className={selectedPath === n.path ? 'selected' : ''}
             >
               <Icon name={n.icon} />
               {n.label}

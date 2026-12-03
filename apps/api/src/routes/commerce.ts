@@ -202,7 +202,10 @@ export function adminCommerceRoutes(gateways: GatewaySource) {
       throw new ApiError(403, 'FORBIDDEN', '需要商品管理权限');
     await next();
   });
-  products.get('/', async (c) => c.json(await repo.products()));
+  products.get('/', async (c) => {
+    const dramaId = uuid.optional().parse(c.req.query('dramaId'));
+    return c.json(await repo.products(dramaId, undefined, Boolean(dramaId)));
+  });
   products.post('/', async (c) =>
     c.json(
       await service.setProduct(

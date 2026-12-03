@@ -36,7 +36,7 @@ export function proxy(request: NextRequest) {
     "form-action 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${process.env.NODE_ENV === 'development' ? " 'unsafe-eval'" : ''}`,
     "style-src 'self' 'unsafe-inline'",
-    `img-src 'self' data: blob: ${upload.join(' ')}`,
+    `img-src 'self' data: blob: ${[...media, ...upload].join(' ')}`,
     `connect-src 'self' ${[...media, ...upload].join(' ')}`,
     `media-src 'self' blob: ${media.join(' ')}`,
     "worker-src 'self' blob:",

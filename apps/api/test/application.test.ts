@@ -25,6 +25,7 @@ import type {
   Page,
   UploadTicket,
   Playback,
+  Product,
 } from '@shortvideo/contracts';
 const app = createApp(),
   prefix = 'test-' + randomUUID(),
@@ -173,6 +174,96 @@ test('application authorization, transactions, upload verification and publicati
             201,
           )
         ).id;
+      },
+    );
+    await t.test(
+      'pricing operators can open a drama and read only its products and episodes',
+      async () => {
+        const endpoint = '/admin/api/v1';
+        const username = 'pricing_' + randomUUID().slice(0, 16);
+        const password = randomUUID();
+        const operator = await ok<{ id: string }>(
+          await call(endpoint + '/operators', 'POST', {
+            username,
+            password,
+            permissions: ['commerce:write'],
+          }),
+          201,
+        );
+        let productId: string | undefined;
+        try {
+          const pricing = await login(username, password);
+          const get = (path: string) =>
+            call(endpoint + path, 'GET', undefined, pricing);
+          const write = (path: string, body: unknown) =>
+            call(endpoint + path, 'POST', body, pricing);
+          const dramas = await ok<Page<Drama>>(
+            await get('/dramas?q=' + prefix),
+          );
+          assert.ok(dramas.items.some((item) => item.id === ids.drama));
+          assert.equal(
+            (await ok<Drama>(await get('/dramas/' + ids.drama))).id,
+            ids.drama,
+          );
+          const episodes = await ok<Episode[]>(
+            await get('/episodes?dramaId=' + ids.drama),
+          );
+          assert.deepEqual(
+            episodes.map((episode) => episode.id),
+            [ids.episode],
+          );
+          assert.equal((await get('/episodes')).status, 403);
+          assert.equal((await write('/dramas', {})).status, 403);
+          assert.equal(
+            (await write('/episodes/' + ids.episode + '/publish', {})).status,
+            403,
+          );
+          assert.equal(
+            (await get('/commerce/products?dramaId=invalid')).status,
+            400,
+          );
+          const saved = await ok<{ id: string }>(
+            await write('/commerce/products', {
+              kind: 'episode',
+              dramaId: ids.drama,
+              episodeId: ids.episode,
+              amountMinor: 299,
+              currency: 'CNY',
+              status: 'disabled',
+            }),
+          );
+          productId = saved.id;
+          const products = await ok<Product[]>(
+            await get('/commerce/products?dramaId=' + ids.drama),
+          );
+          assert.deepEqual(
+            products.map((product) => product.id),
+            [productId],
+          );
+          assert.deepEqual(
+            await ok<Product[]>(
+              await get('/commerce/products?dramaId=' + randomUUID()),
+            ),
+            [],
+          );
+          await call(endpoint + '/auth/logout', 'POST', undefined, pricing);
+        } finally {
+          if (productId) {
+            await transaction(async (db) => {
+              await db.query('DELETE FROM product_prices WHERE product_id=$1', [
+                productId,
+              ]);
+              await db.query('DELETE FROM commerce_products WHERE id=$1', [
+                productId,
+              ]);
+            });
+          }
+          await query(
+            'DELETE FROM admin_audit_logs WHERE admin_user_id=$1 OR resource_id=$1::text',
+            [operator.id],
+          );
+          await query('DELETE FROM admin_users WHERE id=$1', [operator.id]);
+        }
       },
     );
     await t.test(
