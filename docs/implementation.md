@@ -176,4 +176,4 @@ pnpm infra:smoke
 
 ## Android 应用更新
 
-后台应用版本管理、服务端 APK 核验、App 自动/手动检查与下载校验安装已编写，使用既有 Vercel API 与媒体网关，详见 [Android 应用内更新](app-updates.md)。当前 Android 安装包为 0.1.3（103），已完成完整 DCloud 云打包及线上可选更新发布；0.1.1 无升级入口，需先手动安装一次。签名、下载与真机验收结果分别记录在 [App 运行与验收](mobile.md)。
+后台应用版本管理、服务端 APK 核验、App 自动/手动检查与下载校验安装已编写，使用既有 Vercel API 与媒体网关，详见 [Android 应用内更新](app-updates.md)。当前 Android 安装包为 0.1.7（107），已完成完整 DCloud 云打包及线上可选更新发布；0.1.1 无升级入口，需先手动安装一次。签名、下载与真机验收结果分别记录在 [App 运行与验收](mobile.md)。
