@@ -110,7 +110,7 @@ publicApi.get('/home', async (c) => {
   );
   const now = Date.now();
   return c.json({
-    dramas: await Promise.all(data.dramas.map(signDrama)),
+    dramas: await Promise.all(data.dramas.map((row) => signDrama(row, true))),
     banners: await Promise.all(
       data.banners
         .filter(
@@ -118,7 +118,7 @@ publicApi.get('/home', async (c) => {
             (!b.startsAt || Date.parse(b.startsAt) <= now) &&
             (!b.endsAt || Date.parse(b.endsAt) > now),
         )
-        .map(signBanner),
+        .map((row) => signBanner(row, true)),
     ),
     slots: data.slots,
   });
@@ -143,7 +143,7 @@ publicApi.get('/dramas', async (c) => {
     const rows = await repo.dramas(filters, true);
     const items = rows.slice(0, filters.limit);
     return c.json({
-      items: await Promise.all(items.map(signDrama)),
+      items: await Promise.all(items.map((row) => signDrama(row, true))),
       nextCursor:
         rows.length > filters.limit ? (items.at(-1)?.id ?? null) : null,
     });

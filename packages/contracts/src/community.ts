@@ -18,6 +18,7 @@ export const discussionInput = z
   .object({
     clientId: contentId,
     body: z.string().trim().min(1).max(500),
+    replyTo: contentId.optional(),
   })
   .strict();
 export const reportInput = z
@@ -70,6 +71,7 @@ export interface DiscussionPost {
   displayName: string;
   body: string;
   sequence: string | null;
+  liked?: boolean;
   createdAt: string;
 }
 
@@ -82,6 +84,7 @@ export interface FanSubject {
   following: boolean;
   joined: boolean;
   memberCount: number;
+  representativeTitle?: string | null;
 }
 
 export interface CreatorApplication {
@@ -118,4 +121,48 @@ export interface DiscussionReport {
   body: string;
   reason: string;
   createdAt: string;
+}
+
+export const inboxKind = z.enum(['comment', 'like', 'follow', 'notice']);
+export const inboxCursor = z
+  .string()
+  .max(64)
+  .refine((value) => {
+    const parts = value.split('_');
+    return (
+      parts.length === 2 &&
+      z.iso.datetime({ precision: 6 }).safeParse(parts[0]).success &&
+      contentId.safeParse(parts[1]).success
+    );
+  });
+export const inboxPage = z.object({ cursor: inboxCursor.optional() }).strict();
+export const inboxRead = z.object({ through: z.iso.datetime() }).strict();
+export type InboxKind = z.infer<typeof inboxKind>;
+export interface InboxItem {
+  id: string;
+  title: string;
+  body: string;
+  createdAt: string;
+  unread: boolean;
+  dramaId: string | null;
+  episodeId: string | null;
+  creatorId: string | null;
+  groupId: string | null;
+  groupKind: FanKind | null;
+  section: 'episode' | 'system' | null;
+}
+export interface PublicCreator {
+  id: string;
+  name: string;
+  introduction: string;
+  followers: number;
+  workCount: number;
+  following: boolean;
+  works: {
+    id: string;
+    title: string;
+    coverUrl: string | null;
+    publishedCount: number;
+  }[];
+  nextCursor: string | null;
 }

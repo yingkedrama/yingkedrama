@@ -30,8 +30,11 @@ import { assetUrl } from './asset-delivery';
 
 export async function signDrama<T extends repo.DramaRow>(
   row: T,
-): Promise<Omit<T, 'coverBucket' | 'coverKey'> & Drama> {
-  const { coverBucket, coverKey, ...rest } = row;
+  display = false,
+): Promise<
+  Omit<T, 'coverBucket' | 'coverKey' | 'coverHasDisplayImage'> & Drama
+> {
+  const { coverBucket, coverKey, coverHasDisplayImage, ...rest } = row;
   return {
     ...rest,
     // Snapshots created before the migration can still be served until their TTL expires.
@@ -42,7 +45,12 @@ export async function signDrama<T extends repo.DramaRow>(
         : 'ongoing'),
     coverUrl:
       row.coverAssetId && coverBucket && coverKey
-        ? await assetUrl(row.coverAssetId, coverBucket, coverKey)
+        ? await assetUrl(
+            row.coverAssetId,
+            coverBucket,
+            coverKey,
+            display && coverHasDisplayImage === true,
+          )
         : null,
   };
 }
@@ -54,11 +62,19 @@ export async function signAsset(row: repo.AssetRow): Promise<Asset> {
       row.status === 'ready' ? await assetUrl(row.id, bucket, objectKey) : null,
   };
 }
-export async function signBanner(row: repo.BannerRow): Promise<Banner> {
-  const { bucket, objectKey, ...rest } = row;
+export async function signBanner(
+  row: repo.BannerRow,
+  display = false,
+): Promise<Banner> {
+  const { bucket, objectKey, hasDisplayImage, ...rest } = row;
   return {
     ...rest,
-    imageUrl: await assetUrl(row.imageAssetId, bucket, objectKey),
+    imageUrl: await assetUrl(
+      row.imageAssetId,
+      bucket,
+      objectKey,
+      display && hasDisplayImage === true,
+    ),
   };
 }
 async function verifyAssets(db: Db, coverId: string | null) {

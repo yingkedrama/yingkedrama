@@ -237,6 +237,7 @@ export const storage = {
     objectKey: string,
     body: Uint8Array,
     mimeType: string,
+    abortSignal?: AbortSignal,
   ) =>
     objectClient(bucket, objectKey).send(
       new PutObjectCommand({
@@ -245,6 +246,7 @@ export const storage = {
         Body: body,
         ContentType: mimeType,
       }),
+      abortSignal ? { abortSignal } : {},
     ),
   putStream: async (
     bucket: string,

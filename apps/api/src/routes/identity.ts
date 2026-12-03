@@ -5,6 +5,7 @@ import { rateLimit, digest } from '@shortvideo/runtime';
 import { ApiError } from '../errors';
 import {
   challengeInput,
+  phoneChangeInput,
   registerInput,
   userLoginInput,
   phoneLoginInput,
@@ -34,7 +35,7 @@ export function identityRoutes(delivery: CodeDelivery) {
   });
   api.post('/challenges', async (c) => {
     const input = challengeInput.parse(await c.req.json());
-    const actor = ['bind', 'close'].includes(input.purpose)
+    const actor = !['register', 'reset', 'login'].includes(input.purpose)
       ? registered(await identify(c.req.header('authorization')))
       : undefined;
     return c.json(await service.challenge(input, c.get('remote'), actor));
@@ -99,6 +100,14 @@ export function identityRoutes(delivery: CodeDelivery) {
       await service.bind(
         c.get('identity'),
         proofInput.parse(await c.req.json()),
+      ),
+    ),
+  );
+  api.post('/phone-change', async (c) =>
+    c.json(
+      await service.changePhone(
+        c.get('identity'),
+        phoneChangeInput.parse(await c.req.json()),
       ),
     ),
   );

@@ -14,7 +14,8 @@
     "test": "node ../../scripts/run.mjs tsx --test --test-concurrency=1 test/*.test.ts",
     "seed:demo": "node ../../scripts/run.mjs tsx scripts/seed-demo.ts",
     "worker:payments": "node ../../scripts/run.mjs tsx scripts/payment-worker.ts",
-    "media:secure": "node ../../scripts/run.mjs tsx scripts/secure-media.ts"
+    "media:secure": "node ../../scripts/run.mjs tsx scripts/secure-media.ts",
+    "media:backfill-images": "node ../../scripts/run.mjs tsx scripts/backfill-asset-images.ts"
   },
   "dependencies": {
     "@apple/app-store-server-library": "3.1.0",

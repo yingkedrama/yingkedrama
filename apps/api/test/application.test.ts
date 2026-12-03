@@ -6,9 +6,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { wrapMediaKey } from '@shortvideo/runtime/media-crypto';
 import { randomBytes, randomUUID } from 'node:crypto';
+import sharp from 'sharp';
 import { readFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createApp } from '../src/app';
 import { initializeAuth } from '../src/services/auth';
+import { displayImageKey } from '../src/services/asset-images';
 import {
   connectRuntime,
   closeRuntime,
@@ -515,14 +517,18 @@ test('application authorization, transactions, upload verification and publicati
     await t.test(
       'image bytes are verified, completion is repeatable and audit commits once',
       async () => {
-        const bytes = await readFile(
-          new URL('../../../docs/design/assets/night.jpg', import.meta.url),
-        );
+        const bytes = await sharp(
+          await readFile(
+            new URL('../../../docs/design/assets/night.jpg', import.meta.url),
+          ),
+        )
+          .png()
+          .toBuffer();
         const ticket = await ok<UploadTicket>(
           await call('/admin/api/v1/uploads', 'POST', {
             kind: 'image',
-            name: prefix + '.jpg',
-            mimeType: 'image/jpeg',
+            name: prefix + '.png',
+            mimeType: 'image/png',
             sizeBytes: bytes.length,
           }),
           201,
@@ -532,7 +538,7 @@ test('application authorization, transactions, upload verification and publicati
         const put = await fetch(ticket.url, {
           method: 'PUT',
           body: bytes,
-          headers: { 'Content-Type': 'image/jpeg' },
+          headers: { 'Content-Type': 'image/png' },
         });
         assert.equal(put.status, 200);
         const [a, b] = await Promise.all([
@@ -550,11 +556,32 @@ test('application authorization, transactions, upload verification and publicati
           [ticket.id],
         );
         assert.equal(count?.n, 1);
+        const [asset] = await query<{
+          bucket: string;
+          objectKey: string;
+          hasDisplayImage: boolean;
+        }>(
+          'SELECT bucket,object_key AS "objectKey",has_display_image AS "hasDisplayImage" FROM operation_assets WHERE id=$1',
+          [ids.asset],
+        );
+        assert.ok(asset?.hasDisplayImage);
+        const original = await storage.head(asset.bucket, asset.objectKey);
+        const display = await storage.get(
+          asset.bucket,
+          displayImageKey(asset.objectKey),
+        );
+        assert.ok(display.Body);
+        const displayBytes = await display.Body.transformToByteArray();
+        assert.equal(original.ContentLength, bytes.length);
+        assert.equal(display.ContentType, 'image/webp');
+        assert.ok(displayBytes.byteLength < bytes.length * 0.9);
+        const dimensions = await sharp(displayBytes).metadata();
+        assert.ok(dimensions.width <= 960 && dimensions.height <= 1280);
         const broken = await ok<UploadTicket>(
           await call('/admin/api/v1/uploads', 'POST', {
             kind: 'image',
-            name: 'invalid.png',
-            mimeType: 'image/png',
+            name: 'invalid.jpg',
+            mimeType: 'image/jpeg',
             sizeBytes: bytes.length,
           }),
           201,
@@ -564,7 +591,7 @@ test('application authorization, transactions, upload verification and publicati
         await fetch(broken.url, {
           method: 'PUT',
           body: bytes,
-          headers: { 'Content-Type': 'image/png' },
+          headers: { 'Content-Type': 'image/jpeg' },
         });
         assert.equal(
           (
@@ -1085,8 +1112,8 @@ test('application authorization, transactions, upload verification and publicati
   } finally {
     // Delete only fixture records created by this test run, respecting foreign keys.
     const objects = await query<{ bucket: string; object_key: string }>(
-      `SELECT bucket,object_key FROM upload_sessions WHERE id=ANY($1::uuid[]) UNION SELECT bucket,object_key FROM operation_assets WHERE upload_session_id=ANY($1::uuid[]) UNION SELECT o.bucket,o.object_key FROM media_outputs o JOIN media_versions v ON v.id=o.media_version_id JOIN media_assets a ON a.id=v.media_asset_id WHERE a.upload_session_id=ANY($1::uuid[])`,
-      [ids.uploads],
+      `SELECT bucket,object_key FROM upload_sessions WHERE id=ANY($1::uuid[]) UNION SELECT bucket,object_key FROM operation_assets WHERE upload_session_id=ANY($1::uuid[]) UNION SELECT bucket,object_key || $2 FROM operation_assets WHERE upload_session_id=ANY($1::uuid[]) UNION SELECT o.bucket,o.object_key FROM media_outputs o JOIN media_versions v ON v.id=o.media_version_id JOIN media_assets a ON a.id=v.media_asset_id WHERE a.upload_session_id=ANY($1::uuid[])`,
+      [ids.uploads, displayImageKey('')],
     );
     for (const o of objects) await storage.remove(o.bucket, o.object_key);
 

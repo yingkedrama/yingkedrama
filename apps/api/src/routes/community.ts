@@ -9,6 +9,9 @@ import {
   discussionInput,
   fanKind,
   groupMessagePage,
+  inboxKind,
+  inboxPage,
+  inboxRead,
   messageSequence,
   reportInput,
   supportInput,
@@ -17,6 +20,8 @@ import {
 import type { Variables } from './admin';
 import { identify, registered } from '../services/identity';
 import * as community from '../services/community';
+import * as social from '../services/mobile-social';
+import { ApiError } from '../errors';
 import * as engagement from '../services/engagement';
 import { member } from '../repositories/community';
 import type { Group } from '../repositories/community';
@@ -24,7 +29,8 @@ import type { Group } from '../repositories/community';
 export const communityApi = new Hono<{ Variables: Variables }>();
 communityApi.use('*', async (c, next) => {
   c.header('Cache-Control', 'no-store');
-  await rateLimit('community:ip:' + digest(c.get('remote')), 120, 60);
+  if (!(await rateLimit('community:ip:' + digest(c.get('remote')), 120, 60)))
+    throw new ApiError(429, 'RATE_LIMIT', '操作过于频繁，请稍后重试');
   await next();
 });
 
@@ -38,7 +44,8 @@ const write = async (
   limit: number,
 ) => {
   const userId = await user(bearer);
-  await rateLimit('community:' + scope + ':' + userId, limit, 60);
+  if (!(await rateLimit('community:' + scope + ':' + userId, limit, 60)))
+    throw new ApiError(429, 'RATE_LIMIT', '操作过于频繁，请稍后重试');
   return userId;
 };
 const cursorFrom = (input: Record<string, string>) =>
@@ -48,6 +55,49 @@ const groupFrom = (
   id: string | undefined,
 ): Group => ({ kind: fanKind.parse(kind), id: contentId.parse(id) });
 
+communityApi.get('/inbox', async (c) => {
+  const id = await user(c.req.header('authorization'));
+  return c.json(
+    await budget('community:inbox', 3, () => social.inboxSummary(id)),
+  );
+});
+communityApi.get('/inbox/:kind', async (c) => {
+  const id = await user(c.req.header('authorization'));
+  const kind = inboxKind.parse(c.req.param('kind'));
+  const input = inboxPage.parse(c.req.query());
+  return c.json(
+    await budget('community:inbox', 3, () =>
+      social.inboxPage(id, kind, input.cursor ?? null),
+    ),
+  );
+});
+communityApi.put('/inbox/:kind/read', async (c) =>
+  c.json(
+    await social.readInbox(
+      await write(c.req.header('authorization'), 'inbox-read', 30),
+      inboxKind.parse(c.req.param('kind')),
+      inboxRead.parse(await c.req.json()).through,
+    ),
+  ),
+);
+communityApi.get('/creators/:id', async (c) => {
+  const id = contentId.parse(c.req.param('id'));
+  const viewer = await optionalUser(c.req.header('authorization'));
+  return c.json(
+    await budget('community:public-creator', 4, () =>
+      social.creatorPage(id, viewer, cursorFrom(c.req.query())),
+    ),
+  );
+});
+communityApi.put('/posts/:id/like', async (c) =>
+  c.json(
+    await community.setPostLike(
+      contentId.parse(c.req.param('id')),
+      await write(c.req.header('authorization'), 'post-like', 30),
+      toggleInput.parse(await c.req.json()).enabled,
+    ),
+  ),
+);
 communityApi.get('/recommendations', async (c) =>
   c.json(
     await budget('community:feed', 3, () =>
@@ -137,12 +187,14 @@ for (const field of ['membership', 'follow'] as const) {
 }
 communityApi.get('/groups/:kind/:id/messages', async (c) => {
   const { before, after } = groupMessagePage.parse(c.req.query());
+  const viewer = await optionalUser(c.req.header('authorization'));
   return c.json(
     await budget('community:messages', 6, () =>
       community.groupMessages(
         groupFrom(c.req.param('kind'), c.req.param('id')),
         before ?? null,
         after ?? null,
+        viewer,
       ),
     ),
   );
@@ -200,7 +252,7 @@ communityApi.get('/groups/:kind/:id/events', async (c) => {
           dirty = false;
           await verify();
           const result = await budget('community:catch-up', 8, () =>
-            community.groupMessages(group, null, after),
+            community.groupMessages(group, null, after, userId),
           );
           for (const message of result.items) {
             if (!message.sequence) continue;

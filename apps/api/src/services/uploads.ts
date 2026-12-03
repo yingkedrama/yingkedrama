@@ -11,6 +11,7 @@ import { audit } from '../repositories/auth';
 import { episodeCreator } from '../repositories/content';
 import { idempotent } from './idempotency';
 import { ApiError, requireRow } from '../errors';
+import { saveDisplayImage } from './asset-images';
 
 const DIRECT_CHUNK = 10 * 1024 * 1024;
 const RELAY_CHUNK = 3 * 1024 * 1024;
@@ -298,6 +299,7 @@ export async function complete(
     throw new ApiError(400, 'SIZE_MISMATCH', '文件大小校验失败，请重新上传');
   let meta: { width: number; height: number; sha256: string } | null = null;
   let verifiedKey = u.object_key;
+  let hasDisplayImage: boolean | null = null;
   if (u.kind === 'image') {
     const object = await storage.get(u.bucket, u.object_key);
     if (!object.Body) throw new Error('Missing image');
@@ -323,6 +325,11 @@ export async function complete(
     };
     verifiedKey = `assets/${id}/verified-${meta.sha256}`;
     await storage.put(u.bucket, verifiedKey, bytes, u.mime_type);
+    hasDisplayImage = await saveDisplayImage(
+      u.bucket,
+      verifiedKey,
+      bytes,
+    ).catch(() => null);
   }
   return transaction((db) =>
     idempotent(db, actor.id, 'upload.complete:' + id, key, input, async () => {
@@ -360,7 +367,7 @@ export async function complete(
         assetId = requireRow(
           (
             await query<{ id: string }>(
-              `INSERT INTO operation_assets(upload_session_id,source,bucket,object_key,mime_type,size_bytes,width,height,sha256,created_by_actor,name) VALUES($1,'upload',$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+              `INSERT INTO operation_assets(upload_session_id,source,bucket,object_key,mime_type,size_bytes,width,height,sha256,created_by_actor,name,has_display_image) VALUES($1,'upload',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
               [
                 id,
                 u.bucket,
@@ -372,6 +379,7 @@ export async function complete(
                 meta.sha256,
                 actor.id,
                 u.original_name,
+                hasDisplayImage,
               ],
               db,
             )

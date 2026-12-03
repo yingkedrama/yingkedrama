@@ -7,7 +7,12 @@ import { createApp } from '../src/app';
 import { closeCommunityStreams } from '../src/services/community';
 import { initializeAuth, login, logout } from '../src/services/auth';
 import { hash } from '@node-rs/argon2';
-import type { DiscussionPost, FanSubject } from '@shortvideo/contracts';
+import type {
+  DiscussionPost,
+  FanSubject,
+  InboxItem,
+  PublicCreator,
+} from '@shortvideo/contracts';
 type CommentPage = {
   dramaId: string;
   creatorId: string | null;
@@ -63,6 +68,7 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
   const bearer = randomBytes(32).toString('hex');
   const other = randomBytes(32).toString('hex');
   const applicant = randomBytes(32).toString('hex');
+  const creatorToken = randomBytes(32).toString('hex');
   const fixtureUsers = [ids.first, ids.second, ids.creator, ids.applicant];
   const request = (
     path: string,
@@ -96,7 +102,7 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
       for (const [user, displayName, enabled, secret] of [
         [ids.first, '剧集观众甲', false, bearer],
         [ids.second, '剧集观众乙', false, other],
-        [ids.creator, '测试放映室', true, ''],
+        [ids.creator, '测试放映室', true, creatorToken],
         [ids.applicant, '新创作者', false, applicant],
       ] as const) {
         await db.query(
@@ -321,6 +327,94 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
       ).length,
       1,
     );
+    const inbox = (kind: string, token: string, cursor = '') =>
+      request(
+        p +
+          '/inbox/' +
+          kind +
+          (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''),
+        'GET',
+        undefined,
+        token,
+      );
+    const inboxItems = async (kind: string, token: string) =>
+      (await json<{ items: InboxItem[] }>(await inbox(kind, token))).items;
+    const postLike = p + '/posts/' + result.id + '/like';
+    await json(await request(p + '/inbox'), 401);
+    await json(
+      await inbox('like', bearer, '2026-99-99T00:00:00.123456Z_' + ids.first),
+      400,
+    );
+    await json(await request(postLike, 'PUT', { enabled: true }, other));
+    await json(await request(postLike, 'PUT', { enabled: true }, other));
+    assert.equal(
+      (await json<CommentPage>(await request(comment, 'GET', undefined, other)))
+        .items[0]?.liked,
+      true,
+    );
+    assert.equal((await inboxItems('like', other)).length, 0);
+    const [like] = await inboxItems('like', bearer);
+    assert.equal(like?.unread, true);
+    assert.equal(like?.episodeId, ids.free);
+    assert.ok(like);
+    await json(
+      await request(
+        p + '/inbox/like/read',
+        'PUT',
+        { through: like.createdAt },
+        bearer,
+      ),
+    );
+    assert.equal((await inboxItems('like', bearer))[0]?.unread, false);
+    await json(await request(postLike, 'PUT', { enabled: false }, other));
+    assert.equal((await inboxItems('like', bearer)).length, 0);
+    const reply = { ...post('回复评论测试'), replyTo: result.id };
+    await json(
+      await request(p + '/comments/' + ids.paid, 'POST', reply, other),
+      404,
+    );
+    const response = await json<DiscussionPost>(
+      await request(comment, 'POST', reply, other),
+      201,
+    );
+    assert.equal(
+      (
+        await json<DiscussionPost>(
+          await request(comment, 'POST', reply, other),
+          201,
+        )
+      ).id,
+      response.id,
+    );
+    const [commentInbox] = await inboxItems('comment', bearer);
+    assert.equal(commentInbox?.id, response.id);
+    assert.equal((await inboxItems('comment', other)).length, 0);
+
+    const publicPath = p + '/creators/' + ids.creator;
+    const firstCreator = await json<PublicCreator>(await request(publicPath));
+    assert.equal(firstCreator.works[0]?.id, ids.drama);
+    assert.equal(firstCreator.works[0]?.publishedCount, 2);
+    assert.equal(firstCreator.followers, 0);
+    const followPath = p + '/groups/creator/' + ids.creator + '/follow';
+    await json(await request(followPath, 'PUT', { enabled: true }, other));
+    assert.equal(
+      (
+        await json<PublicCreator>(
+          await request(publicPath, 'GET', undefined, other),
+        )
+      ).following,
+      true,
+    );
+    assert.equal((await inboxItems('follow', creatorToken))[0]?.id, ids.second);
+    await json(await request(followPath, 'PUT', { enabled: false }, other));
+    assert.equal((await inboxItems('follow', creatorToken)).length, 0);
+    await query('UPDATE episodes SET published_at=now() WHERE id=$1', [
+      ids.free,
+    ]);
+    const [notice] = await inboxItems('notice', bearer);
+    assert.equal(notice?.episodeId, ids.free);
+    assert.equal(notice?.section, 'episode');
+    assert.equal((await inboxItems('notice', other)).length, 0);
     const stream = await request(
       room + '/events?after=0',
       'GET',
@@ -405,9 +499,13 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
       await operations('/reports/' + report.id, 'PUT', { hide: true }),
     );
     assert.deepEqual(
-      (await json<CommentPage>(await request(comment))).items,
-      [],
+      (await json<CommentPage>(await request(comment))).items.map(
+        (item) => item.id,
+      ),
+      [response.id],
     );
+    assert.equal((await inboxItems('comment', bearer)).length, 0);
+    await json(await request(postLike, 'PUT', { enabled: true }, other), 404);
     // A native JSON response must remain an object even before the first
     // application. Existing clients render the form for unrecognised statuses.
     const emptyApplication = await request(
@@ -481,6 +579,20 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
         )
       )[0]?.creator_enabled,
       true,
+    );
+
+    const applicationNotices = await inboxItems('notice', applicant);
+    assert.ok(
+      applicationNotices.some(
+        (item) =>
+          item.id === reapplied.id && item.section === 'system' && item.unread,
+      ),
+    );
+    assert.equal(
+      (await inboxItems('notice', other)).some(
+        (item) => item.id === reapplied.id,
+      ),
+      false,
     );
 
     const issue = post('客服问题测试');

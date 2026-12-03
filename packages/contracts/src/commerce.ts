@@ -5,11 +5,22 @@ export const phone = z
   .string()
   .regex(/^\+[1-9]\d{7,14}$/, '手机号需包含国际区号，如 +86138…');
 export const password = z.string().min(12, '密码至少 12 位').max(128);
+export const accountChallengePurposes = [
+  'bind',
+  'close',
+  'change_phone_old',
+  'change_phone_new',
+] as const;
 export const challengeInput = z
   .object({
     kind: z.enum(['email', 'phone']),
     identifier: z.string().max(254),
-    purpose: z.enum(['register', 'reset', 'login', 'bind', 'close']),
+    purpose: z.enum([
+      'register',
+      'reset',
+      'login',
+      ...accountChallengePurposes,
+    ]),
   })
   .strict()
   .superRefine((v, c) => {
@@ -18,6 +29,9 @@ export const challengeInput = z
   });
 export const proofInput = z
   .object({ challengeId: uuid, code: z.string().regex(/^\d{6}$/) })
+  .strict();
+export const phoneChangeInput = z
+  .object({ current: proofInput, replacement: proofInput })
   .strict();
 export const registerInput = proofInput
   .extend({

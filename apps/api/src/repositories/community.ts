@@ -121,6 +121,7 @@ export function groups(
       following: boolean;
       joined: boolean;
       memberCount: number;
+      representativeTitle: string | null;
     }
   >(
     `WITH subjects AS (
@@ -128,13 +129,17 @@ export function groups(
       WHERE ($3::uuid IS NULL OR id<$3) AND ($4::uuid IS NULL OR id=$4)
       ORDER BY id DESC LIMIT 21
     )
-    SELECT s.*,EXISTS(${follows}) AS following,
+    SELECT s.*,work.title AS "representativeTitle",EXISTS(${follows}) AS following,
       EXISTS(SELECT FROM fan_members WHERE kind=$1 AND subject_id=s.id AND user_id=$2) AS joined,
       coalesce(counts.total,0)::int AS "memberCount"
     FROM subjects s LEFT JOIN (
       SELECT subject_id,count(*) AS total FROM fan_members
       WHERE kind=$1 AND subject_id IN (SELECT id FROM subjects) GROUP BY subject_id
-    ) counts ON counts.subject_id=s.id ORDER BY s.id DESC`,
+    ) counts ON counts.subject_id=s.id
+    LEFT JOIN LATERAL (
+      SELECT d.title FROM dramas d WHERE $1='creator' AND d.creator_user_id=s.id AND d.status='published'
+      ORDER BY d.id DESC LIMIT 1
+    ) work ON true ORDER BY s.id DESC`,
     [kind, userId, cursor, id],
   );
 }
@@ -158,14 +163,19 @@ export function episodeSubject(episodeId: string, db?: Db) {
 export const postColumns = `p.id,COALESCE(u.display_name,'呼拉圈用户') AS "displayName",
   p.body,p.message_sequence::text AS sequence,p.created_at::text AS "createdAt"`;
 
-export function comments(episodeId: string, cursor: string | null) {
+export function comments(
+  episodeId: string,
+  cursor: string | null,
+  viewer: string | null,
+) {
   return query<DiscussionPost>(
-    `SELECT ${postColumns} FROM discussion_posts p JOIN users u ON u.id=p.author_id
+    `SELECT ${postColumns}, EXISTS(SELECT FROM discussion_likes l WHERE l.user_id=$3 AND l.post_id=p.id) AS liked
+     FROM discussion_posts p JOIN users u ON u.id=p.author_id
      WHERE p.episode_id=$1 AND p.hidden_at IS NULL AND u.status='active'
      AND ($2::uuid IS NULL OR (p.created_at,p.id)<
        (SELECT created_at,id FROM discussion_posts WHERE id=$2 AND episode_id=$1))
      ORDER BY p.created_at DESC,p.id DESC LIMIT 21`,
-    [episodeId, cursor],
+    [episodeId, cursor, viewer],
   );
 }
 
@@ -173,13 +183,15 @@ export function groupPosts(
   group: Group,
   before: string | null,
   after: string | null,
+  viewer: string | null,
 ) {
   return query<DiscussionPost>(
-    `SELECT ${postColumns} FROM discussion_posts p JOIN users u ON u.id=p.author_id
+    `SELECT ${postColumns}, EXISTS(SELECT FROM discussion_likes l WHERE l.user_id=$5 AND l.post_id=p.id) AS liked
+     FROM discussion_posts p JOIN users u ON u.id=p.author_id
      WHERE p.group_kind=$1 AND p.group_id=$2 AND p.hidden_at IS NULL AND u.status='active'
      AND ($3::bigint IS NULL OR p.message_sequence<$3) AND ($4::bigint IS NULL OR p.message_sequence>$4)
      ORDER BY p.message_sequence ${after === null ? 'DESC' : 'ASC'} LIMIT 21`,
-    [group.kind, group.id, before, after],
+    [group.kind, group.id, before, after, viewer],
   );
 }
 

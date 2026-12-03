@@ -27,7 +27,7 @@ export function page<T extends { id: string }>(rows: T[], limit = 20) {
   };
 }
 
-async function withCover<T extends Cover>(row: T) {
+export async function withCover<T extends Cover>(row: T) {
   const { assetId, bucket, objectKey, ...fields } = row;
   return {
     ...fields,
@@ -135,7 +135,7 @@ export async function comments(
   const [target] = await repo.episodeSubject(episode);
   if (!target) throw unavailable();
   const [rows, [state]] = await Promise.all([
-    repo.comments(episode, cursor),
+    repo.comments(episode, cursor, user),
     query<{ liked: boolean; following: boolean }>(
       `SELECT EXISTS(SELECT FROM drama_likes WHERE user_id=$1 AND drama_id=$2) AS liked,
         EXISTS(SELECT FROM favorites WHERE user_id=$1 AND drama_id=$2) AS following`,
@@ -149,9 +149,10 @@ export async function groupMessages(
   group: Group,
   before: string | null,
   after: string | null,
+  viewer: string | null = null,
 ) {
   await ensureGroup(group);
-  const rows = await repo.groupPosts(group, before, after);
+  const rows = await repo.groupPosts(group, before, after, viewer);
   return {
     items: rows.slice(0, 20),
     nextCursor: rows.length > 20 ? (rows[19]?.sequence ?? null) : null,
@@ -186,25 +187,41 @@ export async function createPost(
         episodeId: string | null;
         groupKind: string | null;
         groupId: string | null;
+        replyTo: string | null;
       }
     >(
-      `SELECT ${repo.postColumns},p.episode_id AS "episodeId",p.group_kind AS "groupKind",p.group_id AS "groupId",
+      `SELECT ${repo.postColumns},p.episode_id AS "episodeId",p.group_kind AS "groupKind",p.group_id AS "groupId",p.reply_to AS "replyTo",
         p.hidden_at IS NOT NULL AS hidden FROM discussion_posts p JOIN users u ON u.id=p.author_id
        WHERE p.author_id=$1 AND p.client_id=$2`,
       [user, input.clientId],
       db,
     );
     if (existing) {
-      const { hidden, episodeId, groupKind, groupId, ...saved } = existing;
+      const { hidden, episodeId, groupKind, groupId, replyTo, ...saved } =
+        existing;
       if (hidden) throw unavailable();
       if (
         saved.body !== input.body ||
+        replyTo !== (input.replyTo ?? null) ||
         episodeId !== episode ||
         groupKind !== (group?.kind ?? null) ||
         groupId !== (group?.id ?? null)
       )
         throw changed();
       return saved;
+    }
+    if (input.replyTo) {
+      if (
+        !episode ||
+        !(
+          await query(
+            "SELECT p.id FROM discussion_posts p JOIN users u ON u.id=p.author_id WHERE p.id=$1 AND p.episode_id=$2 AND p.hidden_at IS NULL AND u.status='active' FOR SHARE OF p",
+            [input.replyTo, episode],
+            db,
+          )
+        )[0]
+      )
+        throw unavailable();
     }
     const sequence = group
       ? requireRow(
@@ -221,8 +238,8 @@ export async function createPost(
       (
         await query<DiscussionPost>(
           `WITH p AS (
-        INSERT INTO discussion_posts (author_id,client_id,episode_id,group_kind,group_id,message_sequence,body)
-        VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *
+        INSERT INTO discussion_posts (author_id,client_id,episode_id,group_kind,group_id,message_sequence,body,reply_to)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *
       ) SELECT ${repo.postColumns} FROM p JOIN users u ON u.id=p.author_id`,
           [
             user,
@@ -232,6 +249,7 @@ export async function createPost(
             group?.id ?? null,
             sequence,
             input.body,
+            input.replyTo ?? null,
           ],
           db,
         )
@@ -370,4 +388,44 @@ export async function listenForGroup(
     count--;
     if (!listeners.size) streams.delete(channel);
   };
+}
+
+export async function setPostLike(
+  post: string,
+  user: string,
+  enabled: boolean,
+) {
+  return transaction(async (db) => {
+    const [target] = await query<{
+      episodeId: string | null;
+      groupKind: FanKind | null;
+      groupId: string | null;
+    }>(
+      `SELECT p.episode_id AS "episodeId",p.group_kind AS "groupKind",p.group_id AS "groupId"
+       FROM discussion_posts p JOIN users u ON u.id=p.author_id
+       WHERE p.id=$1 AND p.hidden_at IS NULL AND u.status='active' FOR SHARE OF p`,
+      [post],
+      db,
+    );
+    if (!target) throw unavailable();
+    if (target.episodeId) {
+      if (!(await repo.episodeSubject(target.episodeId, db))[0])
+        throw unavailable();
+    } else if (target.groupKind && target.groupId) {
+      const group = { kind: target.groupKind, id: target.groupId };
+      await ensureGroup(group, db);
+      if (!(await repo.member(group, user, db))[0]) throw groupRequired();
+    }
+    if (enabled)
+      await db.query(
+        'INSERT INTO discussion_likes (user_id,post_id) VALUES ($1,$2) ON CONFLICT DO NOTHING',
+        [user, post],
+      );
+    else
+      await db.query(
+        'DELETE FROM discussion_likes WHERE user_id=$1 AND post_id=$2',
+        [user, post],
+      );
+    return { liked: enabled };
+  });
 }

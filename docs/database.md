@@ -22,6 +22,10 @@
 
 [0022_drama_series_status.sql](../packages/database/migrations/0022_drama_series_status.sql) 为 `dramas.series_status` 增加 `ongoing` 默认值和 `ongoing`、`completed` 两值约束。迁移时，已有至少一集且全部分集已发布的剧目初始化为 `completed`，其余剧目初始化为 `ongoing`。之后由运营在分集页面维护该字段。
 
+[0023_asset_display_images.sql](../packages/database/migrations/0023_asset_display_images.sql) 为 `operation_assets` 增加可空的 `has_display_image`。`NULL` 表示待处理，`false` 表示选用原图，`true` 表示已在私有存储生成展示图。旧记录可渐进补齐，参见[发现页封面与轮播](media-pipeline.md#发现页封面与轮播)。
+
+[0024_mobile_social.sql](../packages/database/migrations/0024_mobile_social.sql) 增加手机号换绑验证码用途、关注时间、评论回复、点赞和本人消息已读记录，以及社区分页查询索引。新表仅授权 API，媒体和支付进程不增加社区权限。换绑使用原/新号码两份本人证明，并在事务中更新号码、消费证明和撤销旧会话；通知分页与权限见[社区说明](hulahoop.md)和[账号说明](user-auth.md)。
+
 ## 建模规则
 
 - 主键 UUID，默认 `gen_random_uuid()`；时间 `timestamptz`，数据库连接统一 UTC。

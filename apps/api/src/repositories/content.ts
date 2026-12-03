@@ -20,6 +20,7 @@ import type {
 export interface DramaRow extends Drama {
   coverBucket: string | null;
   coverKey: string | null;
+  coverHasDisplayImage: boolean | null;
 }
 export interface AssetRow extends Asset {
   bucket: string;
@@ -28,6 +29,7 @@ export interface AssetRow extends Asset {
 export interface BannerRow extends Banner {
   bucket: string;
   objectKey: string;
+  hasDisplayImage: boolean | null;
 }
 export const categories = (db?: Db) =>
   query<Category>(
@@ -80,7 +82,7 @@ export const enabledCategory = async (db: Db, id: string) =>
       db,
     )
   )[0];
-const dramaColumns = `d.id,d.title,d.summary,d.category_id AS "categoryId",c.name AS "categoryName",d.cover_asset_id AS "coverAssetId",a.bucket AS "coverBucket",a.object_key AS "coverKey",d.status,d.series_status AS "seriesStatus",d.row_version::text AS "rowVersion",(to_jsonb(d.created_at)#>>'{}') AS "createdAt",(to_jsonb(d.updated_at)#>>'{}') AS "updatedAt",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id) AS "episodeCount",(SELECT count(*)::int FROM episodes e JOIN media_versions v ON v.id=e.active_media_version_id WHERE e.drama_id=d.id AND v.status='ready') AS "readyCount",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND e.status='published') AS "publishedCount"`;
+const dramaColumns = `d.id,d.title,d.summary,d.category_id AS "categoryId",c.name AS "categoryName",d.cover_asset_id AS "coverAssetId",a.bucket AS "coverBucket",a.object_key AS "coverKey",a.has_display_image AS "coverHasDisplayImage",d.status,d.series_status AS "seriesStatus",d.row_version::text AS "rowVersion",(to_jsonb(d.created_at)#>>'{}') AS "createdAt",(to_jsonb(d.updated_at)#>>'{}') AS "updatedAt",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id) AS "episodeCount",(SELECT count(*)::int FROM episodes e JOIN media_versions v ON v.id=e.active_media_version_id WHERE e.drama_id=d.id AND v.status='ready') AS "readyCount",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND e.status='published') AS "publishedCount"`;
 export async function updateDramaSeriesStatus(
   db: Db,
   id: string,
@@ -257,7 +259,7 @@ export const assets = () =>
   );
 export const banners = async (db?: Db) =>
   query<BannerRow>(
-    `SELECT b.id,b.title,b.image_asset_id AS "imageAssetId",a.bucket,a.object_key AS "objectKey",b.target_drama_id AS "targetDramaId",d.title AS "dramaTitle",b.sort_order AS "sortOrder",(to_jsonb(b.starts_at)#>>'{}') AS "startsAt",(to_jsonb(b.ends_at)#>>'{}') AS "endsAt",b.status,b.row_version::text AS "rowVersion" FROM banners b JOIN operation_assets a ON a.id=b.image_asset_id JOIN dramas d ON d.id=b.target_drama_id WHERE b.target_type='drama' ORDER BY b.sort_order,b.id LIMIT 100`,
+    `SELECT b.id,b.title,b.image_asset_id AS "imageAssetId",a.bucket,a.object_key AS "objectKey",a.has_display_image AS "hasDisplayImage",b.target_drama_id AS "targetDramaId",d.title AS "dramaTitle",b.sort_order AS "sortOrder",(to_jsonb(b.starts_at)#>>'{}') AS "startsAt",(to_jsonb(b.ends_at)#>>'{}') AS "endsAt",b.status,b.row_version::text AS "rowVersion" FROM banners b JOIN operation_assets a ON a.id=b.image_asset_id JOIN dramas d ON d.id=b.target_drama_id WHERE b.target_type='drama' ORDER BY b.sort_order,b.id LIMIT 100`,
     [],
     db,
   );

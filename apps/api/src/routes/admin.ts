@@ -188,7 +188,7 @@ export function admin(gateways: GatewaySource) {
       const more = rows.length > filters.limit;
       const items = rows.slice(0, filters.limit);
       return c.json({
-        items: await Promise.all(items.map(content.signDrama)),
+        items: await Promise.all(items.map((row) => content.signDrama(row))),
         nextCursor: more ? (items.at(-1)?.id ?? null) : null,
       });
     },
@@ -469,7 +469,11 @@ export function admin(gateways: GatewaySource) {
     return c.json({ ok: true });
   });
   admin.get('/banners', permit('banner:write'), async (c) =>
-    c.json(await Promise.all((await repo.banners()).map(content.signBanner))),
+    c.json(
+      await Promise.all(
+        (await repo.banners()).map((row) => content.signBanner(row)),
+      ),
+    ),
   );
   admin.post('/banners', permit('banner:write'), async (c) =>
     c.json(
