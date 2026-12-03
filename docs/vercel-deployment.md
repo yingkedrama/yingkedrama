@@ -329,3 +329,15 @@ API、后台与创作者网站由 Git 自动构建，实际提交均为 `fd09f35
 本轮工作区类型、格式、130 项行为测试、后台/创作者生产构建、Vercel 适配与 7 项镜像上下文测试通过；隔离基础设施检查和 PostgreSQL/Redis/S3 smoke 通过。媒体 Worker 镜像构建、逐层审计及启动检查通过，报告位于忽略目录 `.local/image-reports/2026-12-03T03-16-54-226Z/`。线上 28 项检查验证自有域名、管理员会话/Origin、创作者匿名拒绝、新增连载状态及分集查询；HLS 两个分片实际 AES 解密成功，退出会话后播放列表和分片分别拒绝，响应没有源站路径。
 
 部署清单和验收报告保存在忽略目录 `.local/android-017-deployments.json`、`.local/android-017-production-inventory.json`、`.local/android-017-domain-acceptance.json`、`.local/android-017-hls-acceptance.json`；长期秘密及临时媒体凭证没有进入 Git。没有开通收费资源或付费打包加速，既有免费 Daemon 额度边界继续适用。APK 与原生验收以 [App 运行与验收](mobile.md) 为准。
+
+## 2026-12-03 账号社区与封面优化发布
+
+本轮将当前工作区分为服务端 `252a520` 与 App `9c84be2` 两个提交，通过本机 Clash HTTP 代理推送 `origin/main`。服务端增加本人消息列表/已读、评论点赞与回复、公开创作者主页、手机号双验证码换绑及 WebP 展示图；App 增加对应页面并修复 Android 更新下载进度。已有 0.1.8 构建仅覆盖先前的进度修复，因此本轮完整构建使用 `0.1.9` / `109`，避免相同版本号对应不同功能。
+
+发布前对生产 67 张表和 22 项已应用迁移保存一致性加密逻辑快照并验证认证解密；该快照不能替代完整恢复演练。新加坡生产数据库应用并重复复核 `0023_asset_display_images.sql`、`0024_mobile_social.sql`，随后经根 `pnpm infra:cloud-db` 复核 API、媒体和支付三个受限角色。社区新表授权 API，媒体与支付角色没有新增社区访问权；原图和原有上传继续可用，历史图像批量回填按[媒体流水线](media-pipeline.md#发现页封面与轮播)另行运行。
+
+API、后台和创作者网站均从 `9c84be2` 自动构建并就绪，函数区域为 `sin1`，生产自有域名已关联。网关和两个 Daemon 沿用已核验的正常版本；实际新加坡实例均健康。本次没有修改 Worker/支付处理入口，也没有扩大实例、启用付费队列或升级资源。
+
+工作区类型、格式、136 项行为测试、API Vercel 构建及后台/创作者生产构建通过；本项目数据库迁移重复核验、隔离基础设施检查与 PostgreSQL/Redis/S3 smoke 通过。线上自有域名 28 项检查、两个加密 HLS 分片解密和退出后拒绝取片通过。使用仅供验收的两个临时账号验证公开创作者主页、关注、幂等点赞、本人消息隔离、已读时间不回退及无效换绑证明拒绝；临时账号和内容已清理，没有发送真实验证码或发起支付。
+
+报告位于忽略目录 `.local/android-019-deployments.json`、`.local/android-019-production-inventory.json`、`.local/android-019-domain-acceptance.json`、`.local/android-019-hls-acceptance.json` 和 `.local/cloud/android-019-social-acceptance.json`。Android 构建、签名与真机边界以 [App 运行与验收](mobile.md) 为准。

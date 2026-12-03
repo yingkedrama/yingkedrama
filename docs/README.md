@@ -25,7 +25,7 @@
 | [基础设施手册](infrastructure.md)                 | Docker 隔离、MinIO、PostgreSQL、Redis 与运维           |
 | [产品界面设计](design.md)                         | Figma、后台与 App 视图、视觉规范与设计源稿             |
 | [开发实现与验证](implementation.md)               | 分集管理、播放统计、连载状态与接口                     |
-| [App 运行与验收](mobile.md)                       | 0.1.8 更新修复包、签名校验与真机验收                   |
+| [App 运行与验收](mobile.md)                       | 0.1.9 账号社区更新包、签名校验与真机验收               |
 | [Android 应用内更新](app-updates.md)              | APK 发布与校验、下载进度及失败恢复                     |
 
 AI 开发统一遵循 [AGENT.md](../AGENT.md)。
@@ -35,3 +35,5 @@ AI 开发统一遵循 [AGENT.md](../AGENT.md)。
 2026-12-02 已核查六个云应用项目并补齐独立支付维护 Daemon，服务清单与免费配额限制见[部署核查](vercel-deployment.md#2026-12-02-服务部署核查与支付维护补齐)。
 
 2026-12-03 当前工作区已分层提交并经 Clash 推送，API / 后台 / 创作者网站自动构建，媒体 Worker 独立发布，新加坡运行状态与新增迁移验收见[部署记录](vercel-deployment.md#2026-12-03-当前工作区发布与-android-017-配套服务)。Android 0.1.7 已通过 DCloud 云构建、签名及打包内容核验，并在后台发布为可选更新；真机仍待验收。
+
+2026-12-03 账号、社区和封面优化已通过 Clash 分层推送并在 Vercel 自动部署。新增迁移和临时账号线上验收见[部署记录](vercel-deployment.md#2026-12-03-账号社区与封面优化发布)。Android 0.1.9 已完成免费云打包、签名与内容核验，并在后台发布为可选更新；真机运行仍待验收。

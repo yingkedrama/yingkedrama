@@ -4,7 +4,7 @@
 
 `apps/mobile` 是 uni-app x 蒸汽模式工程源码，目标 Android/iOS。使用组合式 API、`.uvue` 页面、`main.uts` 入口和 TypeScript 逻辑；服务端 Zod、数据库、Redis、S3 SDK 不进入原生客户端。
 
-2026-11-26 已在当前 macOS arm64 开发机安装官方 HBuilderX `5.34.2026102909`，路径为 `/Applications/HBuilderX.app`，已验证应用签名与 CLI 版本。2026-12-03 Android 0.1.7 已完成完整安装包云构建、签名核验和服务端可选更新发布，包含呼拉圈新界面、社区原生流式桥接、默认直连 Vercel、安全存储、HLS 租约和更新插件；记录见下文。尚未进行真机运行，不能宣称页面、手势、视频回调或真实支付已在两端验证。`pnpm typecheck` 检查独立播放控制器、API 会话逻辑和数据类型，`pnpm test` 验证控制器竞态、生命周期与会话刷新，不检查完整 native API。`pnpm check:mobile` 额外检查 29 个 uvue 文件的 SFC/模板/TypeScript 语法、页面注册和静态资产；该检查也不等于原生编译。
+2026-11-26 已在当前 macOS arm64 开发机安装官方 HBuilderX `5.34.2026102909`，路径为 `/Applications/HBuilderX.app`，已验证应用签名与 CLI 版本。2026-12-03 Android 0.1.9 已完成完整安装包云构建、签名核验和服务端可选更新发布，包含呼拉圈新界面、社区原生流式桥接、默认直连 Vercel、安全存储、HLS 租约和更新插件；记录见下文。尚未进行真机运行，不能宣称页面、手势、视频回调或真实支付已在两端验证。`pnpm typecheck` 检查独立播放控制器、API 会话逻辑和数据类型，`pnpm test` 验证控制器竞态、生命周期与会话刷新，不检查完整 native API。`pnpm check:mobile` 额外检查 32 个 uvue 文件的 SFC/模板/TypeScript 语法、页面注册和静态资产；该检查也不等于原生编译。
 
 ## 工具链与配置
 
@@ -16,6 +16,16 @@
 4. 业务 API 与 `MEDIA_PUBLIC_BASE_URL` 统一媒体网关必须都能从设备访问。视频播放无需暴露 S3 endpoint；后台上传另配可达的受限签名上传入口。
 5. 正式环境使用 HTTPS。开发 HTTP 的 Android 网络配置、iOS ATS 例外只应在开发构建中处理，不能全局放宽系统安全策略或改动其他项目配置。
 6. 运行至 Android、iOS 设备；测试 release 正式包中的播放与切集。App 已移除开发连接设置，发布前应核验构建常量、填写隐私政策/用户协议和内容资质，完成商店审核要求。
+
+## Android 0.1.9 账号与社区更新云构建（2026-12-03）
+
+使用既有 HBuilderX `5.34.2026102909`、AppID、`com.yingke.drama` 和原 DCloud 云端证书，经免费队列生成 `0.1.9` / `109` 完整正式 APK。`iscustom=false`、`sourceMap=false`，广告和付费加速均未启用。包含社区消息、评论互动、创作者主页、账号安全/手机号换绑、封面加载及 Android 更新下载进度修复；API 固定为 `https://api.hulaquan.tv/api/v1`。0.1.8 已有仅含进度修复的构建，因此本轮使用更高版本号。
+
+预检 0 错误/0 警告、本地发行编译与云任务 `OK/success` 通过；本轮 28 项移动测试、完整 136 项行为测试及工作区类型/静态检查通过。APK 大小 `26,127,039` 字节，SHA-256 为 `8ffb31b010c181557a158cb0afe1e48f6540c3d15334603b1ee500c9c8642419`；v2 签名与 0.1.8 一致，release 标识和既有原生模块存在。94 个编译产物与本地发行构建、141 个静态资源与源码逐一一致。提交云端的 235 个源文件摘要未变化，全部匹配已推送提交 `9c84be2`。
+
+产物为 `apps/mobile/unpackage/release/apk/hulahoop-0.1.9-android.apk`，仅保存在忽略目录。后台九分片上传、服务端 APK 签名/清单核验及可选更新发布通过，最低支持版本保持 `1`；107 得到 109，109 无更新，完整私有网关下载 SHA-256 一致，只有一个发布版本。配套新加坡 API/后台/创作者网站自动部署及新增迁移已经验收，见[部署记录](vercel-deployment.md#2026-12-03-账号社区与封面优化发布)。
+
+报告位于 `.local/android-019-verification.json`、`.local/android-019-asset-verification.json`、`.local/cloud/android-019-update-acceptance.json`；源记录、提交匹配证明和快照为 `.local/android-019-source-record.json`、`.local/android-019-committed-source.json`、`.local/android-019-source/`。原始云日志含临时下载地址，仅在忽略目录保存。未连接 Android 真机，覆盖安装、消息页面、换绑、更新进度、旋转/拖动、弱网及后台恢复仍待真机验收；本次未打 iOS 包。
 
 ## Android 0.1.8 更新进度修复云构建（2026-12-03）
 
