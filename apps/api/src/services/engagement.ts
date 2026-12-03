@@ -2,6 +2,7 @@ import { query, transaction } from '@shortvideo/database';
 import type {
   Actor,
   CreatorApplicationInput,
+  CreatorApplicationState,
   CreatorDecision,
   SupportInput,
   SupportMessage,
@@ -14,8 +15,10 @@ import { ApiError, requireRow } from '../errors';
 
 export const applications = async (cursor: string | null) =>
   page(await repo.applications(null, cursor));
-export const latestApplication = async (user: string) =>
-  (await repo.applications(user, null))[0] ?? null;
+export const latestApplication = async (
+  user: string,
+): Promise<CreatorApplicationState> =>
+  (await repo.applications(user, null))[0] ?? { status: 'not_submitted' };
 export const tickets = async (user: string | null, cursor: string | null) =>
   page(await repo.tickets(user, cursor));
 export const reports = async (cursor: string | null) =>

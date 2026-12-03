@@ -7,6 +7,7 @@ import {
   clearAccount,
   account,
   apiBase,
+  community,
 } from '../common/api';
 import type { AccountSession } from '../common/api';
 const storage = new Map<string, unknown>();
@@ -21,6 +22,7 @@ installCredentialStore({
     return true;
   },
 });
+
 let handler: (r: TestRequest) => void = () => {};
 globalThis.uni = {
   getStorageSync: (key) => storage.get(key),
@@ -186,5 +188,37 @@ test('public, guest and account requests use the configured production API despi
     storage.delete('yingke.apiBase');
     clearAccount();
     storage.delete('yingke.device');
+  }
+});
+
+test('creator application loads an object empty state and preserves authenticated failures', async () => {
+  storage.set('yingke.session', JSON.stringify(session('application')));
+  const responses: unknown[] = [
+    { status: 'not_submitted' },
+    null, // Compatibility while older servers are rolling out.
+    { id: 'application', status: 'pending', displayName: '创作者' },
+  ];
+  handler = (r) => {
+    assert.ok(r.url.endsWith('/community/creator-application'));
+    assert.equal(r.header.Authorization, 'Bearer access-application');
+    queueMicrotask(() =>
+      r.success({ statusCode: 200, data: responses.shift() }),
+    );
+  };
+  try {
+    assert.equal(await community.application(), null);
+    assert.equal(await community.application(), null);
+    assert.equal((await community.application())?.status, 'pending');
+    handler = (r) =>
+      queueMicrotask(() =>
+        r.success({
+          statusCode: 503,
+          data: { error: { code: 'SERVICE_BUSY', message: '服务暂不可用' } },
+        }),
+      );
+    await assert.rejects(community.application(), /服务暂不可用/);
+    assert.equal(accountSession()?.accessToken, 'access-application');
+  } finally {
+    clearAccount();
   }
 });

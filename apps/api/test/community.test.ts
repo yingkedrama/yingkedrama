@@ -408,6 +408,21 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
       (await json<CommentPage>(await request(comment))).items,
       [],
     );
+    // A native JSON response must remain an object even before the first
+    // application. Existing clients render the form for unrecognised statuses.
+    const emptyApplication = await request(
+      p + '/creator-application',
+      'GET',
+      undefined,
+      applicant,
+    );
+    assert.match(
+      emptyApplication.headers.get('content-type') ?? '',
+      /application\/json/,
+    );
+    assert.equal(emptyApplication.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await json(emptyApplication), { status: 'not_submitted' });
+    await json(await request(p + '/creator-application'), 401);
     const form = {
       clientId: randomUUID(),
       displayName: '申请者',
@@ -417,6 +432,17 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
     const applied = await json<{ id: string }>(
       await request(p + '/creator-application', 'POST', form, applicant),
       201,
+    );
+    const latestApplication = await json<{ id: string; status: string }>(
+      await request(p + '/creator-application', 'GET', undefined, applicant),
+    );
+    assert.equal(latestApplication.id, applied.id);
+    assert.equal(latestApplication.status, 'pending');
+    assert.deepEqual(
+      await json(
+        await request(p + '/creator-application', 'GET', undefined, other),
+      ),
+      { status: 'not_submitted' },
     );
     assert.equal(
       (

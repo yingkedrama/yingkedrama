@@ -504,10 +504,12 @@ export const community = {
     roomPath(kind, id) + '/events?after=' + encodeURIComponent(after),
   report: (id: string, reason: string) =>
     accountRequest(communityBase + '/reports/' + id, 'POST', { reason }),
-  application: () =>
-    accountRequest<CreatorApplication | null>(
-      communityBase + '/creator-application',
-    ),
+  application: async (): Promise<CreatorApplication | null> => {
+    const result = await accountRequest<
+      CreatorApplication | { status: 'not_submitted' } | null
+    >(communityBase + '/creator-application');
+    return result?.status === 'not_submitted' ? null : result;
+  },
   apply: (
     clientId: string,
     displayName: string,

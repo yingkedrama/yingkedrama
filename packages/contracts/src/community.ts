@@ -94,6 +94,10 @@ export interface CreatorApplication {
   createdAt: string;
 }
 
+export type CreatorApplicationState =
+  | CreatorApplication
+  | { status: 'not_submitted' };
+
 export interface SupportTicket {
   id: string;
   status: 'open' | 'answered' | 'closed';
