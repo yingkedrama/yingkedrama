@@ -1,8 +1,3 @@
-export function maskPhone(phone: string | null) {
-  if (!phone) return '未绑定';
-  return phone.slice(0, 4) + '****' + phone.slice(-4);
-}
-
 export function maskEmail(email: string | null) {
   if (!email) return '未绑定';
   const separator = email.indexOf('@');

@@ -18,11 +18,11 @@
           @retry="load"
         />
         <template v-else>
-          <view class="pink-card security-intro">
+          <view v-if="mode !== 'email'" class="pink-card security-intro">
             <text class="section-title mb-5">{{ title }}</text>
             <text class="body-copy">{{ description }}</text>
           </view>
-          <template v-if="mode === 'password'">
+          <template v-if="mode === 'password' && !needsEmail">
             <text v-if="profile.hasPassword" class="security-label"
               >当前密码</text
             >
@@ -79,43 +79,26 @@
               :disabled="busy"
             />
           </template>
-          <template v-else>
-            <text class="security-label">{{ contactLabel }}</text>
-            <text v-if="currentStep" class="security-value">{{
-              maskPhone(profile.phone)
-            }}</text>
+          <template v-else-if="mode === 'email'">
+            <text class="security-label">邮箱地址</text>
             <input
-              v-else
               :value="identifier"
               class="security-input"
-              :type="mode === 'email' ? 'email' : 'tel'"
-              :placeholder="
-                mode === 'email' ? '请输入邮箱地址' : '请输入含国际区号的手机号'
-              "
-              :maxlength="mode === 'email' ? 254 : 16"
+              type="email"
+              placeholder="请输入邮箱地址"
+              :maxlength="254"
               :disabled="busy"
               @input="editContact"
             />
             <text class="security-label">验证码</text>
             <view class="security-code-row">
               <input
-                v-if="currentStep"
-                v-model="currentCode"
-                class="security-code-input"
-                type="number"
-                text-content-type="oneTimeCode"
-                :maxlength="6"
-                placeholder="请输入原手机号收到的验证码"
-                :disabled="busy"
-              />
-              <input
-                v-else
                 v-model="code"
                 class="security-code-input"
                 type="number"
                 text-content-type="oneTimeCode"
                 :maxlength="6"
-                placeholder="请输入收到的验证码"
+                placeholder="请输入邮箱验证码"
                 :disabled="busy"
               />
               <button
@@ -144,24 +127,20 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { onBackPress, onLoad, onUnload } from '@dcloudio/uni-app';
+import { onLoad, onUnload } from '@dcloudio/uni-app';
 import Feedback from '../../components/feedback.uvue';
 import {
   account,
   accountSession,
   clearAccount,
   message,
-  NetworkError,
 } from '../../common/api';
 import type { AccountProfile } from '../../common/api';
-import { maskEmail, maskPhone } from '../../common/account-contact';
+import { maskEmail } from '../../common/account-contact';
 
-const mode = ref('phone');
-const stage = ref('current');
+const mode = ref<'email' | 'password'>('email');
 const profile = ref<AccountProfile | null>(null);
 const identifier = ref('');
-const currentCode = ref('');
-const oldChallenge = ref('');
 const code = ref('');
 const challenge = ref('');
 const oldPassword = ref('');
@@ -171,81 +150,47 @@ const busy = ref(false);
 const error = ref('');
 const notice = ref('');
 const clock = ref(Date.now());
-const oldNext = ref(0);
 const nextSend = ref(0);
 let timer = 0;
-const replacing = computed(
-  () => mode.value === 'phone' && !!profile.value?.phone,
-);
-const currentStep = computed(
-  () => replacing.value && stage.value === 'current',
-);
 const title = computed(() => {
   if (mode.value === 'email') return '绑定邮箱';
-  if (mode.value === 'password')
-    return profile.value?.hasPassword ? '修改登录密码' : '设置登录密码';
-  if (!replacing.value) return '绑定手机号';
-  return currentStep.value ? '更换手机号' : '验证新手机号';
+  return profile.value?.hasPassword ? '修改登录密码' : '设置登录密码';
 });
-const description = computed(() => {
-  if (mode.value === 'email') return '绑定邮箱后，可使用邮箱登录和找回密码。';
-  if (mode.value === 'password')
-    return '请设置至少 12 位的密码。保存后需要重新登录。';
-  if (currentStep.value) return '为保护账号安全，请先验证原手机号。';
-  if (replacing.value) return '输入新手机号并完成验证。更换后需要重新登录。';
-  return '验证手机号后，即可使用该号码登录。';
+const needsEmail = computed(
+  () => !profile.value?.hasPassword && !profile.value?.email,
+);
+const description = computed(() =>
+  needsEmail.value
+    ? '请先绑定邮箱，再设置登录密码。'
+    : '请设置至少 12 位的密码。保存后需要重新登录。',
+);
+const action = computed(() => {
+  if (mode.value === 'email') return '确认绑定';
+  return needsEmail.value ? '去绑定邮箱' : '确认保存';
 });
-const contactLabel = computed(() =>
-  mode.value === 'email'
-    ? '邮箱地址'
-    : currentStep.value
-      ? '原手机号'
-      : '新手机号',
-);
-const action = computed(() =>
-  currentStep.value
-    ? '下一步'
-    : mode.value === 'password'
-      ? '确认保存'
-      : replacing.value
-        ? '确认更换'
-        : '确认绑定',
-);
 const cooldown = computed(() =>
-  Math.max(
-    0,
-    Math.ceil(
-      ((currentStep.value ? oldNext.value : nextSend.value) - clock.value) /
-        1000,
-    ),
-  ),
+  Math.max(0, Math.ceil((nextSend.value - clock.value) / 1000)),
 );
 const sendLabel = computed(() =>
   cooldown.value > 0 ? cooldown.value + ' 秒后重发' : '获取验证码',
 );
 
 onLoad((options) => {
-  if (options?.mode === 'email' || options?.mode === 'password')
-    mode.value = options.mode;
+  if (options?.mode !== 'email' && options?.mode !== 'password') {
+    uni.redirectTo({ url: '/pages/account/index' });
+    return;
+  }
+  mode.value = options.mode;
   timer = setInterval(() => {
     clock.value = Date.now();
   }, 1000);
   void load();
 });
 onUnload(() => clearInterval(timer));
-onBackPress(() => {
-  if (!replacing.value || stage.value !== 'replacement') return false;
-  previousStep();
-  return true;
-});
-function previousStep() {
-  stage.value = 'current';
-  notice.value = '';
-  error.value = '';
-}
 function back() {
-  if (replacing.value && stage.value === 'replacement') previousStep();
-  else uni.navigateBack();
+  uni.navigateBack({
+    fail: () => uni.redirectTo({ url: '/pages/account/index' }),
+  });
 }
 async function run(work: () => Promise<void>) {
   if (busy.value) return;
@@ -255,13 +200,6 @@ async function run(work: () => Promise<void>) {
   try {
     await work();
   } catch (e) {
-    if (
-      e instanceof NetworkError &&
-      e.code === 'PHONE_CHANGE_OLD_CODE_INVALID'
-    ) {
-      previousStep();
-      currentCode.value = '';
-    }
     error.value = message(e);
   } finally {
     busy.value = false;
@@ -275,7 +213,7 @@ function load() {
   void run(async () => {
     const value = await account.profile();
     if (mode.value === 'email' && value.email) {
-      uni.navigateBack();
+      back();
       return;
     }
     profile.value = value;
@@ -286,55 +224,22 @@ function editContact(event: { detail: { value: string } }) {
   challenge.value = '';
   code.value = '';
 }
-function newPhone() {
-  const value = identifier.value.trim().replace(/[ ()-]/g, '');
-  return value.startsWith('+') ? value : '+86' + value;
-}
 const send = () =>
   run(async () => {
     if (cooldown.value > 0) return;
     const value = profile.value;
     if (!value) return;
-    if (currentStep.value) {
-      const proof = await account.challenge(
-        'phone',
-        value.phone ?? '',
-        'change_phone_old',
-      );
-      oldChallenge.value = proof.challengeId;
-      currentCode.value = '';
-      oldNext.value = Date.now() + 60000;
-    } else {
-      const email = mode.value === 'email' || mode.value === 'password';
-      const to =
-        mode.value === 'password'
-          ? (value.email ?? '')
-          : email
-            ? identifier.value.trim()
-            : newPhone();
-      if (
-        email
-          ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)
-          : !/^\+[1-9]\d{7,14}$/.test(to)
-      )
-        throw new Error(
-          email ? '请输入有效邮箱' : '请输入有效的手机号和国际区号',
-        );
-      if (!email && replacing.value && to === value.phone)
-        throw new Error('请填写不同的新手机号');
-      const proof = await account.challenge(
-        email ? 'email' : 'phone',
-        to,
-        mode.value === 'password'
-          ? 'reset'
-          : replacing.value
-            ? 'change_phone_new'
-            : 'bind',
-      );
-      challenge.value = proof.challengeId;
-      code.value = '';
-      nextSend.value = Date.now() + 60000;
-    }
+    const settingPassword = mode.value === 'password';
+    const to = settingPassword ? (value.email ?? '') : identifier.value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))
+      throw new Error('请输入有效邮箱');
+    const proof = await account.emailChallenge(
+      to,
+      settingPassword ? 'reset' : 'bind',
+    );
+    challenge.value = proof.challengeId;
+    code.value = '';
+    nextSend.value = Date.now() + 60000;
     clock.value = Date.now();
     notice.value = '验证码已发送';
   });
@@ -345,13 +250,8 @@ function requireCode(id: string, value: string) {
 }
 const submit = () =>
   run(async () => {
-    if (currentStep.value) {
-      requireCode(oldChallenge.value, currentCode.value);
-      stage.value = 'replacement';
-      return;
-    }
     if (mode.value === 'password') {
-      if (!profile.value?.hasPassword && !profile.value?.email) {
+      if (needsEmail.value) {
         uni.redirectTo({ url: '/pages/account-security/index?mode=email' });
         return;
       }
@@ -370,17 +270,9 @@ const submit = () =>
       return;
     }
     const proof = requireCode(challenge.value, code.value);
-    if (replacing.value) {
-      await account.changePhone(
-        requireCode(oldChallenge.value, currentCode.value),
-        proof,
-      );
-      uni.reLaunch({ url: '/pages/login/index?mode=phone' });
-    } else {
-      await account.bind(proof.challengeId, proof.code);
-      uni.showToast({ title: '绑定成功', icon: 'none' });
-      uni.navigateBack();
-    }
+    await account.bind(proof.challengeId, proof.code);
+    uni.showToast({ title: '绑定成功', icon: 'none' });
+    back();
   });
 </script>
 
@@ -414,6 +306,7 @@ const submit = () =>
 .security-code-input {
   font-size: 14px;
   color: #201420;
+  font-family: HulaHoopUIRegular;
   padding: 0 12px;
 }
 .security-value {
@@ -435,6 +328,8 @@ const submit = () =>
   border-radius: 18px;
   font-size: 12px;
   padding: 0 10px;
+  flex-shrink: 0;
+  margin: 0;
   color: #a81459;
   background-color: #fbe4ee;
   font-family: HulaHoopUIBold;
@@ -445,12 +340,13 @@ const submit = () =>
   margin-top: 12px;
   border-radius: 25px;
   color: #ffffff;
-  background-color: #e32983;
+  background-color: #f54fa4;
   font-family: HulaHoopUIBold;
   font-size: 15px;
 }
 .security-error {
   color: #ab205c;
+  font-family: HulaHoopUIRegular;
   margin: 2px 0 8px;
   font-size: 13px;
 }

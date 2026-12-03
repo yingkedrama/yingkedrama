@@ -17,24 +17,10 @@
           <view class="pink-card account-summary">
             <text class="section-title mb-5">登录与身份验证</text>
             <text class="body-copy"
-              >保持手机号和邮箱可用，方便登录及找回账号。</text
+              >绑定邮箱并设置登录密码，可使用邮箱登录及找回账号。</text
             >
           </view>
           <text class="account-group-title">绑定方式</text>
-          <view
-            class="pink-card row account-entry"
-            role="button"
-            @click="security('phone')"
-          >
-            <text class="list-title">手机号</text>
-            <view class="row">
-              <text class="muted-label">{{ maskPhone(profile.phone) }}</text>
-              <image
-                class="account-chevron"
-                src="/static/glyphs/chevron-right.png"
-              />
-            </view>
-          </view>
           <view
             class="pink-card row account-entry"
             role="button"
@@ -132,7 +118,7 @@
               :disabled="busy"
               @click="sendClose"
             >
-              向已绑定登录方式发送注销验证码
+              发送注销验证码
             </button>
             <input
               class="account__input mb-24"
@@ -153,7 +139,7 @@
 import { ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import Feedback from '../../components/feedback.uvue';
-import { maskEmail, maskPhone } from '../../common/account-contact';
+import { maskEmail } from '../../common/account-contact';
 import {
   account,
   accountSession,
@@ -171,7 +157,7 @@ const profile = ref<AccountProfile | null>(null),
   notice = ref(''),
   expanded = ref(false);
 const back = () => uni.navigateBack();
-function security(mode: string) {
+function security(mode: 'email' | 'password') {
   if (mode === 'email' && profile.value?.email) return;
   uni.navigateTo({ url: '/pages/account-security/index?mode=' + mode });
 }
@@ -234,7 +220,7 @@ const sendClose = () =>
     if (!p) throw new Error('请先加载账号');
     const kind = p.email ? 'email' : 'phone';
     closeChallenge.value = (
-      await account.challenge(kind, p.email || p.phone || '', 'close')
+      await account.closeChallenge(kind, p.email || p.phone || '')
     ).challengeId;
     notice.value = '注销验证码已发送至已绑定的' + (p.email ? '邮箱' : '手机号');
   });

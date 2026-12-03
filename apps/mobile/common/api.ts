@@ -258,18 +258,29 @@ export interface PayCheckout {
   orderInfo?: string;
 }
 export const account = {
-  challenge: (kind: string, identifier: string, purpose: string) =>
-    ['bind', 'close', 'change_phone_old', 'change_phone_new'].includes(purpose)
+  emailChallenge: (
+    identifier: string,
+    purpose: 'register' | 'reset' | 'bind',
+  ) => {
+    const payload = { kind: 'email', identifier, purpose };
+    return purpose === 'bind'
       ? accountRequest<{ challengeId: string; expiresIn: number }>(
           '/auth/challenges',
           'POST',
-          { kind, identifier, purpose },
+          payload,
         )
       : request<{ challengeId: string; expiresIn: number }>(
           '/auth/challenges',
           'POST',
-          { kind, identifier, purpose },
-        ),
+          payload,
+        );
+  },
+  closeChallenge: (kind: 'email' | 'phone', identifier: string) =>
+    accountRequest<{ challengeId: string; expiresIn: number }>(
+      '/auth/challenges',
+      'POST',
+      { kind, identifier, purpose: 'close' },
+    ),
   login: (email: string, password: string) =>
     acceptLogin('login', { email, password }),
   register: (
@@ -278,8 +289,6 @@ export const account = {
     password: string,
     displayName: string,
   ) => acceptLogin('register', { challengeId, code, password, displayName }),
-  phone: (challengeId: string, code: string) =>
-    acceptLogin('phone', { challengeId, code }),
   reset: (challengeId: string, code: string, password: string) =>
     request('/auth/reset', 'POST', { challengeId, code, password }),
   profile: () => accountRequest<AccountProfile>('/auth/profile'),
@@ -287,16 +296,6 @@ export const account = {
     accountRequest('/auth/profile', 'PUT', { displayName }),
   bind: (challengeId: string, code: string) =>
     accountRequest('/auth/bind', 'POST', { challengeId, code }),
-  changePhone: async (
-    current: { challengeId: string; code: string },
-    replacement: { challengeId: string; code: string },
-  ) => {
-    await accountRequest('/auth/phone-change', 'POST', {
-      current,
-      replacement,
-    });
-    clearAccount();
-  },
   password: (oldPassword: string, password: string) =>
     accountRequest('/auth/password', 'POST', { oldPassword, password }),
   sessions: () => accountRequest<SessionDevice[]>('/auth/sessions'),
