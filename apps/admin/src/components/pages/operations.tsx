@@ -666,7 +666,7 @@ export function Analytics() {
               {[
                 { label: '播放开始次数', value: data.plays, icon: 'play' },
                 {
-                  label: '观看设备数',
+                  label: '观看人数',
                   value: data.viewers,
                   icon: 'users-round',
                 },
@@ -682,7 +682,11 @@ export function Analytics() {
                     <Icon name={s.icon} />
                   </span>
                   <strong>{s.value.toLocaleString()}</strong>
-                  <small>最近 {days} 天 · 按 UTC 统计</small>
+                  <small>
+                    {s.label === '观看人数'
+                      ? '按账号或游客身份去重'
+                      : `最近 ${days} 天 · 按 UTC 统计`}
+                  </small>
                 </div>
               ))}
             </div>
@@ -723,7 +727,7 @@ export function Analytics() {
                       <th>排名</th>
                       <th>剧目</th>
                       <th>播放开始</th>
-                      <th>观看设备</th>
+                      <th>观看人数</th>
                     </tr>
                   </thead>
                   <tbody>

@@ -315,6 +315,29 @@ export interface Overview {
   failed: number;
   drafts: number;
 }
+export const playbackEventBatch = z
+  .array(
+    z
+      .object({
+        id: uuid,
+        playbackSessionId: uuid,
+        eventType: z.enum([
+          'start',
+          'first_frame',
+          'pause',
+          'resume',
+          'buffer',
+          'end',
+          'error',
+          'switch',
+        ]),
+        occurredAt: z.iso.datetime(),
+      })
+      .strict(),
+  )
+  .min(1)
+  .max(20);
+export type PlaybackEvent = z.infer<typeof playbackEventBatch>[number];
 export interface Analytics {
   plays: number;
   viewers: number;

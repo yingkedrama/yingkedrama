@@ -2,7 +2,7 @@
 interface TestRequest {
   url: string;
   method: string;
-  data: object | undefined;
+  data: object | string | undefined;
   timeout: number;
   header: Record<string, string>;
   success: (response: { statusCode: number; data: unknown }) => void;

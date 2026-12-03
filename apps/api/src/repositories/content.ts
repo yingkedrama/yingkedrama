@@ -13,6 +13,7 @@ import type {
   Overview,
   Recommendation,
   Analytics,
+  PlaybackEvent,
   CreatedEpisode,
 } from '@shortvideo/contracts';
 
@@ -273,31 +274,58 @@ export const recommendations = async (db?: Db) =>
     [],
     db,
   );
+export async function recordPlaybackEvents(
+  userId: string,
+  events: PlaybackEvent[],
+) {
+  // A last event on the previous episode can arrive after rapid switching or release.
+  // Its delivery grace period never applies to playback authorization.
+  await query(
+    `INSERT INTO playback_events(id,playback_session_id,user_id,drama_id,episode_id,event_type,occurred_at)
+     SELECT v.id,s.id,s.user_id,e.drama_id,e.id,v."eventType",v."occurredAt"
+     FROM jsonb_to_recordset($2::jsonb)
+       AS v(id uuid,"playbackSessionId" uuid,"eventType" text,"occurredAt" timestamptz)
+     JOIN playback_sessions s ON s.id=v."playbackSessionId"
+     JOIN episodes e ON e.id=s.episode_id
+     WHERE s.user_id=$1 AND s.expires_at>now()
+       AND v."occurredAt" BETWEEN s.created_at-interval '1 minute' AND now()+interval '1 minute'
+       AND (
+         s.revoked_at IS NULL OR (
+           s.revoked_at>now()-interval '1 minute'
+           AND v."occurredAt"<=s.revoked_at+interval '5 seconds'
+         )
+       )
+     ON CONFLICT(id) DO NOTHING`,
+    [userId, JSON.stringify(events)],
+  );
+}
+
 export async function analytics(days: number): Promise<Analytics> {
-  const [summary] = await query<{
-    plays: number;
-    viewers: number;
-    completions: number;
-  }>(
-    `SELECT count(*) FILTER(WHERE event_type='start')::int AS plays,count(DISTINCT user_id)::int AS viewers,count(*) FILTER(WHERE event_type='end')::int AS completions FROM playback_events WHERE received_at>now()-$1*interval '1 day'`,
+  const [report] = await query<Analytics>(
+    `WITH period AS (
+       SELECT current_date-($1::int-1) AS first_day, current_date+1 AS next_day
+     ), activity AS (
+       SELECT playback_session_id,drama_id,user_id,event_type,min(received_at)::date AS day
+       FROM playback_events CROSS JOIN period
+       WHERE received_at>=first_day AND received_at<next_day AND event_type IN ('start','end')
+       GROUP BY playback_session_id,drama_id,user_id,event_type
+     ), starts_by_day AS (
+       SELECT day,count(*)::int AS plays FROM activity WHERE event_type='start' GROUP BY day
+     ), top_dramas AS (
+       SELECT d.id,d.title,count(*)::int AS plays,count(DISTINCT a.user_id)::int AS viewers
+       FROM activity a JOIN dramas d ON d.id=a.drama_id
+       WHERE a.event_type='start' GROUP BY d.id ORDER BY plays DESC,d.id LIMIT 10
+     )
+     SELECT count(*) FILTER(WHERE event_type='start')::int AS plays,
+       count(DISTINCT user_id) FILTER(WHERE event_type='start')::int AS viewers,
+       count(*) FILTER(WHERE event_type='end')::int AS completions,
+       (SELECT json_agg(json_build_object('date',to_char(days.day,'YYYY-MM-DD'),'plays',COALESCE(s.plays,0)) ORDER BY days.day)
+        FROM period CROSS JOIN LATERAL generate_series(first_day::timestamp,(next_day-1)::timestamp,interval '1 day') AS days(day)
+        LEFT JOIN starts_by_day s ON s.day=days.day::date) AS trend,
+       COALESCE((SELECT json_agg(r ORDER BY r.plays DESC,r.id) FROM top_dramas r),'[]') AS ranking
+     FROM activity`,
     [days],
   );
-  const trend = await query<{ date: string; plays: number }>(
-    `SELECT to_char(day,'YYYY-MM-DD') AS date,count(e.id)::int AS plays FROM generate_series(current_date-($1::int-1),current_date,interval '1 day') day LEFT JOIN playback_events e ON e.received_at>=day AND e.received_at<day+interval '1 day' AND e.event_type='start' GROUP BY day ORDER BY day`,
-    [days],
-  );
-  const ranking = await query<{
-    id: string;
-    title: string;
-    plays: number;
-    viewers: number;
-  }>(
-    `SELECT d.id,d.title,count(*)::int AS plays,count(DISTINCT e.user_id)::int AS viewers FROM playback_events e JOIN dramas d ON d.id=e.drama_id WHERE e.event_type='start' AND e.received_at>now()-$1*interval '1 day' GROUP BY d.id ORDER BY plays DESC,d.id LIMIT 10`,
-    [days],
-  );
-  return {
-    ...(summary ?? { plays: 0, viewers: 0, completions: 0 }),
-    trend,
-    ranking,
-  };
+  if (!report) throw new Error('Missing analytics report');
+  return report;
 }

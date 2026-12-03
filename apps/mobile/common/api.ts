@@ -38,7 +38,7 @@ export class NetworkError extends Error {
 function request<T>(
   path: string,
   method: 'GET' | 'POST' | 'PUT' | 'DELETE',
-  body: object | null,
+  body: object | string | null,
   token = '',
   idempotencyKey = '',
 ): Promise<T> {
@@ -131,7 +131,7 @@ export function clearAccount() {
 async function accountRequest<T>(
   path: string,
   method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'GET',
-  body: object | null = null,
+  body: object | string | null = null,
   idempotencyKey = '',
 ): Promise<T> {
   const current = accountSession();
@@ -185,7 +185,7 @@ async function accountRequest<T>(
 async function personal<T>(
   path: string,
   method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'GET',
-  body: object | null = null,
+  body: object | string | null = null,
 ): Promise<T> {
   if (accountSession()) return accountRequest<T>('/me' + path, method, body);
   const generation = authGeneration;
@@ -406,15 +406,30 @@ export const service = {
       eventSequence,
       positionMs,
     }),
-  event: (id: string, playbackSessionId: string, eventType: string) =>
-    personal('/events', 'POST', [
+  event: async (id: string, playbackSessionId: string, eventType: string) => {
+    // Native uni.request accepts a JSON string, while the API expects an array.
+    const body = JSON.stringify([
       {
         id,
         playbackSessionId,
         eventType,
         occurredAt: new Date().toISOString(),
       },
-    ]),
+    ]);
+    const generation = authGeneration;
+    try {
+      await personal('/events', 'POST', body);
+    } catch (error) {
+      if (
+        !(error instanceof NetworkError) ||
+        (error.status !== 0 && error.status < 500)
+      )
+        throw error;
+      await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+      if (generation === authGeneration)
+        await personal('/events', 'POST', body);
+    }
+  },
 };
 export const message = (e: unknown) =>
   e instanceof Error ? e.message : '加载失败，请重试';

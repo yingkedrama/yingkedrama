@@ -222,3 +222,30 @@ test('creator application loads an object empty state and preserves authenticate
     clearAccount();
   }
 });
+
+test('playback telemetry sends a native-compatible JSON string and retries with the same event ID', async () => {
+  storage.set('yingke.session', JSON.stringify(session('playback')));
+  const requests: TestRequest[] = [];
+  handler = (r) => {
+    requests.push(r);
+    if (requests.length === 1) r.fail();
+    else r.success({ statusCode: 200, data: { ok: true } });
+  };
+  try {
+    await service.event('event-id', 'playback-id', 'start');
+    assert.equal(requests.length, 2);
+    const [first, retry] = requests;
+    assert.ok(first && retry && typeof first.data === 'string');
+    assert.equal(first.url, apiBase() + '/me/events');
+    assert.equal(first.method, 'POST');
+    assert.equal(first.header['Content-Type'], 'application/json');
+    assert.equal(retry.data, first.data);
+    const [event] = JSON.parse(first.data);
+    assert.equal(event.id, 'event-id');
+    assert.equal(event.playbackSessionId, 'playback-id');
+    assert.equal(event.eventType, 'start');
+    assert.ok(Number.isFinite(Date.parse(event.occurredAt)));
+  } finally {
+    clearAccount();
+  }
+});

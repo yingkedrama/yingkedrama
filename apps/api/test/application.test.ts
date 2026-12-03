@@ -26,6 +26,7 @@ import type {
   Page,
   UploadTicket,
   Playback,
+  Analytics,
   Product,
 } from '@shortvideo/contracts';
 const app = createApp(),
@@ -889,7 +890,7 @@ test('application authorization, transactions, upload verification and publicati
     );
     await t.test(
       'progress ignores old sequence and older sessions; offline state blocks new authorization',
-      async () => {
+      async (t) => {
         const device = await ok<{ token: string; userId: string }>(
           await call('/api/v1/devices', 'POST', {}),
           201,
@@ -933,8 +934,88 @@ test('application authorization, transactions, upload verification and publicati
           ).accepted,
           false,
         );
+        const startedAt = new Date().toISOString();
         const b = await ok<Playback & { playbackSessionId: string }>(
           await call('/api/v1/me/playback/' + ids.episode, 'POST', {}, auth),
+        );
+        await t.test(
+          'playback events survive a rapid switch and feed the admin report once',
+          async () => {
+            const start = {
+              id: randomUUID(),
+              playbackSessionId: a.playbackSessionId,
+              eventType: 'start',
+              occurredAt: startedAt,
+            };
+            const end = { ...start, id: randomUUID(), eventType: 'end' };
+            const late = {
+              ...start,
+              id: randomUUID(),
+              occurredAt: new Date(Date.now() + 30000).toISOString(),
+            };
+            const foreign = { ...start, id: randomUUID() };
+            const other = await ok<{ token: string; userId: string }>(
+              await call('/api/v1/devices', 'POST', {}),
+              201,
+            );
+            try {
+              await ok(
+                await call('/api/v1/me/events', 'POST', [foreign], {
+                  token: other.token,
+                }),
+              );
+              await ok(
+                await call(
+                  '/api/v1/me/events',
+                  'POST',
+                  [start, end, late],
+                  auth,
+                ),
+              );
+              await ok(
+                await call(
+                  '/api/v1/me/events',
+                  'POST',
+                  [start, { ...start, id: randomUUID() }],
+                  auth,
+                ),
+              );
+              const records = await query<{ id: string; event_type: string }>(
+                'SELECT id,event_type FROM playback_events WHERE drama_id=$1',
+                [ids.drama],
+              );
+              assert.deepEqual(
+                records.map((event) => event.event_type).sort(),
+                ['end', 'start', 'start'],
+              );
+              assert.equal(
+                records.some(
+                  (event) => event.id === late.id || event.id === foreign.id,
+                ),
+                false,
+              );
+              const report = await ok<Analytics>(
+                await call('/admin/api/v1/analytics?days=7'),
+              );
+              assert.equal(report.trend.length, 7);
+              assert.equal(
+                report.trend.reduce((sum, day) => sum + day.plays, 0),
+                report.plays,
+              );
+              assert.ok(report.completions >= 1);
+              assert.deepEqual(
+                report.ranking.find((drama) => drama.id === ids.drama),
+                {
+                  id: ids.drama,
+                  title: prefix,
+                  plays: 1,
+                  viewers: 1,
+                },
+              );
+            } finally {
+              await query('DELETE FROM users WHERE id=$1', [other.userId]);
+            }
+          },
         );
         await ok(
           await call(

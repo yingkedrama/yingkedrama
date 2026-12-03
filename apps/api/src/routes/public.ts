@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { query, transaction } from '@shortvideo/database';
 import { env, redis, digest, rateLimit } from '@shortvideo/runtime';
 import { PublicCache, BusyError } from '@shortvideo/runtime/cache';
-import { pageQuery, uuid } from '@shortvideo/contracts';
+import { pageQuery, playbackEventBatch, uuid } from '@shortvideo/contracts';
 import type { Playback } from '@shortvideo/contracts';
 import * as repo from '../repositories/content';
 import { signDrama, signBanner } from '../services/content';
@@ -318,7 +318,7 @@ publicApi.post('/me/playback-sessions/:id/renew', async (c) => {
 });
 publicApi.delete('/me/playback-sessions/:id', async (c) => {
   await query(
-    'UPDATE playback_sessions SET revoked_at=now() WHERE id=$1 AND user_id=$2',
+    'UPDATE playback_sessions SET revoked_at=now() WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL',
     [uuid.parse(c.req.param('id')), c.get('userId')],
   );
   return c.json({ ok: true });
@@ -339,42 +339,7 @@ publicApi.put('/me/progress', async (c) => {
   return c.json({ accepted: Boolean(row) });
 });
 publicApi.post('/me/events', async (c) => {
-  const events = z
-    .array(
-      z
-        .object({
-          id: uuid,
-          playbackSessionId: uuid,
-          eventType: z.enum([
-            'start',
-            'first_frame',
-            'pause',
-            'resume',
-            'buffer',
-            'end',
-            'error',
-            'switch',
-          ]),
-          occurredAt: z.iso.datetime(),
-        })
-        .strict(),
-    )
-    .min(1)
-    .max(20)
-    .parse(await c.req.json());
-  await query(
-    `INSERT INTO playback_events(id,playback_session_id,user_id,drama_id,episode_id,event_type,occurred_at) SELECT v.id,s.id,s.user_id,e.drama_id,e.id,v.event_type,v.occurred_at FROM jsonb_to_recordset($2::jsonb) AS v(id uuid,session_id uuid,event_type text,occurred_at timestamptz) JOIN playback_sessions s ON s.id=v.session_id JOIN episodes e ON e.id=s.episode_id WHERE s.user_id=$1 AND s.expires_at>now() AND s.revoked_at IS NULL AND v.occurred_at BETWEEN s.created_at-interval '1 minute' AND now()+interval '1 minute' ON CONFLICT(id) DO NOTHING`,
-    [
-      c.get('userId'),
-      JSON.stringify(
-        events.map((e) => ({
-          id: e.id,
-          session_id: e.playbackSessionId,
-          event_type: e.eventType,
-          occurred_at: e.occurredAt,
-        })),
-      ),
-    ],
-  );
+  const events = playbackEventBatch.parse(await c.req.json());
+  await repo.recordPlaybackEvents(c.get('userId'), events);
   return c.json({ ok: true });
 });

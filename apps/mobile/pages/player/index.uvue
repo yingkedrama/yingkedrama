@@ -83,7 +83,7 @@
   </view>
 </template>
 <script setup lang="ts">
-import { ref, computed, nextTick, onUnmounted } from 'vue';
+import { ref, computed, onUnmounted } from 'vue';
 import { onLoad, onHide, onShow, onResize } from '@dcloudio/uni-app';
 import CommentSheet from '../../components/comment-sheet.uvue';
 import SupportBubble from '../../components/support-bubble.uvue';
@@ -150,7 +150,8 @@ let hidden = false,
   request = 0,
   lastSaved = 0,
   touchY: number | null = null,
-  firstFrame = false;
+  firstFrame = false,
+  ended = false;
 const current = computed<Episode | undefined>(() =>
   detail.value?.episodes.find((e) => e.id === episodeId.value),
 );
@@ -189,7 +190,13 @@ function report(type: string) {
   if (a)
     void service
       .event(clientId(), a.authorization.playbackSessionId, type)
-      .catch(() => {});
+      .catch(() => console.warn('播放事件上报失败', type));
+}
+function reportFirstFrame() {
+  if (firstFrame) return;
+  firstFrame = true;
+  report('start');
+  report('first_frame');
 }
 function returnToDrama() {
   if (feedMode.value || !dramaId.value) { back(); return; }
@@ -221,6 +228,7 @@ async function choose(id: string, autoPlay = true) {
   cancelSeekPreview();
   paused.value = true;
   firstFrame = false;
+  ended = false;
   try {
     const result = await controller.select(id);
     if (n !== request || hidden || unloaded || !result) return;
@@ -230,8 +238,6 @@ async function choose(id: string, autoPlay = true) {
     autoplay.value = autoPlay && !anySheet();
     lastSaved = Date.now();
     playback.value = result;
-    await nextTick();
-    if (n === request && matches(result.generation)) report('start');
   } catch (e) {
     if (n === request && !hidden && !unloaded) {
       error.value = message(e);
@@ -325,10 +331,7 @@ function onTimeUpdate(generation: number, e: UniVideoTimeUpdateEvent) {
   if (!Number.isFinite(currentTime) || currentTime < 0) return;
   positionMs.value = Math.round(currentTime * 1000);
   controller.update(generation, positionMs.value);
-  if (!firstFrame) {
-    firstFrame = true;
-    report('first_frame');
-  }
+  if (currentTime > 0) reportFirstFrame();
   if (Date.now() - lastSaved >= 10000) {
     lastSaved = Date.now();
     void controller
@@ -344,12 +347,12 @@ function onPlay(generation: number) {
   }
   if (!matches(generation)) return;
   paused.value = false;
-  report('resume');
+  if (firstFrame) report('resume');
 }
 function onPause(generation: number) {
   if (!matches(generation)) return;
   paused.value = true;
-  report('pause');
+  if (firstFrame) report('pause');
   void controller.flush().catch(() => {});
 }
 function onVideoError(generation: number) {
@@ -359,7 +362,9 @@ function onVideoError(generation: number) {
   pause();
 }
 function onEnded(generation: number) {
-  if (!matches(generation)) return;
+  if (!matches(generation) || ended) return;
+  ended = true;
+  reportFirstFrame();
   paused.value = true;
   if (durationMs.value > 0) {
     positionMs.value = durationMs.value;
