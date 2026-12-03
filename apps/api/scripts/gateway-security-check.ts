@@ -284,6 +284,11 @@ try {
     first.headers.get('server-timing') ?? '',
     /^media_auth;dur=\d+(?:\.\d+)?$/,
   );
+  assert.match(first.headers.get('x-media-auth-seconds') ?? '', /^\d+\.\d+$/);
+  assert.match(
+    first.headers.get('x-media-origin-header-seconds') ?? '',
+    /^\d+\.\d+$/,
+  );
   assert.deepEqual(Buffer.from(await first.arrayBuffer()), segment);
   // A first partial read must fill the full-object cache, not repeatedly fetch
   // uncached 206 responses from private storage when a native player seeks.
