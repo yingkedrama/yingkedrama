@@ -20,6 +20,8 @@
 
 新增 [0015_verification_channels.sql](../packages/database/migrations/0015_verification_channels.sql)：每个验证码渠道只有一条配置，数据库约束渠道与服务商组合。服务商秘密独立加密，只有 API 角色访问配置表。验证码挑战可保存 Twilio Verify 的发送回执，用于本地验证后的反馈，随挑战过期清理。见[用户账号](user-auth.md)。
 
+[0022_drama_series_status.sql](../packages/database/migrations/0022_drama_series_status.sql) 为 `dramas.series_status` 增加 `ongoing` 默认值和 `ongoing`、`completed` 两值约束。迁移时，已有至少一集且全部分集已发布的剧目初始化为 `completed`，其余剧目初始化为 `ongoing`。之后由运营在分集页面维护该字段。
+
 ## 建模规则
 
 - 主键 UUID，默认 `gen_random_uuid()`；时间 `timestamptz`，数据库连接统一 UTC。
@@ -120,3 +122,7 @@ Redis 故障时的数据库回源受 [缓存规范](cache.md) 的并发和速率
 ## 应用版本分发
 
 `0014_app_releases.sql`、`0016_app_release_cleanup.sql` 和 `0017_app_release_retries.sql` 新增不可变安装包记录、唯一发布版本、验证租约和过期上传清理游标/尝试记录。只有 API 身份需要这些表，Worker 与支付身份不增加权限。详见 [Android 应用内更新](app-updates.md)。
+
+## 分集顺序
+
+[`0021_episode_order.sql`](../packages/database/migrations/0021_episode_order.sql) 将 `(drama_id, episode_no)` 唯一约束改为在语句结束时检查，以便一条更新语句交换或移动集号。只更新标题或集号有变化的分集，并递增对应 `row_version`。应用迁移后运行 API 行为测试，验证并发追加、集号交换、版本冲突与公开详情失效。

@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { maxDramaEpisodes } from '@shortvideo/contracts';
 import type {
   AdminDrama,
   Episode,
@@ -12,15 +13,14 @@ import {
   api,
   duration,
   errorText,
-  uploadFile,
+  RequestError,
   useResource,
 } from '../../lib/client';
 import { can } from '../admin-app';
+import { AddEpisodeDialog, EditEpisodeDialog } from '../episode-dialogs';
 import {
   EpisodeReview,
   EpisodeUploadForm,
-  UploadProgress,
-  VideoFileField,
   needsReview,
 } from '../episode-media';
 import { money, ProductPriceForm } from '../product-price-form';
@@ -37,7 +37,11 @@ import {
 import { DramaForm } from './content';
 
 type WorkspaceDialog =
-  | { type: 'edit' | 'add' | 'offline' }
+  | { type: 'edit' | 'add' | 'offline' | 'edit-episodes' }
+  | {
+      type: 'series-status';
+      drama: Pick<AdminDrama, 'id' | 'rowVersion' | 'seriesStatus'>;
+    }
   | { type: 'upload'; episodeId: string }
   | { type: 'review'; episodeId: string; versionId: string }
   | { type: 'price'; episodeId: string | null };
@@ -212,6 +216,7 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
               <div className="panel-heading">
                 <div>
                   <h2>分集与发布</h2>
+                  <Badge status={dramaData.seriesStatus} />
                   {episodeList && (canUpload || canPublish) && (
                     <p className="muted">
                       {processingCount} 集处理中 · {readyCount} 集待验收
@@ -219,6 +224,16 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
                   )}
                 </div>
                 <div className="actions">
+                  {canEdit && (
+                    <Button
+                      variant="secondary"
+                      onClick={() =>
+                        open({ type: 'series-status', drama: dramaData })
+                      }
+                    >
+                      编辑连载状态
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     icon="refresh-cw"
@@ -226,8 +241,23 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
                   >
                     刷新
                   </Button>
+                  {canEdit &&
+                  episodeList?.length &&
+                  dramaData.episodeCount <= maxDramaEpisodes ? (
+                    <Button
+                      variant="secondary"
+                      disabled={Boolean(episodes.error)}
+                      onClick={() => open({ type: 'edit-episodes' })}
+                    >
+                      编辑名称与顺序
+                    </Button>
+                  ) : null}
                   {canEdit && (
-                    <Button icon="plus" onClick={() => open({ type: 'add' })}>
+                    <Button
+                      icon="plus"
+                      disabled={!episodesLoaded || Boolean(episodes.error)}
+                      onClick={() => open({ type: 'add' })}
+                    >
                       添加分集
                     </Button>
                   )}
@@ -455,6 +485,14 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
           onSaved={() => completed('剧目资料已保存。')}
         />
       )}
+      {dialog?.type === 'series-status' && (
+        <SeriesStatusDialog
+          drama={dialog.drama}
+          onClose={close}
+          onConflict={drama.reload}
+          onSaved={() => completed('连载状态已保存。')}
+        />
+      )}
       {dialog?.type === 'add' && (
         <AddEpisodeDialog
           dramaId={id}
@@ -462,7 +500,16 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
           canUploadNow={canUpload && Boolean(dramaData?.creatorUserId)}
           onClose={close}
           onBusyChange={setBusy}
-          onCreated={refreshContent}
+          onRefresh={refreshContent}
+          onFinish={completed}
+        />
+      )}
+      {dialog?.type === 'edit-episodes' && episodeList && (
+        <EditEpisodeDialog
+          dramaId={id}
+          episodes={episodeList}
+          onClose={close}
+          onBusyChange={setBusy}
           onFinish={completed}
         />
       )}
@@ -679,138 +726,77 @@ function PriceDialog({
   );
 }
 
-function AddEpisodeDialog({
-  dramaId,
-  episodes,
-  canUploadNow,
+function SeriesStatusDialog({
+  drama,
   onClose,
-  onBusyChange,
-  onCreated,
-  onFinish,
+  onConflict,
+  onSaved,
 }: {
-  dramaId: string;
-  episodes: Episode[];
-  canUploadNow: boolean;
+  drama: Pick<AdminDrama, 'id' | 'rowVersion' | 'seriesStatus'>;
   onClose: () => void;
-  onBusyChange: (busy: boolean) => void;
-  onCreated: () => void;
-  onFinish: (text: string) => void;
+  onConflict: () => void;
+  onSaved: () => void;
 }) {
-  const [file, setFile] = useState<File | null>(null);
-  const [created, setCreated] = useState<{
-    id: string;
-    episodeNo: number;
-  } | null>(null);
+  const [seriesStatus, setSeriesStatus] = useState<string>(drama.seriesStatus);
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState('');
-  const attempt = useRef<{ body: string; key: string } | null>(null);
-  const nextEpisodeNo = Math.min(
-    10000,
-    Math.max(0, ...episodes.map((episode) => episode.episodeNo)) + 1,
-  );
   return (
     <Modal
-      title={created ? `上传原片 · 第 ${created.episodeNo} 集` : '添加分集'}
-      onClose={onClose}
+      title="编辑连载状态"
+      onClose={() => {
+        if (!busy) onClose();
+      }}
     >
       <form
         className="form-stack"
         onSubmit={async (event) => {
           event.preventDefault();
-          if (busy) return;
-          const form = new FormData(event.currentTarget);
-          let episode = created;
+          if (busy || seriesStatus === drama.seriesStatus) return;
           setBusy(true);
-          onBusyChange(true);
           setError('');
           try {
-            if (!episode) {
-              const episodeNo = Number(form.get('episodeNo'));
-              const body = { episodeNo, title: form.get('title') };
-              const payload = JSON.stringify(body);
-              if (attempt.current?.body !== payload)
-                attempt.current = { body: payload, key: crypto.randomUUID() };
-              const result = await api<{ id: string }>(
-                '/dramas/' + dramaId + '/episodes',
-                {
-                  method: 'POST',
-                  key: attempt.current.key,
-                  body,
-                },
-              );
-              episode = { id: result.id, episodeNo };
-              setCreated(episode);
-              onCreated();
-            }
-            if (file && canUploadNow) {
-              setProgress(0);
-              await uploadFile(file, 'video', setProgress, episode.id);
-              onFinish(`第 ${episode.episodeNo} 集已添加，原片已提交处理。`);
+            await api('/dramas/' + drama.id + '/series-status', {
+              method: 'PATCH',
+              body: { rowVersion: drama.rowVersion, seriesStatus },
+            });
+            onSaved();
+          } catch (saveError) {
+            if (saveError instanceof RequestError && saveError.status === 409) {
+              onConflict();
+              setError('剧目已更新，请关闭窗口后重新编辑。');
             } else {
-              onFinish(`第 ${episode.episodeNo} 集已添加。`);
+              setError(errorText(saveError));
             }
-          } catch (addError) {
-            setError(errorText(addError));
           } finally {
-            setProgress(null);
             setBusy(false);
-            onBusyChange(false);
           }
         }}
       >
+        <Field label="连载状态">
+          <select
+            value={seriesStatus}
+            disabled={busy}
+            onChange={(event) => setSeriesStatus(event.target.value)}
+          >
+            <option value="ongoing">连载中</option>
+            <option value="completed">已完结</option>
+          </select>
+        </Field>
         {error && <Notice error>{error}</Notice>}
-        {created ? (
-          <Notice>分集已添加，可在这里再次上传原片。</Notice>
-        ) : (
-          <div className="form-row">
-            <Field label="集号">
-              <input
-                type="number"
-                name="episodeNo"
-                min={1}
-                max={10000}
-                defaultValue={nextEpisodeNo}
-                required
-                disabled={busy}
-              />
-            </Field>
-            <Field label="分集标题">
-              <input name="title" maxLength={150} required disabled={busy} />
-            </Field>
-          </div>
-        )}
-        {canUploadNow && (
-          <div>
-            {!created && (
-              <p className="muted">可同时选择原片，添加后自动上传。</p>
-            )}
-            <VideoFileField
-              file={file}
-              onChange={setFile}
-              disabled={busy}
-              required={Boolean(created)}
-            />
-          </div>
-        )}
-        {progress !== null && <UploadProgress progress={progress} />}
         <div className="modal-actions">
           <Button
             type="button"
             variant="secondary"
-            onClick={onClose}
             disabled={busy}
+            onClick={onClose}
           >
-            {created ? '稍后上传' : '取消'}
+            取消
           </Button>
-          <Button type="submit" disabled={busy || (!!created && !file)}>
-            {busy
-              ? '提交中…'
-              : created
-                ? '重新上传'
-                : file
-                  ? '添加并上传'
-                  : '添加分集'}
+          <Button
+            type="submit"
+            disabled={busy || seriesStatus === drama.seriesStatus}
+          >
+            {busy ? '保存中…' : '保存状态'}
           </Button>
         </div>
       </form>

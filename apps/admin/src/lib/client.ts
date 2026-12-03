@@ -126,20 +126,60 @@ export const duration = (ms: number | null) =>
   ms
     ? `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`
     : '—';
-export async function uploadFile(
+export function uploadFile(
   file: File,
   kind: 'image' | 'video',
   onProgress: (n: number) => void,
   episodeId?: string,
 ): Promise<string> {
+  return createFileUpload(file, kind, episodeId)(onProgress);
+}
+export function createFileUpload(
+  file: File,
+  kind: 'image' | 'video',
+  episodeId?: string,
+) {
+  let complete: (() => Promise<{ assetId: string }>) | undefined;
+  return async (onProgress: (n: number) => void) => {
+    complete ??= await transferFile(file, kind, onProgress, episodeId);
+    onProgress(95);
+    try {
+      const { assetId } = await complete();
+      onProgress(100);
+      return assetId;
+    } catch (error) {
+      if (
+        error instanceof RequestError &&
+        error.status < 500 &&
+        error.status !== 429
+      )
+        complete = undefined;
+      throw error;
+    }
+  };
+}
+async function transferFile(
+  file: File,
+  kind: 'image' | 'video',
+  onProgress: (n: number) => void,
+  episodeId?: string,
+) {
   if (!file.size) throw new Error('文件为空，请重新选择。');
+  const mimeType =
+    kind === 'video'
+      ? /\.mov$/i.test(file.name)
+        ? 'video/quicktime'
+        : /\.mp4$/i.test(file.name)
+          ? 'video/mp4'
+          : file.type || 'video/mp4'
+      : file.type || 'image/jpeg';
   const ticket = await api<UploadTicket>('/uploads', {
     method: 'POST',
     key: crypto.randomUUID(),
     body: {
       kind,
       name: file.name,
-      mimeType: file.type || (kind === 'video' ? 'video/mp4' : 'image/jpeg'),
+      mimeType,
       sizeBytes: file.size,
       ...(episodeId ? { episodeId } : {}),
     },
@@ -182,10 +222,11 @@ export async function uploadFile(
       if (!etag) throw new Error('存储未返回 ETag，请检查 CORS ExposeHeaders');
       parts.push({ partNumber: i + 1, etag });
     }
-  const result = await api<{ assetId: string }>(
-    `/uploads/${ticket.id}/complete`,
-    { method: 'POST', key: crypto.randomUUID(), body: { parts } },
-  );
-  onProgress(100);
-  return result.assetId;
+  const key = crypto.randomUUID();
+  return () =>
+    api<{ assetId: string }>(`/uploads/${ticket.id}/complete`, {
+      method: 'POST',
+      key,
+      body: { parts },
+    });
 }

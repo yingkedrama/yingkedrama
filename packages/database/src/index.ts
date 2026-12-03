@@ -81,9 +81,17 @@ export async function changed(db: Db, domain: string, entityKey: string) {
     db,
   );
   if (!g) throw new Error('Generation missing');
+  await enqueueCacheInvalidation(db, domain, entityKey, g.revision);
+  return g.revision;
+}
+export async function enqueueCacheInvalidation(
+  db: Db,
+  domain: string,
+  entityKey: string,
+  revision: string,
+) {
   await db.query(
     `INSERT INTO outbox_events(event_type,aggregate_type,aggregate_id,aggregate_revision,payload) VALUES('cache.invalidate',$1,$2,$3,$4)`,
-    [domain, entityKey, g.revision, JSON.stringify({ domain, entityKey })],
+    [domain, entityKey, revision, JSON.stringify({ domain, entityKey })],
   );
-  return g.revision;
 }

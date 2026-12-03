@@ -82,7 +82,9 @@ async function maintain() {
       );
       if (!claimed.length) continue;
       try {
-        if (['home', 'episodes', 'categories'].includes(e.aggregate_type))
+        if (
+          ['home', 'drama', 'episodes', 'categories'].includes(e.aggregate_type)
+        )
           await advanceCacheRevision(
             redis,
             key(e.aggregate_type + ':' + e.aggregate_id),

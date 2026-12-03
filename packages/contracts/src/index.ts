@@ -59,6 +59,11 @@ export const dramaInput = z
     creatorUserId: uuid.nullable().optional(),
   })
   .strict();
+export const dramaSeriesStatus = z.enum(['ongoing', 'completed']);
+export const dramaSeriesStatusInput = z
+  .object({ rowVersion, seriesStatus: dramaSeriesStatus })
+  .strict();
+export type DramaSeriesStatus = z.infer<typeof dramaSeriesStatus>;
 export const categoryInput = z
   .object({
     name: z.string().trim().min(1).max(80),
@@ -70,12 +75,33 @@ export const categoryPageQuery = pageQuery.pick({
   cursor: true,
   limit: true,
 });
+export const maxDramaEpisodes = 500;
+export const maxEpisodeBatch = 50;
+export const maxEpisodeNo = 10000;
+const episodeTitle = z.string().trim().min(1).max(150);
 export const episodeInput = z
   .object({
-    episodeNo: z.number().int().min(1).max(10000),
-    title: z.string().trim().min(1).max(150),
+    episodeNo: z.number().int().min(1).max(maxEpisodeNo),
+    title: episodeTitle,
   })
   .strict();
+export const episodeBatchInput = z
+  .object({ titles: z.array(episodeTitle).min(1).max(maxEpisodeBatch) })
+  .strict();
+export const episodeEditInput = z
+  .object({
+    episodes: z
+      .array(z.object({ id: uuid, rowVersion, title: episodeTitle }).strict())
+      .min(1)
+      .max(maxDramaEpisodes)
+      .refine(
+        (rows) =>
+          new Set(rows.map((row) => row.id.toLowerCase())).size === rows.length,
+        '分集不能重复',
+      ),
+  })
+  .strict();
+export type CreatedEpisode = { id: string; episodeNo: number };
 export const loginInput = z
   .object({
     username: z.string().min(1).max(64),
@@ -196,6 +222,7 @@ export interface Drama {
   coverAssetId: string | null;
   coverUrl: string | null;
   status: z.infer<typeof contentStatus>;
+  seriesStatus: DramaSeriesStatus;
   rowVersion: string;
   episodeCount: number;
   readyCount: number;

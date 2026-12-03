@@ -1,4 +1,9 @@
-import { transaction, query, changed } from '@shortvideo/database';
+import {
+  transaction,
+  query,
+  changed,
+  enqueueCacheInvalidation,
+} from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
 import { key, redis, storage } from '@shortvideo/runtime';
 import { advanceCacheRevision } from '@shortvideo/runtime/cache';
@@ -6,7 +11,12 @@ import type { Actor, Drama, Asset, Banner } from '@shortvideo/contracts';
 import type { z } from 'zod';
 import {
   dramaInput,
+  dramaSeriesStatusInput,
   episodeInput,
+  episodeBatchInput,
+  episodeEditInput,
+  maxDramaEpisodes,
+  maxEpisodeNo,
   bannerInput,
   categoryInput,
   recommendationInput,
@@ -24,6 +34,12 @@ export async function signDrama<T extends repo.DramaRow>(
   const { coverBucket, coverKey, ...rest } = row;
   return {
     ...rest,
+    // Snapshots created before the migration can still be served until their TTL expires.
+    seriesStatus:
+      row.seriesStatus ??
+      (row.episodeCount > 0 && row.publishedCount === row.episodeCount
+        ? 'completed'
+        : 'ongoing'),
     coverUrl:
       row.coverAssetId && coverBucket && coverKey
         ? await assetUrl(row.coverAssetId, coverBucket, coverKey)
@@ -209,6 +225,33 @@ export async function updateDrama(
     return row;
   });
 }
+export async function updateDramaSeriesStatus(
+  actor: Actor,
+  requestId: string,
+  id: string,
+  input: z.infer<typeof dramaSeriesStatusInput>,
+) {
+  const { row, homeRevision } = await transaction(async (db) => {
+    const row = await repo.updateDramaSeriesStatus(
+      db,
+      id,
+      input.rowVersion,
+      input.seriesStatus,
+    );
+    if (!row) throw conflict();
+    await enqueueCacheInvalidation(db, 'drama', id, row.rowVersion);
+    const homeRevision = await changed(db, 'home', 'default');
+    await audit(db, actor, requestId, 'drama.series_status', 'drama', id, {
+      seriesStatus: row.seriesStatus,
+    });
+    return { row, homeRevision };
+  });
+  await Promise.allSettled([
+    advanceCacheRevision(redis, key('drama:' + id), row.rowVersion),
+    advanceCacheRevision(redis, key('home:default'), homeRevision),
+  ]);
+  return row;
+}
 export async function createEpisode(
   actor: Actor,
   requestId: string,
@@ -224,22 +267,97 @@ export async function createEpisode(
       key,
       input,
       async () => {
-        const drama = await repo.dramaById(dramaId, db);
-        requireRow(drama);
-        const row = requireRow(
-          (
-            await query<{ id: string }>(
-              'INSERT INTO episodes(drama_id,episode_no,title) VALUES($1,$2,$3) RETURNING id',
-              [dramaId, input.episodeNo, input.title],
-              db,
-            )
-          )[0],
-        );
-        await audit(db, actor, requestId, 'episode.create', 'episode', row.id);
-        return row;
+        await repo.lockEpisodeList(db, dramaId);
+        requireRow(await repo.episodeListBounds(db, dramaId));
+        const [row] = await repo.insertEpisodes(db, dramaId, input.episodeNo, [
+          input.title,
+        ]);
+        const { id } = requireRow(row);
+        await audit(db, actor, requestId, 'episode.create', 'episode', id);
+        return { id };
       },
     ),
   );
+}
+export async function createEpisodeBatch(
+  actor: Actor,
+  requestId: string,
+  dramaId: string,
+  requestKey: string,
+  input: z.infer<typeof episodeBatchInput>,
+) {
+  return transaction((db) =>
+    idempotent(
+      db,
+      actor.id,
+      'episode.batch:' + dramaId,
+      requestKey,
+      input,
+      async () => {
+        await repo.lockEpisodeList(db, dramaId);
+        const { count, lastEpisodeNo } = requireRow(
+          await repo.episodeListBounds(db, dramaId),
+        );
+        if (
+          count + input.titles.length > maxDramaEpisodes ||
+          lastEpisodeNo + input.titles.length > maxEpisodeNo
+        )
+          throw new ApiError(
+            409,
+            'EPISODE_LIMIT',
+            '本剧剩余可追加的集数不足，请减少本批文件数',
+          );
+        const episodes = await repo.insertEpisodes(
+          db,
+          dramaId,
+          lastEpisodeNo + 1,
+          input.titles,
+        );
+        await audit(db, actor, requestId, 'episode.batch', 'drama', dramaId, {
+          episodes,
+        });
+        return { episodes };
+      },
+    ),
+  );
+}
+export async function editEpisodeList(
+  actor: Actor,
+  requestId: string,
+  dramaId: string,
+  input: z.infer<typeof episodeEditInput>,
+) {
+  const { updatedCount, revision } = await transaction(async (db) => {
+    await repo.lockEpisodeList(db, dramaId);
+    const current = await repo.episodesForEdit(db, dramaId);
+    const versions = new Map(current.map((e) => [e.id, e.rowVersion]));
+    if (
+      input.episodes.length !== current.length ||
+      input.episodes.some(
+        (e) => versions.get(e.id.toLowerCase()) !== e.rowVersion,
+      )
+    )
+      throw conflict();
+    const updated = await repo.editEpisodes(
+      db,
+      dramaId,
+      input.episodes,
+      current.map((e) => e.episodeNo),
+    );
+    if (!updated.length) return { updatedCount: 0, revision: null };
+    const revision = await changed(db, 'episodes', dramaId);
+    await audit(db, actor, requestId, 'episode.edit', 'drama', dramaId, {
+      episodes: updated,
+    });
+    return { updatedCount: updated.length, revision };
+  });
+  if (revision)
+    await advanceCacheRevision(
+      redis,
+      key('episodes:' + dramaId),
+      revision,
+    ).catch(() => {});
+  return { updatedCount };
 }
 export async function publishEpisode(
   actor: Actor,

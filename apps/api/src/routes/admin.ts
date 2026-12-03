@@ -13,7 +13,10 @@ import {
   operatorInput,
   operatorUpdate,
   dramaInput,
+  dramaSeriesStatusInput,
   episodeInput,
+  episodeBatchInput,
+  episodeEditInput,
   uploadInput,
   completedParts,
   bannerInput,
@@ -229,6 +232,16 @@ export function admin(gateways: GatewaySource) {
       ),
     );
   });
+  admin.patch('/dramas/:id/series-status', permit('content:write'), async (c) =>
+    c.json(
+      await content.updateDramaSeriesStatus(
+        c.get('session').actor,
+        c.get('requestId'),
+        id(c.req.param('id')),
+        dramaSeriesStatusInput.parse(await c.req.json()),
+      ),
+    ),
+  );
   admin.post('/dramas/:id/offline', permit('content:publish'), async (c) => {
     const input = z
       .object({ rowVersion })
@@ -291,6 +304,28 @@ export function admin(gateways: GatewaySource) {
         episodeInput.parse(await c.req.json()),
       ),
       201,
+    ),
+  );
+  admin.post('/dramas/:id/episodes/batch', permit('content:write'), async (c) =>
+    c.json(
+      await content.createEpisodeBatch(
+        c.get('session').actor,
+        c.get('requestId'),
+        id(c.req.param('id')).toLowerCase(),
+        id(c.req.header('idempotency-key') ?? ''),
+        episodeBatchInput.parse(await c.req.json()),
+      ),
+      201,
+    ),
+  );
+  admin.patch('/dramas/:id/episodes', permit('content:write'), async (c) =>
+    c.json(
+      await content.editEpisodeList(
+        c.get('session').actor,
+        c.get('requestId'),
+        id(c.req.param('id')).toLowerCase(),
+        episodeEditInput.parse(await c.req.json()),
+      ),
     ),
   );
   admin.post('/episodes/:id/publish', permit('content:publish'), async (c) => {

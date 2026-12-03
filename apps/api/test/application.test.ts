@@ -19,6 +19,7 @@ import { changed, query, pool, transaction } from '@shortvideo/database';
 import type {
   AdminCategory,
   Category,
+  CreatedEpisode,
   Session,
   Drama,
   Episode,
@@ -201,9 +202,21 @@ test('application authorization, transactions, upload verification and publicati
             await get('/dramas?q=' + prefix),
           );
           assert.ok(dramas.items.some((item) => item.id === ids.drama));
+          const drama = await ok<Drama>(await get('/dramas/' + ids.drama));
+          assert.equal(drama.id, ids.drama);
           assert.equal(
-            (await ok<Drama>(await get('/dramas/' + ids.drama))).id,
-            ids.drama,
+            (
+              await call(
+                endpoint + '/dramas/' + drama.id + '/series-status',
+                'PATCH',
+                {
+                  rowVersion: drama.rowVersion,
+                  seriesStatus: 'completed',
+                },
+                pricing,
+              )
+            ).status,
+            403,
           );
           const episodes = await ok<Episode[]>(
             await get('/episodes?dramaId=' + ids.drama),
@@ -213,6 +226,25 @@ test('application authorization, transactions, upload verification and publicati
             [ids.episode],
           );
           assert.equal((await get('/episodes')).status, 403);
+          assert.equal(
+            (
+              await write('/dramas/' + ids.drama + '/episodes/batch', {
+                titles: ['Forbidden'],
+              })
+            ).status,
+            403,
+          );
+          assert.equal(
+            (
+              await call(
+                endpoint + '/dramas/' + ids.drama + '/episodes',
+                'PATCH',
+                {},
+                pricing,
+              )
+            ).status,
+            403,
+          );
           assert.equal((await write('/dramas', {})).status, 403);
           assert.equal(
             (await write('/episodes/' + ids.episode + '/publish', {})).status,
@@ -711,6 +743,147 @@ test('application authorization, transactions, upload verification and publicati
             body,
             { idempotency },
           ),
+        );
+      },
+    );
+    await t.test(
+      'series status can change independently of publication and refreshes the public detail',
+      async () => {
+        const adminPath = '/admin/api/v1/dramas/' + ids.drama;
+        const getDetail = async () =>
+          (
+            await ok<{ drama: Drama }>(
+              await call('/api/v1/dramas/' + ids.drama),
+            )
+          ).drama;
+        const save = (rowVersion: string, seriesStatus: string) =>
+          call(adminPath + '/series-status', 'PATCH', {
+            rowVersion,
+            seriesStatus,
+          });
+
+        const detail = await getDetail();
+        assert.equal(detail.episodeCount, 1);
+        assert.equal(detail.publishedCount, 1);
+        assert.equal(detail.seriesStatus, 'ongoing');
+        assert.equal((await save(detail.rowVersion, 'published')).status, 400);
+        await assert.rejects(
+          query('UPDATE dramas SET series_status=$2 WHERE id=$1', [
+            ids.drama,
+            'published',
+          ]),
+          { code: '23514' },
+        );
+
+        const completed = await ok<Pick<Drama, 'rowVersion' | 'seriesStatus'>>(
+          await save(detail.rowVersion, 'completed'),
+        );
+        assert.equal(completed.seriesStatus, 'completed');
+        assert.equal((await getDetail()).seriesStatus, 'completed');
+        const search = await ok<Page<Drama>>(
+          await call('/api/v1/dramas?q=' + prefix),
+        );
+        assert.equal(
+          search.items.find((item) => item.id === ids.drama)?.seriesStatus,
+          'completed',
+        );
+        assert.equal((await save(detail.rowVersion, 'ongoing')).status, 409);
+
+        await ok(await save(completed.rowVersion, 'ongoing'));
+        assert.equal(
+          (await ok<Drama>(await call(adminPath))).seriesStatus,
+          'ongoing',
+        );
+        const current = await getDetail();
+        assert.equal(current.seriesStatus, 'ongoing');
+        assert.equal(current.status, 'published');
+      },
+    );
+    await t.test(
+      'episode batches append atomically and editing moves published episodes without changing their identities',
+      async () => {
+        const endpoint = '/admin/api/v1/dramas/' + ids.drama + '/episodes';
+        const list = () =>
+          call('/admin/api/v1/episodes?dramaId=' + ids.drama).then((r) =>
+            ok<Episode[]>(r),
+          );
+        const details = () =>
+          call('/api/v1/dramas/' + ids.drama).then((r) =>
+            ok<{ episodes: Pick<Episode, 'id' | 'title' | 'episodeNo'>[] }>(r),
+          );
+        assert.equal((await details()).episodes[0]?.title, 'Fixture');
+        const batch = (titles: string[], idempotency?: string) =>
+          call(
+            endpoint + '/batch',
+            'POST',
+            { titles },
+            idempotency ? { idempotency } : {},
+          );
+        assert.equal((await batch(['Valid', '  '])).status, 400);
+        assert.equal((await list()).length, 1);
+        const key = randomUUID();
+        const [first, retry, parallel] = await Promise.all([
+          batch(['Second video', 'Third video'], key),
+          batch(['Second video', 'Third video'], key),
+          batch(['Another video']),
+        ]);
+        const created = await ok<{ episodes: CreatedEpisode[] }>(first, 201);
+        assert.deepEqual(await ok(retry, 201), created);
+        await ok(parallel, 201);
+        assert.equal((await batch(['Different'], key)).status, 409);
+        const before = await list();
+        assert.deepEqual(
+          before.map((e) => e.episodeNo),
+          [1, 2, 3, 4],
+        );
+        assert.deepEqual(
+          before
+            .filter((e) => created.episodes.some((entry) => entry.id === e.id))
+            .map((e) => e.title),
+          ['Second video', 'Third video'],
+        );
+
+        const [published, ...drafts] = before;
+        assert.ok(published);
+        assert.equal(published.id, ids.episode);
+        const reordered = [...drafts, published].map((e) => ({
+          id: e.id,
+          rowVersion: e.rowVersion,
+          title: e.id === published.id ? 'Renamed episode' : e.title,
+        }));
+        const stale = reordered.map((e) => ({ ...e, rowVersion: '999' }));
+        assert.equal(
+          (await call(endpoint, 'PATCH', { episodes: stale })).status,
+          409,
+        );
+        assert.equal(
+          (await call(endpoint, 'PATCH', { episodes: reordered.slice(1) }))
+            .status,
+          409,
+        );
+        assert.deepEqual(await list(), before);
+        await ok(await call(endpoint, 'PATCH', { episodes: reordered }));
+        const after = await list();
+        assert.deepEqual(
+          after.map((e) => e.id),
+          reordered.map((e) => e.id),
+        );
+        assert.equal(
+          after.at(-1)?.activeMediaVersionId,
+          published.activeMediaVersionId,
+        );
+        assert.equal(after.at(-1)?.title, 'Renamed episode');
+        assert.equal(
+          (await call(endpoint, 'PATCH', { episodes: reordered })).status,
+          409,
+        );
+        assert.deepEqual(
+          (await details()).episodes.map(({ id, title, episodeNo }) => ({
+            id,
+            title,
+            episodeNo,
+          })),
+          [{ id: ids.episode, title: 'Renamed episode', episodeNo: 4 }],
         );
       },
     );

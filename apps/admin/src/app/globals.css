@@ -841,6 +841,73 @@ progress::-webkit-progress-value {
   background: white;
   font-size: 12px;
 }
+.episode-editor-fields {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.episode-batch-picker {
+  padding: 18px;
+}
+.episode-batch-picker input {
+  max-width: 100%;
+}
+.episode-editor-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.episode-editor-row {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.episode-editor-row > strong {
+  padding-top: 8px;
+}
+.episode-editor-title {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.episode-editor-title:last-child {
+  grid-column: span 2;
+}
+.episode-editor-title input {
+  width: 100%;
+  min-width: 0;
+}
+.episode-editor-actions {
+  display: flex;
+  gap: 4px;
+}
+.episode-editor-actions .button {
+  min-width: 36px;
+  padding-inline: 8px;
+}
+@media (max-width: 560px) {
+  .episode-editor-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+  }
+  .episode-editor-row > strong {
+    padding-top: 0;
+  }
+  .episode-editor-title {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
 .upload-form progress,
 .notice progress {
   width: 100%;

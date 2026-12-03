@@ -42,6 +42,8 @@ const statuses: Record<string, [string, string]> = {
   draft: ['草稿', 'neutral'],
   review: ['待验收', 'warning'],
   published: ['已发布', 'success'],
+  ongoing: ['连载中', 'info'],
+  completed: ['已完结', 'success'],
   offline: ['已下架', 'neutral'],
   ready: ['已就绪', 'success'],
   processing: ['处理中', 'info'],

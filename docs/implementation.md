@@ -70,34 +70,42 @@ pnpm seed:demo
 
 1. 系统管理员添加运营账号，分别授予资料编辑、原片上传、验收发布、轮播、素材、推荐、分析权限。运营账号不具备账号管理权限。
 2. 从「剧集管理」新建后直接进入剧目详情。有素材权限时可在资料表单上传并选用新封面；已有素材也可直接选择。封面为空可保存草稿。
-3. 绑定创作者后，可在添加分集时同时提交原片，也可在分集行上传或替换 MP4/MOV。处理进度、失败原因和重试操作显示在同一行。图片上限 20 MB（转发模式见[媒体流水线](media-pipeline.md)），视频 2 GB，浏览器显示上传进度。
+3. 绑定创作者且拥有资料编辑及原片上传权限时，在「添加分集」一次选择或拖入最多 50 个 MP4/MOV。每次选择的文件按名称自然排序，去掉扩展名后预填分集标题。运营可逐集改名、上移、下移和移除文件。提交后在现有最大集号后接续编号，一次创建全部分集，再逐个上传原片。每个视频上限 2 GB。失败项可以在弹窗中重试，也可回分集行单独上传或替换。图片上限 20 MB（转发模式见[媒体流水线](media-pipeline.md)）。
 4. 完成通知核验大小，图片还核验真实格式/尺寸/像素上限与哈希。核验后的图片复制到含 SHA-256 的独立对象，原上传签名不能改写已经引用的图片。
 5. 视频核验完成后事务创建原片、版本、任务，并写入 `episodes.pending_media_asset_id`。Worker 转码成功只进入待验收，保留已上线的原片/成片引用。
 6. 有商品管理权限的账号在详情页设置整剧或单集价格及分集观看规则。发布人员从分集行打开 30 分钟 HLS 预览，核对画面、声音、字幕和集号，并在同一窗口确认发布。发布事务再次验证版本关联与 ready 状态，校验封面和对象存在；切换分集引用、审计、缓存版本事件一并提交。
 7. 下架后新的 HLS 请求立即拒绝；已缓冲内容不能追回。上传失败时保留已添加的分集并允许重试。页面按职责显示操作，各项写入由 Hono 独立校验。跨剧目处理和验收队列可从剧集列表及工作台进入。
+8. 具有 `content:write` 权限的运营可手动添加单集，也可通过「编辑名称与顺序」修改已有分集。保存时按调整后的顺序分配已有集号，保留既有集号空档。视频、商品、权益和观看记录继续关联原分集 ID。已发布分集同步更新公开详情，列表或分集版本发生并发变化时返回 409，刷新后可重试。
 
 列表使用有限条数：剧目默认 20、最大 100 并按 UUID 倒序游标；分集最多 500，素材/轮播/片单最多 100，推荐位最多 20。剧目详情按剧目查询分集和价格，跨剧目上传队列及部分运营表单的选择器最多加载 100 个剧目或素材。
+
+在剧目详情的「分集与发布」，有 `content:write` 权限的运营账号可随时将连载状态改为「连载中」或「已完结」。新剧默认连载中。新增或发布分集、下架剧目时，连载状态由运营设置继续决定。保存遇到版本冲突需重新打开编辑窗口。
 
 ## 接口契约
 
 请求类型与校验见 `packages/contracts/src/index.ts`；App 数据类型单独保持为无服务端依赖的 DTO。错误结构为 `{ error: { code, message }, requestId }`，使用 400/401/403/404/409/429/503。管理、签名与用户态响应均 `no-store`。
 
-| 管理入口 `/admin/api/v1`                                                      | 用途                                       |
-| ----------------------------------------------------------------------------- | ------------------------------------------ |
-| `GET /auth/csrf`、`POST /auth/login`、`GET /session`、`POST /auth/logout`     | 登录双提交 CSRF、会话和退出                |
-| `GET/POST /dramas`、`GET/PATCH /dramas/:id`                                   | 剧目查询、创建与乐观锁编辑                 |
-| `GET /episodes`、`POST /dramas/:id/episodes`                                  | 查询与添加分集                             |
-| `POST /uploads`、`GET /uploads/:id/parts/:part`、`POST /uploads/:id/complete` | 服务端确定对象键，签名直传，核验与任务创建 |
-| `GET /versions/:id/preview`、`POST /episodes/:id/publish`                     | 独立预览与验收发布                         |
-| `POST /jobs/:id/retry`、`POST /dramas/:id/offline`                            | 有限重试与下架                             |
-| `GET /assets`、`POST /assets/:id/archive`                                     | 素材查询和无引用归档                       |
-| `GET/POST /banners`、`PATCH /banners/:id`                                     | 轮播、时间排期、启停                       |
-| `GET /recommendations`、`PATCH /recommendations/:id`                          | 精选内容与顺序                             |
-| `GET/POST /operators`、`PATCH /operators/:id`、`GET /audit`                   | 系统管理员专用账号与审计                   |
-| `GET /overview`、`GET /analytics?days=7`、`GET /categories`                   | 实际内容/播放统计与已启用题材              |
-| `GET /categories/manage`、`POST /categories`、`PATCH /categories/:id`         | 题材分页、新增、改名、排序、启停           |
+| 管理入口 `/admin/api/v1`                                                      | 用途                                                                                      |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `GET /auth/csrf`、`POST /auth/login`、`GET /session`、`POST /auth/logout`     | 登录双提交 CSRF、会话和退出                                                               |
+| `GET/POST /dramas`、`GET/PATCH /dramas/:id`                                   | 剧目查询、创建与乐观锁编辑                                                                |
+| `PATCH /dramas/:id/series-status`                                             | 携带 `rowVersion` 和 `seriesStatus` 切换连载状态                                          |
+| `GET /episodes`、`POST /dramas/:id/episodes`                                  | 查询与添加分集                                                                            |
+| `POST /dramas/:id/episodes/batch`                                             | 按 `{ titles: string[] }` 顺序创建，返回对应的 `{ episodes: [{ id, episodeNo }] }`        |
+| `PATCH /dramas/:id/episodes`                                                  | 保存按目标顺序提交的 `{ episodes: [{ id, rowVersion, title }] }`，返回 `{ updatedCount }` |
+| `POST /uploads`、`GET /uploads/:id/parts/:part`、`POST /uploads/:id/complete` | 服务端确定对象键，签名直传，核验与任务创建                                                |
+| `GET /versions/:id/preview`、`POST /episodes/:id/publish`                     | 独立预览与验收发布                                                                        |
+| `POST /jobs/:id/retry`、`POST /dramas/:id/offline`                            | 有限重试与下架                                                                            |
+| `GET /assets`、`POST /assets/:id/archive`                                     | 素材查询和无引用归档                                                                      |
+| `GET/POST /banners`、`PATCH /banners/:id`                                     | 轮播、时间排期、启停                                                                      |
+| `GET /recommendations`、`PATCH /recommendations/:id`                          | 精选内容与顺序                                                                            |
+| `GET/POST /operators`、`PATCH /operators/:id`、`GET /audit`                   | 系统管理员专用账号与审计                                                                  |
+| `GET /overview`、`GET /analytics?days=7`、`GET /categories`                   | 实际内容/播放统计与已启用题材                                                             |
+| `GET /categories/manage`、`POST /categories`、`PATCH /categories/:id`         | 题材分页、新增、改名、排序、启停                                                          |
 
 创建剧目/分集、申请/完成上传、发布请求携带 UUID `Idempotency-Key`；同一 actor/scope/key 在数据库 advisory lock 下合并，输入哈希变化返回 409。记录保留 7 天。账号/轮播创建仍依赖唯一约束或界面禁用重复提交，不能声称所有写操作都已通用幂等。
+
+两个分集批量写入接口均要求 `content:write`。批量创建也要求 `Idempotency-Key`，每次最多 50 集，追加后剧内最多 500 集且集号不超过 10000。编辑请求提交同剧完整分集列表，最多 500 集。Hono 在事务内串行化同剧的添加和排序，核对版本并写审计。改名和排序同时写入公开分集缓存失效事件。
 
 题材管理与写入要求 `content:write`。新增请求也使用 `Idempotency-Key`，编辑提交 `rowVersion` 并在版本冲突时返回 409。题材修改、审计和缓存失效事件在同一事务提交。剧目保存时校验新关联题材是否启用，已有的停用关联可保留。
 
@@ -109,6 +117,8 @@ pnpm seed:demo
 | `POST /me/playback/:episodeId`                                   | 权威验证后返回不透明加密 HLS 网关地址、到期时间、版本、播放会话与续播位置 |
 | `PUT /me/progress`                                               | 同会话序号递增；不同会话按服务端创建时间比较，旧会话不能覆盖新会话        |
 | `POST /me/events`                                                | 每批最多 20 条，按事件 UUID 去重，限制本人会话及时间窗口                  |
+
+剧目列表、首页和详情返回 `seriesStatus`（`ongoing` 或 `completed`）。App 在发现、详情、搜索和选集展示该状态。状态保存事务写入审计及首页、剧目详情缓存失效事件，提交后立即尝试推进缓存版本，失败由 Worker 补偿。接口集成测试覆盖发布后保留连载状态、双向切换、缓存刷新、越权和版本冲突。
 
 账号 `/api/v1/auth/*`、消费端 `/api/v1/commerce/*`、管理 `/admin/api/v1/commerce/*` 与三渠道通知 `/payments/hooks/*` 的详细接口、权限和状态边界见[用户账号](user-auth.md)与[购买专题](commerce.md)。通知使用原始字节验签，没有公开标记已支付接口。
 
@@ -144,7 +154,7 @@ pnpm infra:smoke
 
 账号与商业化补充验证：类型检查、API/移动会话行为测试与后台生产构建通过，0001—0004 迁移校验通过，项目 PostgreSQL/Redis/S3 smoke 通过；支付补偿进程已本地启动。1280px 浏览器验收了商品新增、保存后的价格/停用状态、订单与用户空白页，截图位于本地 `output/playwright/commerce-*.png`。草稿剧的整剧测试商品为 ¥9.99 且停用，分集仍免费；没有向真实渠道发送验证码、创建收款或发起退款。
 
-原生工具链与发行步骤见 [App 运行与验收](mobile.md)。还需完善：批量/断点上传、大规模选择器、审核驳回状态、全量运维告警、对象生命周期回收、原生安全存储真机验收、商店内购/恢复、真实投递/收款验收、隐私协议与正式发行资料。已提供独立业务镜像和本地隔离启动检查；这不等于生产部署完成。
+原生工具链与发行步骤见 [App 运行与验收](mobile.md)。还需完善：刷新页面后的上传断点恢复、大规模选择器、审核驳回状态、全量运维告警、对象生命周期回收、原生安全存储真机验收、商店内购/恢复、真实投递/收款验收、隐私协议与正式发行资料。已提供独立业务镜像和本地隔离启动检查；这不等于生产部署完成。
 
 ## 2026-11-26 安全加固
 

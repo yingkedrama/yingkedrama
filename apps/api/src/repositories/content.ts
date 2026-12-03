@@ -1,7 +1,9 @@
 import { query } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
+import { maxDramaEpisodes } from '@shortvideo/contracts';
 import type {
   Drama,
+  DramaSeriesStatus,
   AdminDrama,
   Episode,
   Asset,
@@ -11,6 +13,7 @@ import type {
   Overview,
   Recommendation,
   Analytics,
+  CreatedEpisode,
 } from '@shortvideo/contracts';
 
 export interface DramaRow extends Drama {
@@ -76,7 +79,22 @@ export const enabledCategory = async (db: Db, id: string) =>
       db,
     )
   )[0];
-const dramaColumns = `d.id,d.title,d.summary,d.category_id AS "categoryId",c.name AS "categoryName",d.cover_asset_id AS "coverAssetId",a.bucket AS "coverBucket",a.object_key AS "coverKey",d.status,d.row_version::text AS "rowVersion",(to_jsonb(d.created_at)#>>'{}') AS "createdAt",(to_jsonb(d.updated_at)#>>'{}') AS "updatedAt",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id) AS "episodeCount",(SELECT count(*)::int FROM episodes e JOIN media_versions v ON v.id=e.active_media_version_id WHERE e.drama_id=d.id AND v.status='ready') AS "readyCount",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND e.status='published') AS "publishedCount"`;
+const dramaColumns = `d.id,d.title,d.summary,d.category_id AS "categoryId",c.name AS "categoryName",d.cover_asset_id AS "coverAssetId",a.bucket AS "coverBucket",a.object_key AS "coverKey",d.status,d.series_status AS "seriesStatus",d.row_version::text AS "rowVersion",(to_jsonb(d.created_at)#>>'{}') AS "createdAt",(to_jsonb(d.updated_at)#>>'{}') AS "updatedAt",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id) AS "episodeCount",(SELECT count(*)::int FROM episodes e JOIN media_versions v ON v.id=e.active_media_version_id WHERE e.drama_id=d.id AND v.status='ready') AS "readyCount",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND e.status='published') AS "publishedCount"`;
+export async function updateDramaSeriesStatus(
+  db: Db,
+  id: string,
+  rowVersion: string,
+  seriesStatus: DramaSeriesStatus,
+) {
+  const [row] = await query<Pick<Drama, 'id' | 'rowVersion' | 'seriesStatus'>>(
+    `UPDATE dramas SET series_status=$3,row_version=row_version+1,updated_at=now()
+     WHERE id=$1 AND row_version=$2
+     RETURNING id,row_version::text AS "rowVersion",series_status AS "seriesStatus"`,
+    [id, rowVersion, seriesStatus],
+    db,
+  );
+  return row;
+}
 const creatorBindingLocked = `(d.creator_user_id IS NOT NULL AND (d.published_at IS NOT NULL OR EXISTS (
   SELECT FROM episodes e JOIN upload_sessions s ON s.episode_id=e.id
   WHERE e.drama_id=d.id AND s.kind='video'
@@ -158,14 +176,77 @@ export async function publishedDramasByIds(ids: string[], db: Db) {
     db,
   );
 }
+export function lockEpisodeList(db: Db, dramaId: string) {
+  return db.query(
+    "SELECT pg_advisory_xact_lock(hashtextextended('episode-list:' || $1::uuid::text, 0))",
+    [dramaId],
+  );
+}
+export async function episodeListBounds(db: Db, dramaId: string) {
+  const [row] = await query<{ count: number; lastEpisodeNo: number }>(
+    `SELECT count(e.id)::int AS count, COALESCE(max(e.episode_no),0) AS "lastEpisodeNo"
+     FROM dramas d LEFT JOIN episodes e ON e.drama_id=d.id WHERE d.id=$1 GROUP BY d.id`,
+    [dramaId],
+    db,
+  );
+  return row;
+}
+export function insertEpisodes(
+  db: Db,
+  dramaId: string,
+  firstEpisodeNo: number,
+  titles: string[],
+) {
+  return query<CreatedEpisode>(
+    `WITH created AS (
+       INSERT INTO episodes(drama_id,episode_no,title)
+       SELECT $1,$2::int + ord::int - 1,title
+       FROM unnest($3::text[]) WITH ORDINALITY AS v(title,ord)
+       RETURNING id,episode_no
+     )
+     SELECT id,episode_no AS "episodeNo" FROM created ORDER BY episode_no`,
+    [dramaId, firstEpisodeNo, titles],
+    db,
+  );
+}
+export function episodesForEdit(db: Db, dramaId: string) {
+  return query<CreatedEpisode & { rowVersion: string }>(
+    `SELECT id,episode_no AS "episodeNo",row_version::text AS "rowVersion"
+     FROM episodes WHERE drama_id=$1 ORDER BY episode_no LIMIT $2 FOR UPDATE`,
+    [dramaId, maxDramaEpisodes + 1],
+    db,
+  );
+}
+export function editEpisodes(
+  db: Db,
+  dramaId: string,
+  episodes: { id: string; title: string }[],
+  episodeNos: number[],
+) {
+  return query<CreatedEpisode>(
+    `UPDATE episodes e
+     SET title=v.title,episode_no=v.episode_no,row_version=e.row_version+1,updated_at=now()
+     FROM unnest($2::uuid[],$3::text[],$4::int[]) AS v(id,title,episode_no)
+     WHERE e.drama_id=$1 AND e.id=v.id
+       AND (e.episode_no,e.title) IS DISTINCT FROM (v.episode_no,v.title)
+     RETURNING e.id,e.episode_no AS "episodeNo"`,
+    [
+      dramaId,
+      episodes.map((e) => e.id),
+      episodes.map((e) => e.title),
+      episodeNos,
+    ],
+    db,
+  );
+}
 export async function episodes(
   dramaId: string | null,
   published = false,
   db?: Db,
 ) {
   return query<Episode>(
-    `SELECT e.id,e.drama_id AS "dramaId",d.title AS "dramaTitle",e.episode_no AS "episodeNo",e.access_policy AS "accessPolicy",e.title,e.status,e.row_version::text AS "rowVersion",e.media_asset_id AS "mediaAssetId",e.active_media_version_id AS "activeMediaVersionId",v.id AS "candidateVersionId",v.status AS "versionStatus",j.id AS "jobId",j.status AS "jobStatus",COALESCE(j.progress,0)::int AS progress,j.error_summary AS "errorSummary",m.duration_ms::float8 AS "durationMs" FROM episodes e JOIN dramas d ON d.id=e.drama_id LEFT JOIN LATERAL (SELECT * FROM media_versions mv WHERE ${published ? 'mv.id=e.active_media_version_id' : 'mv.media_asset_id=COALESCE(e.pending_media_asset_id,e.media_asset_id)'} ORDER BY version_no DESC LIMIT 1) v ON true LEFT JOIN transcode_jobs j ON j.media_version_id=v.id LEFT JOIN media_assets m ON m.id=v.media_asset_id WHERE ($1::uuid IS NULL OR e.drama_id=$1) ${published ? "AND e.status='published' AND d.status='published'" : ''} ORDER BY e.drama_id,e.episode_no LIMIT 500`,
-    [dramaId],
+    `SELECT e.id,e.drama_id AS "dramaId",d.title AS "dramaTitle",e.episode_no AS "episodeNo",e.access_policy AS "accessPolicy",e.title,e.status,e.row_version::text AS "rowVersion",e.media_asset_id AS "mediaAssetId",e.active_media_version_id AS "activeMediaVersionId",v.id AS "candidateVersionId",v.status AS "versionStatus",j.id AS "jobId",j.status AS "jobStatus",COALESCE(j.progress,0)::int AS progress,j.error_summary AS "errorSummary",m.duration_ms::float8 AS "durationMs" FROM episodes e JOIN dramas d ON d.id=e.drama_id LEFT JOIN LATERAL (SELECT * FROM media_versions mv WHERE ${published ? 'mv.id=e.active_media_version_id' : 'mv.media_asset_id=COALESCE(e.pending_media_asset_id,e.media_asset_id)'} ORDER BY version_no DESC LIMIT 1) v ON true LEFT JOIN transcode_jobs j ON j.media_version_id=v.id LEFT JOIN media_assets m ON m.id=v.media_asset_id WHERE ($1::uuid IS NULL OR e.drama_id=$1) ${published ? "AND e.status='published' AND d.status='published'" : ''} ORDER BY e.drama_id,e.episode_no LIMIT $2`,
+    [dramaId, maxDramaEpisodes],
     db,
   );
 }
