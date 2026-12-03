@@ -341,3 +341,11 @@ API、后台和创作者网站均从 `9c84be2` 自动构建并就绪，函数区
 工作区类型、格式、136 项行为测试、API Vercel 构建及后台/创作者生产构建通过；本项目数据库迁移重复核验、隔离基础设施检查与 PostgreSQL/Redis/S3 smoke 通过。线上自有域名 28 项检查、两个加密 HLS 分片解密和退出后拒绝取片通过。使用仅供验收的两个临时账号验证公开创作者主页、关注、幂等点赞、本人消息隔离、已读时间不回退及无效换绑证明拒绝；临时账号和内容已清理，没有发送真实验证码或发起支付。
 
 报告位于忽略目录 `.local/android-019-deployments.json`、`.local/android-019-production-inventory.json`、`.local/android-019-domain-acceptance.json`、`.local/android-019-hls-acceptance.json` 和 `.local/cloud/android-019-social-acceptance.json`。Android 构建、签名与真机边界以 [App 运行与验收](mobile.md) 为准。
+
+## 2026-12-03 Android 更新下载链路
+
+API 提交 `1340ed0` 已由 Git 自动构建为 `dpl_9xRy3Zeu7jz9QbwS7KtbtuCHb2Kb` 并就绪。网关使用独立白名单上下文 `.local/vercel/gateway-Iy41k8` 发布为 `dpl_C2NgiVo7ij3BxcdmDjTgJiNAaMfH`，新加坡 HTTP 容器已 Ready；没有上传移动端、其他应用或本地凭证。新增 APK 专用私有缓存和单 Range 续传，每次请求先重新检查分发状态；缓存身份仅在 API 与网关内部传递，外层 CDN 不缓存带凭证的下载。
+
+本地网关/API/迁移镜像完成逐层审计与启动检查；真实 Nginx 集成覆盖首个 Range、换凭证后的缓存命中、字节一致、HEAD、非法/多 Range、过期及缓存后撤回；原视频鉴权/加密转码和支付维护检查通过。线上首个 1 MiB Range 已返回正确 `206` 与 `Content-Range`，此前同样请求返回约 26 MB 整包；完整 APK 摘要与原包一致，重复下载命中网关缓存。测量来自本机代理链路，不代表大陆终端带宽；缓存缩容丢失、首次回源及跨境链路波动仍存在。没有新增付费服务。详细线上验收报告 `.local/apk-cache-cloud-acceptance.json`，App 权限/锁屏修复构建另见[移动端验收](mobile.md)。
+
+最新 App 提交 `414f931` 仅改变移动端，API/后台的相应自动构建被忽略，不影响生产。按自有域名实际绑定的部署复核，API、后台与网关均 Ready 并使用 `1340ed0`，创作者网站 Ready 并使用 `414f931`，四个域名响应均为 200；不能把最新列表中的 Canceled 项当作当前生产版本。报告 `.local/android-0111-domain-deployments.json`。Android 0.1.11 已完成十个分片上传、签名/清单核验及可选更新发布，完整网关下载摘要一致，111 不重复提示、109 得到 111，已缓存且凭证尚未到期的旧版下载返回 403；详见[App 发布记录](mobile.md#android-0111-邮箱账号与更新修复云构建2026-12-03)。

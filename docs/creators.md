@@ -6,7 +6,7 @@
 
 ## 运营流程
 
-1. 创作者通过邮箱或手机号注册并登录 App，从「账号与安全」复制用户 ID。
+1. 创作者通过邮箱注册并登录 App，从「账号与安全」复制用户 ID。
 2. 有 `users:write` 权限的运营人员在「用户管理」按完整昵称或用户 ID 查找账号，核对 ID 后开通创作者身份。该操作写入审计，身份变更在下一次受保护请求中生效。
 3. 有 `content:write` 权限的运营人员在新建或编辑剧目时查找并选择账号。分集继承剧目归属，上传页显示绑定账号。原片上传申请由 Hono 校验归属，缺少绑定返回 `CREATOR_BINDING_REQUIRED`。图片素材上传不涉及剧目归属。
 4. 首次提交原片上传申请后，或已发布的历史剧目完成首次绑定后，归属锁定。锁定后变更返回 `CREATOR_BINDING_LOCKED`。上传申请与绑定变更通过同一剧目行锁串行，绑定变更与审计同事务；旧表单版本冲突时应刷新后重试。
@@ -37,7 +37,7 @@
 | `POST /admin/api/v1/dramas`、`PATCH /admin/api/v1/dramas/:id`        | `content:write`，接受可选的 `creatorUserId`                        |
 | `GET /api/v1/creator/works?days=7&cursor=`                           | 正式 Bearer 会话、创作者身份，仅返回会话本人作品，每页 10 部       |
 | `GET /api/v1/creator/overview?days=7`                                | 正式或创作者网页 Bearer 会话，汇总本人全部作品，观看人数跨作品去重 |
-| `POST /api/v1/creator/web/challenge`                                 | 发送手机号登录验证码，沿用 App 号码格式、投递与限流                |
+| `POST /api/v1/creator/web/challenge`                                 | 发送手机号登录验证码，沿用服务端号码格式、投递与限流               |
 | `POST /api/v1/creator/web/login`、`POST /api/v1/creator/web/phone`   | 校验已注册且已开通的账号，签发网页会话                             |
 | `GET /api/v1/creator/web/session`、`POST /api/v1/creator/web/logout` | 查验或撤销当前网页会话                                             |
 
@@ -45,7 +45,7 @@
 
 ## 独立网页运行与部署
 
-在仓库根目录分别运行 `pnpm dev:api` 和 `pnpm dev:creator`，访问 `http://localhost:3001`。在运营后台的「用户管理」开通身份后，用 App 的邮箱密码或已绑定的手机号登录。已有账号可在 App 注册、绑定登录方式和找回密码。验证码投递故障沿用 App 的错误提示，见[用户账号](user-auth.md)。
+在仓库根目录分别运行 `pnpm dev:api` 和 `pnpm dev:creator`，访问 `http://localhost:3001`。在运营后台的「用户管理」开通身份后，用账号邮箱及密码或已绑定的手机号登录网页。App 支持邮箱注册、绑定及找回密码。验证码投递故障使用服务端错误提示，见[用户账号](user-auth.md)。
 
 浏览器只调用 `/api/creator/{login,challenge,phone,session,overview,works,logout}`。BFF 将登录结果写入域名专用 HttpOnly Cookie，HTTPS 下启用 Secure、使用 SameSite=Lax，并校验 POST 的 Origin。网页会话绝对 12 小时，占用账号的一个登录设备名额，过期后重新登录。Hono 只接受该凭证访问创作者接口，退出仅撤销当前网页会话。账号禁用、密码重置、退出全部设备和注销沿用现有会话撤销机制。工作台的请求与响应均不共享缓存。
 
