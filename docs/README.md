@@ -26,7 +26,7 @@
 | [产品界面设计](design.md)                         | Figma、后台与 App 视图、视觉规范与设计源稿             |
 | [开发实现与验证](implementation.md)               | 分集管理、播放统计、连载状态与接口                     |
 | [App 运行与验收](mobile.md)                       | 0.1.9 账号社区更新包、签名校验与真机验收               |
-| [Android 应用内更新](app-updates.md)              | APK 发布与校验、下载进度及失败恢复                     |
+| [Android 应用内更新](app-updates.md)              | APK 发布校验、安装授权、锁屏下载与失败续传             |
 
 AI 开发统一遵循 [AGENT.md](../AGENT.md)。
 

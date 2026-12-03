@@ -13,9 +13,9 @@ import type { NativeUpdateCall } from './update-native';
 let bridge: ReturnType<typeof createNativeUpdateClient> | null = null;
 export const installUpdateBridge = (
   call: NativeUpdateCall,
-  readProgress: () => number,
+  readSnapshot: () => string,
 ) => {
-  bridge = createNativeUpdateClient(call, readProgress);
+  bridge = createNativeUpdateClient(call, readSnapshot);
 };
 function requireBridge() {
   if (!bridge) throw new Error('原生更新组件尚未就绪');
@@ -27,6 +27,7 @@ export const updateState = reactive<UpdateState>({
   update: null,
   info: null,
   error: '',
+  installPermissionNeeded: false,
 });
 export const updater = new UpdateController(
   {
@@ -62,14 +63,21 @@ export const updater = new UpdateController(
       });
       if (!result.verified) throw new Error('安装包校验失败');
     },
-    install: (path) =>
-      new Promise<void>((resolve, reject) =>
-        uni.installApk({
-          filePath: path,
-          success: () => resolve(),
-          fail: () => reject(new Error('安装未完成')),
-        }),
-      ),
+    canInstall: async () =>
+      (await requireBridge().request({ operation: 'permission' })).allowed ===
+      true,
+    openInstallPermission: async () => {
+      await requireBridge().request({ operation: 'permission-settings' });
+    },
+    install: async (update, path) => {
+      const result = await requireBridge().request({
+        operation: 'install',
+        ...update,
+        path,
+      });
+      if (!result.installerOpened) throw new Error('未能打开系统安装界面');
+    },
+    restore: (update) => requireBridge().restore(update),
     cancel: () => bridge?.cancel(),
   },
   (state) => Object.assign(updateState, state),
@@ -78,7 +86,7 @@ let checkedAt = 0;
 export async function checkUpdateOnResume() {
   if (
     Date.now() - checkedAt < 6 * 3600000 ||
-    ['downloading', 'installing'].includes(updateState.phase)
+    ['downloading', 'downloaded', 'installing'].includes(updateState.phase)
   )
     return;
   checkedAt = Date.now();

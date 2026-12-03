@@ -35,6 +35,9 @@ function port(overrides: Partial<UpdatePort> = {}): UpdatePort {
     },
     verify: async () => {},
     install: async () => {},
+    canInstall: async () => true,
+    openInstallPermission: async () => {},
+    restore: async () => null,
     cancel: () => {},
     ...overrides,
   };
@@ -136,51 +139,88 @@ test('failed integrity verification never invokes the installer', async () => {
   assert.equal(installs, 0);
 });
 
-test('native download reads progress separately and accepts one verified completion', async (t) => {
+const snapshot = (extra: object = {}) =>
+  JSON.stringify({ ...update, phase: 'downloading', progress: 0, ...extra });
+
+test('native service downloads survive suspended UI timers and completed state is recovered', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
   const requests: string[] = [];
   const samples: number[] = [];
-  let percent = 0;
-  let finish: (result: string) => void = () => {};
+  let saved = snapshot();
   const native = createNativeUpdateClient(
     (raw, callback) => {
       requests.push(JSON.parse(raw).operation);
-      finish = callback;
+      callback(JSON.stringify({ started: true }));
     },
-    () => percent,
+    () => saved,
   );
   const pending = native.download(update, (value) => samples.push(value));
+  await Promise.resolve();
+  saved = snapshot({ progress: 37 });
   t.mock.timers.tick(500);
-  percent = 37;
-  t.mock.timers.tick(500);
-  percent = 100;
-  t.mock.timers.tick(500);
+  // JS may resume long after the old 11-minute callback timeout. Native state wins.
+  saved = snapshot({
+    phase: 'downloaded',
+    progress: 100,
+    verified: true,
+    path: '/private/new.apk',
+  });
+  t.mock.timers.tick(700000);
+  assert.equal(await pending, '/private/new.apk');
   assert.deepEqual(requests, ['download']);
   assert.deepEqual(samples, [0, 37, 100]);
-  finish(JSON.stringify({ verified: true, path: '/private/new.apk' }));
-  assert.equal(await pending, '/private/new.apk');
-  t.mock.timers.tick(1000);
-  assert.deepEqual(samples, [0, 37, 100]);
+  assert.deepEqual(await native.restore(update), {
+    phase: 'downloaded',
+    progress: 100,
+    path: '/private/new.apk',
+  });
 });
 
-test('native download with no terminal callback fails and stops polling', async (t) => {
+test('native service errors stop polling and give resumable failure messages', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
-  let samples = 0;
+  let saved = snapshot(),
+    samples = 0;
   const native = createNativeUpdateClient(
-    () => {},
-    () => 0,
+    (_, finish) => finish('{"started":true}'),
+    () => saved,
   );
-  const failure = assert.rejects(
-    native.download(update, () => {
-      samples++;
-    }),
-    /响应超时/,
-  );
-  t.mock.timers.tick(660000);
+  const pending = native.download(update, () => {
+    samples++;
+  });
+  await Promise.resolve();
+  saved = snapshot({ phase: 'error', error: 'UPDATE_INTERRUPTED' });
+  const failure = assert.rejects(pending, /系统结束/);
+  t.mock.timers.tick(500);
   await failure;
   const before = samples;
   t.mock.timers.tick(1000);
   assert.equal(samples, before);
+});
+
+test('native restore rejects another release or altered immutable metadata', async () => {
+  let saved = snapshot({
+    phase: 'downloaded',
+    verified: true,
+    path: '/private/new.apk',
+  });
+  const native = createNativeUpdateClient(
+    () => {},
+    () => saved,
+  );
+  for (const extra of [
+    { releaseId: 'other' },
+    { sha256: 'c'.repeat(64) },
+    { sizeBytes: 1 },
+    { certificateSha256: 'c'.repeat(64) },
+  ]) {
+    saved = snapshot({
+      phase: 'downloaded',
+      verified: true,
+      path: '/private/new.apk',
+      ...extra,
+    });
+    assert.equal(await native.restore(update), null);
+  }
 });
 
 test('native download distinguishes expired links and integrity failures', async () => {
@@ -189,10 +229,8 @@ test('native download distinguishes expired links and integrity failures', async
     ['UPDATE_VERIFY_FAILED', /安装包校验失败/],
   ] as const) {
     const native = createNativeUpdateClient(
-      (_, finish) => {
-        finish(JSON.stringify({ error }));
-      },
-      () => 0,
+      (_, finish) => finish(JSON.stringify({ error })),
+      () => snapshot(),
     );
     const controller = new UpdateController(
       port({ download: native.download }),
@@ -203,4 +241,77 @@ test('native download distinguishes expired links and integrity failures', async
     assert.equal(controller.state.phase, 'error');
     assert.match(controller.state.error, message);
   }
+});
+
+test('denied install permission retains verified APK and opening settings never installs', async () => {
+  let allowed = false,
+    opened = 0,
+    downloads = 0,
+    installs = 0;
+  const c = new UpdateController(
+    port({
+      canInstall: async () => allowed,
+      openInstallPermission: async () => {
+        opened++;
+      },
+      download: async () => {
+        downloads++;
+        return '/private/update.apk';
+      },
+      install: async () => {
+        installs++;
+      },
+    }),
+    () => {},
+  );
+  await c.check();
+  await c.download();
+  await c.install();
+  assert.equal(c.state.phase, 'downloaded');
+  assert.equal(c.state.installPermissionNeeded, true);
+  assert.equal(installs, 0);
+  await c.openInstallPermission();
+  assert.equal(opened, 1);
+  assert.equal(installs, 0);
+  allowed = true;
+  await c.refreshInstallPermission();
+  assert.equal(c.state.installPermissionNeeded, false);
+  assert.equal(installs, 0);
+  await c.install();
+  assert.equal(installs, 1);
+  assert.equal(downloads, 1);
+});
+
+test('reopening after completed background download restores APK without another download', async () => {
+  let downloads = 0,
+    verifies = 0,
+    installs = 0;
+  const c = new UpdateController(
+    port({
+      restore: async () => ({
+        phase: 'downloaded',
+        progress: 100,
+        path: '/private/restored.apk',
+      }),
+      download: async () => {
+        downloads++;
+        return '/wrong.apk';
+      },
+      verify: async (_, path) => {
+        verifies++;
+        assert.equal(path, '/private/restored.apk');
+      },
+      install: async (_, path) => {
+        installs++;
+        assert.equal(path, '/private/restored.apk');
+      },
+    }),
+    () => {},
+  );
+  await c.check();
+  assert.equal(c.state.phase, 'downloaded');
+  await c.install();
+  assert.equal(downloads, 0);
+  assert.equal(verifies, 1);
+  assert.equal(installs, 1);
 });

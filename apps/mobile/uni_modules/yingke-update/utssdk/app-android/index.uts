@@ -8,3 +8,5 @@ export const updateCall:UpdateCall=function(request:string,callback:(result:stri
 export function updateProgress():number {
  return AppUpdates.progress().toDouble()
 }
+
+export function updateSnapshot():string { return AppUpdates.snapshot() }

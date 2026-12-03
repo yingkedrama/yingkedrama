@@ -2,3 +2,5 @@ import {UpdateCall} from '../interface.uts'
 export const updateCall:UpdateCall=function(request:string,callback:(result:string)=>void):void {callback('{"error":"UPDATE_UNSUPPORTED"}')}
 
 export function updateProgress():number { return 0 }
+
+export function updateSnapshot():string { return "{}" }
