@@ -54,7 +54,9 @@ pnpm --filter @shortvideo/api media:backfill-images
 pnpm --filter @shortvideo/api media:backfill-images --apply
 ```
 
-默认只预览本批待处理数量。写入模式每批最多处理 25 张，使用 API 的数据库和素材桶权限，托管环境须显式加 `--external`。通过 `--after <nextCursor>` 处理后续批次。失败返回素材 ID 并保留待处理状态，修复源图或存储问题后，从头重跑即可补齐；已经处理的素材会跳过。应用迁移和回填后，可从首页取封面并核对图片类型和大小，再比较首屏在相同网络下的加载时间。
+上述命令用于本地预览和写入，每批最多处理 25 张。生产环境从根目录运行 `pnpm infra:cloud-cover-images` 预览，或追加 `--apply` 调用生产 API 的维护入口。该入口使用现有 `CRON_SECRET` 验证，每批最多处理 2 张，每分钟最多 6 次请求，由 API 实例访问私有素材桶。
+
+两种方式都可用 `--after <nextCursor>` 处理后续批次。失败报告包括素材 ID 和失败阶段，素材保留待处理状态。修复后可从头重跑，已处理的素材会跳过。回填完成后首页快照通常在两分钟内刷新，可通过首页取封面并核对图片类型、大小和耗时。
 
 ## 队列与工作进程
 
