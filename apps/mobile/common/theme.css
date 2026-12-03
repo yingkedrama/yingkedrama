@@ -203,6 +203,7 @@
 }
 .list-info {
   flex: 1;
+  min-width: 0;
 }
 .list-title {
   font-size: 16px;

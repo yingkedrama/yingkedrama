@@ -1,12 +1,12 @@
 <template>
-  <view class="page">
+  <view class="page inbox-page">
     <view class="safe-top" />
-    <view class="page-content screen-inset">
+    <view class="page-content screen-inset inbox-header">
       <view class="screen-heading">
         <view class="screen-back" role="button" aria-label="返回" @click="back"
           ><image class="icon" src="/static/glyphs/chevron-left.png"
         /></view>
-        <text class="screen-heading-text">{{ inboxTitle(kind) }}</text>
+        <text class="screen-heading-text inbox-title">{{ inboxTitle(kind) }}</text>
       </view>
     </view>
     <scroll-view class="page-scroll" direction="vertical" @scrolltolower="more">
@@ -44,8 +44,8 @@
               />
             </view>
             <view class="list-info">
-              <text class="list-title" :max-lines="1">{{ entry.title }}</text>
-              <text class="body-copy" :max-lines="2">{{ entry.body }}</text>
+              <text class="inbox-entry-title" :max-lines="1">{{ entry.title }}</text>
+              <text class="inbox-body" :max-lines="2">{{ entry.body }}</text>
             </view>
             <view class="inbox-meta">
               <text class="muted-label">{{ inboxTime(entry.createdAt) }}</text>
@@ -160,11 +160,21 @@ function open(entry: InboxItem) {
 </script>
 
 <style>
+.inbox-page {
+  background-image: linear-gradient(to bottom, #fee5f3, #fbf6f9, #fffbfd);
+}
+.inbox-header {
+  padding: 4px 28px 0;
+}
+.inbox-title {
+  font-size: 22px;
+  line-height: 30px;
+}
 .inbox-content {
-  padding-top: 12px;
+  padding: 19px 28px 20px;
 }
 .inbox-section {
-  margin: 12px 0 10px;
+  margin-bottom: 10px;
   color: #64505d;
   font-size: 13px;
   font-family: HulaHoopUIBold;
@@ -181,6 +191,7 @@ function open(entry: InboxItem) {
 .inbox-glyph {
   width: 43px;
   height: 43px;
+  flex-shrink: 0;
   margin-right: 10px;
   border-radius: 14px;
   align-items: center;
@@ -202,9 +213,23 @@ function open(entry: InboxItem) {
   color: #3b7865;
   font-family: HulaHoopUIBold;
 }
+.inbox-entry-title {
+  color: #201420;
+  font-family: HulaHoopUIBold;
+  font-size: 14px;
+  line-height: 20px;
+  margin-bottom: 2px;
+}
+.inbox-body {
+  color: #695b69;
+  font-family: HulaHoopUIRegular;
+  font-size: 12px;
+  line-height: 18px;
+}
 .inbox-meta {
   align-self: flex-start;
   align-items: flex-end;
+  flex-shrink: 0;
   margin-left: 8px;
 }
 .inbox-unread {

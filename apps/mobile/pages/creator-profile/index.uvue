@@ -35,10 +35,10 @@
               <text class="section-title" :max-lines="1">{{
                 profile.name
               }}</text>
-              <text class="muted-label"
-                >{{ profile.followers }} 位关注者 ·
-                {{ profile.workCount }} 部作品</text
-              >
+              <view class="creator-stats">
+                <text class="muted-label creator-stat">{{ profile.followers }} 位关注者</text>
+                <text class="muted-label creator-stat">{{ profile.workCount }} 部作品</text>
+              </view>
             </view>
             <button
               :class="[
@@ -250,15 +250,26 @@ async function follow() {
 .creator-avatar {
   width: 68px;
   height: 68px;
+  flex-shrink: 0;
   border-radius: 34px;
   border-width: 2px;
   border-style: solid;
   border-color: #ffffff;
   margin-right: 12px;
 }
+.creator-stats {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.creator-stat {
+  flex-shrink: 0;
+  margin-right: 8px;
+}
 .creator-follow {
   height: 44px;
   line-height: 44px;
+  flex-shrink: 0;
+  margin: 0 0 0 8px;
   padding: 0 12px;
   border-radius: 22px;
   font-size: 13px;
@@ -280,6 +291,7 @@ async function follow() {
 .creator-room-icon {
   width: 46px;
   height: 46px;
+  flex-shrink: 0;
   border-radius: 14px;
   margin-right: 12px;
   background-color: #fff0c8;
@@ -289,10 +301,11 @@ async function follow() {
 .creator-chevron {
   width: 16px;
   height: 16px;
+  flex-shrink: 0;
 }
 .creator-poster {
   width: 100%;
-  height: 150px;
+  height: calc((100vw - 60px) * 4 / 9);
   border-radius: 12px;
   background-color: #f4dce9;
   margin-bottom: 4px;

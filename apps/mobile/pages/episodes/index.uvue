@@ -60,10 +60,10 @@ const back = () => uni.navigateBack();
 onLoad((options) => { id = options?.['id'] ?? ''; void load(); });
 </script>
 <style>
-.episodes-title { color: #201420; font-weight: 700; font-size: 20px; }
+.episodes-title { color: #201420; font-family: HulaHoopUIBold; font-size: 20px; }
 .episodes-header { padding-top: 10px; }
 .episodes-mascot { position: absolute; width: 96%; height: 310px; bottom: -12px; left: 2%; opacity: 0.12; }
-.episode-section-title { font-size: 15px; color: #201420; font-weight: 700; margin: 15px 0 12px; }
+.episode-section-title { font-size: 15px; color: #201420; font-family: HulaHoopUIBold; margin: 15px 0 12px; }
 .episodes-total { margin-bottom: 26px; }
 .episode-paid { font-size: 9px; color: #695b69; }
 </style>

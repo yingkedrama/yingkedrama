@@ -119,10 +119,10 @@ onUnload(() => request++);
 .search-page { background-image: linear-gradient(to bottom, #fdf0f7, #ffffff); }
 .search-header { flex-direction: row; align-items: center; padding: 10px 6px 0 9px; }
 .search-content { padding-top: 32px; }
-.search-clear { width: 30px; height: 38px; align-items: center; justify-content: center; }
+.search-clear { width: 30px; height: 38px; flex-shrink: 0; align-items: center; justify-content: center; }
 .search-clear-icon { width: 16px; height: 16px; }
 .search-result { flex-direction: row; min-height: 168px; margin-bottom: 28px; }
-.search-cover { width: 112px; height: 168px; margin-right: 16px; }
-.search-play { width: 140px; height: 44px; line-height: 44px; border-radius: 24px; color: #fff; align-self: flex-start; }
+.search-cover { width: 112px; height: 168px; flex-shrink: 0; margin-right: 16px; }
+.search-play { width: 100%; max-width: 140px; height: 44px; line-height: 44px; border-radius: 24px; color: #fff; align-self: flex-start; margin-top: 12px; }
 .search-suggested { border-top: 1px solid #efdeea; padding-top: 26px; }
 </style>

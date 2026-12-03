@@ -122,7 +122,7 @@ onShow(() => {
 .support-content { padding-top: 21px; }
 .support-entry { min-height: 62px; padding: 10px 13px; }
 .support-entry-icon { width: 21px; height: 21px; margin-right: 14px; }
-.support-entry-title { color: #251c24; font-size: 14px; font-weight: 700; line-height: 20px; }
+.support-entry-title { color: #251c24; font-size: 14px; font-family: HulaHoopUIBold; line-height: 20px; }
 .support-entry-copy { color: #6d626b; font-size: 11px; line-height: 16px; }
 .support-chevron { width: 16px; height: 16px; }
 .support-switch { width: 41px; height: 24px; padding: 3px; border-radius: 20px; background-color: #d7cbd3; }

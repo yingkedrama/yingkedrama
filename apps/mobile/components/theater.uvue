@@ -105,7 +105,7 @@ void load();
 .theater-filter { min-width: 64px; min-height: 36px; margin-right: 8px; padding: 4px 11px; border-radius: 20px; background-color: #f1eff3; justify-content: center; align-items: center; }
 .theater-filter-active { background-image: linear-gradient(to bottom right, #ffb4db, #f54fa4); }
 .theater-filter-label { color: #695b69; font-size: 13px; }
-.theater-filter-label-active { color: #fff; font-weight: 700; }
+.theater-filter-label-active { color: #fff; font-family: HulaHoopUIBold; }
 .theater-heading { min-height: 47px; }
 .theater-heading__rule { width: 36px; height: 7px; }
 </style>

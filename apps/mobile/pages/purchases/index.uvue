@@ -225,7 +225,7 @@ onShow(() => void load());
 }
 .bills-order-title {
   color: #251c24;
-  font-weight: 700;
+  font-family: HulaHoopUIBold;
   font-size: 14px;
   line-height: 21px;
 }

@@ -25,8 +25,8 @@
           <view class="history-card" role="button" @click="openPlayer(d.id, d.episodeId)">
             <image class="history-cover" :src="d.coverUrl || ''" mode="aspectFill" />
             <view class="history-card-content">
-              <text class="list-title mb-8">{{ d.title }}</text>
-              <text class="muted-label">第 {{ d.episodeNo }} 集 · {{ clock(d.positionMs) }}</text>
+              <text class="list-title mb-8" :max-lines="1">{{ d.title }}</text>
+              <text class="muted-label">看到第 {{ d.episodeNo }} 集 · {{ clock(d.positionMs) }}</text>
               <view class="history-resume"><text class="history-resume-text">继续观看</text></view>
             </view>
           </view>
@@ -69,10 +69,10 @@ onShow(load);
 </script>
 <style>
 .history-content { padding: 23px 12px 20px; }
-.history-day { font-size: 13px; font-weight: 700; color: #201420; margin: 5px 8px 18px; }
+.history-day { font-size: 13px; font-family: HulaHoopUIBold; color: #201420; margin: 5px 8px 18px; }
 .history-card { flex-direction: row; min-height: 154px; background-color: #fff; border-radius: 15px; border: 1px solid #efdeea; padding: 10px; margin-bottom: 4px; }
-.history-cover { width: 85px; height: 132px; margin-right: 14px; border-radius: 10px; }
-.history-card-content { flex: 1; padding: 10px 10px 0 0; }
-.history-resume { align-self: flex-end; padding: 6px 15px; margin-top: 13px; border-radius: 16px; background-color: #fff5d7; }
-.history-resume-text { color: #201420; font-weight: 700; font-size: 11px; }
+.history-cover { width: 85px; height: 132px; flex-shrink: 0; margin-right: 12px; border-radius: 10px; }
+.history-card-content { flex: 1; min-width: 0; padding: 5px 8px 0 0; }
+.history-resume { align-self: flex-end; align-items: center; justify-content: center; min-width: 104px; min-height: 31px; margin-top: auto; border: 1px solid #efdeea; border-radius: 16px; background-color: #fff5d7; }
+.history-resume-text { color: #201420; font-family: HulaHoopUIBold; font-size: 13px; }
 </style>

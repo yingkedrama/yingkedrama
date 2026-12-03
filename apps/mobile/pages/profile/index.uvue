@@ -243,22 +243,23 @@ onShow(() => {
   margin-bottom: 12px;
 }
 .profile__avatar {
-  width: 64px;
-  height: 64px;
+  width: 72px;
+  height: 72px;
   flex-shrink: 0;
-  border-radius: 32px;
+  border-radius: 36px;
+  overflow: hidden;
   align-items: center;
   justify-content: center;
   background-color: #f54fa4;
   margin-right: 10px;
-  margin-top: -20px;
   border-width: 2px;
   border-style: solid;
   border-color: #ffffff;
 }
 .profile__avatar-icon {
-  width: 61px;
-  height: 61px;
+  width: 68px;
+  height: 68px;
+  border-radius: 34px;
 }
 .profile__intro {
   flex: 1;
@@ -279,6 +280,7 @@ onShow(() => {
 }
 .profile__account {
   color: #a81459;
+  font-family: HulaHoopUIRegular;
   font-size: 11px;
   flex-shrink: 0;
   margin-left: 5px;
@@ -327,6 +329,7 @@ onShow(() => {
 }
 .profile__resume-action {
   color: #644628;
+  font-family: HulaHoopUIRegular;
   font-size: 12px;
   margin-left: 8px;
   flex-shrink: 0;
@@ -361,6 +364,7 @@ onShow(() => {
 }
 .profile__menu-label {
   color: #201420;
+  font-family: HulaHoopUIRegular;
   font-size: 14px;
   line-height: 22px;
   flex: 1;
@@ -368,6 +372,7 @@ onShow(() => {
 }
 .profile__menu-note {
   color: #695b69;
+  font-family: HulaHoopUIRegular;
   font-size: 12px;
   line-height: 18px;
   flex-shrink: 0;
@@ -381,7 +386,7 @@ onShow(() => {
 }
 /* #ifdef WEB */
 .profile__name,
-.profile__resume-detail {
+.profile__description {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;

@@ -22,7 +22,7 @@
         <Feedback :loading="loading" :error="error" :empty="!loading && !error && dramas.length === 0" @retry="load" />
         <template v-if="!loading && !error && highlights.length">
           <view class="discover__featured" :style="{ height: heroHeight + 'px' }">
-            <image class="discover__featured-back" :style="{ height: heroHeight + 'px' }" src="/static/brand/featured-backdrop.png" mode="scaleToFill" />
+            <view class="discover__featured-back" :style="{ height: heroHeight + 'px' }" />
             <swiper class="discover__swiper" :style="{ height: heroHeight + 'px' }" @touchstart.stop="cancelSwipe" @touchend.stop="cancelSwipe"
               :autoplay="highlights.length > 1" :circular="highlights.length > 1" :indicator-dots="highlights.length > 1" :interval="5000">
               <swiper-item v-for="hero in highlights" :key="hero.id">
@@ -212,6 +212,7 @@ onShow(() => {
   top: 0;
   border-radius: 20px;
   width: 100%;
+  background-image: linear-gradient(to bottom, #f54fa4, #fac8e2);
   transform: rotate(4.49deg);
   z-index: 1;
 }

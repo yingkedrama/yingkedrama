@@ -89,6 +89,13 @@ defineEmits(['open']);
 }
 .poster__missing-text {
   color: #675864;
+  font-family: HulaHoopUIBold;
   font-size: 20px;
 }
+/* #ifdef WEB */
+.poster__title {
+  overflow: hidden;
+  white-space: nowrap;
+}
+/* #endif */
 </style>

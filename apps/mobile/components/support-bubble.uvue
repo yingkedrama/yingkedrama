@@ -168,5 +168,5 @@ onPageShow(refresh);
 .support-greeting { flex-direction: row; margin: 5px 0 10px; }
 .support-avatar { width: 30px; height: 30px; margin-right: 10px; border-radius: 15px; background-color: #fae9f3; align-items: center; justify-content: center; }
 .support-guide-list { flex-direction: row; flex-wrap: wrap; margin-bottom: 8px; }
-.support-guide { margin-right: 6px; margin-bottom: 6px; border: 1px solid #efdeea; border-radius: 12px; background-color: #fae9f3; color: #ac2065; font-size: 12px; font-weight: 700; padding: 6px 8px; }
+.support-guide { margin-right: 6px; margin-bottom: 6px; border: 1px solid #efdeea; border-radius: 12px; background-color: #fae9f3; color: #ac2065; font-size: 12px; font-family: HulaHoopUIBold; padding: 6px 8px; }
 </style>

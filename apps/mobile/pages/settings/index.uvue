@@ -29,7 +29,7 @@
           @click="security"
         >
           <text class="list-info settings-label">账号与安全</text>
-          <text class="muted-label mr-12">手机号 · 邮箱 · 密码</text>
+          <text class="muted-label mr-12">邮箱 · 密码</text>
           <image
             class="settings-chevron"
             src="/static/glyphs/chevron-right.png"
@@ -95,7 +95,7 @@ const toggle = (e: { detail: { value: boolean } }) => {
 .settings-label {
   color: #251c24;
   font-size: 14px;
-  font-weight: 700;
+  font-family: HulaHoopUIBold;
 }
 .settings-chevron {
   width: 16px;

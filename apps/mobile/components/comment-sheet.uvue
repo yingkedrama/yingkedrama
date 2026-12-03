@@ -240,6 +240,7 @@ onUnmounted(() => {
   margin-right: 10px;
   width: 44px;
   height: 48px;
+  flex-shrink: 0;
   border-radius: 11px;
 }
 .comment-links {
@@ -256,7 +257,7 @@ onUnmounted(() => {
   border: 1px solid #efdeea;
   color: #ac2065;
   font-size: 12px;
-  font-weight: 700;
+  font-family: HulaHoopUIBold;
 }
 .comment-link-last {
   margin-right: 0;
