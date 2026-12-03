@@ -21,6 +21,7 @@ import type {
   SupportTicket,
 } from './types';
 const DEFAULT_BASE = productionApiBase;
+export const connectionErrorMessage = '网络连接中断，请检查连接后重试';
 let creating: Promise<string> | null = null;
 let authGeneration = 0;
 // The service is selected at build time; local storage cannot redirect credentials.
@@ -71,7 +72,7 @@ function request<T>(
           );
         }
       },
-      fail: () => reject(new NetworkError(0, '网络连接中断，请检查连接后重试')),
+      fail: () => reject(new NetworkError(0, connectionErrorMessage)),
     });
   });
 }

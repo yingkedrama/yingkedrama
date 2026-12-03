@@ -21,7 +21,8 @@ export class PlaybackController {
   private generation = 0;
   private disposed = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
-  leaseError: string | null = null;
+  private renewingGeneration = 0;
+  private leaseEnded = false;
   private hidden = false;
   active: ActivePlayback | null = null;
   constructor(
@@ -34,7 +35,7 @@ export class PlaybackController {
     this.stopLease();
     this.release();
     this.active = null;
-    this.leaseError = null;
+    this.leaseEnded = false;
     const authorization = await this.transport.playback(id);
     if (this.disposed || this.hidden || generation !== this.generation) {
       void this.transport
@@ -49,21 +50,29 @@ export class PlaybackController {
       sequence: 0,
       positionMs: authorization.positionMs,
     };
-    this.scheduleLease(generation, authorization.renewAfterSeconds * 1000);
+    this.scheduleRenewal(this.active);
     return this.active;
   }
   private stopLease() {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
   }
-  private release() {
-    if (this.active)
+  private release(a = this.active) {
+    if (a)
       void this.transport
-        .release?.(this.active.authorization.playbackSessionId)
+        .release?.(a.authorization.playbackSessionId)
         .catch(() => {});
   }
+  private scheduleRenewal(a: ActivePlayback) {
+    const remaining = Date.parse(a.authorization.expiresAt) - Date.now();
+    this.scheduleLease(
+      a.generation,
+      Math.min(a.authorization.renewAfterSeconds * 1000, remaining - 5000),
+    );
+  }
   private scheduleLease(generation: number, delay: number) {
-    if (!this.transport.renew) return;
+    if (!this.transport.renew || !this.current(generation)) return;
+    this.stopLease();
     this.timer = setTimeout(
       () => void this.renewLease(generation),
       Math.max(1000, delay),
@@ -71,32 +80,55 @@ export class PlaybackController {
   }
   private async renewLease(generation: number) {
     const a = this.active;
-    if (!a || !this.current(generation) || !this.transport.renew) return;
+    if (
+      !a ||
+      !this.current(generation) ||
+      !this.transport.renew ||
+      this.renewingGeneration === generation
+    )
+      return;
+    if (Date.parse(a.authorization.expiresAt) <= Date.now()) {
+      this.endLease(generation);
+      return;
+    }
+    this.renewingGeneration = generation;
     try {
       const lease = await this.transport.renew(
         a.authorization.playbackSessionId,
       );
-      if (!this.current(generation)) return;
+      if (this.active !== a) return;
+      const previousExpiry = a.authorization.expiresAt;
       a.authorization.expiresAt = lease.expiresAt;
-      this.scheduleLease(generation, a.authorization.renewAfterSeconds * 1000);
+      if (lease.expiresAt === previousExpiry)
+        this.scheduleLease(
+          generation,
+          Date.parse(lease.expiresAt) - Date.now(),
+        );
+      else this.scheduleRenewal(a);
     } catch {
       if (!this.current(generation)) return;
       if (Date.parse(a.authorization.expiresAt) > Date.now() + 5000)
         this.scheduleLease(generation, 5000);
-      else {
-        this.leaseError = '播放授权已结束，请重新播放';
-        this.release();
-        this.onLeaseEnd?.(generation, this.leaseError);
-      }
+      else this.endLease(generation);
+    } finally {
+      if (this.renewingGeneration === generation) this.renewingGeneration = 0;
     }
+  }
+  private endLease(generation: number) {
+    this.leaseEnded = true;
+    this.release();
+    this.onLeaseEnd?.(generation, '播放授权已结束，请重新播放');
   }
   current(generation: number) {
     return (
-      !this.disposed && !this.hidden && this.active?.generation === generation
+      !this.disposed &&
+      !this.hidden &&
+      !this.leaseEnded &&
+      this.active?.generation === generation
     );
   }
   update(generation: number, positionMs: number) {
-    if (this.current(generation) && this.active)
+    if (Number.isFinite(positionMs) && this.current(generation) && this.active)
       this.active.positionMs = Math.max(0, Math.round(positionMs));
   }
   async flush() {
@@ -109,18 +141,34 @@ export class PlaybackController {
       );
   }
   hide() {
+    if (this.hidden || this.disposed) return;
     this.stopLease();
-    this.release();
     this.hidden = true;
     ++this.generation;
     void this.flush().catch(() => {});
   }
   show() {
     this.hidden = false;
+    const a = this.active;
+    if (
+      !a ||
+      this.disposed ||
+      this.leaseEnded ||
+      !(Date.parse(a.authorization.expiresAt) > Date.now())
+    )
+      return null;
+    this.scheduleRenewal(a);
+    return a;
   }
   dispose() {
-    this.hide();
+    if (this.disposed) return;
+    this.stopLease();
     this.disposed = true;
+    const a = this.active;
+    if (a)
+      void this.flush()
+        .catch(() => {})
+        .then(() => this.release(a));
     this.active = null;
   }
 }

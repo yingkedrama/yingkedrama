@@ -1,197 +1,592 @@
 <template>
-  <view class="page"
-    ><view class="safe-top" /><scroll-view
-      class="page-scroll"
-      direction="vertical"
-      ><view class="page-content"
-        ><view class="row mb-24"
-          ><text class="text-button" @click="back">返回</text
-          ><text class="section-title">登录呼拉圈</text></view
-        ><text class="title mb-24">好故事，随时续看</text
-        ><text class="muted-label mb-24"
-          >登录后可在不同设备同步购买、追剧与观看记录。</text
-        ><view class="login__tabs mb-24"
-          ><text class="text-button mr-28" @click="change('login')"
-            >邮箱登录</text
-          ><text class="text-button" @click="change('phone')"
-            >手机号登录</text
-          ></view
-        ><text class="section-title mb-24">{{ titles[mode] }}</text
-        ><input
-          class="login__input mb-24"
-          v-model="identifier"
-          :placeholder="
-            mode === 'phone' ? '手机号（含国际区号，如 +86138…）' : '邮箱地址'
-          "
-          :maxlength="254"
-          :disabled="busy"
-          @input="invalidate"
-        /><input
-          v-if="mode === 'register'"
-          class="login__input mb-24"
-          v-model="name"
-          placeholder="昵称"
-          :maxlength="80"
-        /><input
-          v-if="mode !== 'phone'"
-          class="login__input mb-24"
-          v-model="password"
-          :password="true"
-          :placeholder="mode === 'login' ? '密码' : '密码至少 12 位'"
-          :maxlength="128"
-        /><view v-if="mode !== 'login'" class="row mb-24"
-          ><input
-            class="login__code"
-            v-model="code"
-            placeholder="六位验证码"
-            type="number"
-            :maxlength="6"
-          /><button
-            class="secondary-button"
-            :disabled="busy || cooldown > 0"
-            @click="send"
-          >
-            {{ cooldown > 0 ? cooldown + '秒后重发' : '发送验证码' }}
-          </button></view
-        ><text v-if="error" class="login__error mb-24">{{ error }}</text
-        ><text v-if="notice" class="muted-label mb-24">{{ notice }}</text
-        ><button class="primary-button mb-24" :disabled="busy" @click="submit">
-          {{ busy ? '处理中…' : titles[mode] }}</button
-        ><view class="login__tabs mb-24"
-          ><text class="text-button mr-28" @click="change('register')"
-            >注册邮箱账号</text
-          ><text class="text-button" @click="change('reset')"
-            >忘记密码</text
-          ></view
-        ><text class="muted-label"
-          >手机号首次验证后自动注册。验证码仅用于本次操作，请勿透露给他人。</text
-        ></view
-      ></scroll-view
-    ></view
-  >
+  <view class="login-page">
+    <view class="safe-top" />
+    <scroll-view class="page-scroll" direction="vertical">
+      <view v-if="mode === 'welcome'" class="welcome">
+        <view class="welcome-brand">
+          <view class="wordmark">
+            <view class="wordmark-orbit" />
+            <text class="wordmark-spark">✦</text>
+            <text class="wordmark-title">呼拉圈</text>
+            <text class="wordmark-english">HulaHoop</text>
+          </view>
+          <text class="welcome-tagline">好故事，随时入戏。</text>
+        </view>
+        <image class="welcome-art" src="/static/brand/login-illustration.png" mode="aspectFit" />
+        <button class="login-button" @click="change('login')">邮箱登录</button>
+        <button v-if="showPhoneLogin" class="login-button login-button-dark" @click="change('phone')">手机号登录</button>
+        <view class="welcome-links">
+          <button class="login-link login-link-muted" @click="leave">游客体验</button>
+          <view class="welcome-divider" />
+          <button class="login-link" @click="change('register')">注册账号</button>
+        </view>
+      </view>
+
+      <view v-else class="login-form">
+        <view class="login-back" role="button" aria-label="返回" @click="back">
+          <image class="login-back-icon" src="/static/glyphs/chevron-left.png" />
+        </view>
+        <text class="login-title">{{ titles[mode] }}</text>
+        <text class="login-description">{{ description }}</text>
+
+        <template v-if="mode === 'phone'">
+          <view class="phone-field login-field">
+            <input :value="countryCode" class="phone-prefix" type="tel" :maxlength="4" :disabled="busy" aria-label="国际区号" @input="editCountryCode" />
+            <view class="phone-divider" />
+            <input :value="identifier" class="login-input" type="tel" placeholder="请输入手机号" placeholder-style="color: #695b69" :maxlength="16" :disabled="busy" @confirm="requestPhoneCode" @input="editIdentifier" />
+          </view>
+        </template>
+
+        <template v-else-if="mode === 'verify'">
+          <view class="verification-field">
+            <view class="verification-cells">
+              <view v-for="index in 6" :key="index" :class="['verification-cell', codeFocused && code.length === index - 1 ? 'verification-cell-active' : '']">
+                <text class="verification-digit">{{ code.slice(index - 1, index) }}</text>
+              </view>
+            </view>
+            <input :value="code" class="verification-input" type="number" text-content-type="oneTimeCode" :maxlength="6" :focus="focusCode" :disabled="busy" aria-label="短信验证码" @focus="codeFocused = true" @blur="blurCode" @confirm="submit" @input="editCode" />
+          </view>
+          <button class="login-link verification-resend" :disabled="busy || cooldown > 0" @click="send">
+            {{ cooldown > 0 ? cooldown + ' 秒后重新发送' : '重新发送' }}
+          </button>
+        </template>
+
+        <template v-else>
+          <text class="login-label">邮箱</text>
+          <view class="login-field">
+            <input :value="identifier" class="login-input" type="email" placeholder="请输入邮箱" placeholder-style="color: #695b69" :maxlength="254" :disabled="busy" @input="editIdentifier" />
+          </view>
+          <template v-if="mode !== 'login'">
+            <text class="login-label">验证码</text>
+            <view class="login-field">
+              <input :value="code" class="login-input" placeholder="请输入邮箱验证码" placeholder-style="color: #695b69" type="number" :maxlength="6" :disabled="busy" @input="editCode" />
+              <button class="code-button" :disabled="busy || cooldown > 0" @click="send">
+                {{ cooldown > 0 ? cooldown + ' 秒后重发' : '获取验证码' }}
+              </button>
+            </view>
+          </template>
+          <text class="login-label">{{ mode === 'reset' ? '新密码' : '密码' }}</text>
+          <view class="login-field">
+            <input :value="password" class="login-input" :password="true" :placeholder="mode === 'login' ? '请输入密码' : '请输入至少 12 位密码'" placeholder-style="color: #695b69" :maxlength="128" :disabled="busy" confirm-type="done" @confirm="submit" @input="editPassword" />
+          </view>
+          <template v-if="mode === 'register'">
+            <text class="login-label">昵称</text>
+            <view class="login-field">
+              <input :value="name" class="login-input" placeholder="选填，默认故事收藏家" placeholder-style="color: #695b69" :maxlength="80" :disabled="busy" @input="editName" />
+            </view>
+          </template>
+        </template>
+
+        <text v-if="error" class="login-error">{{ error }}</text>
+        <text v-if="notice" class="login-notice">{{ notice }}</text>
+        <button class="login-button form-submit" :disabled="busy" @click="primaryAction">
+          {{ busy ? '处理中…' : actions[mode] }}
+        </button>
+        <view v-if="mode === 'login'" class="form-links">
+          <button class="login-link" :disabled="busy" @click="change('register')">注册账号</button>
+          <view class="welcome-divider" />
+          <button class="login-link" :disabled="busy" @click="change('reset')">忘记密码</button>
+        </view>
+        <button v-else-if="mode === 'register' || mode === 'reset'" class="login-link form-link" :disabled="busy" @click="change('login')">
+          {{ mode === 'register' ? '已有账号？去登录' : '返回邮箱登录' }}
+        </button>
+      </view>
+    </scroll-view>
+  </view>
 </template>
+
 <script setup lang="ts">
-import { ref } from 'vue';
-import { onUnload } from '@dcloudio/uni-app';
+import { computed, ref } from 'vue';
+import { onBackPress, onUnload } from '@dcloudio/uni-app';
 import { account, message } from '../../common/api';
-const mode = ref<'login' | 'register' | 'reset' | 'phone'>('login'),
-  identifier = ref(''),
-  password = ref(''),
-  name = ref('故事收藏家'),
-  code = ref(''),
-  challenge = ref(''),
-  busy = ref(false),
-  error = ref(''),
-  notice = ref(''),
-  cooldown = ref(0);
+
+type LoginMode = 'welcome' | 'login' | 'register' | 'reset' | 'phone' | 'verify';
+
+const showPhoneLogin = false;
+const mode = ref<LoginMode>('welcome');
+const identifier = ref('');
+const countryCode = ref('+86');
+const password = ref('');
+const name = ref('');
+const code = ref('');
+const challenge = ref('');
+const busy = ref(false);
+const error = ref('');
+const notice = ref('');
+const cooldown = ref(0);
+const focusCode = ref(false);
+const codeFocused = ref(false);
+const phone = computed(() => {
+  const number = identifier.value.trim();
+  if (number.startsWith('+')) return number;
+  const prefix = countryCode.value.trim();
+  return (prefix.startsWith('+') ? prefix : '+' + prefix) + number;
+});
 const titles = {
-  login: '邮箱密码登录',
-  register: '注册并登录',
+  welcome: '',
+  login: '邮箱登录',
+  register: '注册账号',
+  reset: '找回密码',
+  phone: '手机号登录',
+  verify: '输入验证码',
+};
+const actions = {
+  welcome: '',
+  login: '邮箱登录',
+  register: '注册账号',
   reset: '重置密码',
-  phone: '验证码登录',
+  phone: '获取验证码',
+  verify: '验证并登录',
 };
+const description = computed(() => {
+  switch (mode.value) {
+    case 'login': return '登录后同步追剧、观看记录与已购短剧。';
+    case 'register': return '使用邮箱创建呼拉圈账号。';
+    case 'reset': return '验证账号邮箱后，即可设置新密码。';
+    case 'phone': return '使用手机号获取验证码，首次验证将自动注册。';
+    case 'verify': return '输入发送到 ' + phone.value.slice(0, 3) + '****' + phone.value.slice(-4) + ' 的短信验证码。';
+    default: return '';
+  }
+});
 let timer: ReturnType<typeof setInterval> | null = null;
-const back = () => uni.navigateBack();
-const invalidate = () => {
+let active = true;
+
+function blurCode() {
+  codeFocused.value = false;
+  focusCode.value = false;
+}
+
+function invalidate() {
   challenge.value = '';
-};
-function change(next: 'login' | 'register' | 'reset' | 'phone') {
+  code.value = '';
+  notice.value = '';
+  error.value = '';
+}
+
+function editIdentifier(event: UniInputEvent) {
+  identifier.value = event.detail.value;
+  invalidate();
+}
+
+function editCountryCode(event: UniInputEvent) {
+  countryCode.value = event.detail.value;
+  invalidate();
+}
+
+function editCode(event: UniInputEvent) {
+  code.value = event.detail.value;
+}
+
+function editPassword(event: UniInputEvent) {
+  password.value = event.detail.value;
+}
+
+function editName(event: UniInputEvent) {
+  name.value = event.detail.value;
+}
+
+function change(next: LoginMode) {
+  if (busy.value) return;
   mode.value = next;
   identifier.value = '';
   password.value = '';
-  code.value = '';
-  challenge.value = '';
+  name.value = '';
+  invalidate();
+}
+
+function leave() {
+  uni.navigateBack({
+    fail: () => uni.switchTab({ url: '/pages/discover/index' }),
+  });
+}
+
+function back() {
+  if (busy.value) return;
+  if (mode.value === 'verify') {
+    mode.value = 'phone';
+    error.value = '';
+    notice.value = '';
+    code.value = '';
+  } else {
+    change(mode.value === 'reset' ? 'login' : 'welcome');
+  }
+}
+
+function startCooldown() {
+  cooldown.value = 60;
+  if (timer) clearInterval(timer);
+  timer = setInterval(() => {
+    cooldown.value--;
+    if (cooldown.value === 0 && timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+  }, 1000);
+}
+
+async function send() {
+  const current = mode.value;
+  if (busy.value || cooldown.value > 0 || current === 'welcome' || current === 'login') return;
+  const byPhone = current === 'phone' || current === 'verify';
+  const target = byPhone ? phone.value : identifier.value.trim().toLowerCase();
+  const purpose = current === 'register' || current === 'reset' ? current : 'login';
+  if (byPhone ? !identifier.value.trim() || !/^\+[1-9]\d{7,14}$/.test(target) : !target) {
+    error.value = byPhone ? '请输入有效的手机号和国际区号' : '请输入邮箱';
+    return;
+  }
+  busy.value = true;
   error.value = '';
   notice.value = '';
-}
-async function send() {
-  busy.value = true;
-  error.value = '';
   try {
-    const purpose = mode.value === 'phone' ? 'login' : mode.value;
-    const response = await account.challenge(
-      mode.value === 'phone' ? 'phone' : 'email',
-      identifier.value.trim(),
-      purpose,
-    );
+    const response = await account.challenge(byPhone ? 'phone' : 'email', target, purpose);
+    if (!active) return;
     challenge.value = response.challengeId;
-    notice.value = '验证码已发送，10 分钟内有效。';
-    cooldown.value = 60;
-    if (timer) clearInterval(timer);
-    timer = setInterval(() => {
-      cooldown.value--;
-      if (cooldown.value <= 0 && timer) {
-        clearInterval(timer);
-        timer = null;
-      }
-    }, 1000);
+    code.value = '';
+    startCooldown();
+    if (current === 'phone') {
+      mode.value = 'verify';
+      focusCode.value = true;
+    } else {
+      notice.value = '验证码已发送，10 分钟内有效。';
+    }
   } catch (e) {
-    error.value = message(e);
+    if (active) error.value = message(e);
   } finally {
     busy.value = false;
   }
 }
+
+function requestPhoneCode() {
+  if (busy.value || mode.value !== 'phone') return;
+  if (cooldown.value > 0 && challenge.value) {
+    mode.value = 'verify';
+    error.value = '';
+    focusCode.value = true;
+  } else if (cooldown.value > 0) {
+    error.value = '请在 ' + cooldown.value + ' 秒后重新获取验证码';
+  } else {
+    void send();
+  }
+}
+
+function primaryAction() {
+  if (mode.value === 'phone') requestPhoneCode();
+  else void submit();
+}
+
 async function submit() {
+  const current = mode.value;
+  if (busy.value || current === 'welcome' || current === 'phone') return;
   busy.value = true;
   error.value = '';
   try {
-    if (mode.value === 'login')
-      await account.login(
-        identifier.value.trim().toLowerCase(),
-        password.value,
-      );
-    else {
+    if (current === 'login') {
+      if (!identifier.value.trim() || !password.value) throw new Error('请输入邮箱和密码');
+      await account.login(identifier.value.trim().toLowerCase(), password.value);
+    } else {
       if (!challenge.value) throw new Error('请先获取验证码');
-      if (mode.value === 'register')
-        await account.register(
-          challenge.value,
-          code.value,
-          password.value,
-          name.value,
-        );
-      else if (mode.value === 'phone')
+      if (!/^\d{6}$/.test(code.value)) throw new Error('请输入六位验证码');
+      if (current === 'verify') {
         await account.phone(challenge.value, code.value);
-      else {
-        await account.reset(challenge.value, code.value, password.value);
-        change('login');
-        notice.value = '密码已更新，请重新登录。';
-        return;
+      } else {
+        if (password.value.length < 12) throw new Error('请输入至少 12 位密码');
+        if (current === 'register') {
+          await account.register(challenge.value, code.value, password.value, name.value.trim() || '故事收藏家');
+        } else {
+          await account.reset(challenge.value, code.value, password.value);
+          if (!active) return;
+          busy.value = false;
+          change('login');
+          notice.value = '密码已更新，请重新登录。';
+          return;
+        }
       }
     }
-    uni.navigateBack();
+    if (active) leave();
   } catch (e) {
-    error.value = message(e);
+    if (active) error.value = message(e);
   } finally {
     busy.value = false;
   }
 }
+
+onBackPress((options) => {
+  if (options.from !== 'backbutton' || mode.value === 'welcome') return false;
+  back();
+  return true;
+});
 onUnload(() => {
+  active = false;
   if (timer) clearInterval(timer);
 });
 </script>
+
 <style>
-.login__tabs {
+.login-page {
+  flex: 1;
+  background-color: #fffbfd;
+  background-image: linear-gradient(to bottom, #fee5f3, #fbf6f9, #fffbfd);
+}
+.welcome,
+.login-form {
+  width: 100%;
+  max-width: 460px;
+  align-self: center;
+  padding: 0 28px 36px;
+}
+.welcome-brand {
+  align-items: center;
+  margin-top: 64px;
+}
+.wordmark {
+  position: relative;
+  width: 224px;
+  height: 88px;
+  align-items: center;
+}
+.wordmark-orbit {
+  position: absolute;
+  top: 10px;
+  left: 3px;
+  width: 215px;
+  height: 47px;
+  border: 2px solid #efca49;
+  border-radius: 50%;
+  transform: rotate(-10deg);
+}
+.wordmark-spark {
+  position: absolute;
+  top: 0;
+  right: 0;
+  color: #efca49;
+  font-size: 23px;
+}
+.wordmark-title {
+  color: #201420;
+  font-family: HulaHoopUIBold;
+  font-size: 47px;
+  line-height: 60px;
+}
+.wordmark-english {
+  color: #201420;
+  font-family: HulaHoopUIBold;
+  font-size: 20px;
+  line-height: 25px;
+}
+.welcome-tagline {
+  color: #695b69;
+  font-family: HulaHoopUIRegular;
+  font-size: 17px;
+  line-height: 26px;
+  margin-top: 20px;
+}
+.welcome-art {
+  width: 100%;
+  max-width: 329px;
+  height: 232px;
+  align-self: center;
+  margin-top: 10px;
+  margin-bottom: 44px;
+}
+.login-button {
+  width: 100%;
+  height: 54px;
+  line-height: 54px;
+  margin: 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 27px;
+  background-color: #f54fa4;
+  color: #fff;
+  font-family: HulaHoopUIBold;
+  font-size: 16px;
+  text-align: center;
+}
+.login-button-dark {
+  background-color: #201420;
+  margin-top: 16px;
+}
+.welcome-links,
+.form-links {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.welcome-links {
+  margin-top: 46px;
+}
+.form-links {
+  margin-top: 8px;
+}
+.welcome-divider {
+  width: 1px;
+  height: 14px;
+  background-color: #ebdde8;
+  margin: 0 9px;
+}
+.login-link {
+  height: 44px;
+  line-height: 44px;
+  margin: 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  color: #ac2065;
+  font-family: HulaHoopUIRegular;
+  font-size: 14px;
+  text-align: center;
+}
+.login-link-muted {
+  color: #695b69;
+}
+/* #ifdef WEB */
+.login-link::after {
+  border: 0;
+}
+/* #endif */
+.login-back {
+  width: 44px;
+  height: 44px;
+  justify-content: center;
+  align-items: center;
+  margin-left: -12px;
+  margin-top: 8px;
+  margin-bottom: 24px;
+}
+.login-back-icon {
+  width: 22px;
+  height: 22px;
+}
+.login-title {
+  color: #201420;
+  font-family: HulaHoopUIBold;
+  font-size: 32px;
+  line-height: 45px;
+  margin-bottom: 9px;
+}
+.login-description {
+  color: #695b69;
+  font-family: HulaHoopUIRegular;
+  font-size: 15px;
+  line-height: 23px;
+  margin-bottom: 22px;
+}
+.login-label {
+  color: #201420;
+  font-family: HulaHoopUIBold;
+  font-size: 15px;
+  line-height: 22px;
+  margin-bottom: 7px;
+}
+.login-field {
+  flex-direction: row;
+  align-items: center;
+  min-height: 50px;
+  padding: 0 9px 0 16px;
+  margin-bottom: 18px;
+  border: 1px solid #ebdde8;
+  border-radius: 13px;
+  background-color: #fff;
+}
+.login-input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  color: #201420;
+  font-family: HulaHoopUIRegular;
+  font-size: 15px;
+}
+.code-button {
+  height: 36px;
+  line-height: 36px;
+  flex-shrink: 0;
+  margin: 0 0 0 6px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 18px;
+  background-color: #fce1ef;
+  color: #ac2065;
+  font-family: HulaHoopUIBold;
+  font-size: 13px;
+  text-align: center;
+}
+.phone-field {
+  min-height: 56px;
+  margin-top: 52px;
+  margin-bottom: 34px;
+  border-radius: 20px;
+}
+.phone-prefix {
+  width: 54px;
+  height: 50px;
+  color: #201420;
+  font-family: HulaHoopUIBold;
+  font-size: 15px;
+}
+.phone-divider {
+  width: 1px;
+  height: 26px;
+  background-color: #ebdde8;
+  margin-right: 12px;
+}
+.verification-field {
+  height: 58px;
+  position: relative;
+  margin-top: 30px;
+}
+.verification-cells {
   flex-direction: row;
   justify-content: space-between;
-  padding: 12px 0;
 }
-.login__input {
-  background: #fae9f3;
-  color: #261d25;
-  height: 52px;
-  padding: 0 16px;
-  border-radius: 12px;
+.verification-cell {
+  width: 15%;
+  height: 58px;
+  justify-content: center;
+  align-items: center;
+  border: 1px solid #ebdde8;
+  border-radius: 14px;
+  background-color: #fff;
 }
-.login__code {
-  flex: 1;
-  background: #fae9f3;
-  color: #261d25;
-  height: 48px;
-  padding: 0 12px;
-  border-radius: 10px;
+.verification-cell-active {
+  border-color: #f54fa4;
 }
-.login__error {
-  color: #a81459;
+.verification-digit {
+  color: #201420;
+  font-family: HulaHoopUIBold;
+  font-size: 24px;
+  text-align: center;
+}
+.verification-input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  opacity: 0;
+}
+.verification-resend {
+  align-self: center;
+  margin-top: 14px;
+  margin-bottom: 12px;
+}
+.login-error,
+.login-notice {
   font-size: 13px;
+  line-height: 20px;
+  margin-bottom: 12px;
+}
+.login-error {
+  color: #a81459;
+}
+.login-notice {
+  color: #695b69;
+}
+.form-submit {
+  margin-top: 6px;
+}
+.form-link {
+  align-self: center;
+  margin-top: 8px;
 }
 </style>

@@ -1,36 +1,49 @@
 <template>
-  <view v-if="loading || error.length > 0 || empty" class="feedback"
-    ><text class="feedback__title mb-14">{{
-      loading
-        ? '正在寻找好故事…'
-        : error.length > 0
-          ? '暂时无法加载'
-          : emptyTitle
-    }}</text
-    ><text class="feedback__copy mb-14">{{
-      loading
-        ? '请稍候'
-        : error.length > 0
-          ? error
-          : '这里还没有内容，稍后再来看看吧。'
-    }}</text
-    ><button
-      v-if="error.length > 0"
-      class="feedback__button"
-      @click="$emit('retry')"
-    >
-      重新加载
-    </button></view
-  >
+  <view v-if="loading || error.length > 0 || empty">
+    <view v-if="loading" class="feedback">
+      <text class="feedback__title mb-14">正在寻找好故事…</text>
+      <text class="feedback__copy mb-14">请稍候</text>
+    </view>
+    <EmptyState
+      v-else-if="error === connectionErrorMessage"
+      illustration="network"
+      title="连接暂时开小差"
+      description="检查网络后重试，播放进度会继续保留。"
+      action="重新加载"
+      :compact="compact"
+      @action="emit('retry')"
+    />
+    <view v-else-if="error.length > 0" class="feedback">
+      <text class="feedback__title mb-14">暂时无法加载</text>
+      <text class="feedback__copy mb-14">{{ error }}</text>
+      <button class="feedback__button" @click="emit('retry')">重新加载</button>
+    </view>
+    <EmptyState
+      v-else
+      :illustration="emptyIllustration"
+      :title="emptyTitle"
+      :description="emptyDescription"
+      :action="emptyAction"
+      :compact="compact"
+      @action="emit('empty-action')"
+    />
+  </view>
 </template>
 <script setup lang="ts">
+import EmptyState from './empty-state.uvue';
+import { connectionErrorMessage } from '../common/api';
+
 defineProps({
   loading: { type: Boolean, default: false },
   error: { type: String, default: '' },
   empty: { type: Boolean, default: false },
   emptyTitle: { type: String, default: '故事即将登场' },
+  emptyIllustration: { type: String, default: 'category' },
+  emptyDescription: { type: String, default: '' },
+  emptyAction: { type: String, default: '' },
+  compact: { type: Boolean, default: false },
 });
-defineEmits(['retry']);
+const emit = defineEmits(['retry', 'empty-action']);
 </script>
 <style>
 .feedback {
@@ -54,6 +67,9 @@ defineEmits(['retry']);
   color: #261d25;
   border-radius: 10px;
   font-size: 14px;
+  height: 44px;
+  line-height: 44px;
+  text-align: center;
   padding: 0 24px;
   margin-top: 12px;
 }

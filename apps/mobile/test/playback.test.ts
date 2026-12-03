@@ -66,7 +66,7 @@ test('hiding during authorization invalidates it and disposal blocks callbacks',
   assert.equal(controller.active, null);
 });
 
-test('leases renew, retry only within expiry, notify the view and release on lifecycle changes', async (t) => {
+test('leases renew, retry only within expiry and notify the view on expiry', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
   let renews = 0;
   const released: string[] = [],
@@ -105,10 +105,81 @@ test('leases renew, retry only within expiry, notify the view and release on lif
   assert.equal(renews, 3);
   await controller.select('second');
   controller.hide();
-  assert.ok(released.includes('session-second'));
+  assert.ok(!released.includes('session-second'));
   const before = renews;
   t.mock.timers.tick(60000);
   await Promise.resolve();
   assert.equal(renews, before);
+  controller.dispose();
+});
+
+test('showing the player reuses an unexpired URL, progress and generation', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  let authorizations = 0;
+  const renewed: string[] = [];
+  const released: string[] = [];
+  const saved: number[] = [];
+  const controller = new PlaybackController({
+    playback: async (id) => {
+      authorizations++;
+      return {
+        ...authorization(id),
+        expiresAt: new Date(180000).toISOString(),
+      };
+    },
+    progress: async (_session, _sequence, position) => {
+      saved.push(position);
+    },
+    renew: async (session) => {
+      renewed.push(session);
+      return { expiresAt: new Date(Date.now() + 180000).toISOString() };
+    },
+    release: async (session) => {
+      released.push(session);
+    },
+  });
+  const active = await controller.select('first');
+  assert.ok(active);
+  controller.update(active.generation, 4250);
+  controller.hide();
+  controller.update(active.generation, 5000);
+  t.mock.timers.tick(160000);
+  assert.deepEqual(saved, [4250]);
+  assert.deepEqual(renewed, []);
+  assert.deepEqual(released, []);
+  assert.equal(controller.show(), active);
+  assert.equal(controller.current(active.generation), true);
+  assert.equal(active.positionMs, 4250);
+  assert.equal(authorizations, 1);
+  t.mock.timers.tick(15000);
+  assert.deepEqual(renewed, ['session-first']);
+  await Promise.resolve();
+  controller.dispose();
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(released, ['session-first']);
+});
+
+test('returning after a lease expires requires fresh authorization', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  let authorizations = 0;
+  const controller = new PlaybackController({
+    playback: async (id) => ({
+      ...authorization(id),
+      url: 'https://media.example/' + ++authorizations,
+      expiresAt: new Date(Date.now() + 180000).toISOString(),
+    }),
+    progress: async () => {},
+  });
+  const original = await controller.select('first');
+  assert.ok(original);
+  controller.hide();
+  t.mock.timers.tick(180000);
+  assert.equal(controller.show(), null);
+  const refreshed = await controller.select('first');
+  assert.ok(refreshed);
+  assert.notEqual(refreshed.authorization.url, original.authorization.url);
+  assert.equal(controller.current(original.generation), false);
   controller.dispose();
 });

@@ -9,7 +9,17 @@
     </view>
     <scroll-view class="page-scroll" direction="vertical">
       <view class="history-content">
-        <Feedback :loading="loading" :error="error" :empty="!loading && !error && items.length === 0" @retry="load" />
+        <Feedback
+          :loading="loading"
+          :error="error"
+          :empty="!loading && !error && items.length === 0"
+          empty-illustration="history"
+          empty-title="还没有观看记录"
+          empty-description="看过的短剧会留在这里，随时都能继续播放。"
+          empty-action="去发现短剧"
+          @empty-action="openDiscover"
+          @retry="load"
+        />
         <view v-for="(d, index) in items" :key="d.id">
           <text v-if="index === 0 || day(d.updatedAt) !== day(items[index - 1].updatedAt)" class="history-day">{{ day(d.updatedAt) }}</text>
           <view class="history-card" role="button" @click="openPlayer(d.id, d.episodeId)">
@@ -32,6 +42,7 @@ import { ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import Feedback from '../../components/feedback.uvue';
 import { service, message, openPlayer, clock } from '../../common/api';
+import { openDiscover } from '../../common/discover-navigation';
 import type { HistoryItem } from '../../common/types';
 const items = ref<HistoryItem[]>([]),
   loading = ref(true),

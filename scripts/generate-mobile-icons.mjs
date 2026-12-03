@@ -1,4 +1,4 @@
-// Run from workspace root: node apps/mobile/common/icons.mjs.
+// Run from workspace root: pnpm design:icons.
 // Derives raster tab icons from the exact committed design vectors.
 import sharp from 'sharp';
 import { readFile, mkdir } from 'node:fs/promises';
@@ -99,8 +99,10 @@ for (const name of ['discover', 'follow', 'chat', 'profile']) {
   }
 }
 for (const name of ['creator-application', 'player-comment', 'sheet-close']) {
+  // The creator badge is displayed at 26px in the application form.
+  const size = name === 'creator-application' ? 96 : 72;
   await sharp(root + 'static/icons/' + name + '.svg')
-    .resize(72, 72)
+    .resize(size, size)
     .png()
     .toFile(root + 'static/glyphs/' + name + '.png');
 }

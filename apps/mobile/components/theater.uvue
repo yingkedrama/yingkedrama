@@ -11,7 +11,7 @@
             </view>
           </view>
         </scroll-view>
-        <view class="row theater-heading">
+        <view v-if="loading || error || dramas.length > 0" class="row theater-heading">
           <view>
             <text class="section-title">热门推荐</text>
             <image class="theater-heading__rule" src="/static/brand/featured-underline.png" mode="scaleToFill" />
@@ -23,6 +23,10 @@
           :loading="loading"
           :error="error"
           :empty="!loading && !error && dramas.length === 0"
+          :empty-title="category ? '这个分类暂时没有短剧' : '暂时没有短剧'"
+          :empty-description="category ? '换个题材看看，更多好故事等你发现。' : ''"
+          :empty-action="category ? '查看全部' : ''"
+          @empty-action="select('')"
           @retry="load"
         /><view v-if="!loading && !error" class="poster-grid mb-24"
           ><view v-for="(d, index) in dramas" :key="d.id" :class="['poster-grid-item', index % 3 === 2 ? 'poster-grid-last' : '']"

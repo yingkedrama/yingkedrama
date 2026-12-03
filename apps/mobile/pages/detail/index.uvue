@@ -8,7 +8,7 @@
           <view class="detail__shade" />
           <view class="detail__hero-copy">
             <text class="detail__title">{{ detail.drama.title }}</text>
-            <text class="detail__meta">{{ detail.drama.categoryName || '精选短剧' }} / 全 {{ detail.episodes.length }} 集{{ detail.drama.publishedCount >= detail.drama.episodeCount ? ' / 已完结' : '' }}</text>
+            <text class="detail__meta">{{ detail.drama.categoryName || '精选短剧' }} / {{ dramaProgress(detail.drama, detail.episodes.length) }}</text>
           </view>
         </view>
         <view class="page-content detail__content">
@@ -17,7 +17,7 @@
           <text v-if="actionError" class="error-copy">{{ actionError }}</text>
           <view class="row detail__episodes-heading" role="button" aria-label="全部选集" @click="viewEpisodes">
             <text class="section-title">选集</text>
-            <text class="section-link">全 {{ detail.episodes.length }} 集</text>
+            <text class="section-link">共 {{ detail.episodes.length }} 集</text>
           </view>
           <view class="episode-grid">
             <view v-for="(episode, index) in detail.episodes.slice(0, 5)" :key="episode.id"
@@ -51,6 +51,7 @@ import { ref } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import SupportBubble from '../../components/support-bubble.uvue';
 import Feedback from '../../components/feedback.uvue';
+import { dramaProgress } from '../../common/drama';
 import {
   service,
   message,
@@ -137,8 +138,8 @@ onShow(() => {
 .detail__lock { color: #695b69; font-size: 10px; }
 .detail__footer { padding: 0 20px; background-color: #fff; }
 .detail__actions { flex-direction: row; margin-top: 6px; }
-.detail__favorite { width: 30%; border-radius: 26px; margin-right: 12px; border: 1px solid #efdeea; }
-.detail__play { flex: 1; min-height: 48px; border-radius: 25px; }
+.detail__favorite { width: 30%; border-radius: 26px; margin-right: 12px; border: 1px solid #efdeea; line-height: 46px; }
+.detail__play { flex: 1; border-radius: 25px; }
 .detail__purchase { padding: 5px 0; text-align: center; color: #ac2065; font-size: 12px; }
 .detail__safe { min-height: 15px; height: env(safe-area-inset-bottom); }
 </style>

@@ -17,7 +17,7 @@
         <button v-if="creatorId" class="secondary-button comment-link comment-link-last" @click="openGroup('creator', creatorId)">创作者粉丝群 ›</button>
       </view>
       <scroll-view class="page-scroll" direction="vertical">
-        <Feedback :loading="loading" :error="error" :empty="!loading && !error && !posts.length" empty-title="还没有评论" @retry="load" />
+        <Feedback :loading="loading" :error="error" :empty="!loading && !error && !posts.length" empty-title="还没有评论" compact @retry="load" />
         <DiscussionRow v-for="post in posts" :key="post.id" :post="post" />
         <button v-if="cursor" class="secondary-button" :disabled="loading" @click="more">更多评论</button>
       </scroll-view>
@@ -92,7 +92,7 @@ onUnmounted(() => { loadVersion++; });
 .comment-summary { flex-direction: row; align-items: center; margin-top: 8px; margin-bottom: 8px; }
 .comment-cover { margin-right: 10px; width: 44px; height: 48px; border-radius: 11px; }
 .comment-links { flex-direction: row; margin-bottom: 6px; }
-.comment-link { margin-right: 8px; flex: 1; min-width: 0; min-height: 38px; border: 1px solid #efdeea; color: #ac2065; font-size: 12px; font-weight: 700; }
+.comment-link { margin-right: 8px; flex: 1; min-width: 0; height: 38px; line-height: 36px; padding: 0 8px; border: 1px solid #efdeea; color: #ac2065; font-size: 12px; font-weight: 700; }
 .comment-link-last { margin-right: 0; }
 
 </style>

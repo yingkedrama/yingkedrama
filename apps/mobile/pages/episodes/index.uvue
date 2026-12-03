@@ -11,7 +11,7 @@
         <view v-for="(chunk, chunkIndex) in chunks" :key="chunk[0]?.id"
           :style="{ minHeight: chunkIndex === chunks.length - 1 ? sectionHeight + 'px' : '0px' }">
           <text class="episode-section-title">第 {{ chunk[0]?.episodeNo }}—{{ chunk[chunk.length - 1]?.episodeNo }} 集</text>
-          <text class="muted-label episodes-total">全 {{ detail?.episodes.length }} 集{{ detail?.drama.publishedCount === detail?.drama.episodeCount ? ' · 已完结' : '' }}</text>
+          <text v-if="detail" class="muted-label episodes-total">{{ dramaProgress(detail.drama, detail.episodes.length) }}</text>
           <view class="episode-grid">
             <view v-for="(ep, index) in chunk" :key="ep.id" :class="['episode', 'episode-cell', index % 5 === 4 ? 'episode-cell-last' : '']"
               role="button" :aria-label="'播放第' + ep.episodeNo + '集' + (ep.accessPolicy === 'paid' ? '，付费' : '')" @click="openPlayer(ep.dramaId, ep.id)">
@@ -31,6 +31,7 @@ import { onLoad, onResize } from '@dcloudio/uni-app';
 import Feedback from '../../components/feedback.uvue';
 import SupportBubble from '../../components/support-bubble.uvue';
 import { message, openPlayer, service } from '../../common/api';
+import { dramaProgress } from '../../common/drama';
 import type { Detail, Episode } from '../../common/types';
 const detail = ref<Detail | null>(null);
 const loading = ref(true);

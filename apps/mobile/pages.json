@@ -35,6 +35,7 @@
       "path": "pages/player/index",
       "style": {
         "navigationStyle": "custom",
+        "pageOrientation": "auto",
         "disableScroll": true,
         "navigationBarTextStyle": "white",
         "navigationBarBackgroundColor": "#100e16"

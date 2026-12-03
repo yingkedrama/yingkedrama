@@ -1,18 +1,19 @@
 <template>
-  <view class="player" @touchstart="touchStart" @touchend="touchEnd">
-    <image v-if="(!playback || error) && (feedItem?.coverUrl || detail?.drama.coverUrl)" :class="['player__poster', feedMode ? 'player__video-feed' : '']" :src="feedItem?.coverUrl || detail?.drama.coverUrl || ''" mode="aspectFill" />
-    <video v-if="playback && !error" :id="videoId" :key="playback.generation" :class="['player__video', feedMode ? 'player__video-feed' : '']"
-      :src="playback.authorization.url" :autoplay="!anySheet()" :controls="false" :loop="feedMode"
-      :show-fullscreen-btn="false" :initial-time="startSeconds" object-fit="cover"
-      :show-center-play-btn="false" @timeupdate="onTimeUpdate" @play="onPlay" @pause="onPause"
-      @ended="onEnded" @error="onVideoError" />
-    <view class="player__top">
+  <view class="player" @touchstart="touchStart" @touchend="touchEnd" @touchcancel="resetTouch">
+    <image v-if="(!playback || error) && (feedItem?.coverUrl || detail?.drama.coverUrl)" :class="['player__poster', feedMode && !landscape ? 'player__video-feed' : '']" :src="feedItem?.coverUrl || detail?.drama.coverUrl || ''" mode="aspectFit" />
+    <video v-for="active in activeVideos" :key="active.generation" :id="videoId" :class="['player__video', feedMode && !landscape ? 'player__video-feed' : '']"
+      :src="active.authorization.url" :autoplay="autoplay" :controls="false" :loop="feedMode"
+      :show-fullscreen-btn="false" :initial-time="startSeconds" object-fit="contain"
+      :show-center-play-btn="false" @timeupdate="onTimeUpdate(active.generation, $event)"
+      @play="onPlay(active.generation)" @pause="onPause(active.generation)"
+      @ended="onEnded(active.generation)" @error="onVideoError(active.generation)" />
+    <view :class="['player__top', landscape ? 'player__top-landscape' : '']">
       <view class="safe-top" />
       <view class="row">
         <view class="tap-icon" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left-light.png" /></view>
         <view class="player__heading-box">
           <text  :class="['player__heading', feedMode ? 'player__heading-feed' : '']" :max-lines="1">{{ feedMode ? '沉浸推荐' : detail?.drama.title || '正在加载' }}</text>
-          <text v-if="!feedMode && current" class="player__summary">第 {{ current?.episodeNo }} 集 / 全 {{ episodes.length }} 集</text>
+          <text v-if="!feedMode && current" class="player__summary">第 {{ current?.episodeNo }} 集 / 共 {{ episodes.length }} 集</text>
         </view>
         <text v-if="feedMode" class="player__theater" role="button" @click="showTheater">剧场 ›</text>
       </view>
@@ -24,30 +25,31 @@
       <text class="player__feedback-copy mb-20">{{ loading ? '正在获取安全播放地址…' : error }}</text>
       <button v-if="error" class="primary-button player__retry-button mb-16" @click="retry">重新播放</button>
       <button v-if="error && purchaseRequired" class="secondary-button mb-20" @click="purchase">购买本集 / 整剧</button>
-      <text v-if="error" class="player__return" @click="returnToDrama">返回剧目</text>
+      <button v-if="error" class="secondary-button player__return" @click="returnToDrama">返回剧目</button>
     </view>
-    <view v-if="!loading" :class="['player__bottom', feedMode ? 'player__bottom-feed' : '']">
-      <text v-if="feedMode && feedItem" class="player__summary mb-6">{{ feedItem.categoryName }} · 第 {{ feedItem.episodeNo }} 集</text>
-      <text :class="['player__title', feedMode ? 'player__title-feed' : '']">{{ feedItem?.title || detail?.drama.title }}{{ !feedMode && current ? ' · 第 ' + current.episodeNo + ' 集' : '' }}</text>
-      <text class="player__summary mb-6" :max-lines="2">{{ feedMode ? feedItem?.summary : '向上滑动，进入下一集' }}</text>
-      <view v-if="feedMode" class="player__feed-rule" />
-      <text v-if="feedMode" class="player__hint">继续刷推荐 ↓</text>
-      <view v-else-if="playback && !error" class="player__position">
-        <slider class="player__seek" :value="seekValue" :max="seekMax" :step="1"
-          activeColor="#f54fa4" backgroundColor="#6d626b" block-color="#f54fa4" :block-size="12"
-          track-class="player__seek-track" track-active-class="player__seek-fill" thumb-class="player__seek-handle"
-          @changing="seekPreview" @change="seek" />
+    <view v-if="!loading" :class="['player__bottom', feedMode && !landscape ? 'player__bottom-feed' : '', landscape ? 'player__bottom-landscape' : '']">
+      <text v-if="feedMode && feedItem && !landscape" class="player__summary mb-6">{{ feedItem.categoryName }} · 第 {{ feedItem.episodeNo }} 集</text>
+      <text :class="['player__title', feedMode && !landscape ? 'player__title-feed' : '']" :max-lines="landscape ? 1 : 2">{{ feedItem?.title || detail?.drama.title }}{{ !feedMode && current ? ' · 第 ' + current.episodeNo + ' 集' : '' }}</text>
+      <text v-if="!landscape" class="player__summary mb-6" :max-lines="2">{{ feedMode ? feedItem?.summary : '向上滑动，进入下一集' }}</text>
+      <view v-if="feedMode && !landscape" class="player__feed-rule" />
+      <text v-if="feedMode && !landscape" class="player__hint">继续刷推荐 ↓</text>
+      <view v-if="playback && !error" class="player__position">
+        <view @touchstart.stop @touchend.stop @touchcancel.stop="cancelSeekPreview">
+          <slider class="player__seek" :value="seekValue" :max="Math.max(1, durationMs)" :step="1" :disabled="durationMs <= 0"
+            track-class="player__seek-track" track-active-class="player__seek-fill" thumb-class="player__seek-handle"
+            @changing="seekPreview" @change="seek" />
+        </view>
         <view class="row">
           <view class="player__play-toggle" role="button" :aria-label="paused ? '播放' : '暂停'" @click="togglePlayback">
             <image class="player__toggle-icon" :src="paused ? '/static/glyphs/play-light.png' : '/static/glyphs/pause-light.png'" />
-            <text class="player__time">{{ clock(seekValue * 1000) }} / {{ clock(seekMax * 1000) }}</text>
+            <text class="player__time">{{ clock(durationMs > 0 ? seekValue : positionMs) }} / {{ durationMs > 0 ? clock(durationMs) : '--:--' }}</text>
           </view>
           <text class="player__quality" @click="quality">清晰度 · 自动</text>
         </view>
       </view>
       <text v-if="notice" class="player__notice">{{ notice }}</text>
     </view>
-    <view v-if="playback && !error" class="player__actions">
+    <view v-if="playback && !error" :class="['player__actions', landscape ? 'player__actions-landscape' : '']">
       <view class="player__episode-trigger" role="button" aria-label="评论" @click="openComments"><view class="player__action-circle"><image class="player__action-icon" src="/static/glyphs/player-comment.png" /></view><text class="player__episode-label">评论</text></view>
       <view class="player__episode-trigger" role="button" :aria-label="liked ? '取消喜欢' : '喜欢'" @click="toggleLike"><view class="player__action-circle"><image class="player__action-icon" :src="liked ? '/static/glyphs/player-heart-liked.png' : '/static/glyphs/player-heart.png'" /></view><text :class="liked ? 'player__selected-label' : 'player__episode-label'">{{ liked ? '已喜欢' : '喜欢' }}</text></view>
       <view class="player__episode-trigger" role="button" :aria-label="favorite ? '取消追剧' : '追剧'" @click="toggleFavorite"><view class="player__action-circle"><image class="player__action-icon" src="/static/glyphs/player-follow.png" /></view><text :class="favorite ? 'player__selected-label' : 'player__episode-label'">{{ favorite ? '已追剧' : '追剧' }}</text></view>
@@ -60,7 +62,7 @@
           <text class="section-title">{{ detail?.drama.title || feedItem?.title }}</text>
           <view class="sheet-close" role="button" aria-label="关闭选集" @click="closeSheet"><image class="icon" src="/static/glyphs/sheet-close.png" /></view>
         </view>
-        <view class="row mb-10"><text class="muted-label">全 {{ episodes.length }} 集</text><text class="muted-label">正序</text></view>
+        <view class="row mb-10"><text v-if="detail" class="muted-label">{{ dramaProgress(detail.drama, episodes.length) }}</text><text class="muted-label">正序</text></view>
         <scroll-view class="player__episode-scroll" direction="vertical">
           <view class="episode-grid">
             <view v-for="(ep, index) in episodes" :key="ep.id" :class="['episode', 'episode-cell', 'player__episode-cell', index % 5 === 4 ? 'episode-cell-last' : '', ep.id === episodeId ? 'episode-selected' : '']"
@@ -86,6 +88,7 @@ import { onLoad, onHide, onShow, onResize } from '@dcloudio/uni-app';
 import CommentSheet from '../../components/comment-sheet.uvue';
 import SupportBubble from '../../components/support-bubble.uvue';
 import { accountSession, clientId, clock, community, openDrama, openLogin, openPlayer, shop, service, message, NetworkError } from '../../common/api';
+import { dramaProgress } from '../../common/drama';
 import { PlaybackController } from '../../common/playback-controller';
 import type { ActivePlayback } from '../../common/playback-controller';
 import type { Detail, Episode, FeedItem } from '../../common/types';
@@ -106,8 +109,18 @@ const controller = new PlaybackController(service, (generation, text) => {
   dramaId = ref(''),
   episodeId = ref('');
 const feedMode = ref(false);
-const episodeSheetHeight = ref(Math.min(498, Math.round(uni.getWindowInfo().windowHeight * 0.82)));
-onResize(() => { episodeSheetHeight.value = Math.min(498, Math.round(uni.getWindowInfo().windowHeight * 0.82)); });
+const landscape = ref(false);
+const episodeSheetHeight = ref(0);
+function updateLayout() {
+  const { windowWidth, windowHeight } = uni.getWindowInfo();
+  landscape.value = windowWidth > windowHeight;
+  episodeSheetHeight.value = Math.min(498, Math.round(windowHeight * 0.82));
+}
+onResize(() => {
+  updateLayout();
+  resetTouch();
+  cancelSeekPreview();
+});
 const purchased = ref(false);
 const feed = ref<FeedItem[]>([]);
 const feedIndex = ref(-1);
@@ -124,16 +137,19 @@ const episodes = computed(() => {
 });
 const anySheet = () => sheet.value || commentOpen.value || supportOpen.value;
 let wasPlaying = false;
-let playing = false;
+let resumeOnShow = true;
 const paused = ref(true);
-const seekValue = ref(0);
-const scrubbing = ref(false);
-const seekMax = computed(() => Math.max(1, Math.ceil((playback.value?.authorization.durationMs ?? 0) / 1000)));
+const autoplay = ref(true);
+const startSeconds = ref(0);
+const durationMs = ref(0);
+const positionMs = ref(0);
+const previewMs = ref<number | null>(null);
+const seekValue = computed(() => Math.min(previewMs.value ?? positionMs.value, durationMs.value));
 let hidden = false,
   unloaded = false,
   request = 0,
   lastSaved = 0,
-  touchY = 0,
+  touchY: number | null = null,
   firstFrame = false;
 const current = computed<Episode | undefined>(() =>
   detail.value?.episodes.find((e) => e.id === episodeId.value),
@@ -141,25 +157,32 @@ const current = computed<Episode | undefined>(() =>
 const videoId = computed(
   () => 'yingke-video-' + (playback.value?.generation ?? 0),
 );
-const startSeconds = computed(() => (playback.value?.positionMs ?? 0) / 1000);
+// Bind each native event to its rendered source, including events with no target ID.
+const activeVideos = computed(() => playback.value && !error.value ? [playback.value] : []);
 const context = () => uni.createVideoContext(videoId.value);
 function togglePlayback() {
   if (!playback.value || error.value || anySheet()) return;
-  if (playing) context().pause();
-  else context().play();
+  if (paused.value) context()?.play();
+  else context()?.pause();
 }
-function seekPreview(event: { detail: { value: number } }) {
-  scrubbing.value = true;
-  seekValue.value = event.detail.value;
+function canSeek(value: number) {
+  return playback.value && !hidden && !error.value && !anySheet() && durationMs.value > 0 && Number.isFinite(value);
 }
-function seek(event: { detail: { value: number } }) {
-  scrubbing.value = false;
-  if (!playback.value || error.value || anySheet()) return;
-  seekValue.value = event.detail.value;
-  context().seek(event.detail.value);
+function cancelSeekPreview() { previewMs.value = null; }
+function seekPreview(event: UniSliderChangeEvent) {
+  if (canSeek(event.detail.value)) previewMs.value = event.detail.value;
+}
+function seek(event: UniSliderChangeEvent) {
+  cancelSeekPreview();
+  const value = event.detail.value;
+  if (!canSeek(value)) return;
+  const video = context();
+  if (!video) return;
+  positionMs.value = Math.max(0, Math.min(value, durationMs.value));
+  video.seek(positionMs.value / 1000);
 }
 const pause = () => {
-  if (playback.value) context().pause();
+  if (playback.value) context()?.pause();
 };
 function report(type: string) {
   const a = playback.value;
@@ -182,7 +205,7 @@ const purchase = () =>
       '&episodeId=' +
       (current.value?.id ?? ''),
   });
-async function choose(id: string) {
+async function choose(id: string, autoPlay = true) {
   const n = ++request;
   pause();
   sheet.value = false;
@@ -193,18 +216,22 @@ async function choose(id: string) {
   episodeId.value = id;
   void refreshDiscussion(id, n);
   playback.value = null;
-  seekValue.value = 0;
-  scrubbing.value = false;
+  positionMs.value = 0;
+  durationMs.value = 0;
+  cancelSeekPreview();
   paused.value = true;
   firstFrame = false;
   try {
     const result = await controller.select(id);
     if (n !== request || hidden || unloaded || !result) return;
-    playback.value = result;
-    seekValue.value = Math.floor(result.positionMs / 1000);
+    positionMs.value = result.positionMs;
+    durationMs.value = result.authorization.durationMs;
+    startSeconds.value = result.positionMs / 1000;
+    autoplay.value = autoPlay && !anySheet();
     lastSaved = Date.now();
+    playback.value = result;
     await nextTick();
-    report('start');
+    if (n === request && matches(result.generation)) report('start');
   } catch (e) {
     if (n === request && !hidden && !unloaded) {
       error.value = message(e);
@@ -215,7 +242,7 @@ async function choose(id: string) {
     if (n === request) loading.value = false;
   }
 }
-async function load() {
+async function load(autoPlay = true) {
   const n = ++request;
   loading.value = true;
   error.value = '';
@@ -231,7 +258,7 @@ async function load() {
     detail.value = d;
     const ep = episodes.value.find((e) => e.id === episodeId.value) ?? episodes.value[0];
     if (!ep) throw new Error('暂无可播放分集');
-    await choose(ep.id);
+    await choose(ep.id, autoPlay);
   } catch (e) {
     if (n === request && !unloaded && !hidden) {
       error.value = message(e);
@@ -289,15 +316,15 @@ async function refreshDiscussion(id: string, currentRequest: number) {
     }
   } catch {}
 }
-function onTimeUpdate(e: {
-  target?: { id?: string };
-  detail: { currentTime: number };
-}) {
-  const a = playback.value;
-  if (!a || e.target?.id !== videoId.value || !controller.current(a.generation))
-    return;
-  controller.update(a.generation, e.detail.currentTime * 1000);
-  if (!scrubbing.value) seekValue.value = Math.floor(e.detail.currentTime);
+const matches = (generation: number) => !hidden && !unloaded && !error.value &&
+  playback.value?.generation === generation && controller.current(generation);
+function onTimeUpdate(generation: number, e: UniVideoTimeUpdateEvent) {
+  if (!matches(generation)) return;
+  const { currentTime, duration } = e.detail;
+  if (Number.isFinite(duration) && duration > 0) durationMs.value = Math.round(duration * 1000);
+  if (!Number.isFinite(currentTime) || currentTime < 0) return;
+  positionMs.value = Math.round(currentTime * 1000);
+  controller.update(generation, positionMs.value);
   if (!firstFrame) {
     firstFrame = true;
     report('first_frame');
@@ -309,36 +336,35 @@ function onTimeUpdate(e: {
       .catch(() => (notice.value = '进度暂未保存，正在等待网络恢复'));
   }
 }
-type VideoSignal = { target?: { id?: string } };
-const matches = (e: VideoSignal) => !unloaded && e.target?.id === videoId.value;
-function onPlay(e: VideoSignal) {
-  if (!matches(e)) return;
+function onPlay(generation: number) {
+  if (playback.value?.generation !== generation || unloaded) return;
   if (hidden || anySheet()) {
     pause();
     return;
   }
-  playing = true;
+  if (!matches(generation)) return;
   paused.value = false;
   report('resume');
 }
-function onPause(e: VideoSignal) {
-  if (!matches(e)) return;
-  playing = false;
+function onPause(generation: number) {
+  if (!matches(generation)) return;
   paused.value = true;
   report('pause');
   void controller.flush().catch(() => {});
 }
-function onVideoError(e: VideoSignal) {
-  if (!matches(e)) return;
-  if (hidden || unloaded) return;
+function onVideoError(generation: number) {
+  if (!matches(generation)) return;
   report('error');
   error.value = '网络中断或播放链接已过期，请重试继续观看。';
   pause();
 }
-function onEnded(e: VideoSignal) {
-  if (!matches(e)) return;
-  playing = false;
+function onEnded(generation: number) {
+  if (!matches(generation)) return;
   paused.value = true;
+  if (durationMs.value > 0) {
+    positionMs.value = durationMs.value;
+    controller.update(generation, positionMs.value);
+  }
   report('end');
   void controller.flush().catch(() => {});
   if (!feedMode.value && !anySheet() && uni.getStorageSync('yingke.autoNext') !== false) next();
@@ -361,21 +387,24 @@ function previous() {
   if (ep) void choose(ep.id);
 }
 function touchStart(e: { touches: { clientY: number }[] }) {
-  touchY = e.touches[0]?.clientY ?? 0;
+  touchY = e.touches[0]?.clientY ?? null;
 }
+function resetTouch() { touchY = null; }
 function touchEnd(e: { changedTouches: { clientY: number }[] }) {
-  if (anySheet() || loading.value || scrubbing.value) return;
-  const delta = (e.changedTouches[0]?.clientY ?? touchY) - touchY;
+  const start = touchY;
+  resetTouch();
+  if (start === null || anySheet() || loading.value || previewMs.value !== null) return;
+  const delta = (e.changedTouches[0]?.clientY ?? start) - start;
   if (delta < -90) next();
   if (delta > 90) previous();
 }
-function pauseForOverlay() { wasPlaying = playing; pause(); }
+function pauseForOverlay() { wasPlaying = !paused.value; pause(); }
 function resumeAfterOverlay() {
-  if (wasPlaying && !hidden && !error.value && playback.value && !anySheet()) context().play();
+  if (wasPlaying && !hidden && !error.value && playback.value && !anySheet()) context()?.play();
   wasPlaying = false;
 }
 async function openSheet() {
-  episodeSheetHeight.value = Math.min(498, Math.round(uni.getWindowInfo().windowHeight * 0.82));
+  updateLayout();
   if (anySheet()) return;
   sheet.value = true;
   pauseForOverlay();
@@ -434,10 +463,13 @@ async function toggleFavorite() {
   }
 }
 const back = () => uni.navigateBack();
-const retry = () => feedMode.value
-  ? (feedIndex.value >= 0 ? choose(episodeId.value) : showFeed(0))
-  : (purchased.value || !detail.value ? load() : choose(episodeId.value));
+function loadPlayback(autoPlay: boolean) {
+  if (feedMode.value) return feedIndex.value >= 0 ? choose(episodeId.value, autoPlay) : showFeed(0);
+  return purchased.value || !detail.value ? load(autoPlay) : choose(episodeId.value, autoPlay);
+}
+const retry = () => loadPlayback(true);
 onLoad((options) => {
+  updateLayout();
   dramaId.value = options?.['dramaId'] ?? '';
   episodeId.value = options?.['episodeId'] ?? '';
   feedMode.value = options?.['mode'] === 'feed';
@@ -445,17 +477,26 @@ onLoad((options) => {
   void retry();
 });
 onHide(() => {
+  if (hidden || unloaded) return;
   hidden = true;
   ++request;
+  resumeOnShow = !playback.value || !!error.value || !paused.value || wasPlaying;
+  paused.value = true;
+  cancelSeekPreview();
   pause();
   controller.hide();
 });
 onShow(() => {
   if (hidden && !unloaded) {
     hidden = false;
-    controller.show();
+    const active = controller.show();
+    if (active && playback.value?.generation === active.generation && !error.value) {
+      if (resumeOnShow && !anySheet()) context()?.play();
+      return;
+    }
+    playback.value = null;
     const rememberPlaying = wasPlaying;
-    void retry().then(() => { if (anySheet()) wasPlaying = rememberPlaying; });
+    void loadPlayback(resumeOnShow).then(() => { if (!hidden && !unloaded && anySheet()) wasPlaying = rememberPlaying; });
   }
 });
 onUnmounted(() => {
@@ -470,16 +511,19 @@ onUnmounted(() => {
 .player__video, .player__poster { position: absolute; width: 100%; height: 100%; top: 0; left: 0; }
 .player__video-feed { top: 22%; height: 41%; }
 .player__top { margin-top: 6px; position: absolute; left: 0; right: 0; top: 0; padding: 0 12px 0 7px; }
+.player__top-landscape { padding-left: calc(7px + env(safe-area-inset-left)); padding-right: calc(223px + env(safe-area-inset-right)); }
 .player__heading-box { flex: 1; }
 .player__theater { color: #fff; font-size: 12px; padding: 9px 11px; border-radius: 12px; background-color: #2b2830; }
 .player__heading { color: #fff; font-size: 16px; font-weight: 700; line-height: 22px; }
 .player__heading-feed { font-size: 25px; line-height: 32px; }
 .player__bottom { position: absolute; left: 0; right: 0; bottom: 0; min-height: 166px; padding: 12px 20px 22px; padding-bottom: calc(22px + env(safe-area-inset-bottom)); background-image: linear-gradient(to top, #0b080d, rgba(15, 9, 18, 0.65)); }
-.player__bottom-feed { min-height: 0; bottom: 11%; padding-right: 78px; background-image: none; background-color: #15131a; }
+.player__bottom-feed { min-height: 0; bottom: 4%; padding-right: 78px; background-image: none; background-color: #15131a; }
+.player__bottom-landscape { min-height: 0; padding-top: 4px; padding-bottom: calc(4px + env(safe-area-inset-bottom)); padding-left: calc(20px + env(safe-area-inset-left)); padding-right: calc(20px + env(safe-area-inset-right)); }
 .player__title { color: #fff; font-size: 18px; font-weight: 700; line-height: 31px; }
 .player__title-feed { font-size: 28px; line-height: 37px; margin-bottom: 7px; }
 .player__summary { color: #e4d8e0; font-size: 12px; line-height: 18px; }
 .player__actions { position: absolute; right: 13px; bottom: 19%; }
+.player__actions-landscape { flex-direction: row; top: 12px; bottom: auto; right: calc(13px + env(safe-area-inset-right)); }
 .player__episode-trigger { align-items: center; width: 50px; min-height: 76px; }
 .player__action-circle { width: 48px; height: 48px; border-radius: 24px; background-color: rgba(49, 18, 36, .83); align-items: center; justify-content: center; }
 .player__action-icon { width: 22px; height: 22px; }
@@ -503,8 +547,8 @@ onUnmounted(() => {
 .player__retry-mark { width: 32px; height: 32px; }
 .player__feedback-title { color: #fff; font-size: 22px; font-weight: 700; text-align: center; }
 .player__feedback-copy { color: #e4d8e0; font-size: 13px; line-height: 19px; text-align: center; }
-.player__retry-button, .player__return { width: 201px; min-height: 44px; border-radius: 24px; text-align: center; }
-.player__return { background-color: #32243a; border: 1px solid #4b394f; color: #fff; font-size: 13px; font-weight: 700; padding: 14px 0; }
+.player__retry-button, .player__return { width: 201px; height: 44px; line-height: 44px; border-radius: 24px; }
+.player__return { background-color: #32243a; border: 1px solid #4b394f; line-height: 42px; color: #fff; font-size: 13px; font-weight: 700; }
 .player__sheet-mask { z-index: 36; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background-color: rgba(16, 11, 21, .64); justify-content: flex-end; }
 .player__sheet { background-color: #fff9fc; border-radius: 25px 25px 0 0; padding: 12px 20px 2px; flex-shrink: 1; background-image: linear-gradient(to bottom, #fff2f8, #ffffff); }
 .player__sheet-handle { background-color: #eaddE7; width: 48px; height: 4px; border-radius: 2px; align-self: center; margin-bottom: 14px; }

@@ -196,7 +196,7 @@ onUnload(() => { visible = false; stop(); });
 .fan-subject { flex-direction: row; align-items: center; min-height: 96px; border-radius: 20px; }
 .fan-cover { margin-right: 13px; width: 60px; height: 66px; border-radius: 12px; }
 .fan-kind { color: #ac2065; font-size: 11px; font-weight: 700; }
-.fan-action { margin-right: 8px; flex: 1; min-height: 38px; font-size: 12px; font-weight: 700; }
+.fan-action { margin-right: 8px; flex: 1; height: 38px; line-height: 38px; font-size: 12px; font-weight: 700; }
 .fan-chat-title { color: #251c24; font-size: 16px; font-weight: 700; }
 .fan-messages { padding-top: 6px; }
 .fan-compose { padding: 12px 20px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }

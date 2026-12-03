@@ -8,8 +8,14 @@
           ><text class="title">我的追剧</text
           ></view
         ><view class="segment-row library-segments">
-          <view :class="['segment-button', 'library-segment', !purchased ? 'segment-active' : '']" role="button" @click="show(false)"><text :class="['segment-text', !purchased ? 'segment-active-text' : '']">追剧</text></view>
-          <view :class="['segment-button', 'library-segment', purchased ? 'segment-active' : '']" role="button" @click="show(true)"><text :class="['segment-text', purchased ? 'segment-active-text' : '']">已购买</text></view>
+          <view class="segment-button library-segment" role="button" @click="show(false)">
+            <text :class="['segment-text', !purchased ? 'segment-active-text' : '']">追剧</text>
+            <view v-if="!purchased" class="segment-indicator" />
+          </view>
+          <view class="segment-button library-segment" role="button" @click="show(true)">
+            <text :class="['segment-text', purchased ? 'segment-active-text' : '']">已购买</text>
+            <view v-if="purchased" class="segment-indicator" />
+          </view>
         </view>
         <template v-if="purchased">
           <button v-if="!signedIn" class="primary-button" @click="openLogin">登录后查看已购买</button>
@@ -28,7 +34,18 @@
           </template>
         </template>
         <template v-else>
-          <Feedback :loading="loading" :error="error" :empty="!loading && !error && !items.length" @retry="load" />
+          <Feedback
+            :class="{ 'library-empty': !loading && !error && !items.length }"
+            :loading="loading"
+            :error="error"
+            :empty="!loading && !error && !items.length"
+            empty-illustration="watchlist"
+            empty-title="还没有追剧内容"
+            empty-description="喜欢的短剧在这里继续追更，进度会自动保存。"
+            empty-action="去剧场逛逛"
+            @empty-action="openDiscover(true)"
+            @retry="load"
+          />
           <view v-if="recent" class="library-resume" role="button" @click="openPlayer(recent.id, recent.episodeId)">
             <image class="library-resume-cover" :src="recent.coverUrl || ''" mode="aspectFill" />
             <view class="list-info">
@@ -60,6 +77,7 @@ import AppTabBar from '../../components/app-tab-bar.uvue';
 import SupportBubble from '../../components/support-bubble.uvue';
 import PosterCard from '../../components/poster-card.uvue';
 import Feedback from '../../components/feedback.uvue';
+import { openDiscover } from '../../common/discover-navigation';
 import {
   accountSession, community, openLogin, openPlayerPurchased,
   service,
@@ -129,9 +147,10 @@ onShow(() => { if (purchased.value) void loadOwned(); else void load(); });
 .library-title { min-height: 63px; }
 .library-segments { min-height: 43px; margin: 0 0 20px -8px; }
 .library-segment { margin-right: 18px; }
+.library-empty { margin-top: 42px; }
 .owned-item { flex-direction: row; align-items: center; min-height: 79px; padding: 8px; }
 .owned-cover { width: 52px; height: 61px; border-radius: 10px; }
-.owned-play { margin-left: 10px; min-height: 31px; font-size: 11px; border-radius: 16px; color: #ac2065; padding: 0 10px; }
+.owned-play { margin-left: 10px; height: 31px; line-height: 31px; font-size: 11px; border-radius: 16px; color: #ac2065; padding: 0 10px; }
 .library-resume { flex-direction: row; align-items: center; min-height: 120px; padding: 12px; border-radius: 17px; margin-bottom: 14px; background-image: linear-gradient(to right, #ffe1ee, #fff9fc); }
 .library-resume-cover { width: 66px; height: 96px; margin-right: 16px; }
 .library-resume-label { font-size: 12px; color: #ac2065; margin-bottom: 7px; }

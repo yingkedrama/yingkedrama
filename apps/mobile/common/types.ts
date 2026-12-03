@@ -8,6 +8,7 @@ export type Drama = {
   coverUrl: string | null;
   episodeCount: number;
   publishedCount: number;
+  seriesStatus?: 'ongoing' | 'completed';
 };
 export type Episode = {
   accessPolicy: 'free' | 'paid';

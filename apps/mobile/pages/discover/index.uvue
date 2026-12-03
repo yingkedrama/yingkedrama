@@ -73,6 +73,7 @@
 import { ref, computed } from 'vue';
 import { onShow, onResize } from '@dcloudio/uni-app';
 import Theater from '../../components/theater.uvue';
+import { discoverTheaterKey } from '../../common/discover-navigation';
 import AppTabBar from '../../components/app-tab-bar.uvue';
 import SupportBubble from '../../components/support-bubble.uvue';
 import { discoverySwipe } from '../../common/gesture';
@@ -80,6 +81,7 @@ import type { Point } from '../../common/gesture';
 import Feedback from '../../components/feedback.uvue';
 import PosterCard from '../../components/poster-card.uvue';
 import { service, message, openDrama, openPlayer } from '../../common/api';
+import { dramaProgress } from '../../common/drama';
 import type { Drama, Banner, Slot } from '../../common/types';
 const loading = ref(true),
   error = ref(''),
@@ -106,7 +108,7 @@ const highlights = computed(() => {
     return {
       ...banner,
       summary: drama?.summary ?? '',
-      meta: drama ? (drama.categoryName || '精选短剧') + ' · 全 ' + drama.publishedCount + ' 集' : '编辑精选',
+      meta: drama ? (drama.categoryName || '精选短剧') + ' · ' + dramaProgress(drama, drama.publishedCount) : '编辑精选',
     };
   });
 });
@@ -154,9 +156,11 @@ function endSwipe(e: { changedTouches: { clientX: number; clientY: number }[] })
 }
 const play = (id: string) => openPlayer(id);
 onShow(() => {
-  if (uni.getStorageSync('hulahoop.discover.theater') === true) {
-    uni.removeStorageSync('hulahoop.discover.theater');
-    theater();
+  const showTheater = uni.getStorageSync(discoverTheaterKey);
+  if (showTheater === true || showTheater === false) {
+    uni.removeStorageSync(discoverTheaterKey);
+    if (showTheater) theater();
+    else recommend();
   }
   if (!dramas.value.length) void load();
 });

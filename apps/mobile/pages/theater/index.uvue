@@ -2,8 +2,6 @@
 <script setup lang="ts">
 import { onShow } from '@dcloudio/uni-app';
 import Theater from '../../components/theater.uvue';
-onShow(() => {
-  uni.setStorageSync('hulahoop.discover.theater', true);
-  uni.switchTab({ url: '/pages/discover/index' });
-});
+import { openDiscover } from '../../common/discover-navigation';
+onShow(() => openDiscover(true));
 </script>

@@ -53,6 +53,14 @@
   width: 24px;
   height: 24px;
 }
+/* Vapor buttons center single-line labels with a matching height/line-height and zero vertical padding. */
+.primary-button,
+.secondary-button {
+  height: 48px;
+  line-height: 48px;
+  padding: 0 14px;
+  text-align: center;
+}
 .primary-button {
   background-color: #f54fa4;
   background-image: linear-gradient(to right, #ffb4db, #f54fa4);
@@ -60,7 +68,6 @@
   border-radius: 12px;
   font-size: 15px;
   margin: 0;
-  min-height: 48px;
   font-family: HulaHoopUIBold;
 }
 .secondary-button {
@@ -68,7 +75,6 @@
   color: #201420;
   border-radius: 12px;
   font-size: 14px;
-  min-height: 48px;
   margin: 0;
   font-family: HulaHoopUIRegular;
 }
@@ -101,7 +107,10 @@
   justify-content: flex-start;
 }
 .poster-grid-item {
-  width: calc((100% - 20px) / 3);
+  /* Match the cover sizing: 40px page padding and two 10px column gaps. */
+  width: calc((100vw - 60px) / 3);
+  flex-grow: 0;
+  flex-shrink: 0;
   margin: 0 10px 12px 0;
 }
 .poster-grid-last {
@@ -265,6 +274,7 @@
   align-items: center;
 }
 .segment-button {
+  position: relative;
   margin-right: 12px;
   min-height: 44px;
   min-width: 56px;
@@ -277,8 +287,13 @@
   font-size: 15px;
   font-family: HulaHoopUIRegular;
 }
-.segment-active {
-  border-bottom: 3px solid #f54fa4;
+.segment-indicator {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background-color: #f54fa4;
 }
 .segment-active-text {
   color: #ac2065;
@@ -362,7 +377,8 @@
 }
 .compose-button {
   min-width: 48px;
-  min-height: 41px;
+  height: 41px;
+  line-height: 41px;
   padding: 0 10px;
   font-size: 12px;
 }
