@@ -1,6 +1,11 @@
 // Run only through pnpm infra:services:test against this checkout's isolated local stack.
 import assert from 'node:assert/strict';
-import { randomUUID, randomBytes, createCipheriv } from 'node:crypto';
+import {
+  randomUUID,
+  randomBytes,
+  createCipheriv,
+  createHash,
+} from 'node:crypto';
 import { query, pool } from '@shortvideo/database';
 import {
   env,
@@ -30,6 +35,7 @@ const ids = {
   version: randomUUID(),
   episode: randomUUID(),
   relayUpload: randomUUID(),
+  release: randomUUID(),
 };
 const bearer = randomBytes(32).toString('hex');
 const encryptionKey = randomBytes(16);
@@ -228,6 +234,117 @@ try {
   await query("UPDATE operation_assets SET status='ready' WHERE id=$1", [
     ids.asset,
   ]);
+  // A gateway fixture exercises immutable bytes without issuing a real APK.
+  // Supply the same test certificate to infra:security and this process.
+  if (process.env.APP_ANDROID_CERT_SHA256) {
+    const apk = randomBytes(2 * 1024 * 1024),
+      sha = createHash('sha256').update(apk).digest('hex'),
+      apkKey = 'app-releases/' + ids.release + '/gateway-fixture.apk';
+    await storage.put(
+      env.S3_BUCKET_ORIGINALS,
+      apkKey,
+      apk,
+      'application/vnd.android.package-archive',
+    );
+    await query(
+      `INSERT INTO app_releases(id,package_name,version_code,version_name,size_bytes,sha256,certificate_sha256,min_sdk,bucket,object_key,status,published_at)
+       VALUES($1,$2,1,'gateway-fixture',$3,$4,$5,23,$6,$7,'published',now())`,
+      [
+        ids.release,
+        'gateway.fixture.p' + ids.release.replaceAll('-', ''),
+        apk.length,
+        sha,
+        process.env.APP_ANDROID_CERT_SHA256,
+        env.S3_BUCKET_ORIGINALS,
+        apkKey,
+      ],
+    );
+    const expires = Math.floor(Date.now() / 1000) + 1700;
+    const download = (expiry: number) =>
+      origin +
+      '/app-downloads/' +
+      ids.release +
+      '/' +
+      expiry +
+      '/' +
+      digest(`app-download:v1:${ids.release}:${expiry}`);
+    const first = await fetch(download(expires), {
+      headers: { Range: 'bytes=1024-2047' },
+    });
+    assert.equal(first.status, 206);
+    assert.equal(
+      first.headers.get('content-range'),
+      `bytes 1024-2047/${apk.length}`,
+    );
+    assert.deepEqual(
+      Buffer.from(await first.arrayBuffer()),
+      apk.subarray(1024, 2048),
+    );
+    const full = await fetch(download(expires));
+    assert.equal(full.status, 200);
+    assert.deepEqual(Buffer.from(await full.arrayBuffer()), apk);
+    assert.equal(full.headers.get('x-download-cache'), 'HIT');
+    const freshCredential = await fetch(download(expires + 1), {
+      headers: { Range: 'bytes=1048576-' },
+    });
+    assert.equal(freshCredential.status, 206);
+    assert.equal(freshCredential.headers.get('x-download-cache'), 'HIT');
+    assert.equal(freshCredential.headers.get('x-asset-resource'), null);
+    assert.equal(freshCredential.headers.get('x-asset-upstream'), null);
+    assert.equal(freshCredential.headers.get('location'), null);
+    assert.equal(
+      freshCredential.headers.get('cache-control'),
+      'private, no-store',
+    );
+    assert.deepEqual(
+      Buffer.from(await freshCredential.arrayBuffer()),
+      apk.subarray(1048576),
+    );
+    const head = await fetch(download(expires), { method: 'HEAD' });
+    assert.equal(head.status, 200);
+    assert.equal(Number(head.headers.get('content-length')), apk.length);
+    assert.equal(head.headers.get('x-download-cache'), 'HIT');
+    assert.equal(
+      (await fetch(download(expires), { headers: { Range: 'bytes=0-2,8-9' } }))
+        .status,
+      400,
+    );
+    assert.equal(
+      (
+        await fetch(download(expires), {
+          headers: { Range: `bytes=${apk.length}-` },
+        })
+      ).status,
+      416,
+    );
+    assert.equal(
+      (await fetch(download(expires).slice(0, -1) + 'z')).status,
+      404,
+    );
+    const forged =
+      download(expires).slice(0, -1) +
+      (download(expires).endsWith('0') ? '1' : '0');
+    assert.equal((await fetch(forged)).status, 403);
+    assert.equal(
+      (await fetch(download(expires) + '?source=ignored')).status,
+      403,
+    );
+    assert.equal(
+      (await fetch(download(Math.floor(Date.now() / 1000) - 1))).status,
+      403,
+    );
+    await query("UPDATE app_releases SET status='revoked' WHERE id=$1", [
+      ids.release,
+    ]);
+    assert.equal(
+      (await fetch(download(expires))).status,
+      403,
+      'APK cache cannot bypass withdrawal',
+    );
+    console.log(
+      'APK gateway passed: first Range, shared immutable cache across credentials, resume bytes, HEAD, invalid ranges, expiry and cached revocation.',
+    );
+  }
   await query(
     "INSERT INTO dramas(id,title,cover_asset_id,status,published_at) VALUES($1,$2,$3,'published',now())",
     [ids.drama, prefix, ids.asset],
@@ -434,6 +551,11 @@ try {
     'Gateway integration passed: encrypted bytes, private key, cache reauthorization, rate Retry-After, revocation, origin errors, ranges, private origin.',
   );
 } finally {
+  await query('DELETE FROM app_releases WHERE id=$1', [ids.release]);
+  await storage.remove(
+    env.S3_BUCKET_ORIGINALS,
+    'app-releases/' + ids.release + '/gateway-fixture.apk',
+  );
   if (relayAdminToken) await logout(relayAdminToken);
   if (relayCapability)
     await redis.del(

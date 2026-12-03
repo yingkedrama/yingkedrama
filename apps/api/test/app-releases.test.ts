@@ -186,6 +186,10 @@ test('release publication verifies immutable APKs, permissions, anti downgrade a
     assert.doesNotMatch(optional.downloadUrl, /X-Amz|originals|\.apk|bucket/);
     const path = new URL(optional.downloadUrl).pathname;
     assert.equal(
+      (await authorizeReleaseDownload(path)).resource,
+      `apk:v1:${ticket.id}:${input.sha256}`,
+    );
+    assert.equal(
       (await authorizeReleaseDownload(path)).mimeType,
       'application/vnd.android.package-archive',
     );

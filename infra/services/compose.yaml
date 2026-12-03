@@ -89,10 +89,10 @@ services:
     env_file: ../../.local/service-env/gateway.env
     ports: ['127.0.0.1:${GATEWAY_PORT:-4087}:8080']
     read_only: true
-    tmpfs: ['/tmp:rw,noexec,nosuid,size=192m']
+    tmpfs: ['/tmp:rw,noexec,nosuid,size=320m']
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
-    mem_limit: 256m
+    mem_limit: 512m
     cpus: 1
     pids_limit: 128
     stop_grace_period: 20s

@@ -18,6 +18,7 @@ internalAssets.get('/authorize', async (c) =>
     const target = await authorizeAsset(c.req.header('x-original-uri') ?? '');
     c.header('X-Asset-Upstream', target.url);
     c.header('X-Asset-Content-Type', target.mimeType);
+    if ('resource' in target) c.header('X-Asset-Resource', target.resource);
     c.header('Cache-Control', 'no-store');
     return c.body(null, 204);
   }),

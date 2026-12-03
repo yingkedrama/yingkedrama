@@ -365,6 +365,7 @@ export async function authorizeReleaseDownload(path: string) {
   return {
     url: await storage.internalReadUrl(r.bucket, r.objectKey),
     mimeType: 'application/vnd.android.package-archive',
+    resource: `apk:v1:${r.id}:${r.sha256}`,
   };
 }
 
