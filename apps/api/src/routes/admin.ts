@@ -18,6 +18,7 @@ import {
   episodeBatchInput,
   episodeEditInput,
   uploadInput,
+  uploadPartBatch,
   completedParts,
   bannerInput,
   recommendationInput,
@@ -33,7 +34,15 @@ import * as repo from '../repositories/content';
 import { creatorOptions } from '../repositories/creators';
 import * as content from '../services/content';
 import * as uploads from '../services/uploads';
-import { uploadRelayUrl } from '../services/upload-relay';
+import {
+  uploadRelayOrigin,
+  uploadRelayUrl,
+  uploadRelayUrls,
+} from '../services/upload-relay';
+import {
+  fileGrantsEnabled,
+  advanceOperatorFileVersion,
+} from '../services/upload-file-grants';
 import { ApiError, conflict } from '../errors';
 import { randomBytes } from 'node:crypto';
 import { adminCommerceRoutes } from './commerce';
@@ -376,22 +385,54 @@ export function admin(gateways: GatewaySource) {
   admin.post('/uploads', async (c) => {
     const input = uploadInput.parse(await c.req.json());
     const p = input.kind === 'image' ? 'asset:write' : 'media:upload';
-    if (!c.get('session').actor.permissions.includes(p))
+    const { actor } = c.get('session');
+    if (!actor.permissions.includes(p))
       throw new ApiError(403, 'FORBIDDEN', '没有该资源的上传权限');
+    const sessionToken = getCookie(c, 'yk_admin') ?? '';
     const ticket = await uploads.ticket(
-      c.get('session').actor,
+      actor,
       c.get('requestId'),
       id(c.req.header('idempotency-key') ?? ''),
       input,
     );
     if (ticket.method === 'PUT' && ticket.url)
       ticket.url =
-        (await uploadRelayUrl(
-          getCookie(c, 'yk_admin') ?? '',
-          ticket.id,
-          null,
-        )) ?? ticket.url;
+        (await uploadRelayUrl(sessionToken, ticket.id, null)) ?? ticket.url;
+    if (ticket.method === 'MULTIPART') {
+      ticket.batchParts = true;
+      const origin =
+        c.req.query('fileGrant') === '1' && fileGrantsEnabled()
+          ? uploadRelayOrigin()
+          : null;
+      const grant = origin
+        ? await uploads.authorizeFile(actor, ticket.id, sessionToken, origin)
+        : null;
+      if (grant) ticket.fileGrant = grant;
+    }
     return c.json(ticket, 201);
+  });
+  admin.post('/uploads/:id/parts', permit('media:upload'), async (c) => {
+    const uploadId = id(c.req.param('id'));
+    const { partNumbers } = uploadPartBatch.parse(await c.req.json());
+    const upload = await uploads.videoParts(
+      c.get('session').actor,
+      uploadId,
+      partNumbers,
+    );
+    const relay = await uploadRelayUrls(
+      getCookie(c, 'yk_admin') ?? '',
+      uploadId,
+      partNumbers,
+    );
+    const parts =
+      relay ??
+      (await Promise.all(
+        partNumbers.map(async (partNumber) => ({
+          partNumber,
+          url: await uploads.signPart(upload, partNumber, false),
+        })),
+      ));
+    return c.json({ parts });
   });
   admin.get('/uploads/:id/parts/:part', permit('media:upload'), async (c) => {
     const target = await uploads.part(
@@ -566,8 +607,8 @@ export function admin(gateways: GatewaySource) {
       ? await auth.hashPassword(input.password)
       : null;
     await transaction(async (db) => {
-      const [row] = await query(
-        `UPDATE admin_users SET status=$2,password_hash=COALESCE($3,password_hash),token_version=token_version+1,row_version=row_version+1,updated_at=now() WHERE id=$1 AND row_version=$4 RETURNING id`,
+      const [row] = await query<{ version: string }>(
+        `UPDATE admin_users SET status=$2,password_hash=COALESCE($3,password_hash),token_version=token_version+1,row_version=row_version+1,updated_at=now() WHERE id=$1 AND row_version=$4 RETURNING token_version::text AS version`,
         [operatorId, input.status, passwordHash, input.rowVersion],
         db,
       );
@@ -586,6 +627,7 @@ export function admin(gateways: GatewaySource) {
           passwordReset: Boolean(passwordHash),
         },
       );
+      await advanceOperatorFileVersion(operatorId, row.version);
     });
     return c.json({ ok: true });
   });

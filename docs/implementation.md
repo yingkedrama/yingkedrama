@@ -94,6 +94,8 @@ pnpm seed:demo
 | `POST /dramas/:id/episodes/batch`                                             | 按 `{ titles: string[] }` 顺序创建，返回对应的 `{ episodes: [{ id, episodeNo }] }`        |
 | `PATCH /dramas/:id/episodes`                                                  | 保存按目标顺序提交的 `{ episodes: [{ id, rowVersion, title }] }`，返回 `{ updatedCount }` |
 | `POST /uploads`、`GET /uploads/:id/parts/:part`、`POST /uploads/:id/complete` | 服务端确定对象键，签名直传，核验与任务创建                                                |
+| `POST /uploads/:id/parts`                                                     | 使用 `media:upload` 批量签发 1—6 个指定视频分片的短期凭证                                 |
+| `POST /uploads?fileGrant=1`                                                   | 运营后台在独立对象模式中创建或续签整集网关凭证                                            |
 | `GET /versions/:id/preview`、`POST /episodes/:id/publish`                     | 独立预览与验收发布                                                                        |
 | `POST /jobs/:id/retry`、`POST /dramas/:id/offline`                            | 有限重试与下架                                                                            |
 | `GET /assets`、`POST /assets/:id/archive`                                     | 素材查询和无引用归档                                                                      |

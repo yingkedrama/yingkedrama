@@ -166,6 +166,16 @@ export const uploadInput = z
         message: '图片最大 20 MB，支持 JPG / PNG / WebP',
       });
   });
+export const maxUploadPartBatch = 6;
+export const uploadPartBatch = z
+  .object({
+    partNumbers: z
+      .array(z.number().int().min(1).max(684))
+      .min(1)
+      .max(maxUploadPartBatch)
+      .refine((parts) => new Set(parts).size === parts.length, '分片不能重复'),
+  })
+  .strict();
 export const completedParts = z
   .object({
     parts: z
@@ -376,6 +386,12 @@ export interface UploadTicket {
   url: string | null;
   chunkBytes: number;
   partCount: number;
+  batchParts?: boolean;
+  fileGrant?: { url: string; expiresAt: number };
+}
+export interface UploadPartUrl {
+  partNumber: number;
+  url: string;
 }
 export interface ApiErrorBody {
   error: { code: string; message: string };

@@ -6,6 +6,7 @@ import {
   redis,
   key,
   env,
+  storage,
   connectRuntime,
   closeRuntime,
 } from '@shortvideo/runtime';
@@ -31,6 +32,8 @@ test('upload relay binds capability to active administrator, upload owner, origi
   const previous = new Map(fields.map((field) => [field, process.env[field]]));
   let credential = '',
     capability = '';
+  let videoCapabilities: string[] = [];
+  const storedParts: string[] = [];
   try {
     delete process.env.UPLOAD_RELAY_PUBLIC_BASE_URL;
     assert.equal(await uploadRelayUrl('', id, null), null);
@@ -41,9 +44,12 @@ test('upload relay binds capability to active administrator, upload owner, origi
       "INSERT INTO upload_sessions(id,kind,bucket,object_key,expected_bytes,created_by_actor,expires_at,mime_type) VALUES($1,'image',$2,$3,4,'system_admin',now()+interval '1 hour','image/png')",
       [id, env.S3_BUCKET_MEDIA, 'assets/' + id + '/image'],
     );
-    credential = (
-      await login(env.ADMIN_USERNAME, env.ADMIN_PASSWORD, randomUUID())
-    ).token;
+    const signedIn = await login(
+      env.ADMIN_USERNAME,
+      env.ADMIN_PASSWORD,
+      randomUUID(),
+    );
+    credential = signedIn.token;
     const url = await uploadRelayUrl(credential, id, null);
     assert.ok(url);
     assert.match(
@@ -141,6 +147,67 @@ test('upload relay binds capability to active administrator, upload owner, origi
       code: 'UPLOAD_RESTART_REQUIRED',
     });
     await query(
+      "UPDATE upload_sessions SET transport='objects', multipart_upload_id=NULL WHERE id=$1",
+      [videoId],
+    );
+    const batch = (partNumbers: number[]) =>
+      app.request(`/admin/api/v1/uploads/${videoId}/parts`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `yk_admin=${credential}`,
+          Origin: env.ADMIN_ORIGIN,
+          'x-csrf-token': signedIn.session.csrfToken,
+        },
+        body: JSON.stringify({ partNumbers }),
+      });
+    assert.equal((await batch([1, 1])).status, 400);
+    assert.equal((await batch([4])).status, 400);
+    const issued = await batch([1, 3]);
+    assert.equal(issued.status, 200);
+    const { parts } = (await issued.json()) as {
+      parts: { partNumber: number; url: string }[];
+    };
+    assert.deepEqual(
+      parts.map(({ partNumber }) => partNumber),
+      [1, 3],
+    );
+    videoCapabilities = parts.map(
+      ({ url }) => new URL(url).pathname.split('/')[2] ?? '',
+    );
+    const [first, last] = videoCapabilities;
+    assert.ok(first && last && first !== last);
+    await assert.rejects(
+      authorizeUploadRelay(last, '3145728', env.ADMIN_ORIGIN),
+      { code: 'UPLOAD_LENGTH' },
+    );
+    await Promise.all(
+      (
+        [
+          [first, 1, 3145728],
+          [last, 3, 1048576],
+        ] as const
+      ).map(async ([token, number, size]) => {
+        const part = await authorizeUploadRelay(
+          token,
+          String(size),
+          env.ADMIN_ORIGIN,
+        );
+        const objectKey = `originals/${videoId}/source/parts/${number}`;
+        assert.ok(new URL(part.url).pathname.endsWith('/' + objectKey));
+        storedParts.push(objectKey);
+        const put = await fetch(part.url, {
+          method: 'PUT',
+          headers: { 'Content-Type': part.contentType },
+          body: new Uint8Array(size),
+        });
+        assert.equal(put.status, 200);
+        const head = await storage.head(env.S3_BUCKET_ORIGINALS, objectKey);
+        assert.equal(head.ContentLength, size);
+        assert.equal(head.ETag, put.headers.get('etag'));
+      }),
+    );
+    await query(
       "UPDATE upload_sessions SET created_by_actor='other-operator' WHERE id=$1",
       [id],
     );
@@ -167,6 +234,10 @@ test('upload relay binds capability to active administrator, upload owner, origi
     assert.equal((await app.request(target, { headers })).status, 403);
     await logout(credential);
     assert.equal((await app.request(target, { headers })).status, 401);
+    await assert.rejects(
+      authorizeUploadRelay(first, '3145728', env.ADMIN_ORIGIN),
+      { status: 401 },
+    );
   } finally {
     if (credential) await logout(credential);
     if (capability)
@@ -176,6 +247,12 @@ test('upload relay binds capability to active administrator, upload owner, origi
             createHash('sha256').update(capability).digest('hex'),
         ),
       );
+    for (const token of videoCapabilities)
+      await redis.del(
+        key('upload-relay:' + createHash('sha256').update(token).digest('hex')),
+      );
+    for (const objectKey of storedParts)
+      await storage.remove(env.S3_BUCKET_ORIGINALS, objectKey);
     await query('DELETE FROM upload_sessions WHERE id=ANY($1::uuid[])', [
       [id, videoId],
     ]);

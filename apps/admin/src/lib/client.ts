@@ -1,9 +1,11 @@
 'use client';
 import { useEffect, useState, useCallback } from 'react';
+import { maxUploadPartBatch } from '@shortvideo/contracts';
 import type {
   Session,
   ApiErrorBody,
   UploadTicket,
+  UploadPartUrl,
 } from '@shortvideo/contracts';
 
 let csrfToken = '';
@@ -139,94 +141,254 @@ export function createFileUpload(
   kind: 'image' | 'video',
   episodeId?: string,
 ) {
-  let complete: (() => Promise<{ assetId: string }>) | undefined;
-  return async (onProgress: (n: number) => void) => {
-    complete ??= await transferFile(file, kind, onProgress, episodeId);
-    onProgress(95);
-    try {
-      const { assetId } = await complete();
-      onProgress(100);
-      return assetId;
-    } catch (error) {
-      if (
-        error instanceof RequestError &&
-        error.status < 500 &&
-        error.status !== 429
-      )
-        complete = undefined;
-      throw error;
+  let ticket: UploadTicket | undefined;
+  let createKey = crypto.randomUUID();
+  let completeKey = crypto.randomUUID();
+  let imageUploaded = false;
+  let inFlight: Promise<string> | undefined;
+  let assetId: string | undefined;
+  const parts = new Map<number, string>();
+
+  async function upload(onProgress: (n: number) => void) {
+    if (!file.size) throw new Error('文件为空，请重新选择。');
+    const mimeType =
+      kind === 'video'
+        ? /\.mov$/i.test(file.name)
+          ? 'video/quicktime'
+          : /\.mp4$/i.test(file.name)
+            ? 'video/mp4'
+            : file.type || 'video/mp4'
+        : file.type || 'image/jpeg';
+    const getTicket = () =>
+      api<UploadTicket>(
+        kind === 'video' ? '/uploads?fileGrant=1' : '/uploads',
+        {
+          method: 'POST',
+          key: createKey,
+          body: {
+            kind,
+            name: file.name,
+            mimeType,
+            sizeBytes: file.size,
+            ...(episodeId ? { episodeId } : {}),
+          },
+        },
+      );
+    const current = (ticket ??= await getTicket());
+    if (current.method === 'PUT') {
+      if (!imageUploaded && current.url) {
+        await sendUpload(current.url, file, mimeType, (bytes) =>
+          onProgress(Math.min(94, Math.round((bytes / file.size) * 95))),
+        );
+        imageUploaded = true;
+      }
+    } else {
+      await uploadParts(file, current, parts, onProgress, async () => {
+        ticket = await getTicket();
+        return ticket;
+      });
     }
+    onProgress(95);
+    const result = await api<{ assetId: string }>(
+      `/uploads/${current.id}/complete`,
+      {
+        method: 'POST',
+        key: completeKey,
+        body: {
+          parts: [...parts]
+            .sort(([a], [b]) => a - b)
+            .map(([partNumber, etag]) => ({ partNumber, etag })),
+        },
+      },
+    );
+    assetId = result.assetId;
+    onProgress(100);
+    return assetId;
+  }
+
+  return (onProgress: (n: number) => void) => {
+    if (assetId) {
+      onProgress(100);
+      return Promise.resolve(assetId);
+    }
+    return (inFlight ??= upload(onProgress)
+      .catch((error: unknown) => {
+        if (
+          (kind === 'image' || ticket?.fileGrant) &&
+          error instanceof UploadTransferError &&
+          [401, 403].includes(error.status)
+        )
+          ticket = undefined;
+        if (
+          error instanceof RequestError &&
+          [
+            'UPLOAD_EXPIRED',
+            'UPLOAD_RESTART_REQUIRED',
+            'SOURCE_CHANGED',
+            'INCOMPLETE_UPLOAD',
+          ].includes(error.code)
+        ) {
+          ticket = undefined;
+          createKey = crypto.randomUUID();
+          completeKey = crypto.randomUUID();
+          parts.clear();
+          imageUploaded = false;
+        }
+        throw error;
+      })
+      .finally(() => {
+        inFlight = undefined;
+      }));
   };
 }
-async function transferFile(
+
+async function uploadParts(
   file: File,
-  kind: 'image' | 'video',
+  ticket: UploadTicket,
+  complete: Map<number, string>,
   onProgress: (n: number) => void,
-  episodeId?: string,
+  refreshTicket: () => Promise<UploadTicket>,
 ) {
-  if (!file.size) throw new Error('文件为空，请重新选择。');
-  const mimeType =
-    kind === 'video'
-      ? /\.mov$/i.test(file.name)
-        ? 'video/quicktime'
-        : /\.mp4$/i.test(file.name)
-          ? 'video/mp4'
-          : file.type || 'video/mp4'
-      : file.type || 'image/jpeg';
-  const ticket = await api<UploadTicket>('/uploads', {
-    method: 'POST',
-    key: crypto.randomUUID(),
-    body: {
-      kind,
-      name: file.name,
-      mimeType,
-      sizeBytes: file.size,
-      ...(episodeId ? { episodeId } : {}),
-    },
-  });
-  const send = (url: string, blob: Blob, progress: (n: number) => void) =>
-    new Promise<string>((resolve, reject) => {
+  const sizeOf = (part: number) =>
+    Math.min(ticket.chunkBytes, file.size - (part - 1) * ticket.chunkBytes);
+  let confirmed = [...complete.keys()].reduce(
+    (sum, part) => sum + sizeOf(part),
+    0,
+  );
+  const active = new Map<number, number>();
+  const report = () => {
+    const sent = [...active.values()].reduce(
+      (sum, bytes) => sum + bytes,
+      confirmed,
+    );
+    onProgress(Math.min(94, Math.round((sent / file.size) * 95)));
+  };
+  const pending = Array.from(
+    { length: ticket.partCount },
+    (_, i) => i + 1,
+  ).filter((part) => !complete.has(part));
+  report();
+  let current = ticket;
+  for (let i = 0; i < pending.length; i += maxUploadPartBatch) {
+    const partNumbers = pending.slice(i, i + maxUploadPartBatch);
+    if (current.fileGrant && current.fileGrant.expiresAt - Date.now() < 60000)
+      current = await refreshTicket();
+    const grant = current.fileGrant;
+    const path = `/uploads/${ticket.id}/parts`;
+    const urls =
+      !grant && current.batchParts
+        ? new Map(
+            (
+              await api<{ parts: UploadPartUrl[] }>(path, {
+                method: 'POST',
+                body: { partNumbers },
+              })
+            ).parts.map(({ partNumber, url }) => [partNumber, url]),
+          )
+        : null;
+
+    let halted = false;
+    const worker = async () => {
+      while (!halted) {
+        const part = partNumbers.shift();
+        if (part === undefined) return;
+        try {
+          const url = grant
+            ? grant.url + '&part=' + part
+            : urls
+              ? urls.get(part)
+              : (await api<{ url: string }>(`${path}/${part}`)).url;
+          if (!url) throw new Error('未取得分片上传凭证');
+          const start = (part - 1) * ticket.chunkBytes;
+          const blob = file.slice(start, start + sizeOf(part));
+          const etag = await sendUpload(url, blob, undefined, (bytes) => {
+            active.set(part, bytes);
+            report();
+          });
+          if (!etag) throw new Error('存储未返回 ETag，请联系管理员');
+          complete.set(part, etag);
+          confirmed += blob.size;
+        } catch (error) {
+          halted = true;
+          throw error;
+        } finally {
+          active.delete(part);
+          report();
+        }
+      }
+    };
+    const outcomes = await Promise.allSettled([worker(), worker(), worker()]);
+    const failure = outcomes.find((outcome) => outcome.status === 'rejected');
+    if (failure) throw failure.reason;
+  }
+}
+
+async function sendUpload(
+  url: string,
+  blob: Blob,
+  contentType: string | undefined,
+  onProgress: (bytes: number) => void,
+) {
+  async function send() {
+    onProgress(0);
+    return new Promise<string>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open('PUT', url);
-      if (kind === 'image') xhr.setRequestHeader('Content-Type', file.type);
-      xhr.upload.onprogress = (e) => {
-        if (e.lengthComputable) progress(e.loaded / e.total);
+      if (contentType) xhr.setRequestHeader('Content-Type', contentType);
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) onProgress(event.loaded);
       };
       xhr.timeout = 300000;
       xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300)
+        if (xhr.status >= 200 && xhr.status < 300) {
           resolve(xhr.getResponseHeader('etag') ?? '');
-        else reject(new Error('文件上传失败，请重试'));
+          return;
+        }
+        const text =
+          xhr.status === 413
+            ? '上传入口拒绝了文件大小，请联系管理员'
+            : xhr.status === 429
+              ? '上传频率达到上限，请稍后继续'
+              : xhr.status === 401 || xhr.status === 403
+                ? '上传凭证无效或已过期，请重试'
+                : '文件上传失败，请重试';
+        reject(
+          new UploadTransferError(
+            xhr.status,
+            text,
+            Number(xhr.getResponseHeader('Retry-After')),
+          ),
+        );
       };
       xhr.onerror = () =>
-        reject(new Error('文件传输中断，请检查网络和存储 CORS 配置'));
-      xhr.ontimeout = () => reject(new Error('上传超时，请重试'));
+        reject(new UploadTransferError(0, '网络中断，请重试上传'));
+      xhr.ontimeout = () =>
+        reject(new UploadTransferError(408, '上传超时，请重试'));
       xhr.send(blob);
     });
-  const parts: { partNumber: number; etag: string }[] = [];
-  if (ticket.method === 'PUT' && ticket.url)
-    await send(ticket.url, file, (n) => onProgress(Math.round(n * 95)));
-  else
-    for (let i = 0; i < ticket.partCount; i++) {
-      const { url } = await api<{ url: string }>(
-        `/uploads/${ticket.id}/parts/${i + 1}`,
-      );
-      const etag = await send(
-        url,
-        file.slice(
-          i * ticket.chunkBytes,
-          Math.min(file.size, (i + 1) * ticket.chunkBytes),
-        ),
-        (n) => onProgress(Math.round(((i + n) / ticket.partCount) * 95)),
-      );
-      if (!etag) throw new Error('存储未返回 ETag，请检查 CORS ExposeHeaders');
-      parts.push({ partNumber: i + 1, etag });
-    }
-  const key = crypto.randomUUID();
-  return () =>
-    api<{ assetId: string }>(`/uploads/${ticket.id}/complete`, {
-      method: 'POST',
-      key,
-      body: { parts },
-    });
+  }
+  try {
+    return await send();
+  } catch (error) {
+    if (
+      !(error instanceof UploadTransferError) ||
+      (error.status < 500 && ![0, 408, 429].includes(error.status))
+    )
+      throw error;
+    const seconds = error.status === 429 ? error.retryAfter || 60 : 1;
+    await new Promise<void>((resolve) =>
+      setTimeout(resolve, 1000 * Math.min(60, seconds) + 500),
+    );
+    return send();
+  }
+}
+
+class UploadTransferError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+    public retryAfter = 0,
+  ) {
+    super(message);
+  }
 }

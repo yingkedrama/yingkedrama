@@ -2,11 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { query, pool } from '@shortvideo/database';
-import { env, closeRuntime } from '@shortvideo/runtime';
+import { env, connectRuntime, closeRuntime } from '@shortvideo/runtime';
 import { permissions } from '@shortvideo/contracts';
 import { ticket, relayTarget, complete } from '../src/services/uploads';
 
 test('free relay persists independent object transport and idempotent bounded manifests without granting ready media', async () => {
+  await connectRuntime();
   const user = randomUUID(),
     drama = randomUUID(),
     episode = randomUUID();

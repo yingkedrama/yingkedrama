@@ -2,7 +2,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { query, transaction } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
-import { env, storage } from '@shortvideo/runtime';
+import { digest, env, storage } from '@shortvideo/runtime';
 import { fragmentKey, sourceEtags } from '@shortvideo/runtime/upload-source';
 import type { Actor, UploadTicket } from '@shortvideo/contracts';
 import type { z } from 'zod';
@@ -14,6 +14,8 @@ import { idempotent } from './idempotency';
 import { ApiError, requireRow } from '../errors';
 import { saveCardImage, saveDisplayImage } from './asset-images';
 import { creatorKey, requireCreatorUpload } from './creator-studio';
+import { issueFileGrant, revokeFileGrant } from './upload-file-grants';
+import { readAdminSession } from './auth';
 
 const DIRECT_CHUNK = 10 * 1024 * 1024;
 const RELAY_CHUNK = 3 * 1024 * 1024;
@@ -47,10 +49,16 @@ async function requireUploadCreator(episodeId: string, db?: Db) {
       '请先为剧目绑定创作者账号',
     );
 }
-async function owned(actor: UploadActor, id: string) {
+async function owned(actor: UploadActor, id: string, lockedDb?: Db) {
   const u = requireRow(
     (
-      await query<UploadRow>('SELECT * FROM upload_sessions WHERE id=$1', [id])
+      await query<UploadRow>(
+        lockedDb
+          ? 'SELECT * FROM upload_sessions WHERE id=$1 FOR UPDATE'
+          : 'SELECT * FROM upload_sessions WHERE id=$1',
+        [id],
+        lockedDb,
+      )
     )[0],
   );
   if (actor.role === 'creator') {
@@ -68,8 +76,56 @@ async function owned(actor: UploadActor, id: string) {
   if (u.expires_at.getTime() < Date.now() && u.status !== 'verified')
     throw new ApiError(409, 'UPLOAD_EXPIRED', '上传凭证已过期，请重新选择文件');
   if (actor.role !== 'creator' && u.episode_id && u.status !== 'verified')
-    await requireUploadCreator(u.episode_id);
+    await requireUploadCreator(u.episode_id, lockedDb);
   return u;
+}
+
+export async function authorizeFile(
+  actor: Actor,
+  id: string,
+  sessionToken: string,
+  relayOrigin: string,
+) {
+  if (
+    !actor.permissions.includes('media:upload') ||
+    !/^[a-f0-9]{64}$/.test(sessionToken)
+  )
+    throw new ApiError(403, 'FORBIDDEN', '没有上传权限');
+  const sessionHash = digest(sessionToken);
+  const session = await readAdminSession(sessionHash);
+  if (session.actorId !== actor.id || session.role !== actor.role)
+    throw new ApiError(401, 'SESSION_REVOKED', '登录已失效，请重新登录');
+  return transaction(async (db) => {
+    const upload = await owned(actor, id, db);
+    if (
+      upload.kind !== 'video' ||
+      upload.transport !== 'objects' ||
+      upload.status === 'verified'
+    )
+      return null;
+    if (!['uploading', 'uploaded'].includes(upload.status))
+      throw new ApiError(409, 'UPLOAD_FINISHED', '上传已结束');
+    if (actor.role === 'operator') {
+      const [account] = await query<{ version: string }>(
+        "SELECT token_version::text AS version FROM admin_users WHERE id=$1 AND status='active' FOR SHARE",
+        [actor.id],
+        db,
+      );
+      if (account?.version !== session.version)
+        throw new ApiError(
+          401,
+          'SESSION_REVOKED',
+          '账号状态或权限已变更，请重新登录',
+        );
+    }
+    return issueFileGrant(relayOrigin, id, sessionHash, session, {
+      bucket: upload.bucket,
+      objectKey: upload.object_key,
+      sizeBytes: Number(upload.expected_bytes),
+      chunkBytes: upload.chunk_bytes,
+      expiresAt: upload.expires_at.getTime(),
+    });
+  });
 }
 export async function ticket(
   actor: UploadActor,
@@ -186,12 +242,22 @@ export async function ticket(
   };
 }
 export async function part(actor: UploadActor, id: string, partNumber: number) {
+  const u = await videoParts(actor, id, [partNumber]);
+  return { url: await signPart(u, partNumber, actor.role === 'creator') };
+}
+
+export async function videoParts(
+  actor: UploadActor,
+  id: string,
+  partNumbers: readonly number[],
+) {
   const u = await owned(actor, id);
+  const count = Math.ceil(Number(u.expected_bytes) / u.chunk_bytes);
   if (
     (u.transport === 'multipart' && !u.multipart_upload_id) ||
     u.kind !== 'video' ||
-    u.status === 'verified' ||
-    partNumber > Math.ceil(Number(u.expected_bytes) / u.chunk_bytes)
+    !['uploading', 'uploaded'].includes(u.status) ||
+    partNumbers.some((partNumber) => partNumber < 1 || partNumber > count)
   )
     throw new ApiError(400, 'INVALID_PART', '无效的上传分段');
   if (
@@ -205,25 +271,31 @@ export async function part(actor: UploadActor, id: string, partNumber: number) {
       'UPLOAD_RESTART_REQUIRED',
       '上传入口已更新，请重新选择文件开始上传',
     );
-  return {
-    url:
-      u.transport === 'objects'
-        ? await storage.putUrl(
-            u.bucket,
-            fragmentKey(u.object_key, partNumber),
-            'application/octet-stream',
-            false,
-            actor.role === 'creator' ? partSize(u, partNumber) : undefined,
-          )
-        : await storage.partUrl(
-            u.bucket,
-            u.object_key,
-            u.multipart_upload_id ?? '',
-            partNumber,
-            false,
-            actor.role === 'creator' ? partSize(u, partNumber) : undefined,
-          ),
-  };
+  return u;
+}
+
+export function signPart(
+  u: UploadRow,
+  partNumber: number,
+  signLength: boolean,
+) {
+  const length = signLength ? partSize(u, partNumber) : undefined;
+  return u.transport === 'objects'
+    ? storage.putUrl(
+        u.bucket,
+        fragmentKey(u.object_key, partNumber),
+        'application/octet-stream',
+        false,
+        length,
+      )
+    : storage.partUrl(
+        u.bucket,
+        u.object_key,
+        u.multipart_upload_id ?? '',
+        partNumber,
+        false,
+        length,
+      );
 }
 function partSize(upload: UploadRow, partNumber: number) {
   return Math.min(
@@ -406,6 +478,8 @@ export async function complete(
         }
         if (locked.expires_at.getTime() < Date.now())
           throw new ApiError(409, 'UPLOAD_EXPIRED', '上传已过期');
+        if (locked.transport === 'objects' && actor.role !== 'creator')
+          await revokeFileGrant(id);
         await db.query(
           `UPDATE upload_sessions SET status='verified',actual_bytes=$2,source_etags=$3::jsonb,updated_at=now() WHERE id=$1`,
           [

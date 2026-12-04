@@ -27,34 +27,69 @@ export async function uploadRelayUrl(
   partNumber: number | null,
   scope: 'media' | 'app' | { creatorDramaId: string } = 'media',
 ) {
+  return (
+    (await uploadRelayUrls(sessionToken, uploadId, [partNumber], scope))?.[0]
+      ?.url ?? null
+  );
+}
+
+export async function uploadRelayUrls<Part extends number | null>(
+  sessionToken: string,
+  uploadId: string,
+  partNumbers: readonly Part[],
+  scope: 'media' | 'app' | { creatorDramaId: string } = 'media',
+) {
+  const origin = uploadRelayOrigin();
+  if (!origin) return null;
+  const creator = typeof scope === 'object';
+  if (!(creator ? creatorWebToken : /^[a-f0-9]{64}$/).test(sessionToken))
+    throw new ApiError(401, 'UNAUTHENTICATED', '请先登录');
+  const sessionHash = digest(sessionToken);
+  const expiresAt = Date.now() + 180000;
+  const pipeline = redis.pipeline();
+  const urls = partNumbers.map((partNumber) => {
+    const token = randomBytes(32).toString('hex');
+    const data = record.parse({
+      scope: creator ? 'creator' : scope,
+      ...(creator ? scope : {}),
+      sessionHash,
+      uploadId,
+      partNumber,
+      expiresAt,
+    });
+    pipeline.set(
+      key('upload-relay:' + hash(token)),
+      JSON.stringify(data),
+      'EX',
+      180,
+    );
+    return { partNumber, url: origin + '/uploads/' + token };
+  });
+  const results = await pipeline.exec();
+  if (
+    results?.length !== urls.length ||
+    results.some(([error, value]) => error || value !== 'OK')
+  )
+    throw new ApiError(
+      503,
+      'UPLOAD_RELAY_UNAVAILABLE',
+      '上传入口暂不可用，请稍后重试',
+    );
+  return urls;
+}
+
+export function uploadRelayOrigin() {
   const value = process.env.UPLOAD_RELAY_PUBLIC_BASE_URL;
   if (!value) return null;
-  const origin = new URL(value);
+  const origin = URL.parse(value);
   if (
+    !origin ||
     origin.origin !== value ||
     !['http:', 'https:'].includes(origin.protocol) ||
     (process.env.NODE_ENV === 'production' && origin.protocol !== 'https:')
   )
     throw new ApiError(503, 'UPLOAD_RELAY_CONFIGURATION', '上传入口配置无效');
-  const creator = typeof scope === 'object';
-  if (!(creator ? creatorWebToken : /^[a-f0-9]{64}$/).test(sessionToken))
-    throw new ApiError(401, 'UNAUTHENTICATED', '请先登录');
-  const token = randomBytes(32).toString('hex');
-  const data = record.parse({
-    scope: creator ? 'creator' : scope,
-    ...(creator ? scope : {}),
-    sessionHash: digest(sessionToken),
-    uploadId,
-    partNumber,
-    expiresAt: Date.now() + 180000,
-  });
-  await redis.set(
-    key('upload-relay:' + hash(token)),
-    JSON.stringify(data),
-    'EX',
-    180,
-  );
-  return origin.origin + '/uploads/' + token;
+  return origin.origin;
 }
 
 export async function authorizeUploadRelay(
@@ -91,7 +126,9 @@ export async function authorizeUploadRelay(
     );
   } else {
     const { actor } = await authenticateHash(data.sessionHash);
-    await rateLimit('upload-relay:' + actor.id, 120, 60);
+    if (data.scope === 'media' && data.partNumber !== null)
+      await rateLimit('upload-relay:video:' + actor.id, 180, 60);
+    else await rateLimit('upload-relay:' + actor.id, 120, 60);
     target = await (data.scope === 'app' ? releaseUploadTarget : relayTarget)(
       actor,
       data.uploadId,

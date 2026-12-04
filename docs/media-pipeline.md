@@ -25,7 +25,7 @@
 
 原生 App 播放无需浏览器 CORS，但后台浏览器直传需要。开发 MinIO 精确允许配置的后台和创作者网页 origin。Next.js 端口变化后同步 `ADMIN_ORIGIN` 或 `CREATOR_WEB_ORIGIN` 并重新运行 `pnpm infra:up` 和 `pnpm infra:env`。生产配置使用精确 origin。
 
-当客户端无法直达存储时，API 设置精确 HTTPS `UPLOAD_RELAY_PUBLIC_BASE_URL`，经现有 Nginx 网关转发图片或视频分片；不经 BFF/Function 传输文件正文。签名接口改为返回 180 秒随机上传凭证，Redis 只存其摘要、登录会话摘要、上传 ID、固定分片和到期时间。网关每次请求先调用 `/internal/uploads/authorize`。API 重查管理员或创作者会话、当前权限、上传归属、状态及精确 Content-Length 后，以内部存储入口签名。浏览器入口和内部回源分别签名，不能替换签名地址的 host。
+当客户端无法直达存储时，API 设置精确 HTTPS `UPLOAD_RELAY_PUBLIC_BASE_URL`，经现有 Nginx 网关转发图片或视频分片；不经 BFF/Function 传输文件正文。网关每次 PUT 调用 `/internal/uploads/authorize`。新运营后台的独立对象视频使用整集凭证，图片、创作者和旧运营后台继续使用 180 秒的单片凭证。单片模式由 API 重查会话、权限、上传归属、状态和精确 Content-Length。浏览器入口和内部回源分别签名，不能替换签名地址的 host。
 
 转发入口仅接受配置的后台或创作者网页 Origin、PUT 和有长度的请求，网关单次最多 20 MiB；Vercel 转发模式受平台 4.5 MB 请求上限约束，显式设置 `UPLOAD_RELAY_CHUNK_BYTES=3145728` 时使用 3 MiB 独立对象协议，避开原生 multipart 非末片至少 5 MiB 的限制。普通直传与自建转发默认保留 10 MiB 原生 multipart。0011 持久化分片大小，0012 持久化协议、ETag 清单和清理游标，不随重试或配置变化；旧 3 MiB 原生 multipart 需重新选择文件。转发模式单张图片最大 3 MiB，超限明确提示压缩。权限撤销、退出、过期或上传结束均拒绝新请求，Redis 故障失败关闭。临时源站地址只在 API 与 Nginx 内部传递，Cookie/Authorization/网关秘密不转发到 S3；仅暴露 ETag，存储错误和重定向转成通用错误。网关上传 CORS 精确允许后台和创作者网页 origin，不依赖存储端浏览器 CORS。未配置转发时沿用直传，失败不会自动降级。
 
@@ -99,7 +99,11 @@ Hono 返回 `protocol: "hls"`、网关 URL、`playbackSessionId`、`expiresAt`�
 
 首次交付验证：重复完成通知、超大/损坏文件、Worker 重启、Redis 丢失、重复消费、任务超时、旧任务晚提交、重新转码切换、下架后新授权、匿名访问私有桶，以及 AES 解密、序号 IV、媒体撤销和网关缓存重新鉴权。
 
-浏览器批量添加分集后，按队列逐个分段上传。弹窗内可重试失败项，重新打开页面后可从分集行重新上传原片。批量创建与排序的权限、限制和接口见 [开发实现与验证](implementation.md#后台与上传流程)。对象孤儿清理尚需生产前补齐。
+运营后台按分集顺序上传，最多同时传 3 片。独立对象模式下，`POST /uploads?fileGrant=1` 核验运营权限和上传归属，返回整集凭证。凭证最多有效 15 分钟，接近到期时可用原幂等键续签。数据请求只检查 Redis 凭证、登录会话、运营账号授权版本、后台 Origin、固定分片编号与精确字节数，然后签发内部 S3 URL。分片 PUT 鉴权无需查询 PostgreSQL。
+
+运营账号状态或权限写入事务在提交前撤销 Redis 授权版本，上传完成事务在提交前撤销整集凭证。退出、过期或撤销后拒绝新请求，Redis 不可用时失败关闭。旧后台及原生 multipart、直传模式沿用单片或每批最多 6 片签发。设置 `UPLOAD_RELAY_FILE_GRANT_ENABLED=false` 可切回批量签发。后台视频分片独立使用每账号 180 次/分钟鉴权预算。上传进度按字节汇总，完成时按分片序号提交 ETag。
+
+遇到网络中断、超时、限流或 5xx，当前分片自动重试一次。同一页面保留已确认的分片和提交幂等键，手动重试只补传缺失分片，或重试提交处理。关闭页面后，从现有分集行重新选择原片。创作者仍使用单片签发接口。批量创建与排序接口见 [开发实现与验证](implementation.md#后台与上传流程)。对象孤儿清理尚需生产前补齐。
 
 ## 设备绑定播放
 

@@ -92,22 +92,22 @@ export async function authenticate(
     throw new ApiError(401, 'UNAUTHENTICATED', '请先登录');
   return authenticateHash(digest(token));
 }
-export async function authenticateHash(hash: string): Promise<Session> {
-  const name = key('session:' + hash);
-  const raw = await redis.get(name);
+export async function readAdminSession(hash: string): Promise<StoredSession> {
+  const raw = await redis.get(key('session:' + hash));
   if (!raw)
     throw new ApiError(401, 'SESSION_EXPIRED', '登录已过期，请重新登录');
   const stored = JSON.parse(raw) as StoredSession;
   if (stored.expiresAt < Date.now())
     throw new ApiError(401, 'SESSION_EXPIRED', '登录已过期');
+  if (stored.role === 'system_admin' && !equal(stored.version, generation()))
+    throw new ApiError(401, 'SESSION_REVOKED', '管理员配置已变更，请重新登录');
+  return stored;
+}
+
+export async function authenticateHash(hash: string): Promise<Session> {
+  const stored = await readAdminSession(hash);
   let actor: Actor;
   if (stored.role === 'system_admin') {
-    if (!equal(stored.version, generation()))
-      throw new ApiError(
-        401,
-        'SESSION_REVOKED',
-        '管理员配置已变更，请重新登录',
-      );
     actor = {
       id: 'system_admin',
       username: env.ADMIN_USERNAME,
@@ -130,7 +130,7 @@ export async function authenticateHash(hash: string): Promise<Session> {
     };
   }
   await redis.expire(
-    name,
+    key('session:' + hash),
     Math.max(
       1,
       Math.min(1800, Math.floor((stored.expiresAt - Date.now()) / 1000)),

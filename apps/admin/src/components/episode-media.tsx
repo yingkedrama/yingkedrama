@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Episode } from '@shortvideo/contracts';
-import { api, errorText, uploadFile } from '../lib/client';
+import { api, createFileUpload, errorText } from '../lib/client';
 import { HlsPreview } from './hls-preview';
 import { Button, Field, Icon, Notice } from './ui';
 
@@ -71,6 +71,11 @@ export function EpisodeUploadForm({
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
+  const attempt = useRef<{
+    file: File;
+    episodeId: string;
+    run: ReturnType<typeof createFileUpload>;
+  } | null>(null);
   return (
     <form
       className="upload-form"
@@ -82,7 +87,17 @@ export function EpisodeUploadForm({
         setProgress(0);
         setError('');
         try {
-          await uploadFile(file, 'video', setProgress, episodeId);
+          if (
+            attempt.current?.file !== file ||
+            attempt.current.episodeId !== episodeId
+          )
+            attempt.current = {
+              file,
+              episodeId,
+              run: createFileUpload(file, 'video', episodeId),
+            };
+          await attempt.current.run(setProgress);
+          attempt.current = null;
           setFile(null);
           setFileVersion((version) => version + 1);
           onUploaded();

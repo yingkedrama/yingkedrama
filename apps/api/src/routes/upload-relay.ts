@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { RateLimitError } from '@shortvideo/runtime';
 import { budget, secretEqual } from '@shortvideo/runtime/security';
 import { authorizeUploadRelay } from '../services/upload-relay';
+import { authorizeFilePart } from '../services/upload-file-grants';
 import { ApiError } from '../errors';
 
 export const internalUploads = new Hono();
@@ -17,15 +18,23 @@ internalUploads.get('/authorize', async (c) => {
         !secretEqual(c.req.header('x-gateway-secret') ?? '', secret)
       )
         throw new ApiError(403, 'FORBIDDEN', '访问被拒绝');
-      const match = /^\/uploads\/([a-f0-9]{64})$/.exec(
-        c.req.header('x-original-uri') ?? '',
-      );
+      const match =
+        /^\/uploads\/([a-f0-9]{64})(?:\?upload=([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})&part=([1-9][0-9]{0,2}))?$/.exec(
+          c.req.header('x-original-uri') ?? '',
+        );
       if (!match) throw new ApiError(403, 'FORBIDDEN', '访问被拒绝');
-      const target = await authorizeUploadRelay(
-        match[1] ?? '',
-        c.req.header('x-upload-length') ?? '',
-        c.req.header('x-upload-origin') ?? '',
-      );
+      const token = match[1] ?? '';
+      const length = c.req.header('x-upload-length') ?? '';
+      const origin = c.req.header('x-upload-origin') ?? '';
+      const target = match[2]
+        ? await authorizeFilePart(
+            match[2],
+            token,
+            Number(match[3]),
+            length,
+            origin,
+          )
+        : await authorizeUploadRelay(token, length, origin);
       c.header('X-Upload-Upstream', target.url);
       c.header('X-Upload-Content-Type', target.contentType);
       c.header('Cache-Control', 'no-store');
