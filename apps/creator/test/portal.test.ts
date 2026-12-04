@@ -131,7 +131,7 @@ test('creator BFF keeps a host-only cookie and forwards only its own scoped sess
   const edit = {
     cookie,
     method: 'PATCH',
-    body: { title: '修订', rowVersion: '1' },
+    body: { title: '修订', rowVersion: '1', seriesStatus: 'completed' },
   };
   assert.equal(
     (await portal(make(editPath, { ...edit, origin: upstream }), editPath))
@@ -139,6 +139,63 @@ test('creator BFF keeps a host-only cookie and forwards only its own scoped sess
     403,
   );
   assert.equal((await portal(make(editPath, edit), editPath)).status, 200);
+  const batchPath = editPath + '/episodes/batch';
+  const batch = {
+    cookie,
+    body: { titles: ['第一集', '第二集'] },
+    key: randomUUID(),
+  };
+  assert.equal(
+    (await portal(make(batchPath, { ...batch, origin: upstream }), batchPath))
+      .status,
+    403,
+  );
+  assert.equal((await portal(make(batchPath, batch), batchPath)).status, 200);
+  const batchCall = calls.mock.calls.at(-1)?.arguments;
+  assert.ok(batchCall?.[0] instanceof URL);
+  assert.equal(batchCall[0].pathname, '/api/v1/creator/' + batchPath);
+  assert.equal(
+    new Headers(batchCall[1]?.headers).get('idempotency-key'),
+    batch.key,
+  );
+  assert.equal(batchCall[1]?.body, JSON.stringify(batch.body));
+  const pricingPath = editPath + '/pricing';
+  const cursor = randomUUID();
+  assert.equal(
+    (
+      await portal(
+        make(pricingPath + '?cursor=' + cursor, { cookie }),
+        pricingPath,
+      )
+    ).status,
+    200,
+  );
+  const pricingUrl = calls.mock.calls.at(-1)?.arguments[0];
+  assert.ok(pricingUrl instanceof URL);
+  assert.equal(pricingUrl.searchParams.get('cursor'), cursor);
+  assert.equal(
+    (await portal(make(pricingPath + '?status=all', { cookie }), pricingPath))
+      .status,
+    400,
+  );
+  const withdraw = pricingPath + '/' + randomUUID() + '/withdraw';
+  assert.equal(
+    (await portal(make(withdraw, { cookie }), withdraw)).status,
+    404,
+  );
+  assert.equal(
+    (await portal(make(withdraw, { cookie, body: {} }), withdraw)).status,
+    400,
+  );
+  assert.equal(
+    (
+      await portal(
+        make(withdraw, { cookie, body: {}, key: randomUUID() }),
+        withdraw,
+      )
+    ).status,
+    200,
+  );
   const uploadPath = editPath + '/uploads';
   const body = { kind: 'image', name: 'cover.png' };
   assert.equal(

@@ -44,3 +44,80 @@ export async function hasEntitlement(
   );
   return !!row;
 }
+
+export interface ProductTarget {
+  dramaId: string;
+  episodeId: string | null;
+}
+
+export async function productForTarget(
+  db: Db,
+  { dramaId, episodeId }: ProductTarget,
+  lock = false,
+) {
+  const [row] = await query<Pick<Product, 'id' | 'rowVersion' | 'status'>>(
+    `SELECT id,row_version::text AS "rowVersion",status FROM commerce_products
+     WHERE drama_id=$1 AND kind=$2 AND episode_id IS NOT DISTINCT FROM $3${lock ? ' FOR UPDATE' : ''}`,
+    [dramaId, episodeId ? 'episode' : 'drama', episodeId],
+    db,
+  );
+  return row;
+}
+
+export async function insertProduct(
+  db: Db,
+  target: ProductTarget,
+  status: Product['status'],
+) {
+  const [row] = await query<{ id: string }>(
+    'INSERT INTO commerce_products(kind,drama_id,episode_id,status) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id',
+    [
+      target.episodeId ? 'episode' : 'drama',
+      target.dramaId,
+      target.episodeId,
+      status,
+    ],
+    db,
+  );
+  return row;
+}
+
+export async function updateProductStatus(
+  db: Db,
+  id: string,
+  status: Product['status'],
+) {
+  await db.query(
+    'UPDATE commerce_products SET status=$2,row_version=row_version+1 WHERE id=$1',
+    [id, status],
+  );
+}
+
+export async function replacePrice(
+  db: Db,
+  id: string,
+  currency: string,
+  amountMinor: number,
+) {
+  await db.query(
+    'UPDATE product_prices SET active=false WHERE product_id=$1 AND currency=$2 AND active',
+    [id, currency],
+  );
+  await db.query(
+    'INSERT INTO product_prices(product_id,amount_minor,currency) VALUES($1,$2,$3)',
+    [id, amountMinor, currency],
+  );
+}
+
+export async function updateEpisodeAccess(
+  db: Db,
+  id: string,
+  policy: 'paid' | 'free',
+) {
+  const [row] = await query<{ dramaId: string }>(
+    'UPDATE episodes SET access_policy=$2,row_version=row_version+1,updated_at=now() WHERE id=$1 RETURNING drama_id AS "dramaId"',
+    [id, policy],
+    db,
+  );
+  return row;
+}

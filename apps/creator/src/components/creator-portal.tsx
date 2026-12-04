@@ -78,6 +78,7 @@ function Workspace({
   onExit: (message: string) => void;
 }) {
   const [tab, setTab] = useState<View>('overview');
+  const [initialDramaId, setInitialDramaId] = useState<string | null>(null);
   const [days, setDays] = useState(7);
   const [cursors, setCursors] = useState<string[]>(['']);
   const [revision, setRevision] = useState(0);
@@ -140,6 +141,7 @@ function Workspace({
     if (value === tab) return;
     resetView();
     setCursors(['']);
+    setInitialDramaId(null);
     setTab(value);
   }
 
@@ -236,7 +238,7 @@ function Workspace({
           </div>
         )}
         {tab === 'studio' ? (
-          <Studio onExit={onExit} />
+          <Studio onExit={onExit} initialDramaId={initialDramaId} />
         ) : (
           <main className="content" aria-busy={busy}>
             <div className="page-heading">
@@ -300,6 +302,10 @@ function Workspace({
             {result?.tab === 'works' && (
               <>
                 <WorkTable
+                  onManage={(id) => {
+                    changeTab('studio');
+                    setInitialDramaId(id);
+                  }}
                   works={result.data.items}
                   workCount={result.data.workCount}
                   days={days}

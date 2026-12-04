@@ -1,5 +1,6 @@
 export * from './community';
 export * from './money';
+export * from './product-quotes';
 import { z } from 'zod';
 
 export const permissions = [
@@ -59,17 +60,15 @@ export const dramaInput = z
     creatorUserId: uuid.nullable().optional(),
   })
   .strict();
-export const creatorDramaInput = dramaInput.pick({
-  title: true,
-  summary: true,
-  categoryId: true,
-});
+export const dramaSeriesStatus = z.enum(['ongoing', 'completed']);
+export const creatorDramaInput = dramaInput
+  .pick({ title: true, summary: true, categoryId: true })
+  .extend({ seriesStatus: dramaSeriesStatus.optional() });
 export const creatorDramaUpdate = creatorDramaInput.extend({
   coverAssetId: uuid.nullable(),
   rowVersion,
 });
 export const creatorDramaQuery = pageQuery.pick({ cursor: true }).strict();
-export const dramaSeriesStatus = z.enum(['ongoing', 'completed']);
 export const dramaSeriesStatusInput = z
   .object({ rowVersion, seriesStatus: dramaSeriesStatus })
   .strict();
@@ -113,6 +112,7 @@ export const episodeEditInput = z
   })
   .strict();
 export type CreatedEpisode = { id: string; episodeNo: number };
+export type CreatedEpisodeBatch = { episodes: CreatedEpisode[] };
 export const loginInput = z
   .object({
     username: z.string().min(1).max(64),

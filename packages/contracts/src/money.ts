@@ -31,3 +31,29 @@ const special: Record<string, number> = {
 export function currencyDigits(currency: string): number {
   return special[currency] ?? 2;
 }
+
+export function parseProductAmount(amount: string, currency: string) {
+  const digits = currencyDigits(currency);
+  const [whole, fraction = '', extra] = amount.trim().split('.');
+  if (
+    !whole ||
+    !/^\d+$/.test(whole) ||
+    extra !== undefined ||
+    !/^\d*$/.test(fraction) ||
+    fraction.length > digits ||
+    (digits === 0 && amount.includes('.'))
+  )
+    return 0;
+  const value = Number(whole + fraction.padEnd(digits, '0'));
+  return value >= 1 && value <= 100_000_000 ? value : 0;
+}
+
+export function formatProductAmount(amountMinor: number, currency: string) {
+  const digits = currencyDigits(currency);
+  return new Intl.NumberFormat('zh-CN', {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(amountMinor / 10 ** digits);
+}

@@ -20,13 +20,15 @@
 
 新增 [0015_verification_channels.sql](../packages/database/migrations/0015_verification_channels.sql)：每个验证码渠道只有一条配置，数据库约束渠道与服务商组合。服务商秘密独立加密，只有 API 角色访问配置表。验证码挑战可保存 Twilio Verify 的发送回执，用于本地验证后的反馈，随挑战过期清理。见[用户账号](user-auth.md)。
 
-[0022_drama_series_status.sql](../packages/database/migrations/0022_drama_series_status.sql) 为 `dramas.series_status` 增加 `ongoing` 默认值和 `ongoing`、`completed` 两值约束。迁移时，已有至少一集且全部分集已发布的剧目初始化为 `completed`，其余剧目初始化为 `ongoing`。之后由运营在分集页面维护该字段。
+[0022_drama_series_status.sql](../packages/database/migrations/0022_drama_series_status.sql) 为 `dramas.series_status` 增加 `ongoing` 默认值和 `ongoing`、`completed` 两值约束。迁移时，已有至少一集且全部分集已发布的剧目初始化为 `completed`，其余剧目初始化为 `ongoing`。有内容编辑权限的运营与剧目所属创作者可维护该字段。
 
 [0023_asset_display_images.sql](../packages/database/migrations/0023_asset_display_images.sql) 为 `operation_assets` 增加可空的 `has_display_image`。`NULL` 表示待处理，`false` 表示选用原图，`true` 表示已在私有存储生成展示图。旧记录可渐进补齐，参见[发现页封面与轮播](media-pipeline.md#发现页封面与轮播)。
 
 [0024_mobile_social.sql](../packages/database/migrations/0024_mobile_social.sql) 增加手机号换绑验证码用途、关注时间、评论回复、点赞和本人消息已读记录，以及社区分页查询索引。新表仅授权 API，媒体和支付进程不增加社区权限。换绑使用原/新号码两份本人证明，并在事务中更新号码、消费证明和撤销旧会话；通知分页与权限见[社区说明](hulahoop.md)和[账号说明](user-auth.md)。
 
 [0028_creator_studio.sql](../packages/database/migrations/0028_creator_studio.sql) 为创作者上传会话记录剧目范围，使用独立的创作者上传主体标识，并在审计中记录创作者用户 ID。现有管理员上传会话的剧目范围字段为空。访问、重试与部署见[创作者专题](creators.md#网页剧目管理)。
+
+[0029_creator_product_quotes.sql](../packages/database/migrations/0029_creator_product_quotes.sql) 新增 `creator_product_quotes`，保留申请人、分集归属、动作、提交时的商品版本及观看规则、审核结果和驳回原因。部分唯一索引限制同一创作者和商品的一条待审申请。审核与商品、价格、观看规则和审计同事务提交。部署时先迁移并刷新 API 角色表权限，媒体及支付进程无需访问申请表。
 
 ## 建模规则
 

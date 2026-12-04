@@ -33,6 +33,15 @@ Apple Pay 是钱包，Google Pay 也是钱包，分别不等于 StoreKit 和 Pla
 - 已购整剧不再允许买其中单集，已购单集不重复购买该集。每份授权保留来源交易；退款只撤销相应来源，其他有效单集/整剧授权继续生效。
 - 内容发布状态与购买权益独立，下架始终阻止新授权；已付费不承诺下架内容永久可播放。新的 HLS 取片会重新鉴权，已经下载/缓冲的内容无法追回，售后政策需上线前补齐。
 
+## 创作者报价与运营审核
+
+1. 创作者在本人剧目的「商品与报价」提交整剧或单集定价，或为已有商品申请启用、停用售卖。定价可同时指定售卖状态，以及单集的免费或付费观看规则。待审申请可撤回，正式商品设置从审核通过时生效。
+2. 有 `commerce:write` 权限的人员进入「商品与价格 → 创作者报价」，对照当前设置与拟议设置后通过，或填写原因驳回。待审队列支持按状态筛选，每页 20 条。设置单集付费观看沿用现有支付渠道校验，商品是否可购买仍取决于发布、观看规则及渠道配置。
+3. 通过时用同一事务保存商品、价格或观看规则、审核结果和审计。价格按币种新增版本，单独启停沿用原价格。已创建订单保留原快照，停用仅影响新售卖。变更观看规则时同时记录缓存失效事件。
+4. Hono 复核作者身份、归属与提交时的商品版本。涉及观看规则时也核对提交时的规则。运营先后改价或改规则造成冲突时，保留待审申请供驳回，再由创作者按当前设置重新提交。并发撤回和审核只能有一项成功。通过后可发起新的调价或停用申请。
+
+创作者提交使用 `ProductQuoteInput`。整剧用 `episodeId: null`，分集用分集 UUID。报价用 `action: 'price'` 并提交 `amountMinor`、`currency`、`saleStatus`，可选 `accessPolicy` 仅适用于单集。已有商品的启停申请用 `action: 'sale'` 并提交 `saleStatus`。创作者接口见[创作者专题](creators.md#接口与数据)。
+
 ## 正常购买流程
 
 1. 登录可找回的正式账号，游客不能下单，账号流程见[用户登录](user-auth.md)。详情/选集显示付费与已购，公共展示不能代替播放授权。
@@ -95,8 +104,11 @@ App Store / Google Play 已实现内购商品映射、原生桥接、服务端�
 
 - 用户：`/api/v1/commerce/methods`、`products/:dramaId`、`entitlements/:dramaId`、`orders`、`orders/:id`、`orders/:id/checkout`、`orders/:id/reconcile`、`orders/:id/cancel`。下单使用 UUID `Idempotency-Key`，用户态全程 bearer 及 `no-store`。
 - 管理：`/admin/api/v1/commerce/products`（GET 可传 UUID `dramaId`）、`products/episodes/:id`、`products/capabilities`、`orders`、`orders/:id/reconcile`、`orders/:id/refund`、`users`、`users/:id`。沿用后台 Cookie、Origin 和 CSRF 校验。
+- 审核使用 `GET /admin/api/v1/commerce/products/quotes?status=pending&cursor=` 和 `POST /admin/api/v1/commerce/products/quotes/:id/decision`。通过传 `{ decision: "approve" }`，驳回传 `{ decision: "reject", reason }`。两项都要求 `commerce:write`，写请求沿用后台 CSRF 校验。
 - 财务：`/admin/api/v1/commerce/finance` 下的 `GET runs/issues/alerts/inbox`、`POST runs` 及 `POST retry/:kind/:id`，Cookie、Origin、CSRF 和财务权限均需验证。
 - ZPAY 配置与通知：`GET/PUT /admin/api/v1/commerce/settings/zpay`（仅系统管理员）、`GET /payments/hooks/zpay`；完整启用与限制见 [ZPAY 专题](zpay.md)。
 - 通知：`POST /payments/hooks/wechat|alipay|stripe`，只使用验签后的原始请求数据；不能由客户端成功回调发权益。
 
 运行 `pnpm db:migrate`、`pnpm typecheck`、`pnpm test`、`pnpm build`、`pnpm check`。本地测试覆盖免费/付费拒绝、单集/整剧、并发幂等、订单归属、金额不符、重复发放、重叠退款、取消后迟到付款、密码/会话与三渠道通知签名。使用注入测试网关验证业务，不向真实渠道发起扣款；这些测试不等同于渠道下单/退款端到端、商户沙箱、原生编译、原生安全存储、商店内购或真实小额验收。
+
+在开发库用创作者和运营两个网页会话验证提交、撤回、驳回后重新提交和通过后生效。集成测试覆盖归属、审核权限、重复请求、版本冲突、并发审核与撤回、启停及旧订单价格。

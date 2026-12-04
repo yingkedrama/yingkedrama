@@ -311,6 +311,26 @@ export async function createEpisode(
     ),
   );
 }
+export async function appendEpisodes(
+  db: Db,
+  dramaId: string,
+  titles: string[],
+) {
+  const { count, lastEpisodeNo } = requireRow(
+    await repo.episodeListBounds(db, dramaId),
+  );
+  if (
+    count + titles.length > maxDramaEpisodes ||
+    lastEpisodeNo + titles.length > maxEpisodeNo
+  )
+    throw new ApiError(
+      409,
+      'EPISODE_LIMIT',
+      '本剧剩余可追加的集数不足，请减少本批分集数',
+    );
+  return repo.insertEpisodes(db, dramaId, lastEpisodeNo + 1, titles);
+}
+
 export async function createEpisodeBatch(
   actor: Actor,
   requestId: string,
@@ -327,24 +347,7 @@ export async function createEpisodeBatch(
       input,
       async () => {
         await repo.lockEpisodeList(db, dramaId);
-        const { count, lastEpisodeNo } = requireRow(
-          await repo.episodeListBounds(db, dramaId),
-        );
-        if (
-          count + input.titles.length > maxDramaEpisodes ||
-          lastEpisodeNo + input.titles.length > maxEpisodeNo
-        )
-          throw new ApiError(
-            409,
-            'EPISODE_LIMIT',
-            '本剧剩余可追加的集数不足，请减少本批文件数',
-          );
-        const episodes = await repo.insertEpisodes(
-          db,
-          dramaId,
-          lastEpisodeNo + 1,
-          input.titles,
-        );
+        const episodes = await appendEpisodes(db, dramaId, input.titles);
         await audit(db, actor, requestId, 'episode.batch', 'drama', dramaId, {
           episodes,
         });

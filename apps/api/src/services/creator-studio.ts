@@ -8,8 +8,8 @@ import type {
   CreatorDramaDetail,
   creatorDramaInput,
   creatorDramaUpdate,
+  episodeBatchInput,
 } from '@shortvideo/contracts';
-import { maxDramaEpisodes, maxEpisodeNo } from '@shortvideo/contracts';
 import { key, redis } from '@shortvideo/runtime';
 import { advanceCacheRevision } from '@shortvideo/runtime/cache';
 import type { z } from 'zod';
@@ -19,7 +19,7 @@ import type { CreatorActor } from '../repositories/auth';
 import * as studio from '../repositories/creator-studio';
 import * as content from '../repositories/content';
 import { activeCreator } from '../repositories/creators';
-import { signDrama } from './content';
+import { appendEpisodes, signDrama } from './content';
 import { idempotent } from './idempotency';
 import { invalidateCatalog } from './catalog-snapshot';
 
@@ -160,7 +160,20 @@ export async function editDrama(
         : null;
     if (homeRevision)
       await enqueueCacheInvalidation(db, 'drama', dramaId, row.rowVersion);
-    await audit(db, actor, requestId, 'drama.update', 'drama', dramaId);
+    await audit(
+      db,
+      actor,
+      requestId,
+      'drama.update',
+      'drama',
+      dramaId,
+      row.seriesStatus === existing.seriesStatus
+        ? {}
+        : {
+            previousSeriesStatus: existing.seriesStatus,
+            seriesStatus: row.seriesStatus,
+          },
+    );
     return { row, homeRevision };
   });
   if (homeRevision) {
@@ -191,17 +204,7 @@ export async function appendEpisode(
       key,
       { title },
       async () => {
-        const { count, lastEpisodeNo } = requireRow(
-          await content.episodeListBounds(db, dramaId),
-        );
-        if (count >= maxDramaEpisodes || lastEpisodeNo >= maxEpisodeNo)
-          throw new ApiError(409, 'EPISODE_LIMIT', '该剧目已达到分集上限');
-        const [row] = await content.insertEpisodes(
-          db,
-          dramaId,
-          lastEpisodeNo + 1,
-          [title],
-        );
+        const [row] = await appendEpisodes(db, dramaId, [title]);
         const episode = requireRow(row);
         await audit(
           db,
@@ -212,6 +215,34 @@ export async function appendEpisode(
           episode.id,
         );
         return episode;
+      },
+    );
+  });
+}
+
+export async function appendEpisodeBatch(
+  actor: CreatorActor,
+  requestId: string,
+  dramaId: string,
+  key: string,
+  input: z.infer<typeof episodeBatchInput>,
+) {
+  return transaction(async (db) => {
+    await requireCreator(actor, db);
+    await content.lockEpisodeList(db, dramaId);
+    await requireOwnedDrama(db, actor, dramaId);
+    return idempotent(
+      db,
+      creatorKey(actor),
+      'episode.batch:' + dramaId,
+      key,
+      input,
+      async () => {
+        const episodes = await appendEpisodes(db, dramaId, input.titles);
+        await audit(db, actor, requestId, 'episode.batch', 'drama', dramaId, {
+          episodes,
+        });
+        return { episodes };
       },
     );
   });

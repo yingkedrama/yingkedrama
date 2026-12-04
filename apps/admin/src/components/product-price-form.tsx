@@ -1,33 +1,18 @@
 'use client';
 
-import { currencyDigits } from '@shortvideo/contracts';
+import {
+  currencyDigits,
+  formatProductAmount,
+  parseProductAmount,
+  productCurrencies,
+} from '@shortvideo/contracts';
 import type { Product } from '@shortvideo/contracts';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { api, errorText } from '../lib/client';
 import { Button, Field, Notice } from './ui';
 
-export const money = (amountMinor: number, currency: string) =>
-  new Intl.NumberFormat('zh-CN', {
-    style: 'currency',
-    currency,
-    minimumFractionDigits: currencyDigits(currency),
-    maximumFractionDigits: currencyDigits(currency),
-  }).format(amountMinor / 10 ** currencyDigits(currency));
-
-function minorUnits(amount: string, digits: number) {
-  const [whole, fraction = '', extra] = amount.trim().split('.');
-  if (
-    !whole ||
-    !/^\d+$/.test(whole) ||
-    extra !== undefined ||
-    !/^\d*$/.test(fraction) ||
-    fraction.length > digits ||
-    (digits === 0 && amount.includes('.'))
-  )
-    return 0;
-  return Number(whole + fraction.padEnd(digits, '0'));
-}
+export const money = formatProductAmount;
 
 export function ProductPriceForm({
   product,
@@ -73,8 +58,8 @@ export function ProductPriceForm({
           (target.kind === 'episode' && !target.episodeId)
         )
           return;
-        const amountMinor = minorUnits(amount, digits);
-        if (amountMinor < 1 || amountMinor > 100000000) {
+        const amountMinor = parseProductAmount(amount, currency);
+        if (!amountMinor) {
           setError(
             digits
               ? '请输入有效金额，最多保留两位小数。'
@@ -119,7 +104,7 @@ export function ProductPriceForm({
               setAmount(savedAmount(selected));
             }}
           >
-            {['CNY', 'USD', 'EUR', 'GBP', 'HKD', 'JPY'].map((code) => (
+            {productCurrencies.map((code) => (
               <option key={code}>{code}</option>
             ))}
           </select>

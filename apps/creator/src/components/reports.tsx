@@ -60,15 +60,21 @@ function Change({ current, previous }: { current: number; previous: number }) {
 }
 
 function Poster({ work }: { work: CreatorWorkPerformance }) {
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const cover = work.coverUrl;
   return (
-    <div className="poster">
-      {work.coverUrl && !failed && (
+    <div
+      className="poster"
+      title={
+        !cover ? '未设置封面' : cover === failed ? '封面加载失败' : undefined
+      }
+    >
+      {cover && cover !== failed && (
         <img
-          src={work.coverUrl}
+          src={cover}
           alt=""
           loading="lazy"
-          onError={() => setFailed(true)}
+          onError={() => setFailed(cover)}
         />
       )}
     </div>
@@ -80,7 +86,7 @@ function WorkMetadata({ work }: { work: CreatorWorkPerformance }) {
     work.categoryName,
     work.episodeCount === undefined
       ? null
-      : count.format(work.episodeCount) + ' 集',
+      : '已建 ' + count.format(work.episodeCount) + ' 集',
   ].filter(Boolean);
   return details.length ? <p className="muted">{details.join(' · ')}</p> : null;
 }
@@ -311,10 +317,12 @@ export function Overview({
 }
 
 export function WorkTable({
+  onManage,
   works,
   workCount,
   days,
 }: {
+  onManage: (id: string) => void;
   works: CreatorWork[];
   workCount: number | undefined;
   days: number;
@@ -371,6 +379,13 @@ export function WorkTable({
                     <div>
                       <strong>{work.title}</strong>
                       <WorkMetadata work={work} />
+                      <button
+                        className="studio-manage-link"
+                        aria-label={'管理剧目 ' + work.title}
+                        onClick={() => onManage(work.id)}
+                      >
+                        管理剧目
+                      </button>
                     </div>
                   </div>
                 </th>

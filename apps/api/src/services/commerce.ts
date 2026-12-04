@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { query, transaction, changed } from '@shortvideo/database';
+import { key, redis } from '@shortvideo/runtime';
+import { advanceCacheRevision } from '@shortvideo/runtime/cache';
 import { budget } from '@shortvideo/runtime/security';
 import type { Db } from '@shortvideo/database';
-import type { Actor, PaymentMethod } from '@shortvideo/contracts';
+import type { Actor, PaymentMethod, Product } from '@shortvideo/contracts';
 import { ApiError, requireRow, conflict } from '../errors';
 import { audit } from '../repositories/auth';
 import * as repo from '../repositories/commerce';
@@ -46,6 +48,60 @@ export async function assertFence(db: Db, fence?: PaymentFence) {
   );
   if (!valid) throw new ApiError(409, 'STALE_PAYMENT_TASK', '任务租约已失效');
 }
+export async function saveProductPrice(
+  db: Db,
+  actor: Actor,
+  requestId: string,
+  currentId: string | null,
+  input: repo.ProductTarget & {
+    status: Product['status'];
+    currency: string;
+    amountMinor: number;
+  },
+) {
+  const id =
+    currentId ?? (await repo.insertProduct(db, input, input.status))?.id;
+  if (!id) throw conflict();
+  if (currentId) await repo.updateProductStatus(db, id, input.status);
+  await repo.replacePrice(db, id, input.currency, input.amountMinor);
+  await audit(db, actor, requestId, 'product.save', 'product', id, {
+    amountMinor: input.amountMinor,
+    currency: input.currency,
+    status: input.status,
+  });
+  return { id };
+}
+
+export async function saveEpisodeAccess(
+  db: Db,
+  actor: Actor,
+  requestId: string,
+  id: string,
+  policy: 'paid' | 'free',
+) {
+  const { dramaId } = requireRow(
+    await repo.updateEpisodeAccess(db, id, policy),
+    '分集不存在',
+  );
+  const revision = await changed(db, 'episodes', dramaId);
+  await audit(db, actor, requestId, 'episode.access', 'episode', id, {
+    policy,
+  });
+  return { dramaId, revision };
+}
+
+export async function refreshEpisodeAccess({
+  dramaId,
+  revision,
+}: {
+  dramaId: string;
+  revision: string;
+}) {
+  await advanceCacheRevision(redis, key('episodes:' + dramaId), revision).catch(
+    () => {},
+  );
+}
+
 export function commerceService(source: GatewaySource) {
   function verifySnapshot(
     order: repo.OrderRecord,
@@ -637,41 +693,9 @@ export function commerceService(source: GatewaySource) {
       },
     ) {
       return transaction(async (db) => {
-        const [old] = await query<{ id: string; row_version: string }>(
-          'SELECT id,row_version::text FROM commerce_products WHERE drama_id=$1 AND kind=$2 AND episode_id IS NOT DISTINCT FROM $3 FOR UPDATE',
-          [input.dramaId, input.kind, input.episodeId],
-          db,
-        );
-        let id: string;
-        if (old) {
-          if (old.row_version !== input.rowVersion) throw conflict();
-          id = old.id;
-          await db.query(
-            'UPDATE commerce_products SET status=$2,row_version=row_version+1 WHERE id=$1',
-            [id, input.status],
-          );
-        } else {
-          const [row] = await query<{ id: string }>(
-            'INSERT INTO commerce_products(kind,drama_id,episode_id,status) VALUES($1,$2,$3,$4) RETURNING id',
-            [input.kind, input.dramaId, input.episodeId, input.status],
-            db,
-          );
-          id = requireRow(row).id;
-        }
-        await db.query(
-          'UPDATE product_prices SET active=false WHERE product_id=$1 AND currency=$2 AND active',
-          [id, input.currency],
-        );
-        await db.query(
-          'INSERT INTO product_prices(product_id,amount_minor,currency) VALUES($1,$2,$3)',
-          [id, input.amountMinor, input.currency],
-        );
-        await audit(db, actor, requestId, 'product.save', 'product', id, {
-          amountMinor: input.amountMinor,
-          currency: input.currency,
-          status: input.status,
-        });
-        return { id };
+        const old = await repo.productForTarget(db, input, true);
+        if (old && old.rowVersion !== input.rowVersion) throw conflict();
+        return saveProductPrice(db, actor, requestId, old?.id ?? null, input);
       });
     },
     async accessPolicy(
@@ -686,18 +710,10 @@ export function commerceService(source: GatewaySource) {
           'PAYMENT_NOT_CONFIGURED',
           '请先完成至少一种支付渠道配置',
         );
-      await transaction(async (db) => {
-        const [episode] = await query<{ drama_id: string }>(
-          'UPDATE episodes SET access_policy=$2,row_version=row_version+1,updated_at=now() WHERE id=$1 RETURNING drama_id',
-          [id, policy],
-          db,
-        );
-        if (!episode) throw new ApiError(404, 'NOT_FOUND', '分集不存在');
-        await changed(db, 'episodes', episode.drama_id);
-        await audit(db, actor, requestId, 'episode.access', 'episode', id, {
-          policy,
-        });
-      });
+      const update = await transaction((db) =>
+        saveEpisodeAccess(db, actor, requestId, id, policy),
+      );
+      await refreshEpisodeAccess(update);
       return { ok: true };
     },
   };

@@ -13,6 +13,8 @@ import {
   storeVerifyInput,
   orderInput,
   productInput,
+  adminProductQuoteQuery,
+  productQuoteDecision,
   zpaySettingsInput,
   paymentChannelInput,
   paymentChannelNames,
@@ -24,6 +26,7 @@ import { registered, identify } from '../services/identity';
 import type { Identity } from '../services/identity';
 import type { GatewaySource } from '../adapters/payments';
 import { commerceService, ownedOrder, publicOrder } from '../services/commerce';
+import { decideQuote, listQuotes } from '../services/product-quotes';
 import * as repo from '../repositories/commerce';
 import { accounts } from '../repositories/creators';
 import { setCreatorEnabled } from '../services/creators';
@@ -229,6 +232,21 @@ export function adminCommerceRoutes(gateways: GatewaySource) {
       ),
     );
   });
+  products.get('/quotes', async (c) => {
+    const { status, cursor } = adminProductQuoteQuery.parse(c.req.query());
+    return c.json(await listQuotes(status, cursor));
+  });
+  products.post('/quotes/:id/decision', async (c) =>
+    c.json(
+      await decideQuote(
+        c.get('session').actor,
+        c.get('requestId'),
+        uuid.parse(c.req.param('id')),
+        productQuoteDecision.parse(await c.req.json()),
+        () => service.methods(),
+      ),
+    ),
+  );
   products.get('/capabilities', async (c) => c.json(await service.methods()));
   api.route('/products', products);
   const settings = new Hono<{ Variables: Variables }>();

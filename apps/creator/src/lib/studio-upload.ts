@@ -1,5 +1,5 @@
 import type { UploadTicket } from '@shortvideo/contracts';
-import { request } from './client';
+import { PortalError, request } from './client';
 
 const types = {
   jpg: 'image/jpeg',
@@ -30,6 +30,8 @@ function send(
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300)
         resolve(xhr.getResponseHeader('etag') ?? '');
+      else if (xhr.status === 429)
+        reject(new PortalError('上传过于频繁，请稍后重试', 429));
       else reject(new Error('文件传输失败，请重试'));
     };
     xhr.onerror = () => reject(new Error('连接上传服务失败，请重试'));
@@ -41,12 +43,38 @@ function send(
   });
 }
 
-export function prepareUpload(
-  dramaPath: string,
-  file: File,
-  episodeId?: string,
-) {
-  const kind = episodeId ? 'video' : 'image';
+async function retryRateLimit<T>(
+  work: () => Promise<T>,
+  signal: AbortSignal,
+  onWait?: (seconds: number) => void,
+): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (!(error instanceof PortalError) || error.status !== 429) throw error;
+    signal.throwIfAborted();
+    const seconds = Math.max(1, Math.min(60, error.retryAfter ?? 60));
+    onWait?.(seconds);
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(
+        () => {
+          signal.removeEventListener('abort', abort);
+          resolve();
+        },
+        seconds * 1000 + 250,
+      );
+      function abort() {
+        clearTimeout(timer);
+        reject(signal.reason);
+      }
+      signal.addEventListener('abort', abort, { once: true });
+    });
+    onWait?.(0);
+    return work();
+  }
+}
+
+export function validateUploadFile(file: File, kind: 'video' | 'image') {
   const ext = (file.name.split('.').pop() ?? '').toLowerCase();
   const mime = types[ext as keyof typeof types];
   if (!mime?.startsWith(kind + '/'))
@@ -55,14 +83,27 @@ export function prepareUpload(
         ? '请选择 MP4 或 MOV 视频'
         : '请选择 JPG、PNG 或 WebP 图片',
     );
-  if (!file.size || file.size > (episodeId ? 2 * 1024 ** 3 : 20 * 1024 ** 2))
+  if (
+    !file.size ||
+    file.size > (kind === 'video' ? 2 * 1024 ** 3 : 20 * 1024 ** 2)
+  )
     throw new Error(
-      episodeId
+      kind === 'video'
         ? '视频大小必须在 0 到 2 GiB 之间'
         : '图片大小必须在 0 到 20 MiB 之间',
     );
   if (file.name.length > 200) throw new Error('文件名最长 200 个字符');
 
+  return mime;
+}
+
+export function prepareUpload(
+  dramaPath: string,
+  file: File,
+  episodeId?: string,
+) {
+  const kind = episodeId ? 'video' : 'image';
+  const mime = validateUploadFile(file, kind);
   const base = dramaPath + '/uploads';
   const key = crypto.randomUUID();
   const completionKey = crypto.randomUUID();
@@ -77,10 +118,18 @@ export function prepareUpload(
   let transferredImage = false;
   const parts: { partNumber: number; etag: string }[] = [];
 
-  return async (progress: (value: number) => void, signal: AbortSignal) => {
+  return async (
+    progress: (value: number) => void,
+    signal: AbortSignal,
+    onWait?: (seconds: number) => void,
+  ) => {
+    const withRetry = <T>(work: () => Promise<T>) =>
+      retryRateLimit(work, signal, onWait);
     if (!ticket || (ticket.method === 'PUT' && !transferredImage)) {
       // Refresh the cover URL on retry while preserving the reservation.
-      ticket = await request<UploadTicket>(base, input, signal, { key });
+      ticket = await withRetry(() =>
+        request<UploadTicket>(base, input, signal, { key }),
+      );
     }
     const path = base + '/' + ticket.id;
     if (ticket.method === 'PUT' && !transferredImage) {
@@ -98,28 +147,30 @@ export function prepareUpload(
       const { chunkBytes, partCount } = ticket;
       for (let i = parts.length; i < partCount; i++) {
         const partNumber = i + 1;
-        const { url } = await request<{ url: string }>(
-          path + '/parts/' + partNumber,
-          undefined,
-          signal,
-        );
-        const etag = await send(
-          url,
-          file.slice(i * chunkBytes, partNumber * chunkBytes),
-          'application/octet-stream',
-          (fraction) => progress(Math.round(((i + fraction) / partCount) * 95)),
-          signal,
-        );
+        const etag = await withRetry(async () => {
+          const { url } = await request<{ url: string }>(
+            path + '/parts/' + partNumber,
+            undefined,
+            signal,
+          );
+          return send(
+            url,
+            file.slice(i * chunkBytes, partNumber * chunkBytes),
+            'application/octet-stream',
+            (fraction) =>
+              progress(Math.round(((i + fraction) / partCount) * 95)),
+            signal,
+          );
+        });
         if (!etag) throw new Error('存储未返回视频分片校验值，请重试');
         parts.push({ partNumber, etag });
       }
     }
     progress(95);
-    const { assetId } = await request<{ assetId: string }>(
-      path + '/complete',
-      { parts },
-      signal,
-      { key: completionKey },
+    const { assetId } = await withRetry(() =>
+      request<{ assetId: string }>(path + '/complete', { parts }, signal, {
+        key: completionKey,
+      }),
     );
     progress(100);
     return assetId;

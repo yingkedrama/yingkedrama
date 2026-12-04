@@ -2,7 +2,7 @@
 
 ## 范围
 
-运营后台负责开通创作者身份，并为历史剧目设置归属。创作者用同一个正式账号访问独立 Next.js 网页平台或 App「我的 → 创作者中心」。网页「数据概览」跨本人作品汇总销售和观看数据，「我的作品」按作品展示净销售额、播放、观看人数、追剧和周期变化。「剧目管理」用于维护本人剧目资料、封面和分集视频。创作者实得分成、结算单与提现需业务规则确认后实施。
+运营后台负责开通创作者身份，并为历史剧目设置归属。创作者用同一个正式账号访问独立 Next.js 网页平台或 App「我的 → 创作者中心」。网页「数据概览」跨本人作品汇总销售和观看数据，「我的作品」按作品展示净销售额、播放、观看人数、追剧和周期变化。「剧目管理」用于维护本人剧目资料、封面、分集视频和商品报价。创作者实得分成、结算单与提现需业务规则确认后实施。
 
 ## 运营流程
 
@@ -15,12 +15,18 @@
 
 ## 网页剧目管理
 
-1. 用已开通的创作者账号登录，在侧栏进入「剧目管理」。列表每页 12 部，按作品 ID 游标分页。选择现有作品，或填写剧目名称、简介并从平台已启用的题材中选择后创建草稿。新草稿自动绑定登录账号。
-2. 在剧目详情上传 JPG、PNG 或 WebP，点击「保存剧目资料」核验图片并应用封面。直传和标准网关模式上限为 20 MiB，3 MiB 网关模式需将封面压缩到 3 MiB。修改已发布剧目的资料会更新公开展示，已发布剧目必须保留可用封面。服务端用行版本检测并发编辑，冲突后刷新再处理。
-3. 在「分集与视频」添加分集，再选择 MP4 或 MOV 上传，单集最大 2 GiB。网页依次上传分片，当前页面可重试未完成分片或完成通知。上传完成后可查看等待、转码、待运营验收和失败状态，正在处理时自动刷新。
+1. 用已开通的创作者账号登录，在侧栏进入「剧目管理」。列表每页 12 部，按作品 ID 游标分页。选择现有作品，或填写剧目名称、简介并从平台已启用的题材中选择后创建草稿。新草稿自动绑定登录账号，连载状态默认「连载中」。
+2. 在「剧目资料」选择「连载中」或「已完结」，并可上传 JPG、PNG 或 WebP。点击「保存剧目资料」保存状态并应用新封面。已发布剧目的连载状态会更新到 App 展示。直传和标准网关模式上限为 20 MiB，3 MiB 网关模式需将封面压缩到 3 MiB。修改已发布剧目的资料会更新公开展示，已发布剧目必须保留可用封面。服务端用行版本检测并发编辑，冲突后刷新再处理。
+3. 在「分集与视频」选择「批量上传」，每批最多选择或拖入 50 个 MP4 或 MOV，单集最大 2 GiB。文件按文件名自然排序，确认前可修改标题、调整顺序或移除。Hono 在同一事务内追加分集，集号接续当前最大集号，剧内最多 500 集。创建成功后，网页逐集分片上传并显示各集结果，当前窗口可重试失败项和未完成分片。创建结果未知时用同一幂等键重试。关闭窗口后可从已创建的分集行重新上传，也可单独添加分集。上传完成后可查看转码、待运营验收和失败状态，正在处理时自动刷新。
 4. 成片沿用运营后台验收发布，替换原片会生成待验收候选版本。已发布分集继续播放当前成片，验收发布后切换版本。
 
 Hono 仅接受创作者网页会话访问管理接口，每次查验身份与剧目归属。分片签发和上传完成同样校验创作者、剧目及分集，封面只能应用到上传时指定的剧目。签发的直传 URL 绑定指定对象及字节数，使用网关时还逐请求检查会话撤销及来源。创作者写操作以本人身份记录到审计表。统计接口仍可供 App 使用。
+
+## 提交商品报价
+
+在「剧目管理」打开自己的作品，进入「商品与报价」，选择整剧或单集，填写金额、币种和审核后的售卖状态。单集可同时申请修改免费观看或付费观看规则。已有商品也可单独申请启用或停用售卖。
+
+提交后在同一页面查看申请记录和驳回原因。每个商品同时保留一条待审核申请，创作者可撤回并重新提交。已经通过的申请可以通过新报价调整价格，或提交停用申请。运营审核通过后才应用新设置，流程和权限见[购买专题](commerce.md#创作者报价与运营审核)。
 
 ## 统计口径
 
@@ -34,28 +40,32 @@ Hono 仅接受创作者网页会话访问管理接口，每次查验身份与剧
 
 周期使用服务端时间，每天按连续 24 小时计算。网页净销售额图表按币种切换，每根柱表示截至标示日期的一个 24 小时区间。全额退款会回扣原交易所在周期的净销售额。净销售额尚未扣除渠道费用、税费或平台分成。作品统计是汇总值，响应不含观众身份或订单明细。
 
-概览按所选周期播放次数展示前三部作品，同播放量按作品 ID 排序。所有作品均覆盖上期时，概览显示上期对比；单部作品按各自的绑定时间判断。上期播放量为零时展示次数变化，有可比较的基数时展示百分比。「我的作品」按既有作品 ID 游标分页。
+概览按所选周期播放次数展示前三部作品，同播放量按作品 ID 排序。所有作品均覆盖上期时，概览显示上期对比；单部作品按各自的绑定时间判断。上期播放量为零时展示次数变化，有可比较的基数时展示百分比。「我的作品」按作品 ID 游标分页，显示已创建分集总数并提供管理入口。待上传的分集也计入已建集数。
 
 媒体 Worker 保留 60 天播放事件以覆盖连续两期 30 天窗口。上线时同步更新 Worker 与 API，再开通创作者并绑定剧目。
 
 ## 接口与数据
 
-| 接口                                                                                                                         | 访问条件                                                                                      |
-| ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `GET /admin/api/v1/commerce/users?q=&cursor=`                                                                                | `users:write`，搜索正式账号                                                                   |
-| `PUT /admin/api/v1/commerce/users/:id/creator`                                                                               | `users:write`，请求体 `{ enabled: boolean }`                                                  |
-| `GET /admin/api/v1/creators?q=&cursor=`                                                                                      | `content:write`，搜索已开通且正常使用的账号                                                   |
-| `POST /admin/api/v1/dramas`、`PATCH /admin/api/v1/dramas/:id`                                                                | `content:write`，接受可选的 `creatorUserId`                                                   |
-| `GET /api/v1/creator/works?days=7&cursor=`                                                                                   | 正式或创作者网页 Bearer 会话，返回本人作品、题材、分集数、短期封面 URL 和绑定总数，每页 10 部 |
-| `GET /api/v1/creator/overview?days=7`                                                                                        | 正式或创作者网页 Bearer 会话，返回汇总、分日净销售额、上期汇总及播放排行，观看人数跨作品去重  |
-| `POST /api/v1/creator/web/challenge`                                                                                         | 发送手机号登录验证码，沿用服务端号码格式、投递与限流                                          |
-| `POST /api/v1/creator/web/login`、`POST /api/v1/creator/web/phone`                                                           | 校验已注册且已开通的账号，签发网页会话                                                        |
-| `GET /api/v1/creator/web/session`、`POST /api/v1/creator/web/logout`                                                         | 查验或撤销当前网页会话                                                                        |
-| `GET /api/v1/creator/studio/categories`                                                                                      | 创作者网页会话，读取已启用题材                                                                |
-| `GET /api/v1/creator/studio/dramas?cursor=`、`POST /api/v1/creator/studio/dramas`                                            | 本人剧目列表及创建草稿                                                                        |
-| `GET` / `PATCH /api/v1/creator/studio/dramas/:id`                                                                            | 本人剧目详情、分集状态及资料更新                                                              |
-| `POST /api/v1/creator/studio/dramas/:id/episodes`                                                                            | 向本人剧目追加分集                                                                            |
-| `POST /api/v1/creator/studio/dramas/:id/uploads`、`GET …/uploads/:uploadId/parts/:part`、`POST …/uploads/:uploadId/complete` | 本人剧目的上传申请、分片签发及完成核验                                                        |
+| 接口                                                                                                                         | 访问条件                                                                                                                    |
+| ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `GET /admin/api/v1/commerce/users?q=&cursor=`                                                                                | `users:write`，搜索正式账号                                                                                                 |
+| `PUT /admin/api/v1/commerce/users/:id/creator`                                                                               | `users:write`，请求体 `{ enabled: boolean }`                                                                                |
+| `GET /admin/api/v1/creators?q=&cursor=`                                                                                      | `content:write`，搜索已开通且正常使用的账号                                                                                 |
+| `POST /admin/api/v1/dramas`、`PATCH /admin/api/v1/dramas/:id`                                                                | `content:write`，接受可选的 `creatorUserId`                                                                                 |
+| `GET /api/v1/creator/works?days=7&cursor=`                                                                                   | 正式或创作者网页 Bearer 会话，返回本人作品、题材、分集数、短期封面 URL 和绑定总数，每页 10 部                               |
+| `GET /api/v1/creator/overview?days=7`                                                                                        | 正式或创作者网页 Bearer 会话，返回汇总、分日净销售额、上期汇总及播放排行，观看人数跨作品去重                                |
+| `POST /api/v1/creator/web/challenge`                                                                                         | 发送手机号登录验证码，沿用服务端号码格式、投递与限流                                                                        |
+| `POST /api/v1/creator/web/login`、`POST /api/v1/creator/web/phone`                                                           | 校验已注册且已开通的账号，签发网页会话                                                                                      |
+| `GET /api/v1/creator/web/session`、`POST /api/v1/creator/web/logout`                                                         | 查验或撤销当前网页会话                                                                                                      |
+| `GET /api/v1/creator/studio/categories`                                                                                      | 创作者网页会话，读取已启用题材                                                                                              |
+| `GET /api/v1/creator/studio/dramas?cursor=`、`POST /api/v1/creator/studio/dramas`                                            | 本人剧目列表及创建草稿，可传 `seriesStatus`，省略时为 `ongoing`                                                             |
+| `GET` / `PATCH /api/v1/creator/studio/dramas/:id`                                                                            | 本人剧目详情、分集状态及资料更新，`PATCH` 可传 `seriesStatus`（`ongoing` 或 `completed`），省略时保留原值                   |
+| `POST /api/v1/creator/studio/dramas/:id/episodes`                                                                            | 向本人剧目追加分集                                                                                                          |
+| `POST /api/v1/creator/studio/dramas/:id/episodes/batch`                                                                      | 本人剧目批量追加分集，需 `Idempotency-Key`，请求 `{ titles: string[] }`，按提交顺序返回 `{ episodes: [{ id, episodeNo }] }` |
+| `GET /api/v1/creator/studio/dramas/:id/pricing?cursor=`                                                                      | 本人剧目的当前商品、分集观看规则和报价历史，历史每页 20 条                                                                  |
+| `POST /api/v1/creator/studio/dramas/:id/pricing`                                                                             | 本人剧目提交报价或启停售卖申请，需 UUID `Idempotency-Key`                                                                   |
+| `POST /api/v1/creator/studio/dramas/:id/pricing/:quoteId/withdraw`                                                           | 本人撤回待审申请，需 UUID `Idempotency-Key`，重复撤回返回成功                                                               |
+| `POST /api/v1/creator/studio/dramas/:id/uploads`、`GET …/uploads/:uploadId/parts/:part`、`POST …/uploads/:uploadId/complete` | 本人剧目的上传申请、分片签发及完成核验                                                                                      |
 
 账号接口返回 `creatorEnabled`，用于 App 显示入口。创作者接口再次核验服务端身份，使用限流、实例并发预算和 `no-store`。创作者 ID 与绑定时间由 [0009_creators.sql](../packages/database/migrations/0009_creators.sql) 存在 PostgreSQL，公开剧目接口不返回归属数据。
 
@@ -74,4 +84,4 @@ Hono 仅接受创作者网页会话访问管理接口，每次查验身份与剧
 
 ## 验证
 
-在隔离开发库运行 `pnpm db:migrate`、`pnpm build:creator`、`pnpm typecheck`、`pnpm test` 和 `pnpm check`。用两个已开通账号核对网页访问范围，验证邮箱和短信凭证、退出撤销、跨作品观看人去重、后台上传校验、测试交易、历史订单和退款汇总。网页登录后创建剧目、选择题材并更换封面，追加分集并上传短视频至转码完成。核对第二个账号无法读取、编辑、完成上传或引用第一个账号的封面，撤销会话后原网关凭证应拒绝。手机验证码集成测试使用模拟投递，真实短信渠道另行联调。原生 App 验收见[运行与验收](mobile.md)。
+在隔离开发库运行 `pnpm db:migrate`、`pnpm build:creator`、`pnpm typecheck`、`pnpm test` 和 `pnpm check`。用两个已开通账号核对网页访问范围，验证邮箱和短信凭证、退出撤销、跨作品观看人去重、后台上传校验、测试交易、历史订单和退款汇总。网页登录后创建剧目、选择题材并更换封面，批量追加分集、调整顺序并上传短视频至转码完成。验证其中一集失败时可重试该集，重复提交创建请求只生成一批分集。核对第二个账号无法读取、编辑、完成上传或引用第一个账号的封面，撤销会话后原网关凭证应拒绝。手机验证码集成测试使用模拟投递，真实短信渠道另行联调。原生 App 验收见[运行与验收](mobile.md)。

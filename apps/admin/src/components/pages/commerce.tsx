@@ -14,6 +14,7 @@ import type {
 import { api, useResource, errorText, dateText } from '../../lib/client';
 import { Button, PageHeader, State, Notice, Modal, Field, Badge } from '../ui';
 import { money, ProductPriceForm } from '../product-price-form';
+import { ProductQuoteReview } from '../product-quote-review';
 const methodNames: Record<PaymentMethod, string> = {
   app_store: 'App Store 内购',
   google_play: 'Google Play 内购',
@@ -74,6 +75,12 @@ export function CommerceProducts({ session }: { session: Session }) {
             '无'}
         </Notice>
       )}
+      <ProductQuoteReview
+        onApproved={() => {
+          list.reload();
+          episodes.reload();
+        }}
+      />
       {message && <Notice>{message}</Notice>}
       {error && editing === undefined && <Notice error>{error}</Notice>}
       <section className="panel">

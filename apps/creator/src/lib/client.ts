@@ -3,6 +3,7 @@ export class PortalError extends Error {
     message: string,
     readonly status: number,
     readonly code?: string,
+    readonly retryAfter?: number,
   ) {
     super(message);
   }
@@ -42,6 +43,7 @@ export async function request<T>(
       data?.error?.message ?? '请求失败，请重试',
       response.status,
       data?.error?.code,
+      Number(response.headers.get('retry-after')) || undefined,
     );
   return data as T;
 }

@@ -8,6 +8,7 @@ import {
   proofInput,
   userLoginInput,
   creatorDramaQuery,
+  creatorProductQuoteQuery,
   uuid,
 } from '@shortvideo/contracts';
 import type { CreatorWebLogin } from '@shortvideo/contracts';
@@ -29,7 +30,9 @@ const studioRoutes = [
   /^GET studio\/(categories|dramas)$/,
   /^POST studio\/dramas$/,
   /^(GET|PATCH) studio\/dramas\/[\da-f-]{36}$/i,
-  /^POST studio\/dramas\/[\da-f-]{36}\/(episodes|uploads)$/i,
+  /^POST studio\/dramas\/[\da-f-]{36}\/(episodes(?:\/batch)?|uploads)$/i,
+  /^(GET|POST) studio\/dramas\/[\da-f-]{36}\/pricing$/i,
+  /^POST studio\/dramas\/[\da-f-]{36}\/pricing\/[\da-f-]{36}\/withdraw$/i,
   /^GET studio\/dramas\/[\da-f-]{36}\/uploads\/[\da-f-]{36}\/parts\/\d{1,3}$/i,
   /^POST studio\/dramas\/[\da-f-]{36}\/uploads\/[\da-f-]{36}\/complete$/i,
 ];
@@ -168,8 +171,14 @@ export async function portal(request: NextRequest, action: string) {
         url.searchParams.set('cursor', parsed.data.cursor);
     }
     if (studio && request.nextUrl.search) {
-      if (route !== 'GET studio/dramas') return invalid();
-      const parsed = creatorDramaQuery.safeParse(
+      const schema =
+        route === 'GET studio/dramas'
+          ? creatorDramaQuery
+          : request.method === 'GET' && action.endsWith('/pricing')
+            ? creatorProductQuoteQuery
+            : null;
+      if (!schema) return invalid();
+      const parsed = schema.safeParse(
         Object.fromEntries(request.nextUrl.searchParams),
       );
       if (!parsed.success) return invalid();
@@ -198,7 +207,11 @@ export async function portal(request: NextRequest, action: string) {
         if (!key.success) return invalid();
         headers.set('idempotency-key', key.data);
       }
-      const maxBytes = action.endsWith('/complete') ? 192 * 1024 : 32 * 1024;
+      const maxBytes = action.endsWith('/complete')
+        ? 192 * 1024
+        : action.endsWith('/episodes/batch')
+          ? 64 * 1024
+          : 32 * 1024;
       const bytes = await limitedBody(request, maxBytes, 5000);
       body = new TextDecoder().decode(bytes);
       headers.set('content-type', 'application/json');

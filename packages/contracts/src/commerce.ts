@@ -78,6 +78,14 @@ export type PaymentMethod =
   | (typeof methods)[number]
   | 'app_store'
   | 'google_play';
+export const productCurrencies = [
+  'CNY',
+  'USD',
+  'EUR',
+  'GBP',
+  'HKD',
+  'JPY',
+] as const;
 export const productInput = z
   .object({
     kind: z.enum(['episode', 'drama']),
@@ -89,7 +97,7 @@ export const productInput = z
       .regex(/^[1-9]\d*$/)
       .optional(),
     amountMinor: z.number().int().min(1).max(100000000),
-    currency: z.enum(['CNY', 'USD', 'EUR', 'GBP', 'HKD', 'JPY']),
+    currency: z.enum(productCurrencies),
   })
   .strict()
   .refine(

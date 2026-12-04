@@ -11,6 +11,7 @@ import {
 } from '@shortvideo/runtime';
 import type {
   CreatorDramaDetail,
+  CreatedEpisodeBatch,
   Drama,
   Page,
   UploadTicket,
@@ -121,10 +122,20 @@ test('creator studio scopes drafts, covers and upload capabilities to the signed
       { id },
     );
     const otherDrama = await json<{ id: string }>(
-      call('/dramas', 'POST', input, otherToken),
+      call(
+        '/dramas',
+        'POST',
+        { ...input, seriesStatus: 'completed' },
+        otherToken,
+      ),
       201,
     );
     const path = '/dramas/' + id;
+    const otherDetail = await json<CreatorDramaDetail>(
+      call('/dramas/' + otherDrama.id, 'GET', undefined, otherToken),
+    );
+    assert.equal(otherDetail.drama.seriesStatus, 'completed');
+
     const categoryPath = '/categories';
     const categories = await json<{ id: string }[]>(call(categoryPath));
     assert.ok(categories.some((item) => item.id === category));
@@ -134,6 +145,7 @@ test('creator studio scopes drafts, covers and upload capabilities to the signed
       [id],
     );
     assert.equal(page.items[0]?.status, 'draft');
+    assert.equal(page.items[0]?.seriesStatus, 'ongoing');
     assert.equal((await call(path, 'GET', undefined, otherToken)).status, 404);
     assert.equal(
       (await call(path + '/episodes', 'POST', { title: '第一集' }, otherToken))
@@ -145,6 +157,47 @@ test('creator studio scopes drafts, covers and upload capabilities to the signed
       201,
     );
     assert.equal(episode.episodeNo, 1);
+    const batchPath = path + '/episodes/batch';
+    const titles = { titles: ['第二集', '第三集'] };
+    const batchKey = randomUUID();
+    assert.equal(
+      (await call(batchPath, 'POST', titles, otherToken, batchKey)).status,
+      404,
+    );
+    assert.equal((await call(batchPath, 'POST', titles, appToken)).status, 401);
+    assert.equal(
+      (await call(batchPath, 'POST', { titles: Array(51).fill('超限') }))
+        .status,
+      400,
+    );
+    const [batch, replay] = await Promise.all([
+      json<CreatedEpisodeBatch>(
+        call(batchPath, 'POST', titles, ownerToken, batchKey),
+        201,
+      ),
+      json<CreatedEpisodeBatch>(
+        call(batchPath, 'POST', titles, ownerToken, batchKey),
+        201,
+      ),
+    ]);
+    assert.deepEqual(batch, replay);
+    assert.deepEqual(
+      batch.episodes.map(({ episodeNo }) => episodeNo),
+      [2, 3],
+    );
+    assert.equal(
+      (
+        await call(
+          batchPath,
+          'POST',
+          { titles: ['另一批'] },
+          ownerToken,
+          batchKey,
+        )
+      ).status,
+      409,
+    );
+
     assert.equal(
       (
         await call(
@@ -215,6 +268,60 @@ test('creator studio scopes drafts, covers and upload capabilities to the signed
     assert.equal(drama.categoryId, category);
     assert.ok(drama.coverUrl);
     assert.equal(episodes[0]?.id, episode.id);
+    assert.deepEqual(
+      episodes.map(({ title }) => title),
+      ['第一集', ...titles.titles],
+    );
+
+    const editSeries = {
+      ...change,
+      rowVersion: drama.rowVersion,
+      seriesStatus: 'completed',
+    };
+    assert.equal(
+      (await call(path, 'PATCH', editSeries, otherToken)).status,
+      404,
+    );
+    assert.equal(
+      (await call(path, 'PATCH', { ...editSeries, seriesStatus: 'published' }))
+        .status,
+      400,
+    );
+    await json(call(path, 'PATCH', editSeries));
+    assert.equal((await call(path, 'PATCH', editSeries)).status, 409);
+    const draft = (await json<CreatorDramaDetail>(call(path))).drama;
+    assert.equal(draft.status, 'draft');
+    assert.equal(draft.seriesStatus, 'completed');
+
+    // Seed a published fixture and warm public detail before changing the label.
+    await query(
+      "UPDATE dramas SET status='published',published_at=now() WHERE id=$1",
+      [id],
+    );
+    const publicDetail = () =>
+      json<CreatorDramaDetail>(app.request('/api/v1/dramas/' + id));
+    const published = (await publicDetail()).drama;
+    assert.equal(published.seriesStatus, 'completed');
+    const { seriesStatus: _status, ...legacyEdit } = editSeries;
+    await json(
+      call(path, 'PATCH', { ...legacyEdit, rowVersion: published.rowVersion }),
+    );
+    const afterLegacyEdit = (await publicDetail()).drama;
+    assert.equal(afterLegacyEdit.seriesStatus, 'completed');
+    await json(
+      call(path, 'PATCH', {
+        ...editSeries,
+        rowVersion: afterLegacyEdit.rowVersion,
+        seriesStatus: 'ongoing',
+      }),
+    );
+    const updated = (await publicDetail()).drama;
+    assert.equal(updated.seriesStatus, 'ongoing');
+    assert.equal(updated.status, 'published');
+    assert.equal(
+      (await json<Page<Drama>>(call('/dramas'))).items[0]?.seriesStatus,
+      'ongoing',
+    );
 
     process.env.UPLOAD_RELAY_PUBLIC_BASE_URL = 'https://uploads.example.test';
     const relayTicket = await json<UploadTicket>(
@@ -281,7 +388,7 @@ test('creator studio scopes drafts, covers and upload capabilities to the signed
     await transaction(async (db) => {
       const users = [owner, other];
       await db.query(
-        'UPDATE dramas SET cover_asset_id=NULL WHERE creator_user_id=ANY($1::uuid[])',
+        "UPDATE dramas SET status='draft',cover_asset_id=NULL WHERE creator_user_id=ANY($1::uuid[])",
         [users],
       );
       await db.query('DELETE FROM operation_assets WHERE id=ANY($1::uuid[])', [

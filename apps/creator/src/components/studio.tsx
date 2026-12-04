@@ -1,77 +1,37 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type {
   Category,
   CreatorDramaDetail,
   Drama,
+  DramaSeriesStatus,
   Page,
 } from '@shortvideo/contracts';
-import { message, PortalError, request } from '../lib/client';
+import {
+  maxDramaEpisodes,
+  maxEpisodeBatch,
+  maxEpisodeNo,
+} from '@shortvideo/contracts';
+import { message, request } from '../lib/client';
 import { prepareUpload } from '../lib/studio-upload';
+import { BatchUpload } from './batch-upload';
+import { CreatorPricingPanel } from './creator-pricing';
+import { studioError, useStudioData, useRequestKey } from '../lib/studio-state';
+import type { Exit } from '../lib/studio-state';
 
-type Exit = (notice: string) => void;
 type StudioEpisode = CreatorDramaDetail['episodes'][number];
-
-function studioError(error: unknown, onExit: Exit) {
-  if (
-    error instanceof PortalError &&
-    (error.status === 401 || error.code === 'CREATOR_REQUIRED')
-  ) {
-    onExit(message(error));
-    return '';
-  }
-  return message(error);
-}
-
-function useStudioData<T>(path: string, onExit: Exit) {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(true);
-  const [revision, setRevision] = useState(0);
-  const refresh = useCallback(() => {
-    setBusy(true);
-    setError('');
-    setRevision((value) => value + 1);
-  }, []);
-  useEffect(() => {
-    const controller = new AbortController();
-    void request<T>(path, undefined, controller.signal)
-      .then((result) => {
-        if (!controller.signal.aborted) setData(result);
-      })
-      .catch((failure: unknown) => {
-        if (!controller.signal.aborted) setError(studioError(failure, onExit));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setBusy(false);
-      });
-    return () => controller.abort();
-  }, [path, revision, onExit]);
-  return { data, error, busy, refresh };
-}
-
-function useRequestKey() {
-  const pending = useRef<{ input: string; key: string } | null>(null);
-  return {
-    forInput(input: object) {
-      const serialized = JSON.stringify(input);
-      if (pending.current?.input !== serialized)
-        pending.current = { input: serialized, key: crypto.randomUUID() };
-      return pending.current.key;
-    },
-    reset() {
-      pending.current = null;
-    },
-  };
-}
 
 const dramaStatus: Record<Drama['status'], string> = {
   draft: '草稿',
   review: '待验收',
   published: '已发布',
   offline: '已下架',
+};
+const seriesStatusLabels: Record<DramaSeriesStatus, string> = {
+  ongoing: '连载中',
+  completed: '已完结',
 };
 
 function Cover({ url }: { url: string | null }) {
@@ -100,7 +60,7 @@ function Metadata({
   const [categoryId, setCategoryId] = useState(selected ?? '');
   return (
     <div className="studio-fields">
-      <label>
+      <label className="studio-title">
         剧目名称
         <input
           name="title"
@@ -128,6 +88,16 @@ function Metadata({
           ))}
         </select>
       </label>
+      <label>
+        连载状态
+        <select
+          name="seriesStatus"
+          defaultValue={drama?.seriesStatus ?? 'ongoing'}
+        >
+          <option value="ongoing">{seriesStatusLabels.ongoing}</option>
+          <option value="completed">{seriesStatusLabels.completed}</option>
+        </select>
+      </label>
       <label className="studio-summary">
         剧目简介
         <textarea
@@ -147,6 +117,7 @@ function readMetadata(form: HTMLFormElement) {
     title: String(values.get('title') ?? '').trim(),
     summary: String(values.get('summary') ?? ''),
     categoryId: String(values.get('categoryId') ?? '') || null,
+    seriesStatus: String(values.get('seriesStatus') ?? ''),
   };
 }
 
@@ -164,9 +135,15 @@ function ErrorNotice({ error, retry }: { error: string; retry?: () => void }) {
   );
 }
 
-export function Studio({ onExit }: { onExit: Exit }) {
+export function Studio({
+  onExit,
+  initialDramaId,
+}: {
+  onExit: Exit;
+  initialDramaId: string | null;
+}) {
   const [screen, setScreen] = useState<'list' | 'create' | { dramaId: string }>(
-    'list',
+    initialDramaId ? { dramaId: initialDramaId } : 'list',
   );
   const [cursors, setCursors] = useState(['']);
   const cursor = cursors.at(-1) ?? '';
@@ -256,7 +233,9 @@ function DramaList({
                 </span>
                 <h2>{drama.title}</h2>
                 <p className="muted">
-                  {drama.categoryName ?? '未分类'} · {drama.episodeCount} 集
+                  {drama.categoryName ?? '未分类'} ·{' '}
+                  {seriesStatusLabels[drama.seriesStatus]} ·{' '}
+                  {drama.episodeCount} 集
                 </p>
                 <button
                   className="secondary"
@@ -363,7 +342,8 @@ function DramaSettings({
   onSaved: () => void;
 }) {
   const categories = useStudioData<Category[]>('studio/categories', onExit);
-  const [filename, setFilename] = useState('');
+  const [cover, setCover] = useState<File | null>(null);
+  const [coverPreview, setCoverPreview] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -372,16 +352,24 @@ function DramaSettings({
   const operation = useRef<AbortController | null>(null);
   useEffect(() => () => operation.current?.abort(), []);
 
+  useEffect(() => {
+    const url = cover ? URL.createObjectURL(cover) : null;
+    setCoverPreview(url);
+    return () => {
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [cover]);
+
   function changeCover(file?: File) {
     setError('');
     setProgress(null);
     uploadedCover.current = null;
     transfer.current = null;
-    setFilename('');
+    setCover(null);
     if (!file) return;
     try {
       transfer.current = prepareUpload(path, file);
-      setFilename(file.name);
+      setCover(file);
     } catch (failure) {
       setError(message(failure));
     }
@@ -422,19 +410,28 @@ function DramaSettings({
     <form className="panel studio-form" onSubmit={(event) => void save(event)}>
       <h2>剧目资料</h2>
       <ErrorNotice error={categories.error} retry={categories.refresh} />
-      <fieldset disabled={busy}>
+      <fieldset className="studio-metadata-editor" disabled={busy}>
         <Metadata drama={drama} categories={categories.data} />
         <div className="studio-cover-settings">
-          <Cover url={drama.coverUrl} />
-          <label>
-            剧目封面
+          <strong>剧目封面</strong>
+          <Cover url={coverPreview ?? drama.coverUrl} />
+          <label className="secondary studio-picker">
+            {drama.coverUrl || cover ? '更换封面' : '选择封面'}
             <input
               type="file"
+              aria-label="选择剧目封面"
               accept=".jpg,.jpeg,.png,.webp"
-              onChange={(event) => changeCover(event.target.files?.[0])}
+              onChange={(event) => {
+                changeCover(event.target.files?.[0]);
+                event.target.value = '';
+              }}
             />
-            {filename && <span className="muted">待保存 · {filename}</span>}
           </label>
+          {cover && (
+            <small className="muted" title={cover.name}>
+              待保存 · {cover.name}
+            </small>
+          )}
         </div>
       </fieldset>
       {progress !== null && (
@@ -580,13 +577,23 @@ function Episodes({
   busy: boolean;
 }) {
   const [adding, setAdding] = useState(false);
+  const [batchOpen, setBatchOpen] = useState(false);
   const [error, setError] = useState('');
+  const lastEpisodeNo = detail.episodes.at(-1)?.episodeNo ?? 0;
+  const capacity = Math.max(
+    0,
+    Math.min(
+      maxEpisodeBatch,
+      maxDramaEpisodes - detail.episodes.length,
+      maxEpisodeNo - lastEpisodeNo,
+    ),
+  );
   const keys = useRequestKey();
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
     const form = event.currentTarget;
-    const episodeNo = (detail.episodes.at(-1)?.episodeNo ?? 0) + 1;
+    const episodeNo = lastEpisodeNo + 1;
     const title =
       String(new FormData(form).get('title') ?? '').trim() ||
       '第 ' + episodeNo + ' 集';
@@ -614,10 +621,31 @@ function Episodes({
             支持 MP4 或 MOV，单集最大 2 GiB。转码完成后由运营验收发布。
           </p>
         </div>
-        <button className="secondary" onClick={refresh} disabled={busy}>
-          刷新进度
-        </button>
+        <div className="studio-actions">
+          <button
+            className="primary"
+            onClick={() => setBatchOpen(true)}
+            disabled={adding || busy || !capacity}
+          >
+            批量上传
+          </button>
+          <button className="secondary" onClick={refresh} disabled={busy}>
+            刷新进度
+          </button>
+        </div>
       </div>
+      {batchOpen && (
+        <BatchUpload
+          path={path}
+          capacity={capacity}
+          onClose={() => {
+            setBatchOpen(false);
+            refresh();
+          }}
+          onRefresh={refresh}
+          onError={(failure) => studioError(failure, onExit)}
+        />
+      )}
       <form
         className="studio-episode-form"
         onSubmit={(event) => void add(event)}
@@ -628,23 +656,27 @@ function Episodes({
             name="title"
             maxLength={150}
             placeholder="留空时按集号命名"
-            disabled={adding || busy}
+            disabled={adding || busy || !capacity}
           />
         </label>
-        <button className="primary" disabled={adding || busy}>
+        <button className="secondary" disabled={adding || busy || !capacity}>
           {adding ? '正在添加…' : '添加分集'}
         </button>
       </form>
       <ErrorNotice error={error} />
+      {!capacity && <p className="muted">本剧已达到分集上限。</p>}
       {detail.episodes.length === 0 ? (
-        <p className="muted">添加分集后即可上传原片。</p>
+        <p className="muted">可批量上传视频并自动添加分集，也可先添加单集。</p>
       ) : (
         <ul className="studio-episodes">
           {detail.episodes.map((episode) => (
             <li key={episode.id}>
               <div className="studio-episode-title">
-                <span className="muted">第 {episode.episodeNo} 集</span>
-                <h3>{episode.title}</h3>
+                <h3>第 {episode.episodeNo} 集</h3>
+                {episode.title.replace(/\s+/g, '') !==
+                  `第${episode.episodeNo}集` && (
+                  <p className="muted studio-episode-name">{episode.title}</p>
+                )}
                 <span
                   className="studio-status"
                   data-status={
@@ -734,6 +766,12 @@ function DramaEditor({
               setSaved(true);
               refresh();
             }}
+          />
+          <CreatorPricingPanel
+            key={dramaId}
+            path={path}
+            episodes={data.episodes}
+            onExit={onExit}
           />
           <Episodes
             detail={data}

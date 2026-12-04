@@ -8,12 +8,16 @@ import {
   creatorDramaQuery,
   creatorDramaUpdate,
   creatorEpisodeInput,
+  creatorProductQuoteQuery,
+  productQuoteInput,
+  episodeBatchInput,
   uploadInput,
   uuid,
 } from '@shortvideo/contracts';
 import type { CreatorActor } from '../repositories/auth';
 import { categories } from '../repositories/content';
 import * as studio from '../services/creator-studio';
+import * as pricing from '../services/product-quotes';
 import * as uploads from '../services/uploads';
 import { uploadRelayUrl } from '../services/upload-relay';
 import { identify } from '../services/identity';
@@ -72,6 +76,41 @@ export function creatorStudioRoutes() {
       ),
     ),
   );
+  api.get('/dramas/:id/pricing', async (c) => {
+    const { cursor } = creatorProductQuoteQuery.parse(c.req.query());
+    return c.json(
+      await pricing.creatorPricing(
+        c.get('creator'),
+        dramaId(c.req.param('id')),
+        cursor,
+      ),
+    );
+  });
+  api.post('/dramas/:id/pricing', async (c) => {
+    const actor = c.get('creator');
+    await rateLimit('creator:studio:pricing:' + actor.id, 30, 60);
+    return c.json(
+      await pricing.submitQuote(
+        actor,
+        c.get('requestId'),
+        dramaId(c.req.param('id')),
+        uuid.parse(c.req.header('idempotency-key')),
+        productQuoteInput.parse(await c.req.json()),
+      ),
+      201,
+    );
+  });
+  api.post('/dramas/:id/pricing/:quoteId/withdraw', async (c) => {
+    uuid.parse(c.req.header('idempotency-key'));
+    return c.json(
+      await pricing.withdrawQuote(
+        c.get('creator'),
+        c.get('requestId'),
+        dramaId(c.req.param('id')),
+        uuid.parse(c.req.param('quoteId')),
+      ),
+    );
+  });
   api.post('/dramas/:id/episodes', async (c) => {
     const { title } = creatorEpisodeInput.parse(await c.req.json());
     return c.json(
@@ -85,6 +124,18 @@ export function creatorStudioRoutes() {
       201,
     );
   });
+  api.post('/dramas/:id/episodes/batch', async (c) =>
+    c.json(
+      await studio.appendEpisodeBatch(
+        c.get('creator'),
+        c.get('requestId'),
+        dramaId(c.req.param('id')),
+        uuid.parse(c.req.header('idempotency-key')),
+        episodeBatchInput.parse(await c.req.json()),
+      ),
+      201,
+    ),
+  );
   api.post('/dramas/:id/uploads', async (c) => {
     const actor = { ...c.get('creator'), dramaId: dramaId(c.req.param('id')) };
     await rateLimit('creator:studio:upload:' + actor.id, 25, 60);

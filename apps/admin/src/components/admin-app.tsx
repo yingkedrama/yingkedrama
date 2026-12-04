@@ -154,7 +154,7 @@ const systemPages = new Set([
   '/app-releases',
   '/verification-settings',
 ]);
-const dramaSubpages = new Set(['/uploads', '/review', '/commerce-products']);
+const dramaSubpages = new Set(['/uploads', '/review']);
 export const can = (s: Session, p: Permission) =>
   s.actor.permissions.includes(p);
 export function AdminApp() {
