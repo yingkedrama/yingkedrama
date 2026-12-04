@@ -32,6 +32,8 @@ function ZpayForm({ initial }: { initial: ZpaySettings }) {
               rowVersion: form.rowVersion,
               pid: form.pid,
               publicBaseUrl: form.publicBaseUrl,
+              alipayEnabled: form.alipayEnabled,
+              wechatEnabled: form.wechatEnabled,
               alipayCid: form.alipayCid,
               wechatCid: form.wechatCid,
               ...(secret ? { key: secret } : {}),
@@ -54,7 +56,8 @@ function ZpayForm({ initial }: { initial: ZpaySettings }) {
         </Notice>
       )}
       <Notice>
-        仅支持人民币。收银台通过系统浏览器打开，付款结果以服务端查单为准。商户配置完整后自动提供支付宝与微信支付。
+        仅支持人民币。请勾选已在 ZPAY 商户后台开通的支付方式，App
+        会显示勾选的入口。
       </Notice>
       {error && <Notice error>{error}</Notice>}
       {message && <Notice>{message}</Notice>}
@@ -99,6 +102,24 @@ function ZpayForm({ initial }: { initial: ZpaySettings }) {
           API。异步通知地址：{form.publicBaseUrl.replace(/\/$/, '')}
           /payments/hooks/zpay
         </p>
+        <div className="actions">
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={form.alipayEnabled}
+              onChange={(e) => change('alipayEnabled', e.target.checked)}
+            />
+            启用支付宝（ZPAY）
+          </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={form.wechatEnabled}
+              onChange={(e) => change('wechatEnabled', e.target.checked)}
+            />
+            启用微信支付（ZPAY）
+          </label>
+        </div>
         <Field label="支付宝渠道 ID（可选，多个用英文逗号分隔）">
           <input
             autoComplete="off"

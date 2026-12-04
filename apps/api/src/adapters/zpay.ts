@@ -11,25 +11,35 @@ export interface ZpayConfig {
   pid: string;
   key: string;
   publicBaseUrl: string;
-  enabled?: boolean;
-  alipayEnabled?: boolean;
-  wechatEnabled?: boolean;
+  alipayEnabled: boolean;
+  wechatEnabled: boolean;
   alipayCid: string;
   wechatCid: string;
 }
 const invalid = () => new ApiError(400, 'PAYMENT_INVALID', 'ZPAY 支付校验失败');
+const invalidResponse = () =>
+  new ApiError(502, 'ZPAY_INVALID_RESPONSE', 'ZPAY 响应格式异常，请稍后重试');
+const unavailable = () =>
+  new ApiError(503, 'ZPAY_UNAVAILABLE', 'ZPAY 暂不可用，请稍后核对');
+const successCode = z.union([z.literal(1), z.literal('1')]);
+const resultSchema = z.object({
+  code: z.union([z.number().int(), z.string().min(1).max(32)]),
+  msg: z.string().optional(),
+});
 const scalar = z.union([
   z.string().min(1).max(200),
   z.number().int().safe().nonnegative().transform(String),
 ]);
 const orderSchema = z.object({
-  code: z.literal(1),
+  code: successCode,
   pid: scalar,
   out_trade_no: z.string(),
   trade_no: scalar,
   type: z.enum(['wxpay', 'alipay']),
   money: z.string(),
-  status: z.union([z.literal(0), z.literal(1)]),
+  status: z
+    .union([z.literal(0), z.literal('0'), successCode])
+    .transform(Number),
 });
 export function zpaySign(values: Record<string, string>, key: string): string {
   const text = Object.keys(values)
@@ -99,16 +109,25 @@ export function zpayGateway(
         ...(post ? { body } : {}),
         headers: { Accept: 'application/json' },
       },
-    );
-    if (!response.ok)
-      throw new ApiError(503, 'ZPAY_UNAVAILABLE', 'ZPAY 暂不可用，请稍后核对');
-    return JSON.parse(
-      new TextDecoder('utf-8', { fatal: true }).decode(
-        await limitedBody(response, 65536, 10000),
-      ),
-    ) as unknown;
+    ).catch(() => {
+      throw unavailable();
+    });
+    if (!response.ok) throw unavailable();
+    try {
+      const value: unknown = JSON.parse(
+        new TextDecoder('utf-8', { fatal: true }).decode(
+          await limitedBody(response, 65536, 10000),
+        ),
+      );
+      // ZPAY can return the response object inside a JSON string.
+      return typeof value === 'string' ? (JSON.parse(value) as unknown) : value;
+    } catch {
+      throw invalidResponse();
+    }
   };
-  const enabledMethods: PaymentMethod[] = ['zpay_wechat', 'zpay_alipay'];
+  const enabledMethods: PaymentMethod[] = [];
+  if (config.wechatEnabled) enabledMethods.push('zpay_wechat');
+  if (config.alipayEnabled) enabledMethods.push('zpay_alipay');
   return {
     name: 'zpay',
     merchantId: config.pid,
@@ -124,6 +143,12 @@ export function zpayGateway(
     },
     async create(order) {
       const type = checkOrder(order);
+      if (!enabledMethods.includes(order.method))
+        throw new ApiError(
+          503,
+          'PAYMENT_NOT_CONFIGURED',
+          '此 ZPAY 支付方式尚未启用',
+        );
       const params: Record<string, string> = {
         pid: config.pid,
         type,
@@ -148,9 +173,35 @@ export function zpayGateway(
     },
     async lookup(order, transactionId) {
       const type = checkOrder(order);
-      const data = orderSchema.parse(
-        await call({ act: 'order', out_trade_no: compact(order.id) }),
-      );
+      const response = await call({
+        act: 'order',
+        out_trade_no: compact(order.id),
+      });
+      const result = resultSchema.safeParse(response);
+      if (!result.success) throw invalidResponse();
+      if (!successCode.safeParse(result.data.code).success) {
+        const reason = result.data.msg?.trim();
+        if (reason === '请传入订单号或者交易号' || reason === '订单不存在')
+          throw new ApiError(
+            502,
+            'ZPAY_ORDER_NOT_FOUND',
+            'ZPAY 未识别该订单，请在商户后台核对订单号',
+          );
+        if (reason === '商户pid不存在或key错误，请检查')
+          throw new ApiError(
+            502,
+            'ZPAY_CREDENTIALS_REJECTED',
+            'ZPAY 拒绝了商户凭证，请核对 PID 和密钥',
+          );
+        throw new ApiError(
+          502,
+          'ZPAY_QUERY_REJECTED',
+          'ZPAY 未能核对该订单，请在商户后台确认付款结果',
+        );
+      }
+      const parsed = orderSchema.safeParse(response);
+      if (!parsed.success) throw invalidResponse();
+      const data = parsed.data;
       if (
         data.pid !== config.pid ||
         data.out_trade_no !== compact(order.id) ||
@@ -225,7 +276,7 @@ export function zpayGateway(
         );
       }
       try {
-        z.object({ code: z.literal(1) }).parse(
+        z.object({ code: successCode }).parse(
           await call(
             {
               trade_no: transactionId,

@@ -191,6 +191,9 @@ export const zpaySettingsInput = z
   .strict();
 export type ZpaySettingsInput = z.infer<typeof zpaySettingsInput>;
 export interface ZpaySettings extends Omit<ZpaySettingsInput, 'key'> {
+  enabled: boolean;
+  alipayEnabled: boolean;
+  wechatEnabled: boolean;
   hasKey: boolean;
   encryptionReady: boolean;
 }

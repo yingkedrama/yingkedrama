@@ -66,14 +66,14 @@ export async function readZpaySettings(): Promise<ZpaySettings> {
   }
   return {
     rowVersion: row?.row_version ?? '0',
-    enabled: !!row,
+    enabled: encryptionReady && !!(row?.alipay_enabled || row?.wechat_enabled),
     pid: row?.pid ?? '',
     hasKey: !!row,
     encryptionReady,
     publicBaseUrl:
       row?.public_base_url ?? process.env.PAYMENT_PUBLIC_BASE_URL ?? '',
-    alipayEnabled: true,
-    wechatEnabled: true,
+    alipayEnabled: row?.alipay_enabled ?? false,
+    wechatEnabled: row?.wechat_enabled ?? false,
     alipayCid: row?.alipay_cid ?? '',
     wechatCid: row?.wechat_cid ?? '',
   };
@@ -103,6 +103,11 @@ export async function saveZpaySettings(
     );
     if (!account && !input.key)
       throw new ApiError(400, 'PAYMENT_KEY_REQUIRED', '新商户必须填写商户密钥');
+    const sameMerchant = current?.pid === input.pid;
+    const alipayEnabled =
+      input.alipayEnabled ?? (sameMerchant && current.alipay_enabled);
+    const wechatEnabled =
+      input.wechatEnabled ?? (sameMerchant && current.wechat_enabled);
     if (input.key)
       await db.query(
         `INSERT INTO zpay_accounts(pid,encrypted_key) VALUES($1,$2) ON CONFLICT(pid) DO UPDATE SET encrypted_key=$2,updated_at=now()`,
@@ -113,16 +118,18 @@ export async function saveZpaySettings(
       VALUES(true,$1,$2,$3,$4,$5,$6,$7) ON CONFLICT(singleton) DO UPDATE SET pid=$1,enabled=$2,public_base_url=$3,alipay_enabled=$4,wechat_enabled=$5,alipay_cid=$6,wechat_cid=$7,row_version=zpay_settings.row_version+1,updated_at=now()`,
       [
         input.pid,
-        true,
+        alipayEnabled || wechatEnabled,
         new URL(input.publicBaseUrl).origin,
-        true,
-        true,
+        alipayEnabled,
+        wechatEnabled,
         input.alipayCid,
         input.wechatCid,
       ],
     );
     await audit(db, actor, requestId, 'payment.settings', 'zpay', input.pid, {
       configured: true,
+      alipayEnabled,
+      wechatEnabled,
       keyChanged: !!input.key,
     });
   });

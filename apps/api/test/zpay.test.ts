@@ -28,7 +28,6 @@ const config: ZpayConfig = {
   pid: 'fixture123',
   key: 'test-merchant-secret',
   publicBaseUrl: 'https://payments.example.test',
-  enabled: true,
   alipayEnabled: true,
   wechatEnabled: true,
   alipayCid: '123,456',
@@ -75,23 +74,30 @@ test('ZPAY signature, checkout, merchant and amount validation follow the protoc
     zpaySign(input, 'secret'),
     createHash('md5').update('a=1&z=中文 空格&=secret').digest('hex'),
   );
-  const gateway = zpayGateway(config, async (url) => {
-    const parsed = new URL(String(url));
-    assert.equal(parsed.origin, 'https://zpayz.cn');
-    assert.equal(parsed.searchParams.get('act'), 'order');
-    assert.equal(
-      parsed.searchParams.get('out_trade_no'),
-      order.id.replaceAll('-', ''),
-    );
-    return Response.json({
-      code: 1,
-      pid: config.pid,
-      type: 'alipay',
-      money: '2.99',
-      status: 1,
-      trade_no: 'tx_' + order.id,
-      out_trade_no: order.id.replaceAll('-', ''),
-    });
+  const gateway = zpayGateway(
+    { ...config, wechatEnabled: false },
+    async (url) => {
+      const parsed = new URL(String(url));
+      assert.equal(parsed.origin, 'https://zpayz.cn');
+      assert.equal(parsed.searchParams.get('act'), 'order');
+      assert.equal(
+        parsed.searchParams.get('out_trade_no'),
+        order.id.replaceAll('-', ''),
+      );
+      return Response.json({
+        code: 1,
+        pid: config.pid,
+        type: 'alipay',
+        money: '2.99',
+        status: 1,
+        trade_no: 'tx_' + order.id,
+        out_trade_no: order.id.replaceAll('-', ''),
+      });
+    },
+  );
+  assert.deepEqual(gateway.enabledMethods, ['zpay_alipay']);
+  await assert.rejects(gateway.create({ ...order, method: 'zpay_wechat' }), {
+    code: 'PAYMENT_NOT_CONFIGURED',
   });
   const checkout = await gateway.create(order);
   const url = new URL(checkout.url ?? '');
@@ -120,6 +126,33 @@ test('ZPAY signature, checkout, merchant and amount validation follow the protoc
     zpaySettingsInput.safeParse({ publicBaseUrl: 'http://unsafe' }).success,
     false,
   );
+});
+
+test('ZPAY decodes JSON strings once and rejects failed or malformed lookups', async () => {
+  const response = {
+    code: '1',
+    pid: config.pid,
+    type: 'alipay',
+    money: '2.99',
+    status: '0',
+    trade_no: 'tx_' + order.id,
+    out_trade_no: order.id.replaceAll('-', ''),
+  };
+  let payload: unknown = JSON.stringify(response);
+  const gateway = zpayGateway(config, async () => Response.json(payload));
+  assert.equal((await gateway.lookup(order)).state, 'pending');
+  payload = JSON.stringify({ ...response, status: '1' });
+  assert.equal((await gateway.lookup(order)).state, 'paid');
+  payload = JSON.stringify({ code: 0, msg: '请传入订单号或者交易号' });
+  await assert.rejects(gateway.lookup(order), { code: 'ZPAY_ORDER_NOT_FOUND' });
+  payload = JSON.stringify({ ...response, status: '2' });
+  await assert.rejects(gateway.lookup(order), {
+    code: 'ZPAY_INVALID_RESPONSE',
+  });
+  payload = '<html>not a provider response</html>';
+  await assert.rejects(gateway.lookup(order), {
+    code: 'ZPAY_INVALID_RESPONSE',
+  });
 });
 
 test('ZPAY admin configuration, durable notifications, merchant switching and refund uncertainty', async (t) => {
@@ -194,13 +227,14 @@ test('ZPAY admin configuration, durable notifications, merchant switching and re
     pid,
     key: config.key,
     publicBaseUrl: config.publicBaseUrl,
-    alipayEnabled: false,
+    alipayEnabled: true,
     wechatEnabled: false,
     alipayCid: '',
     wechatCid: '',
     ...overrides,
   });
   let lookupMoney = '2.99';
+  let lookupError = false;
   let refundCalls = 0;
   let refundSucceeds = false;
   t.mock.method(
@@ -214,6 +248,10 @@ test('ZPAY admin configuration, durable notifications, merchant switching and re
         if (refundSucceeds) return Response.json({ code: 1 });
         throw new Error('Lost channel response');
       }
+      if (lookupError)
+        return Response.json(
+          JSON.stringify({ code: 0, msg: '请传入订单号或者交易号' }),
+        );
       return Response.json({
         code: 1,
         pid: parsed.searchParams.get('pid'),
@@ -272,6 +310,8 @@ test('ZPAY admin configuration, durable notifications, merchant switching and re
         assert.equal(saved.status, 200);
         settings = (await saved.json()) as ZpaySettings;
         assert.equal(settings.hasKey, true);
+        assert.equal(settings.alipayEnabled, true);
+        assert.equal(settings.wechatEnabled, false);
         assert.ok(!JSON.stringify(settings).includes(config.key));
         const [stored] = await query(
           'SELECT encrypted_key FROM zpay_accounts WHERE pid=$1',
@@ -361,10 +401,22 @@ test('ZPAY admin configuration, durable notifications, merchant switching and re
       return id;
     };
     await t.test(
-      'GET notifications persist once; only matching channel lookup grants rights, even after merchant switch and obsolete flags',
+      'checkout methods are filtered while existing orders can be reconciled after methods or merchants change',
       async () => {
         assert.ok((await service.methods()).methods.includes('zpay_alipay'));
+        assert.ok(!(await service.methods()).methods.includes('zpay_wechat'));
         const id = await newOrder();
+        lookupError = true;
+        const lookup = await call(
+          '/admin/api/v1/commerce/orders/' + id + '/reconcile',
+          'POST',
+        );
+        assert.equal(lookup.status, 502);
+        assert.equal(
+          ((await lookup.json()) as { error: { code: string } }).error.code,
+          'ZPAY_ORDER_NOT_FOUND',
+        );
+        lookupError = false;
         await assert.rejects(
           service.hook(
             'zpay',
@@ -392,6 +444,20 @@ test('ZPAY admin configuration, durable notifications, merchant switching and re
         lookupMoney = '0.01';
         await assert.rejects(service.reconcile(id));
         lookupMoney = '2.99';
+        settings = await saveZpaySettings(
+          actor,
+          prefix,
+          input({ alipayEnabled: false }),
+        );
+        assert.equal(settings.enabled, false);
+        assert.ok(!(await service.methods()).methods.includes('zpay_alipay'));
+        await assert.rejects(
+          service.resume(
+            { userId: ids.user, registered: true, sessionId: 'test' },
+            id,
+          ),
+          { code: 'PAYMENT_NOT_CONFIGURED' },
+        );
         settings = await saveZpaySettings(
           actor,
           prefix,

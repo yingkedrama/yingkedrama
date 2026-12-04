@@ -2,7 +2,7 @@
 
 ## 范围与职责
 
-后台 `/payment-settings` 统一管理微信、支付宝、Stripe、Apple Pay / Google Pay、[ZPAY](zpay.md) 和[商店内购](store-purchases.md)。配置完整的渠道自动可用，同一个 API 同时支持多个渠道。没有支付总开关、单一服务端发行策略或渠道启停按钮。商品上下架和 SKU 售卖状态继续控制对应内容是否可售。
+后台 `/payment-settings` 统一管理微信、支付宝、Stripe、Apple Pay / Google Pay、[ZPAY](zpay.md) 和[商店内购](store-purchases.md)。配置完整的直连渠道自动可用，ZPAY 子方式按商户配置分别启用。同一个 API 支持多个渠道，商品及 SKU 售卖状态控制对应内容是否可售。
 
 Next.js 负责表单与同源 BFF，Hono 执行系统管理员权限、Origin、CSRF、输入与配置版本校验。凭证由服务端加密保存、核验，不发给 App。可用渠道不代表商户开户、渠道合同或真机验收已经完成。
 
@@ -13,14 +13,14 @@ Next.js 负责表单与同源 BFF，Hono 执行系统管理员权限、Origin、
 3. 支持保存不完整草稿；只有字段、秘密和通知域名完整时才自动纳入支付方式。输入的密钥仍必须格式合法并匹配环境。微信仅支持 live，生产不接受 Stripe/支付宝测试配置。
 4. 秘密留空保留原值。商户身份、证书标识或环境改变后不继承原秘密，需重新填写；不完整的新版本不会自动回退到旧商户收款。
 5. Stripe 使用页面显示的 `/payments/hooks/stripe?config=<UUID>` 配置 Webhook Endpoint。首次先保存草稿，取得 Signing Secret 后保存完整版本，再更新 Endpoint URL。Apple Pay / Google Pay 共用 Stripe 配置，自动提供入口，实际钱包展示由收银台按商户、设备、地区决定。
-6. ZPAY 配置 PID、密钥和通知域名后同时提供微信与支付宝。商店分别配置应用身份、凭证、通知域名和商品 SKU；一个服务同时保存两家商店配置。
+6. ZPAY 保存 PID、密钥、通知域名及已开通的支付宝或微信，App 只展示勾选的 ZPAY 子方式。商店分别配置应用身份、凭证、通知域名和商品 SKU。
 7. 持续支付维护进程负责持久化 inbox、确认、退款与对账恢复，不能以 Vercel 请求处理替代。上线需完成真实商户、通知、退款和原生验收。
 
 ## 数据与历史订单
 
 沿用 `payment_config_versions` 与 `payment_channel_settings`，不修改历史迁移。每次保存新增不可变配置版本，当前指针用 `rowVersion` 防并发覆盖。秘密使用 AES-256-GCM、随机 IV、版本专属 AAD；读取只返回公开字段与已配置秘密名。
 
-数据库历史 `enabled` 及钱包布尔列保留以兼容迁移和旧部署，但运行时不再读取为支付控制；保存时写入配置完整性的派生值。旧请求的 `enabled`、`applePayEnabled`、`googlePayEnabled` 和 ZPAY 子方式布尔字段仍可接受，值被忽略。旧环境变量 `PAYMENTS_ENABLED`、`PAYMENT_DISTRIBUTION`、`STRIPE_APPLE_PAY_ENABLED`、`STRIPE_GOOGLE_PAY_ENABLED`、`STORE_MAINTENANCE_READY` 不再影响渠道可用性。
+旧请求的 `enabled`、`applePayEnabled`、`googlePayEnabled` 字段仍可接受，值被忽略。ZPAY 的 `alipayEnabled`、`wechatEnabled` 控制各自的新订单和继续付款。同一商户修改其他字段时若省略子方式字段则沿用已保存的选择。旧环境变量 `PAYMENTS_ENABLED`、`PAYMENT_DISTRIBUTION`、`STRIPE_APPLE_PAY_ENABLED`、`STRIPE_GOOGLE_PAY_ENABLED`、`STORE_MAINTENANCE_READY` 不再影响渠道可用性。
 
 订单、inbox 和账单保留原配置版本。商户切换后，旧订单不能用新商户继续付款，原版本通知、查单、退款继续核对。未版本化的历史订单仍使用原部署凭证，不得直接删除或撤销这些凭证。渠道解密/数据库故障拒绝付款与发权益，不回退到其他商户。
 

@@ -390,6 +390,7 @@ export function CommerceOrders({ session }: { session: Session }) {
                         disabled={busy}
                         onClick={async () => {
                           setBusy(true);
+                          setError('');
                           try {
                             await api(
                               '/commerce/orders/' + o.id + '/reconcile',

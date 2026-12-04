@@ -108,11 +108,11 @@ export function runtimeGateways(): GatewaySource {
         pid: config.pid,
         key: decryptPaymentKey(config.pid, config.encrypted_key),
         publicBaseUrl: config.public_base_url,
+        alipayEnabled: config.current_merchant && config.alipay_enabled,
+        wechatEnabled: config.current_merchant && config.wechat_enabled,
         alipayCid: config.alipay_cid,
         wechatCid: config.wechat_cid,
       });
-      // A historical merchant can reconcile, but cannot create a new checkout.
-      if (!config.current_merchant) gateways.zpay.enabledMethods = [];
     }
     return gateways;
   };
