@@ -26,6 +26,7 @@ const region = options.get('--region') ?? 'sin1';
 const profile = options.get('--profile') ?? 'standard';
 if (
   !['api', 'admin', 'media-worker', 'payments', 'gateway'].includes(service) ||
+  region !== 'sin1' ||
   !['standard', 'hobby'].includes(profile)
 )
   throw new Error(

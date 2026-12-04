@@ -26,6 +26,8 @@
 
 [0024_mobile_social.sql](../packages/database/migrations/0024_mobile_social.sql) 增加手机号换绑验证码用途、关注时间、评论回复、点赞和本人消息已读记录，以及社区分页查询索引。新表仅授权 API，媒体和支付进程不增加社区权限。换绑使用原/新号码两份本人证明，并在事务中更新号码、消费证明和撤销旧会话；通知分页与权限见[社区说明](hulahoop.md)和[账号说明](user-auth.md)。
 
+[0028_creator_studio.sql](../packages/database/migrations/0028_creator_studio.sql) 为创作者上传会话记录剧目范围，使用独立的创作者上传主体标识，并在审计中记录创作者用户 ID。现有管理员上传会话的剧目范围字段为空。访问、重试与部署见[创作者专题](creators.md#网页剧目管理)。
+
 ## 建模规则
 
 - 主键 UUID，默认 `gen_random_uuid()`；时间 `timestamptz`，数据库连接统一 UTC。
@@ -60,7 +62,7 @@ erDiagram
 
 `episodes.active_media_version_id` 与 `media_asset_id` 使用组合外键，避免分集误引用另一原片的成片版本。发布事务仍须验证版本 `ready`、输出存在、剧目条件满足；这些跨行状态不能仅依赖普通 CHECK。
 
-环境变量超级管理员不存入 `admin_users`。审计使用 `actor_type` 和可空 `admin_user_id`，能表达系统管理员、运营账号和系统任务，禁止伪造数据库运营账号来代替系统管理员。
+环境变量超级管理员不存入 `admin_users`。审计使用 `actor_type` 和可空 `admin_user_id`，能表达系统管理员、运营账号、创作者和系统任务，禁止伪造数据库运营账号来代替系统管理员。
 
 ## 查询与索引
 

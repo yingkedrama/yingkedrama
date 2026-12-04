@@ -26,10 +26,11 @@ flowchart TB
     Browser["运营浏览器"] --> Next["Next.js 后台 / BFF"]
     Next -->|"认证会话 / 业务请求"| API
     CreatorBrowser["创作者浏览器"] --> Creator["Next.js 创作者平台 / BFF"]
-    Creator -->|"创作者认证 / 本人作品统计"| API
+    Creator -->|"创作者认证 / 本人剧目与统计"| API
     API --> PG[(PostgreSQL)]
     API --> Redis[(Redis / BullMQ)]
     Browser -->|"受限直传或网关转发"| Originals[(MinIO / S3 原片桶)]
+    CreatorBrowser -->|"受限直传或网关转发"| Originals
     Redis -->|"任务 ID"| Worker["FFmpeg Worker"]
     Originals --> Worker
     Worker --> Outputs[(MinIO / S3 成片桶)]
@@ -44,7 +45,7 @@ flowchart TB
 
 - App：推荐、详情、播放器控制器、收藏、观看记录与账户；不持有存储密钥，不决定付费权益。
 - Next.js：后台 UI 和同源代理。用户态请求使用 `no-store`，不共享身份缓存；Server Action 同样不能绕过 Hono。
-- 创作者平台：独立的 Next.js 入口和部署单元，负责创作者登录、数据概览和作品报表。Hono 认证同一个 App 账号并核对作品归属。
+- 创作者平台：独立的 Next.js 入口和部署单元，负责创作者登录、本人剧目管理、分集上传、数据概览和作品报表。Hono 认证同一个 App 账号并核对作品归属，运营在后台验收发布成片。
 - Hono：输入校验、会话、权限、内容事务、上传签名、播放授权、任务创建、数据接收。
 - Worker：只消费受信任任务，执行媒体处理并写入新版本；不决定内容是否发布。
 - 支付维护进程：有界领取订单和退款，调用渠道查单/重试，清理过期身份记录；独立于转码 Worker，连接池最大 3。

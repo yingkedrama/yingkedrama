@@ -29,6 +29,76 @@ export const updateState = reactive<UpdateState>({
   error: '',
   installPermissionNeeded: false,
 });
+type StoreUpdate = { versionCode: number; required: boolean; url: string };
+export const storeUpdate = reactive<{
+  release: StoreUpdate | null;
+  error: string;
+  checking: boolean;
+}>({ release: null, error: '', checking: false });
+export const usesStoreUpdate = () =>
+  ['app_store', 'google_play'].includes(mobileDistribution);
+const storeKey = 'hulahoop.required-store-update:' + mobileDistribution;
+const validStoreUrl = (url: string) =>
+  mobileDistribution === 'app_store'
+    ? /^https:\/\/apps\.apple\.com\/app\/id\d{5,16}$/.test(url)
+    : /^https:\/\/play\.google\.com\/store\/apps\/details\?id=[A-Za-z0-9_.]+$/.test(
+        url,
+      );
+export async function checkStoreUpdate() {
+  if (storeUpdate.checking) return;
+  const code = Number(uni.getAppBaseInfo().appVersionCode);
+  if (!Number.isSafeInteger(code) || code < 1) {
+    storeUpdate.error = '无法识别当前版本';
+    return;
+  }
+  try {
+    const cached = uni.getStorageSync(storeKey);
+    const release =
+      typeof cached === 'string' ? (JSON.parse(cached) as StoreUpdate) : null;
+    if (
+      release?.required &&
+      release.versionCode > code &&
+      validStoreUrl(release.url)
+    )
+      storeUpdate.release = release;
+  } catch {
+    /* The server response remains authoritative. */
+  }
+  storeUpdate.checking = true;
+  storeUpdate.error = '';
+  try {
+    const { update } = await new Promise<{ update: StoreUpdate | null }>(
+      (resolve, reject) => {
+        uni.request({
+          url:
+            apiBase() +
+            `/app-updates/store?versionCode=${code}&channel=${mobileDistribution}`,
+          method: 'GET',
+          timeout: 15000,
+          success: (r) =>
+            r.statusCode === 200
+              ? resolve(r.data as { update: StoreUpdate | null })
+              : reject(new Error('检查更新失败')),
+          fail: () => reject(new Error('网络连接失败，请稍后重试')),
+        });
+      },
+    );
+    if (
+      update &&
+      (!update.required ||
+        update.versionCode <= code ||
+        !validStoreUrl(update.url))
+    )
+      throw new Error('更新信息无效');
+    storeUpdate.release = update;
+    if (update) uni.setStorageSync(storeKey, JSON.stringify(update));
+    else uni.removeStorageSync(storeKey);
+  } catch (error) {
+    storeUpdate.error = error instanceof Error ? error.message : '检查更新失败';
+  } finally {
+    storeUpdate.checking = false;
+  }
+}
 export const updater = new UpdateController(
   {
     info: async () => {
@@ -82,15 +152,22 @@ export const updater = new UpdateController(
   },
   (state) => Object.assign(updateState, state),
 );
-let checkedAt = 0;
+let checkingOnResume = false;
 export async function checkUpdateOnResume() {
-  if (
-    Date.now() - checkedAt < 6 * 3600000 ||
-    ['downloading', 'downloaded', 'installing'].includes(updateState.phase)
-  )
-    return;
-  checkedAt = Date.now();
-  await updater.check();
-  if (updateState.update && updateState.phase === 'available')
-    uni.navigateTo({ url: '/pages/update/index' });
+  if (checkingOnResume) return;
+  checkingOnResume = true;
+  try {
+    if (usesStoreUpdate()) await checkStoreUpdate();
+    else if (
+      !['downloading', 'downloaded', 'installing'].includes(updateState.phase)
+    )
+      await updater.check();
+    if (
+      (storeUpdate.release || updateState.update?.required) &&
+      getCurrentPages().at(-1)?.route !== 'pages/update/index'
+    )
+      uni.reLaunch({ url: '/pages/update/index' });
+  } finally {
+    checkingOnResume = false;
+  }
 }

@@ -7,10 +7,13 @@ export const minDisplaySourceBytes = 64 * 1024;
 export const displayImageKey = (objectKey: string) =>
   `${objectKey}-display-v1.webp`;
 
-export async function saveDisplayImage(
+export const cardImageKey = (objectKey: string) => `${objectKey}-card-v1.webp`;
+
+async function saveResizedImage(
   bucket: string,
   objectKey: string,
   bytes: Uint8Array,
+  variant: 'display' | 'card',
 ): Promise<boolean> {
   if (bytes.byteLength <= minDisplaySourceBytes) return false;
 
@@ -32,8 +35,8 @@ export async function saveDisplayImage(
     const display = await image
       .autoOrient()
       .resize({
-        width: 960,
-        height: 1280,
+        width: variant === 'card' ? 480 : 960,
+        height: variant === 'card' ? 640 : 1280,
         fit: 'inside',
         withoutEnlargement: true,
       })
@@ -44,7 +47,7 @@ export async function saveDisplayImage(
 
     await storage.put(
       bucket,
-      displayImageKey(objectKey),
+      variant === 'card' ? cardImageKey(objectKey) : displayImageKey(objectKey),
       display,
       displayImageMimeType,
       AbortSignal.timeout(5000),
@@ -52,3 +55,14 @@ export async function saveDisplayImage(
     return true;
   });
 }
+
+export const saveDisplayImage = (
+  bucket: string,
+  objectKey: string,
+  bytes: Uint8Array,
+) => saveResizedImage(bucket, objectKey, bytes, 'display');
+export const saveCardImage = (
+  bucket: string,
+  objectKey: string,
+  bytes: Uint8Array,
+) => saveResizedImage(bucket, objectKey, bytes, 'card');

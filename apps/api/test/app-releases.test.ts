@@ -29,7 +29,14 @@ import {
 import { cleanupAppReleases } from '../src/services/app-release-cleanup';
 import { createApp } from '../src/app';
 
-test('release publication verifies immutable APKs, permissions, anti downgrade and revocable private downloads', async () => {
+test('release publication verifies immutable APKs, permissions, anti downgrade and revocable private downloads', async (t) => {
+  const requireLatest = process.env.UPDATE_DIRECT_ANDROID_REQUIRE_LATEST;
+  delete process.env.UPDATE_DIRECT_ANDROID_REQUIRE_LATEST;
+  t.after(() => {
+    if (requireLatest === undefined)
+      delete process.env.UPDATE_DIRECT_ANDROID_REQUIRE_LATEST;
+    else process.env.UPDATE_DIRECT_ANDROID_REQUIRE_LATEST = requireLatest;
+  });
   const actor: Actor = {
     id: 'system_admin',
     username: env.ADMIN_USERNAME,
@@ -174,17 +181,22 @@ test('release publication verifies immutable APKs, permissions, anti downgrade a
       rowVersion: ready.rowVersion,
       status: 'published',
       minSupportedVersionCode: 101,
-      notes: '可选或强制更新',
+      notes: '强制更新',
     });
+    assert.equal(published.minSupportedVersionCode, 101);
     assert.equal((await checkUpdate(102, 36)).update, null);
     assert.equal((await checkUpdate(100, 22)).update, null);
-    const optional = (await checkUpdate(101, 36)).update,
+    const compatible = (await checkUpdate(101, 36)).update,
       required = (await checkUpdate(100, 36)).update;
-    assert.ok(optional);
-    assert.equal(optional.required, false);
+    assert.ok(compatible);
+    assert.equal(compatible.required, false);
     assert.equal(required?.required, true);
-    assert.doesNotMatch(optional.downloadUrl, /X-Amz|originals|\.apk|bucket/);
-    const path = new URL(optional.downloadUrl).pathname;
+    process.env.UPDATE_DIRECT_ANDROID_REQUIRE_LATEST = 'true';
+    assert.equal((await checkUpdate(101, 36)).update?.required, true);
+    assert.equal((await checkUpdate(102, 36)).update, null);
+    delete process.env.UPDATE_DIRECT_ANDROID_REQUIRE_LATEST;
+    assert.doesNotMatch(compatible.downloadUrl, /X-Amz|originals|\.apk|bucket/);
+    const path = new URL(compatible.downloadUrl).pathname;
     assert.equal(
       (await authorizeReleaseDownload(path)).resource,
       `apk:v1:${ticket.id}:${input.sha256}`,
@@ -319,4 +331,37 @@ test('release publication verifies immutable APKs, permissions, anti downgrade a
     await closeRuntime();
     await pool.end();
   }
+});
+
+test('store update is channel scoped and only requires a confirmed higher version', async (t) => {
+  const { checkStoreUpdate } = await import('../src/services/app-releases');
+  const before = {
+    UPDATE_APP_STORE_VERSION_CODE: process.env.UPDATE_APP_STORE_VERSION_CODE,
+    UPDATE_APP_STORE_ID: process.env.UPDATE_APP_STORE_ID,
+    UPDATE_GOOGLE_PLAY_VERSION_CODE:
+      process.env.UPDATE_GOOGLE_PLAY_VERSION_CODE,
+    APP_ANDROID_PACKAGE_NAME: process.env.APP_ANDROID_PACKAGE_NAME,
+  };
+  t.after(() => {
+    for (const [key, value] of Object.entries(before))
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+  });
+  process.env.UPDATE_APP_STORE_VERSION_CODE = '120';
+  process.env.UPDATE_APP_STORE_ID = '123456789';
+  process.env.APP_ANDROID_PACKAGE_NAME = 'com.example.hulahool';
+  delete process.env.UPDATE_GOOGLE_PLAY_VERSION_CODE;
+  assert.deepEqual(checkStoreUpdate('app_store', 119), {
+    update: {
+      versionCode: 120,
+      required: true,
+      url: 'https://apps.apple.com/app/id123456789',
+    },
+  });
+  assert.deepEqual(checkStoreUpdate('app_store', 120), { update: null });
+  assert.deepEqual(checkStoreUpdate('google_play', 119), { update: null });
+  process.env.UPDATE_GOOGLE_PLAY_VERSION_CODE = '121';
+  assert.equal(checkStoreUpdate('google_play', 120).update?.required, true);
+  process.env.UPDATE_APP_STORE_ID = 'https://invalid.example';
+  assert.deepEqual(checkStoreUpdate('app_store', 119), { update: null });
 });

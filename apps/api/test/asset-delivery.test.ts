@@ -12,7 +12,7 @@ import {
 } from '@shortvideo/runtime';
 import type { Banner, Drama, Page } from '@shortvideo/contracts';
 import { assetUrl, authorizeAsset } from '../src/services/asset-delivery';
-import { displayImageKey } from '../src/services/asset-images';
+import { cardImageKey, displayImageKey } from '../src/services/asset-images';
 import { createApp } from '../src/app';
 
 before(() => connectRuntime());
@@ -103,13 +103,40 @@ test('image capabilities bind asset ID and expiry, hide storage and recheck read
        VALUES($1,'home',$2::uuid::text,$3,'drama',$2::uuid,'enabled')`,
       [bannerId, dramaId, id],
     );
+    await query('UPDATE operation_assets SET has_card_image=true WHERE id=$1', [
+      id,
+    ]);
     const list = await app.request('/api/v1/dramas?q=' + dramaId);
     assert.equal(list.status, 200);
     const { items } = (await list.json()) as Page<Drama>;
     const coverUrl = items.find((item) => item.id === dramaId)?.coverUrl;
     assert.ok(coverUrl);
+    const card = await authorizeAsset(new URL(coverUrl).pathname);
+    assert.ok(
+      new URL(card.url).pathname.endsWith('/' + cardImageKey(objectKey)),
+    );
     const home = await app.request('/api/v1/home');
     assert.equal(home.status, 200);
+    assert.match(
+      home.headers.get('vercel-cdn-cache-control') ?? '',
+      /^public, s-maxage=(?:[1-9]|1[0-5])$/,
+    );
+    const accountHome = await app.request('/api/v1/home', {
+      headers: { Authorization: 'Bearer fixture' },
+    });
+    assert.equal(accountHome.headers.get('vercel-cdn-cache-control'), null);
+    const categories = await app.request('/api/v1/categories');
+    assert.equal(
+      categories.headers.get('vercel-cdn-cache-control'),
+      'public, s-maxage=30',
+    );
+    const cookieCategories = await app.request('/api/v1/categories', {
+      headers: { Cookie: 'fixture=1' },
+    });
+    assert.equal(
+      cookieCategories.headers.get('vercel-cdn-cache-control'),
+      null,
+    );
     const { banners } = (await home.json()) as { banners: Banner[] };
     const bannerUrl = banners.find((item) => item.id === bannerId)?.imageUrl;
     assert.ok(bannerUrl);
@@ -162,6 +189,7 @@ test('cloud cover maintenance previews and backfills only with its maintenance c
     assert.deepEqual(await preview.json(), {
       selected: 1,
       optimized: 0,
+      cardsOptimized: 0,
       keptOriginal: 0,
       failed: [],
       nextCursor: id,
@@ -171,6 +199,7 @@ test('cloud cover maintenance previews and backfills only with its maintenance c
     assert.deepEqual(await apply.json(), {
       selected: 1,
       optimized: 1,
+      cardsOptimized: 1,
       keptOriginal: 0,
       failed: [],
       nextCursor: id,
@@ -182,6 +211,7 @@ test('cloud cover maintenance previews and backfills only with its maintenance c
     assert.deepEqual(await again.json(), {
       selected: 0,
       optimized: 0,
+      cardsOptimized: 0,
       keptOriginal: 0,
       failed: [],
       nextCursor: null,
@@ -194,6 +224,7 @@ test('cloud cover maintenance previews and backfills only with its maintenance c
       objectKey,
     ]);
     await storage.remove(bucket, displayImageKey(objectKey));
+    await storage.remove(bucket, cardImageKey(objectKey));
     await storage.remove(bucket, objectKey);
   }
 });

@@ -1,5 +1,7 @@
 import { Hono } from 'hono';
 import { readFileSync } from 'node:fs';
+import { uuid } from '@shortvideo/contracts';
+import { revalidateProtectedPlayback } from '../services/protected-playback';
 import { rateLimit, RateLimitError } from '@shortvideo/runtime';
 import { budget, secretEqual } from '@shortvideo/runtime/security';
 import {
@@ -45,32 +47,39 @@ mediaRoutes.get('/:token/:file', async (c) =>
 );
 
 export const internalMedia = new Hono<{ Variables: Variables }>();
+const gatewayAuthenticated = (value: string) => {
+  const secret = process.env.GATEWAY_AUTH_SECRET_FILE
+    ? readFileSync(process.env.GATEWAY_AUTH_SECRET_FILE, 'utf8').trim()
+    : process.env.GATEWAY_AUTH_SECRET;
+  if (!secret || !secretEqual(value, secret))
+    throw new ApiError(403, 'FORBIDDEN', '访问被拒绝');
+};
+internalMedia.get('/device-revalidate', async (c) => {
+  gatewayAuthenticated(c.req.header('x-gateway-secret') ?? '');
+  const id = uuid.parse(c.req.query('session'));
+  const version = uuid.parse(c.req.query('version'));
+  await budget('media:protected', 4, () =>
+    revalidateProtectedPlayback(id, version),
+  );
+  return c.body(null, 204, { 'Cache-Control': 'no-store' });
+});
 internalMedia.get('/authorize', async (c) => {
   try {
     return await budget('media', 4, async () => {
       const started = performance.now();
-      const secret = process.env.GATEWAY_AUTH_SECRET_FILE
-        ? readFileSync(process.env.GATEWAY_AUTH_SECRET_FILE, 'utf8').trim()
-        : process.env.GATEWAY_AUTH_SECRET;
-      if (
-        !secret ||
-        !secretEqual(c.req.header('x-gateway-secret') ?? '', secret)
-      )
-        throw new ApiError(403, 'FORBIDDEN', '访问被拒绝');
+      gatewayAuthenticated(c.req.header('x-gateway-secret') ?? '');
       const path = c.req.header('x-original-uri') ?? '';
       const match = /^\/media\/([a-f0-9]{64})\/(seg\d{5}\.ts)$/.exec(path);
       if (!match) throw new ApiError(403, 'FORBIDDEN', '访问被拒绝');
-      const media = await authorizeMedia(match[1] ?? '');
+      const file = match[2] ?? '';
+      const media = await authorizeMedia(match[1] ?? '', file);
       await rateLimit(
         'media:segment:' + media.id,
         Number(process.env.MEDIA_SEGMENTS_PER_MINUTE ?? 240),
         60,
       );
-      c.header(
-        'X-Media-Upstream',
-        await segmentUpstream(media, match[2] ?? ''),
-      );
-      c.header('X-Media-Resource', media.versionId + '/' + match[2]);
+      c.header('X-Media-Upstream', await segmentUpstream(media, file));
+      c.header('X-Media-Resource', media.versionId + '/' + file);
       c.header('X-Media-Auth-Ms', (performance.now() - started).toFixed(1));
       return c.body(null, 204);
     });

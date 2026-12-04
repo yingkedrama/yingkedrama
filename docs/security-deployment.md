@@ -52,7 +52,7 @@ pnpm infra:services:down
 
 `pnpm infra:security` 为当前本地项目生成不同数据库和 S3 身份，secret 文件放在 0700 的 `.local/service-secrets` 父目录下，以只读文件挂给容器非 root 用户；生产使用受控 secret store。业务容器不得持有 MinIO root。每次新增表后重新 provisioning，检查新权限；不会编辑历史迁移。生产按实际桶名/前缀套用同样策略，不能复制本地凭证。
 
-配置同一个准确 `ADMIN_ORIGIN` 到 API、后台和网关，`MEDIA_PUBLIC_BASE_URL` 到 API/后台，`ADMIN_UPLOAD_ORIGINS` 到后台。媒体跨域仅允许配置的后台 origin；浏览器直传还需 S3 CORS 精确允许该 origin。Next.js 使用请求 nonce CSP，图片/上传/媒体来源受配置约束。App 默认直连 `https://yingkedrama-api.vercel.app/api/v1`，不读取本地保存地址，也无手动地址设置。其他部署地址仅能在打包前通过 `pnpm mobile:configure --api https://<正式域名>/api/v1` 配置；正式构建仍要求 HTTPS。
+配置同一个准确 `ADMIN_ORIGIN` 到 API、后台和网关，`MEDIA_PUBLIC_BASE_URL` 到 API/后台，`ADMIN_UPLOAD_ORIGINS` 到后台。上传网关按各自配置的后台和创作者 origin 处理跨域，API 与网关须同步 `CREATOR_WEB_ORIGIN`。直传须在存储 CORS 放行对应网页 origin。Next.js 使用请求 nonce CSP，图片/上传/媒体来源受配置约束。App 默认直连 `https://yingkedrama-api.vercel.app/api/v1`，不读取本地保存地址，也无手动地址设置。其他部署地址仅能在打包前通过 `pnpm mobile:configure --api https://<正式域名>/api/v1` 配置；正式构建仍要求 HTTPS。
 
 生产在网关之前终止 HTTPS，或为其增加 TLS 监听。若上游 TLS 终止器代转请求，**必须**在 Nginx 真实 IP 模块配置精确可信的终止器网段及 header，并阻止公网绕过终止器；默认配置把网关 TCP 对端当真实 IP，不能凭客户端传入的 X-Forwarded-For 获得地址。API 的 `TRUSTED_PROXY_CIDRS` 只列网关/BFF 所在的私有受控网络；API 同时验证网关秘密。不要把代理信任设置为全网。BFF 无法直接读取 peer socket，以网络隔离和网关秘密作为边界。
 

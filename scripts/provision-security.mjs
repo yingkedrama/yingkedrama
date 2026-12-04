@@ -206,6 +206,7 @@ export function provisionSecurity({
       API_INTERNAL_URL: 'http://api:4017',
       MEDIA_PUBLIC_BASE_URL: 'https://media.example.invalid',
       ADMIN_ORIGIN: config.ADMIN_ORIGIN,
+      CREATOR_WEB_ORIGIN: config.CREATOR_WEB_ORIGIN ?? 'http://localhost:3001',
       TRUSTED_PROXY_CIDRS: '172.16.0.0/12',
     };
     if (['api', 'worker', 'payments'].includes(name)) {

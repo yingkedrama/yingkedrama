@@ -1,6 +1,7 @@
 import type { Playback } from './types';
 export interface PlayerTransport {
-  playback(id: string): Promise<Playback>;
+  playback(id: string, deviceRequired?: boolean): Promise<Playback>;
+  preparePlayback?(playback: Playback): Promise<Playback>;
   renew?(session: string): Promise<{ expiresAt: string }>;
   release?(session: string): Promise<unknown>;
   progress(
@@ -23,25 +24,64 @@ export class PlaybackController {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private renewingGeneration = 0;
   private leaseEnded = false;
+  private preparing: Promise<void> = Promise.resolve();
   private hidden = false;
   active: ActivePlayback | null = null;
   constructor(
     private transport: PlayerTransport,
     private onLeaseEnd?: (generation: number, message: string) => void,
   ) {}
-  async select(id: string): Promise<ActivePlayback | null> {
+  async select(
+    id: string,
+    deviceRequired = false,
+  ): Promise<ActivePlayback | null> {
     const generation = ++this.generation;
     void this.flush().catch(() => {});
     this.stopLease();
     this.release();
     this.active = null;
     this.leaseEnded = false;
-    const authorization = await this.transport.playback(id);
+    let authorization = await this.transport.playback(id, deviceRequired);
     if (this.disposed || this.hidden || generation !== this.generation) {
       void this.transport
         .release?.(authorization.playbackSessionId)
         .catch(() => {});
       return null;
+    }
+    if (this.transport.preparePlayback) {
+      const prepare = this.transport.preparePlayback;
+      const pending = this.preparing.then(() => {
+        if (this.disposed || this.hidden || generation !== this.generation)
+          return null;
+        return prepare(authorization);
+      });
+      this.preparing = pending.then(
+        () => undefined,
+        () => undefined,
+      );
+      let prepared: Playback | null;
+      try {
+        prepared = await pending;
+      } catch (error) {
+        void this.transport
+          .release?.(authorization.playbackSessionId)
+          .catch(() => {});
+        if (this.disposed || this.hidden || generation !== this.generation)
+          return null;
+        throw error;
+      }
+      if (
+        !prepared ||
+        this.disposed ||
+        this.hidden ||
+        generation !== this.generation
+      ) {
+        void this.transport
+          .release?.(authorization.playbackSessionId)
+          .catch(() => {});
+        return null;
+      }
+      authorization = prepared;
     }
     this.active = {
       generation,

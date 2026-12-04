@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { prepareLeaseSmoke } from './gateway-lease-smoke.mjs';
 export async function smokeImage({
   root,
   project,
@@ -19,6 +20,7 @@ export async function smokeImage({
   const temporary = await mkdtemp(join(tmpdir(), project + '-smoke-'));
   const name = project + '-image-' + service + '-' + Date.now();
   let created = false;
+  let leaseSmoke;
   const docker = (args, capture = false) => {
     const r = spawnSync('docker', args, {
       cwd: root,
@@ -171,6 +173,15 @@ export async function smokeImage({
       );
       env.MEDIA_KEYRING_FILE = '/run/secrets/media-keyring';
     }
+    if (service === 'gateway' && !platformIngress)
+      leaseSmoke = await prepareLeaseSmoke({
+        docker,
+        image,
+        project,
+        temporary,
+        args,
+        env,
+      });
     const envfile = join(temporary, 'runtime.env');
     await writeFile(
       envfile,
@@ -233,6 +244,8 @@ export async function smokeImage({
       await new Promise((r) => setTimeout(r, 500));
     }
     if (!ready) throw new Error('Image startup did not become ready');
+    if (leaseSmoke)
+      await leaseSmoke.check(docker(['port', name, '8080'], true));
     if (service === 'gateway' && platformIngress) {
       const mapping = docker(['port', name, '8080'], true);
       if (!/^127\.0\.0\.1:\d+$/.test(mapping))
@@ -268,7 +281,11 @@ export async function smokeImage({
       docker(['stop', '--time', '15', name], true);
       docker(['rm', name], true);
     }
-    await rm(temporary, { recursive: true, force: true });
+    try {
+      await leaseSmoke?.clean();
+    } finally {
+      await rm(temporary, { recursive: true, force: true });
+    }
   }
   if (service === 'gateway' && !platformIngress)
     await smokeImage({ root, project, service, image, platformIngress: true });

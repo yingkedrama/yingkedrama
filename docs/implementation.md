@@ -4,7 +4,7 @@
 
 创作者首版已连通现有正式登录、后台身份开通、剧目归属、原片上传校验和 App 作品统计接口。净销售额及增长口径见[创作者专题](creators.md)，分成结算尚未实现。
 
-独立 Next.js 创作者平台提供网页登录、账号级概览与作品报表，使用既有 Hono API。通过 `pnpm dev:creator` 独立启动，生产地址须按[创作者专题](creators.md)配置。
+独立 Next.js 创作者平台提供网页登录、账号级概览、作品报表及本人剧目管理。创作者可创建剧目、维护题材和封面、添加分集并上传原片，运营负责成片验收发布。通过 `pnpm dev:creator` 独立启动，生产地址须按[创作者专题](creators.md)配置。
 
 本轮把[设计稿](design.md)落为 Next.js 后台、Hono 业务服务、独立媒体 Worker 和 uni-app x App 源码。后台与服务端已在本项目隔离的 PostgreSQL、Redis、MinIO 上运行；Android App 已通过 HBuilderX 5.34 云打包并下载、核验 APK；Android/iOS 真机与 iOS 编译尚未验收，不能视为已在商店发行的应用。
 

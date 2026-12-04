@@ -21,6 +21,7 @@ export interface DramaRow extends Drama {
   coverBucket: string | null;
   coverKey: string | null;
   coverHasDisplayImage: boolean | null;
+  coverHasCardImage: boolean | null;
 }
 export interface AssetRow extends Asset {
   bucket: string;
@@ -82,7 +83,7 @@ export const enabledCategory = async (db: Db, id: string) =>
       db,
     )
   )[0];
-const dramaColumns = `d.id,d.title,d.summary,d.category_id AS "categoryId",c.name AS "categoryName",d.cover_asset_id AS "coverAssetId",a.bucket AS "coverBucket",a.object_key AS "coverKey",a.has_display_image AS "coverHasDisplayImage",d.status,d.series_status AS "seriesStatus",d.row_version::text AS "rowVersion",(to_jsonb(d.created_at)#>>'{}') AS "createdAt",(to_jsonb(d.updated_at)#>>'{}') AS "updatedAt",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id) AS "episodeCount",(SELECT count(*)::int FROM episodes e JOIN media_versions v ON v.id=e.active_media_version_id WHERE e.drama_id=d.id AND v.status='ready') AS "readyCount",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND e.status='published') AS "publishedCount"`;
+const dramaColumns = `d.id,d.title,d.summary,d.category_id AS "categoryId",c.name AS "categoryName",d.cover_asset_id AS "coverAssetId",a.bucket AS "coverBucket",a.object_key AS "coverKey",a.has_display_image AS "coverHasDisplayImage",a.has_card_image AS "coverHasCardImage",d.status,d.series_status AS "seriesStatus",d.row_version::text AS "rowVersion",(to_jsonb(d.created_at)#>>'{}') AS "createdAt",(to_jsonb(d.updated_at)#>>'{}') AS "updatedAt",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id) AS "episodeCount",(SELECT count(*)::int FROM episodes e JOIN media_versions v ON v.id=e.active_media_version_id WHERE e.drama_id=d.id AND v.status='ready') AS "readyCount",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND e.status='published') AS "publishedCount"`;
 export async function updateDramaSeriesStatus(
   db: Db,
   id: string,
@@ -156,18 +157,20 @@ export async function dramas(
     q: string;
     status?: string | undefined;
     categoryId?: string | undefined;
+    creatorUserId?: string | undefined;
   },
   published = false,
   db?: Db,
 ) {
   return query<DramaRow>(
-    `SELECT ${dramaColumns} FROM dramas d LEFT JOIN categories c ON c.id=d.category_id LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE ($1::uuid IS NULL OR d.id<$1) AND ($2='' OR d.title ILIKE '%'||$2||'%') AND ($3::text IS NULL OR d.status=$3) AND ($4::uuid IS NULL OR d.category_id=$4) ${published ? "AND d.status='published' AND a.status='ready'" : ''} ORDER BY d.id DESC LIMIT $5`,
+    `SELECT ${dramaColumns} FROM dramas d LEFT JOIN categories c ON c.id=d.category_id LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE ($1::uuid IS NULL OR d.id<$1) AND ($2='' OR d.title ILIKE '%'||$2||'%') AND ($3::text IS NULL OR d.status=$3) AND ($4::uuid IS NULL OR d.category_id=$4) AND ($6::uuid IS NULL OR d.creator_user_id=$6) ${published ? "AND d.status='published' AND a.status='ready'" : ''} ORDER BY d.id DESC LIMIT $5`,
     [
       filters.cursor ?? null,
       filters.q,
       published ? 'published' : (filters.status ?? null),
       filters.categoryId ?? null,
       filters.limit + 1,
+      filters.creatorUserId ?? null,
     ],
     db,
   );

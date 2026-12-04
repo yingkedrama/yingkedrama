@@ -20,13 +20,14 @@
 | [商店内购与恢复](store-purchases.md)              | StoreKit / Play Billing、SKU、核验与恢复边界           |
 | [ZPAY 与后台配置](zpay.md)                        | 商户密钥、收银台、通知查单、退款恢复与验收             |
 | [用户账号与登录](user-auth.md)                    | App 邮箱登录、验证码渠道、会话、恢复与注销验收         |
-| [创作者平台与作品数据](creators.md)               | 独立网页、账号开通、作品归属与统计                     |
+| [创作者平台与作品数据](creators.md)               | 独立网页、剧目与分集管理、封面和视频上传、作品统计     |
 | [开发与 monorepo](development.md)                 | 工作区边界、接口约定、代码规范与实施顺序               |
 | [基础设施手册](infrastructure.md)                 | Docker 隔离、MinIO、PostgreSQL、Redis 与运维           |
 | [产品界面设计](design.md)                         | Figma、后台与 App 视图、视觉规范与设计源稿             |
 | [开发实现与验证](implementation.md)               | 分集管理、播放统计、连载状态与接口                     |
 | [App 运行与验收](mobile.md)                       | 0.1.9 账号社区更新包、签名校验与真机验收               |
-| [Android 应用内更新](app-updates.md)              | APK 发布校验、私有缓存、安装授权、锁屏下载与续传       |
+| [应用更新](app-updates.md)                        | APK 发布校验、私有缓存、安装授权、锁屏下载与续传       |
+| [新加坡单区与付费播放试点](protected-playback.md) | 设备绑定、播放租约、带宽预算和验收门槛                 |
 
 AI 开发统一遵循 [AGENT.md](../AGENT.md)。
 

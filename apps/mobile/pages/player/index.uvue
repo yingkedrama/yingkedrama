@@ -24,6 +24,7 @@
       <text class="player__feedback-title mb-20">{{ loading ? '好故事，马上开始' : '播放暂时中断' }}</text>
       <text class="player__feedback-copy mb-20">{{ loading ? '正在获取安全播放地址…' : error }}</text>
       <button v-if="error" class="primary-button player__retry-button mb-16" @click="retry">重新播放</button>
+      <button v-if="error && deviceSetup" class="secondary-button mb-20" @click="verifyPlaybackDevice">验证播放设备</button>
       <button v-if="error && purchaseRequired" class="secondary-button mb-20" @click="purchase">购买本集 / 整剧</button>
       <button v-if="error" class="secondary-button player__return" @click="returnToDrama">返回剧目</button>
     </view>
@@ -204,6 +205,8 @@ function returnToDrama() {
   if (pages[pages.length - 2]?.route === 'pages/detail/index') back();
   else openDrama(dramaId.value);
 }
+const deviceSetup = ref(false);
+const verifyPlaybackDevice = () => uni.navigateTo({ url: '/pages/account/index?playbackDevice=1' });
 const purchase = () =>
   uni.navigateTo({
     url:
@@ -220,6 +223,7 @@ async function choose(id: string, autoPlay = true) {
   loading.value = true;
   error.value = '';
   purchaseRequired.value = false;
+  deviceSetup.value = false;
   episodeId.value = id;
   void refreshDiscussion(id, n);
   playback.value = null;
@@ -230,7 +234,7 @@ async function choose(id: string, autoPlay = true) {
   firstFrame = false;
   ended = false;
   try {
-    const result = await controller.select(id);
+    const result = await controller.select(id, detail.value?.episodes.find((item) => item.id === id)?.devicePlaybackRequired === true);
     if (n !== request || hidden || unloaded || !result) return;
     positionMs.value = result.positionMs;
     durationMs.value = result.authorization.durationMs;
@@ -243,6 +247,7 @@ async function choose(id: string, autoPlay = true) {
       error.value = message(e);
       purchaseRequired.value =
         e instanceof NetworkError && e.code === 'PURCHASE_REQUIRED';
+      deviceSetup.value = e instanceof NetworkError && ['DEVICE_ENROLLMENT_REQUIRED', 'DEVICE_PROOF_REQUIRED'].includes(e.code);
     }
   } finally {
     if (n === request) loading.value = false;
@@ -253,6 +258,7 @@ async function load(autoPlay = true) {
   loading.value = true;
   error.value = '';
   purchaseRequired.value = false;
+  deviceSetup.value = false;
   try {
     const d = await service.detail(dramaId.value);
     if (n !== request || unloaded || hidden) return;
@@ -270,6 +276,7 @@ async function load(autoPlay = true) {
       error.value = message(e);
       purchaseRequired.value =
         e instanceof NetworkError && e.code === 'PURCHASE_REQUIRED';
+      deviceSetup.value = e instanceof NetworkError && ['DEVICE_ENROLLMENT_REQUIRED', 'DEVICE_PROOF_REQUIRED'].includes(e.code);
     }
   } finally {
     if (n === request && !unloaded) loading.value = false;
@@ -332,7 +339,7 @@ function onTimeUpdate(generation: number, e: UniVideoTimeUpdateEvent) {
   positionMs.value = Math.round(currentTime * 1000);
   controller.update(generation, positionMs.value);
   if (currentTime > 0) reportFirstFrame();
-  if (Date.now() - lastSaved >= 10000) {
+  if (Date.now() - lastSaved >= 30000) {
     lastSaved = Date.now();
     void controller
       .flush()

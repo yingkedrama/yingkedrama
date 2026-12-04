@@ -77,6 +77,18 @@ appUpdateRoutes.get('/check', async (c) => {
     .parse(c.req.query());
   return c.json(await release.checkUpdate(input.versionCode, input.sdk));
 });
+appUpdateRoutes.get('/store', async (c) => {
+  c.header('Cache-Control', 'no-store');
+  await rateLimit('app-update:ip:' + digest(c.get('remote')), 30, 60);
+  const { channel, versionCode } = z
+    .object({
+      channel: z.enum(['app_store', 'google_play']),
+      versionCode: z.coerce.number().int().min(1).max(2147483647),
+    })
+    .strict()
+    .parse(c.req.query());
+  return c.json(release.checkStoreUpdate(channel, versionCode));
+});
 
 adminAppReleases.delete('/:id', async (c) =>
   c.json(

@@ -1,5 +1,15 @@
 import { credentials } from './credentials';
 import { developmentBuild, productionApiBase } from './build-config';
+import {
+  attestDevice,
+  knownDevice,
+  openDeviceMedia,
+  rememberDevice,
+  renewDeviceMedia,
+  signDeviceAction,
+  stopAllDeviceMedia,
+  stopDeviceMedia,
+} from './device-playback';
 import type {
   Detail,
   DramaPage,
@@ -109,6 +119,7 @@ export interface AccountProfile {
   creatorEnabled?: boolean;
 }
 export interface AccountSession {
+  verifiedDeviceId?: string;
   accessToken: string;
   refreshToken: string;
   expiresAt: string;
@@ -130,6 +141,7 @@ function saveSession(session: AccountSession) {
 }
 export function clearAccount() {
   authGeneration++;
+  void stopAllDeviceMedia();
   credentials.remove('yingke.session');
   credentials.remove('yingke.device');
 }
@@ -165,9 +177,20 @@ async function accountRequest<T>(
     if (latest.accessToken !== current.accessToken)
       return request<T>(path, method, body, latest.accessToken, idempotencyKey);
     if (!refreshing) {
-      const pending = request<AccountSession>('/auth/refresh', 'POST', {
-        refreshToken: current.refreshToken,
-      })
+      const pending = (async () => {
+        const deviceProof = current.verifiedDeviceId
+          ? await proveDevice(
+              current.user.id,
+              current.verifiedDeviceId,
+              'refresh',
+              current.refreshToken,
+            )
+          : undefined;
+        return request<AccountSession>('/auth/refresh', 'POST', {
+          refreshToken: current.refreshToken,
+          ...(deviceProof ? { deviceProof } : {}),
+        });
+      })()
         .then((next) => {
           if (accountSession()?.refreshToken !== current.refreshToken)
             throw new NetworkError(401, '登录状态已改变');
@@ -217,15 +240,188 @@ async function acceptLogin(path: string, body: object) {
   const guest = String(credentials.get('yingke.device') || '');
   const base = apiBase(),
     generation = ++authGeneration;
-  const session = await request<AccountSession>('/auth/' + path, 'POST', {
+  const email =
+    'email' in body && typeof body.email === 'string'
+      ? body.email.trim().toLowerCase()
+      : '';
+  const binding = path === 'login' && email ? knownDevice(email) : null;
+  const details = {
     ...body,
     deviceLabel: '呼拉圈 App',
     ...(guest ? { guestToken: guest } : {}),
-  });
+  };
+  let session: AccountSession;
+  const proof = binding
+    ? await proveDevice(
+        binding.account,
+        binding.deviceId,
+        'login',
+        email,
+      ).catch(() => undefined)
+    : undefined;
+  if (proof) {
+    try {
+      session = await request<AccountSession>('/auth/' + path, 'POST', {
+        ...details,
+        deviceProof: proof,
+      });
+    } catch (error) {
+      if (
+        !(error instanceof NetworkError) ||
+        !['DEVICE_PROOF_REQUIRED', 'DEVICE_CHALLENGE_INVALID'].includes(
+          error.code,
+        )
+      )
+        throw error;
+      session = await request<AccountSession>('/auth/' + path, 'POST', details);
+    }
+  } else
+    session = await request<AccountSession>('/auth/' + path, 'POST', details);
   if (apiBase() !== base || generation !== authGeneration)
     throw new Error('连接或登录状态已改变，请重新登录');
   saveSession(session);
   return session;
+}
+async function proveDevice(
+  accountId: string,
+  deviceId: string,
+  purpose: string,
+  context: string,
+) {
+  const path = '/auth/verified-devices/challenge';
+  const { challenge } =
+    purpose === 'login' || purpose === 'refresh'
+      ? await request<{ challenge: string }>(path, 'POST', { purpose })
+      : await accountRequest<{ challenge: string }>(path, 'POST', { purpose });
+  return signDeviceAction(accountId, deviceId, purpose, challenge, context);
+}
+type Replacement = {
+  replaceDeviceId?: string;
+  verification: { challengeId: string; code: string };
+};
+let enrolling: Promise<string> | undefined;
+export function bindPlaybackDevice(replacement: Replacement) {
+  if (enrolling) return enrolling;
+  const generation = authGeneration;
+  const current = accountSession();
+  if (!current) throw new NetworkError(401, '请先登录', 'ACCOUNT_REQUIRED');
+  enrolling = (async () => {
+    const { challenge } = await accountRequest<{ challenge: string }>(
+      '/auth/verified-devices/challenge',
+      'POST',
+      { purpose: 'enroll' },
+    );
+    const attestation = await attestDevice(current.user.id, challenge);
+    if (generation !== authGeneration)
+      throw new NetworkError(401, '登录状态已改变');
+    const { deviceId } = await accountRequest<{ deviceId: string }>(
+      '/auth/verified-devices',
+      'POST',
+      { challenge, attestation, ...replacement },
+    );
+    const latest = accountSession();
+    if (
+      generation !== authGeneration ||
+      !latest ||
+      latest.user.id !== current.user.id
+    )
+      throw new NetworkError(401, '登录状态已改变');
+    saveSession({ ...latest, verifiedDeviceId: deviceId });
+    rememberDevice(latest.user.email ?? '', current.user.id, deviceId);
+    return deviceId;
+  })().finally(() => {
+    enrolling = undefined;
+  });
+  return enrolling;
+}
+export const playbackDevices = {
+  list: () =>
+    accountRequest<
+      { id: string; slot: number; platform: string; createdAt: string }[]
+    >('/auth/verified-devices'),
+  challenge: () =>
+    accountRequest<{ challengeId: string }>(
+      '/auth/verified-devices/contact-code',
+      'POST',
+      {},
+    ),
+  revoke: (id: string, proof: Replacement['verification']) =>
+    accountRequest('/auth/verified-devices/' + id + '/revoke', 'POST', proof),
+};
+
+const protectedSessions = new Set<string>();
+async function startPlayback(episodeId: string, deviceRequired = false) {
+  if (!deviceRequired) {
+    try {
+      return await personal<Playback>('/playback/' + episodeId, 'POST', {});
+    } catch (error) {
+      if (
+        !(error instanceof NetworkError) ||
+        error.code !== 'DEVICE_PROOF_REQUIRED'
+      )
+        throw error;
+    }
+  }
+  const current = accountSession();
+  if (!current) throw new NetworkError(401, '请先登录', 'ACCOUNT_REQUIRED');
+  const deviceId = current.verifiedDeviceId;
+  if (!deviceId)
+    throw new NetworkError(
+      403,
+      '请验证并绑定本机后播放',
+      'DEVICE_ENROLLMENT_REQUIRED',
+    );
+  const proof = await proveDevice(current.user.id, deviceId, 'play', episodeId);
+  const playback = await accountRequest<Playback>(
+    '/me/protected-playback/' + episodeId,
+    'POST',
+    proof,
+  );
+  if (!playback.mediaLease) throw new Error('播放授权无效');
+  protectedSessions.add(playback.playbackSessionId);
+  return playback;
+}
+async function preparePlayback(playback: Playback) {
+  if (!playback.mediaLease) return playback;
+  const current = accountSession();
+  const generation = authGeneration;
+  if (!current) throw new NetworkError(401, '请先登录', 'ACCOUNT_REQUIRED');
+  const { url } = await openDeviceMedia(
+    current.user.id,
+    playback.playbackSessionId,
+    playback.url,
+    playback.mediaLease,
+    Date.parse(playback.expiresAt),
+  );
+  if (generation !== authGeneration) {
+    await stopDeviceMedia(playback.playbackSessionId);
+    throw new NetworkError(401, '登录状态已改变');
+  }
+  return { ...playback, url };
+}
+async function renewPlayback(id: string) {
+  if (!protectedSessions.has(id))
+    return personal<{ expiresAt: string }>(
+      '/playback-sessions/' + id + '/renew',
+      'POST',
+      {},
+    );
+  const current = accountSession();
+  if (!current?.verifiedDeviceId)
+    throw new NetworkError(401, '请重新验证设备', 'DEVICE_PROOF_REQUIRED');
+  const proof = await proveDevice(
+    current.user.id,
+    current.verifiedDeviceId,
+    'renew',
+    id,
+  );
+  const lease = await accountRequest<{ expiresAt: string; mediaLease: string }>(
+    '/me/protected-playback-sessions/' + id + '/renew',
+    'POST',
+    proof,
+  );
+  await renewDeviceMedia(id, lease.mediaLease, Date.parse(lease.expiresAt));
+  return lease;
 }
 export interface SessionDevice {
   id: string;
@@ -408,15 +604,13 @@ export const service = {
   history: () => personal<HistoryItem[]>('/history'),
   favorite: (id: string, favorite: boolean) =>
     personal('/favorites/' + id, 'PUT', { favorite }),
-  playback: (episodeId: string) =>
-    personal<Playback>('/playback/' + episodeId, 'POST', {}),
-  renew: (id: string) =>
-    personal<{ expiresAt: string }>(
-      '/playback-sessions/' + id + '/renew',
-      'POST',
-      {},
-    ),
-  release: (id: string) => personal('/playback-sessions/' + id, 'DELETE', null),
+  playback: startPlayback,
+  preparePlayback,
+  renew: renewPlayback,
+  release: (id: string) => {
+    if (protectedSessions.delete(id)) void stopDeviceMedia(id);
+    return personal('/playback-sessions/' + id, 'DELETE', null);
+  },
   progress: (
     playbackSessionId: string,
     eventSequence: number,

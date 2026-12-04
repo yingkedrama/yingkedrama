@@ -1,6 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import {
+  generateKeyPairSync,
+  randomBytes,
+  randomUUID,
+  sign,
+} from 'node:crypto';
 import { query, pool, transaction } from '@shortvideo/database';
 import {
   connectRuntime,
@@ -10,6 +15,21 @@ import {
   digest,
 } from '@shortvideo/runtime';
 import { createApp } from '../src/app';
+import { wrapMediaKey } from '@shortvideo/runtime/media-crypto';
+import {
+  authorizeMedia,
+  createPlayback,
+  renewPlayback,
+} from '../src/services/media';
+import {
+  protectedPlayback,
+  renewProtectedPlayback,
+  revalidateProtectedPlayback,
+} from '../src/services/protected-playback';
+import {
+  issueDeviceChallenge,
+  removeVerifiedDevice,
+} from '../src/services/verified-devices';
 import { identityService, identify, refresh } from '../src/services/identity';
 import {
   commerceService,
@@ -429,6 +449,301 @@ test('registered identities, session security and purchase lifecycle', async (t)
         await assert.rejects(playbackEntitlement(first.user.id, episode));
         assert.equal(minorFromDecimal('1.09'), 109);
         assert.throws(() => minorFromDecimal('1.001'));
+      },
+    );
+    await t.test(
+      'device-bound paid playback verifies possession, serializes device switches, and rechecks revocations',
+      async () => {
+        const verified = [
+          await identify('Bearer ' + first.accessToken),
+          await identify(
+            'Bearer ' +
+              (
+                await identity.login(
+                  {
+                    email: first.user.email ?? '',
+                    password: 'replacement-password-456',
+                    deviceLabel: '第二台测试设备',
+                  },
+                  prefix,
+                )
+              ).accessToken,
+          ),
+        ];
+        const owner = verified[0],
+          other = verified[1];
+        assert.ok(owner?.sessionId && other?.sessionId);
+        const fingerprint = () =>
+          generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+        const bound = [fingerprint(), fingerprint()];
+        const saved = {
+          policy: process.env.MEDIA_DEVICE_POLICY,
+          secret: process.env.MEDIA_DEVICE_LEASE_SECRET,
+          delivery: process.env.MEDIA_DEVICE_DELIVERY,
+        };
+        let deviceIds: string[] = [];
+        const playlist =
+          '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="key"\n#EXTINF:4,\nseg00000.ts\n#EXT-X-ENDLIST\n';
+        try {
+          await query(
+            `INSERT INTO media_outputs(media_version_id,profile,format,bucket,object_key,size_bytes,duration_ms,width,height,video_codec)
+          VALUES($1,'test','hls',$2,$3,16,4000,360,640,'h264')`,
+            [
+              version,
+              process.env.S3_BUCKET_MEDIA,
+              `videos/${media}/${version}/${randomUUID()}/index.m3u8`,
+            ],
+          );
+          await query(
+            'INSERT INTO media_hls(media_version_id,wrapped_key,playlist,segment_count) VALUES($1,$2,$3,1)',
+            [version, wrapMediaKey(randomBytes(16), version), playlist],
+          );
+          const [product] = (await repo.products(drama)).filter(
+            (product) => product.kind === 'episode',
+          );
+          assert.ok(product?.prices[0]);
+          const paid = await commerce.create(
+            owner,
+            {
+              productId: product.id,
+              priceId: product.prices[0].id,
+              method: 'stripe',
+            },
+            randomUUID(),
+          );
+          state.set(paid.order.id, {
+            state: 'paid',
+            transactionId: 'device-test-' + prefix,
+            amountMinor: 299,
+            currency: 'CNY',
+            fullyRefunded: false,
+          });
+          await commerce.reconcile(paid.order.id);
+          const bearer = 'Bearer ' + first.accessToken;
+          delete process.env.MEDIA_DEVICE_POLICY;
+          const legacy = await createPlayback(owner, bearer, episode);
+          const token = new URL(legacy.url).pathname.split('/')[2] ?? '';
+          await authorizeMedia(token, 'seg00000.ts');
+          process.env.MEDIA_DEVICE_POLICY = drama;
+          process.env.MEDIA_DEVICE_LEASE_SECRET =
+            randomBytes(32).toString('hex');
+          await assert.rejects(createPlayback(owner, bearer, episode), {
+            code: 'DEVICE_PROOF_REQUIRED',
+          });
+          await assert.rejects(
+            renewPlayback(owner, bearer, legacy.playbackSessionId),
+            { code: 'DEVICE_PROOF_REQUIRED' },
+          );
+          await assert.rejects(authorizeMedia(token, 'seg00000.ts'), {
+            code: 'MEDIA_UNAUTHORIZED',
+          });
+
+          deviceIds = await transaction(async (db) => {
+            const added = [];
+            for (const [index, key] of bound.entries()) {
+              const pub = key.publicKey
+                .export({ format: 'der', type: 'spki' })
+                .toString('base64url');
+              const [row] = await query<{ id: string }>(
+                "INSERT INTO verified_devices(user_id,slot,platform,public_key,media_public_key) VALUES($1,$2,'android',$3,$3) RETURNING id",
+                [owner.userId, index + 1, pub],
+                db,
+              );
+              assert.ok(row);
+              await db.query(
+                'UPDATE user_sessions SET verified_device_id=$2 WHERE id=$1',
+                [verified[index]?.sessionId, row.id],
+              );
+              added.push(row.id);
+            }
+            return added;
+          });
+          const makeProof = async (
+            index: number,
+            purpose: 'play' | 'renew',
+            id: string,
+            signer = index,
+          ) => {
+            const key = bound[signer],
+              deviceId = deviceIds[index];
+            assert.ok(key && deviceId);
+            const { challenge } = await issueDeviceChallenge(
+              purpose,
+              verified[index]?.sessionId ?? undefined,
+            );
+            return {
+              deviceId,
+              challenge,
+              assertion: sign(
+                'sha256',
+                Buffer.from(
+                  ['yk-device-v1', purpose, challenge, id].join('\n'),
+                ),
+                key.privateKey,
+              ).toString('base64url'),
+            };
+          };
+          await assert.rejects(
+            protectedPlayback(
+              owner,
+              episode,
+              await makeProof(0, 'play', episode, 1),
+            ),
+            { code: 'DEVICE_PROOF_REQUIRED' },
+          );
+          await assert.rejects(
+            protectedPlayback(
+              other,
+              episode,
+              await makeProof(0, 'play', episode),
+            ),
+            { code: 'DEVICE_CHALLENGE_INVALID' },
+          );
+          const attempt = async (index: number, individual: typeof owner) =>
+            protectedPlayback(
+              individual,
+              episode,
+              await makeProof(index, 'play', episode),
+            );
+          const results = await Promise.allSettled([
+            attempt(0, owner),
+            attempt(1, other),
+          ]);
+          const winner = results.findIndex(
+            (result) => result.status === 'fulfilled',
+          );
+          const loser = 1 - winner;
+          const active = results[winner];
+          assert.ok(active?.status === 'fulfilled');
+          assert.deepEqual(results[loser]?.status, 'rejected');
+          assert.equal(
+            (results[loser] as PromiseRejectedResult).reason.code,
+            'PLAYBACK_DEVICE_LIMIT',
+          );
+          const activeIdentity = verified[winner],
+            inactiveIdentity = verified[loser],
+            activeDevice = deviceIds[winner];
+          assert.ok(activeIdentity && inactiveIdentity && activeDevice);
+          const lease = active.value;
+          assert.equal(lease.renewAfterSeconds, 45);
+          assert.ok(Date.parse(lease.expiresAt) - Date.now() <= 60_000);
+          assert.match(lease.url, /\/media\/v2\//);
+          await revalidateProtectedPlayback(lease.playbackSessionId, version);
+          const nextProof = await makeProof(
+            winner,
+            'renew',
+            lease.playbackSessionId,
+          );
+          const renewed = await renewProtectedPlayback(
+            activeIdentity,
+            lease.playbackSessionId,
+            nextProof,
+          );
+          assert.notEqual(renewed.mediaLease, lease.mediaLease);
+          await assert.rejects(
+            renewProtectedPlayback(
+              activeIdentity,
+              lease.playbackSessionId,
+              nextProof,
+            ),
+            { code: 'DEVICE_CHALLENGE_INVALID' },
+          );
+          await query("UPDATE episodes SET status='offline' WHERE id=$1", [
+            episode,
+          ]);
+          await assert.rejects(
+            renewProtectedPlayback(
+              activeIdentity,
+              lease.playbackSessionId,
+              await makeProof(winner, 'renew', lease.playbackSessionId),
+            ),
+            { code: 'SECURE_PLAYBACK_UNAVAILABLE' },
+          );
+          await query("UPDATE episodes SET status='published' WHERE id=$1", [
+            episode,
+          ]);
+
+          const app = createApp();
+          assert.equal(
+            (
+              await app.request(
+                '/internal/media/device-revalidate?session=' +
+                  lease.playbackSessionId +
+                  '&version=' +
+                  version,
+              )
+            ).status,
+            403,
+          );
+          await transaction((db) =>
+            removeVerifiedDevice(db, owner.userId, activeDevice),
+          );
+          await assert.rejects(
+            revalidateProtectedPlayback(lease.playbackSessionId, version),
+            { code: 'MEDIA_UNAUTHORIZED' },
+          );
+          await assert.rejects(attempt(loser, inactiveIdentity), {
+            code: 'PLAYBACK_DEVICE_LIMIT',
+          });
+          const firstRevoked = deviceIds[loser];
+          assert.ok(firstRevoked);
+          await assert.rejects(
+            transaction((db) =>
+              removeVerifiedDevice(db, owner.userId, firstRevoked),
+            ),
+            { code: 'DEVICE_REPLACEMENT_LIMIT' },
+          );
+          await query(
+            "UPDATE playback_sessions SET expires_at=now()-interval '1 second' WHERE id=$1",
+            [lease.playbackSessionId],
+          );
+          const next = await attempt(loser, inactiveIdentity);
+          await commerce.refund(
+            actor,
+            prefix,
+            paid.order.id,
+            '设备播放撤权测试',
+          );
+          await assert.rejects(
+            renewProtectedPlayback(
+              inactiveIdentity,
+              next.playbackSessionId,
+              await makeProof(loser, 'renew', next.playbackSessionId),
+            ),
+            { code: 'PURCHASE_REQUIRED' },
+          );
+          await assert.rejects(
+            revalidateProtectedPlayback(next.playbackSessionId, version),
+            { code: 'MEDIA_UNAUTHORIZED' },
+          );
+        } finally {
+          for (const [field, value] of [
+            ['MEDIA_DEVICE_POLICY', saved.policy],
+            ['MEDIA_DEVICE_LEASE_SECRET', saved.secret],
+            ['MEDIA_DEVICE_DELIVERY', saved.delivery],
+          ] as const)
+            if (value === undefined) delete process.env[field];
+            else process.env[field] = value;
+          await query("UPDATE episodes SET status='published' WHERE id=$1", [
+            episode,
+          ]);
+          await query('DELETE FROM playback_sessions WHERE episode_id=$1', [
+            episode,
+          ]);
+          await query(
+            'UPDATE user_sessions SET verified_device_id=NULL,revoked_at=CASE WHEN id=$2 THEN NULL ELSE revoked_at END WHERE verified_device_id=ANY($1::uuid[])',
+            [deviceIds, owner.sessionId],
+          );
+          await query('DELETE FROM verified_devices WHERE id=ANY($1::uuid[])', [
+            deviceIds,
+          ]);
+          await query('DELETE FROM media_hls WHERE media_version_id=$1', [
+            version,
+          ]);
+          await query('DELETE FROM media_outputs WHERE media_version_id=$1', [
+            version,
+          ]);
+        }
       },
     );
     await t.test(

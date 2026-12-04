@@ -1,0 +1,136 @@
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { digest, rateLimit } from '@shortvideo/runtime';
+import { budget } from '@shortvideo/runtime/security';
+import {
+  completedParts,
+  creatorDramaInput,
+  creatorDramaQuery,
+  creatorDramaUpdate,
+  creatorEpisodeInput,
+  uploadInput,
+  uuid,
+} from '@shortvideo/contracts';
+import type { CreatorActor } from '../repositories/auth';
+import { categories } from '../repositories/content';
+import * as studio from '../services/creator-studio';
+import * as uploads from '../services/uploads';
+import { uploadRelayUrl } from '../services/upload-relay';
+import { identify } from '../services/identity';
+import type { Variables } from './admin';
+
+const partNumber = z.coerce.number().int().min(1).max(684);
+const dramaId = (value: string) => uuid.parse(value).toLowerCase();
+
+export function creatorStudioRoutes() {
+  const api = new Hono<{ Variables: Variables & { creator: CreatorActor } }>();
+  api.use('*', async (c, next) => {
+    await rateLimit('creator:studio:ip:' + digest(c.get('remote')), 240, 60);
+    await budget('creator:studio', 4, async () => {
+      const identity = await identify(
+        c.req.header('authorization'),
+        'creator_web',
+      );
+      const actor = { id: identity.userId, role: 'creator' } as const;
+      await rateLimit('creator:studio:user:' + actor.id, 150, 60);
+      await studio.requireCreator(actor);
+      c.set('creator', actor);
+      await next();
+    });
+  });
+
+  api.get('/categories', async (c) => c.json(await categories()));
+  api.get('/dramas', async (c) => {
+    const { cursor } = creatorDramaQuery.parse(c.req.query());
+    return c.json(await studio.listDramas(c.get('creator'), cursor));
+  });
+  api.post('/dramas', async (c) => {
+    const actor = c.get('creator');
+    await rateLimit('creator:studio:create:' + actor.id, 15, 60);
+    return c.json(
+      await studio.createDrama(
+        actor,
+        c.get('requestId'),
+        uuid.parse(c.req.header('idempotency-key')),
+        creatorDramaInput.parse(await c.req.json()),
+      ),
+      201,
+    );
+  });
+  api.get('/dramas/:id', async (c) =>
+    c.json(
+      await studio.dramaDetail(c.get('creator'), dramaId(c.req.param('id'))),
+    ),
+  );
+  api.patch('/dramas/:id', async (c) =>
+    c.json(
+      await studio.editDrama(
+        c.get('creator'),
+        c.get('requestId'),
+        dramaId(c.req.param('id')),
+        creatorDramaUpdate.parse(await c.req.json()),
+      ),
+    ),
+  );
+  api.post('/dramas/:id/episodes', async (c) => {
+    const { title } = creatorEpisodeInput.parse(await c.req.json());
+    return c.json(
+      await studio.appendEpisode(
+        c.get('creator'),
+        c.get('requestId'),
+        dramaId(c.req.param('id')),
+        uuid.parse(c.req.header('idempotency-key')),
+        title,
+      ),
+      201,
+    );
+  });
+  api.post('/dramas/:id/uploads', async (c) => {
+    const actor = { ...c.get('creator'), dramaId: dramaId(c.req.param('id')) };
+    await rateLimit('creator:studio:upload:' + actor.id, 25, 60);
+    const ticket = await uploads.ticket(
+      actor,
+      c.get('requestId'),
+      uuid.parse(c.req.header('idempotency-key')),
+      uploadInput.parse(await c.req.json()),
+    );
+    if (ticket.url) {
+      ticket.url =
+        (await uploadRelayUrl(
+          c.req.header('authorization')?.slice(7) ?? '',
+          ticket.id,
+          null,
+          { creatorDramaId: actor.dramaId },
+        )) ?? ticket.url;
+    }
+    return c.json(ticket, 201);
+  });
+  api.get('/dramas/:id/uploads/:uploadId/parts/:part', async (c) => {
+    const actor = { ...c.get('creator'), dramaId: dramaId(c.req.param('id')) };
+    const uploadId = uuid.parse(c.req.param('uploadId'));
+    const part = partNumber.parse(c.req.param('part'));
+    const { url } = await uploads.part(actor, uploadId, part);
+    return c.json({
+      url:
+        (await uploadRelayUrl(
+          c.req.header('authorization')?.slice(7) ?? '',
+          uploadId,
+          part,
+          { creatorDramaId: actor.dramaId },
+        )) ?? url,
+    });
+  });
+  api.post('/dramas/:id/uploads/:uploadId/complete', async (c) => {
+    const actor = { ...c.get('creator'), dramaId: dramaId(c.req.param('id')) };
+    return c.json(
+      await uploads.complete(
+        actor,
+        c.get('requestId'),
+        uuid.parse(c.req.param('uploadId')),
+        uuid.parse(c.req.header('idempotency-key')),
+        completedParts.parse(await c.req.json()),
+      ),
+    );
+  });
+  return api;
+}

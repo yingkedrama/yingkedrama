@@ -2,6 +2,11 @@ import { query } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
 import type { Operator, Permission, Actor } from '@shortvideo/contracts';
 
+export interface CreatorActor {
+  id: string;
+  role: 'creator';
+}
+
 export interface AuthRecord extends Operator {
   passwordHash: string;
   tokenVersion: string;
@@ -36,7 +41,7 @@ export async function grant(db: Db, id: string, permissions: Permission[]) {
 }
 export async function audit(
   db: Db,
-  actor: Actor,
+  actor: Actor | CreatorActor,
   requestId: string,
   action: string,
   resourceType: string,
@@ -44,7 +49,7 @@ export async function audit(
   changes: Record<string, unknown> = {},
 ) {
   await db.query(
-    'INSERT INTO admin_audit_logs(actor_type,admin_user_id,request_id,action,resource_type,resource_id,changes) VALUES($1,$2,$3,$4,$5,$6,$7)',
+    'INSERT INTO admin_audit_logs(actor_type,admin_user_id,request_id,action,resource_type,resource_id,changes,creator_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
     [
       actor.role,
       actor.role === 'operator' ? actor.id : null,
@@ -53,6 +58,7 @@ export async function audit(
       resourceType,
       resourceId,
       JSON.stringify(changes),
+      actor.role === 'creator' ? actor.id : null,
     ],
   );
 }

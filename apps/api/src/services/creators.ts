@@ -3,12 +3,30 @@ import type { Actor } from '@shortvideo/contracts';
 import { audit } from '../repositories/auth';
 import * as repo from '../repositories/creators';
 import { ApiError } from '../errors';
+import { assetUrl } from './asset-delivery';
+
+async function withCover<
+  T extends {
+    cover: { id: string; bucket: string; key: string; display: boolean } | null;
+  },
+>(row: T) {
+  const { cover, ...work } = row;
+  return {
+    ...work,
+    coverUrl: cover
+      ? await assetUrl(cover.id, cover.bucket, cover.key, cover.display)
+      : null,
+  };
+}
 
 export async function overview(userId: string, days: number) {
   const result = await repo.creatorOverview(userId, days);
   if (!result)
     throw new ApiError(403, 'CREATOR_REQUIRED', '此账号尚未开通创作者身份');
-  return result;
+  return {
+    ...result,
+    topWorks: await Promise.all(result.topWorks.map(withCover)),
+  };
 }
 
 export async function setCreatorEnabled(
@@ -40,7 +58,8 @@ export async function works(
   if (!result?.enabled)
     throw new ApiError(403, 'CREATOR_REQUIRED', '此账号尚未开通创作者身份');
   return {
-    items: result.works.slice(0, 10),
+    items: await Promise.all(result.works.slice(0, 10).map(withCover)),
     nextCursor: result.works.length > 10 ? (result.works[9]?.id ?? null) : null,
+    workCount: result.workCount,
   };
 }

@@ -10,6 +10,7 @@ export const accountChallengePurposes = [
   'close',
   'change_phone_old',
   'change_phone_new',
+  'replace_device',
 ] as const;
 export const challengeInput = z
   .object({
@@ -108,6 +109,7 @@ export interface UserProfile {
   creatorEnabled: boolean;
 }
 export interface UserTokens {
+  verifiedDeviceId?: string;
   accessToken: string;
   refreshToken: string;
   expiresAt: string;

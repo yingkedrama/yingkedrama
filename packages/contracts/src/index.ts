@@ -59,6 +59,16 @@ export const dramaInput = z
     creatorUserId: uuid.nullable().optional(),
   })
   .strict();
+export const creatorDramaInput = dramaInput.pick({
+  title: true,
+  summary: true,
+  categoryId: true,
+});
+export const creatorDramaUpdate = creatorDramaInput.extend({
+  coverAssetId: uuid.nullable(),
+  rowVersion,
+});
+export const creatorDramaQuery = pageQuery.pick({ cursor: true }).strict();
 export const dramaSeriesStatus = z.enum(['ongoing', 'completed']);
 export const dramaSeriesStatusInput = z
   .object({ rowVersion, seriesStatus: dramaSeriesStatus })
@@ -85,6 +95,7 @@ export const episodeInput = z
     title: episodeTitle,
   })
   .strict();
+export const creatorEpisodeInput = episodeInput.pick({ title: true });
 export const episodeBatchInput = z
   .object({ titles: z.array(episodeTitle).min(1).max(maxEpisodeBatch) })
   .strict();
@@ -254,6 +265,19 @@ export interface Episode {
   durationMs: number | null;
   accessPolicy: 'free' | 'paid';
 }
+export interface CreatorDramaDetail {
+  drama: Drama;
+  episodes: (Pick<
+    Episode,
+    | 'id'
+    | 'episodeNo'
+    | 'title'
+    | 'status'
+    | 'versionStatus'
+    | 'jobStatus'
+    | 'progress'
+  > & { pendingReview: boolean })[];
+}
 export interface Asset {
   id: string;
   name: string;
@@ -296,6 +320,7 @@ export interface Recommendation {
   dramaIds: string[];
 }
 export interface Playback {
+  mediaLease?: string;
   protocol: 'hls';
   renewAfterSeconds: number;
   url: string;

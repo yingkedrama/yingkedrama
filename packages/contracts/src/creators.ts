@@ -26,12 +26,31 @@ export interface CreatorSale {
   netMinor: string;
 }
 
+export interface CreatorSalesDay {
+  endsAt: string;
+  sales: CreatorSale[];
+}
+
+export interface CreatorWorkPerformance {
+  id: string;
+  title: string;
+  plays: number;
+  previousPlays: number;
+  previousComplete: boolean;
+  categoryName?: string | null;
+  episodeCount?: number;
+  coverUrl?: string | null;
+}
+
 export interface CreatorOverview {
   workCount: number;
   plays: number;
   viewers: number;
   favorites: number;
   sales: CreatorSale[];
+  salesDays?: CreatorSalesDay[];
+  previous?: { plays: number; viewers: number; sales: CreatorSale[] } | null;
+  topWorks?: CreatorWorkPerformance[];
 }
 
 export interface CreatorWebLogin {
@@ -40,15 +59,10 @@ export interface CreatorWebLogin {
   creator: CreatorOption;
 }
 
-export interface CreatorWork {
-  id: string;
-  title: string;
+export interface CreatorWork extends CreatorWorkPerformance {
   boundAt: string;
-  plays: number;
   viewers: number;
-  previousPlays: number;
   previousViewers: number;
-  previousComplete: boolean;
   favorites: number;
   sales: CreatorSale[];
 }

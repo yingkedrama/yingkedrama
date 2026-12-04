@@ -14,6 +14,7 @@ import { overview, works } from '../services/creators';
 import { profile, revokeSession } from '../repositories/identity';
 import type { CodeDelivery } from '../adapters/delivery';
 import { ApiError } from '../errors';
+import { creatorStudioRoutes } from './creator-studio';
 
 const authLimit = () => new ApiError(429, 'AUTH_LIMIT', '请求过于频繁');
 const statsLimit = () =>
@@ -110,5 +111,6 @@ export function creatorRoutes(delivery: CodeDelivery) {
       ),
     );
   });
+  api.route('/studio', creatorStudioRoutes());
   return api;
 }

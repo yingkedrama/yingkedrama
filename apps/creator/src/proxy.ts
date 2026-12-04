@@ -2,8 +2,27 @@ import { randomBytes } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
+function allowedOrigin(value: string | undefined) {
+  if (!value) return '';
+  const url = URL.parse(value);
+  if (!url || url.username || url.password) return '';
+  if (url.protocol === 'https:') return url.origin;
+  if (
+    url.protocol === 'http:' &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  )
+    return url.origin;
+  return '';
+}
+
 export function proxy(request: NextRequest) {
   const nonce = randomBytes(18).toString('base64');
+  const coverOrigin = allowedOrigin(
+    process.env.MEDIA_PUBLIC_BASE_URL ?? process.env.S3_PUBLIC_ENDPOINT,
+  );
+  const uploadOrigin = allowedOrigin(
+    process.env.UPLOAD_RELAY_PUBLIC_BASE_URL ?? process.env.S3_PUBLIC_ENDPOINT,
+  );
   const policy = [
     "default-src 'self'",
     "base-uri 'self'",
@@ -12,8 +31,8 @@ export function proxy(request: NextRequest) {
     "form-action 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${process.env.NODE_ENV === 'development' ? " 'unsafe-eval'" : ''}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:",
-    "connect-src 'self'",
+    `img-src 'self' data:${coverOrigin ? ' ' + coverOrigin : ''}`,
+    `connect-src 'self'${uploadOrigin ? ' ' + uploadOrigin : ''}`,
   ].join('; ');
   const headers = new Headers(request.headers);
   headers.set('Content-Security-Policy', policy);

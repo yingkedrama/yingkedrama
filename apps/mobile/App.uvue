@@ -8,10 +8,13 @@ import {
   secureRemove,
 } from './uni_modules/yingke-secure-store';
 import { updateCall, updateSnapshot } from './uni_modules/yingke-update';
+import { devicePlaybackCall } from './uni_modules/yingke-device-playback';
+import { installDevicePlaybackBridge } from './common/device-playback';
 import { installUpdateBridge,checkUpdateOnResume } from './common/updates';
 import { onLaunch,onShow } from '@dcloudio/uni-app';
 onLaunch(() => {
   installUpdateBridge(updateCall, updateSnapshot);
+  installDevicePlaybackBridge(devicePlaybackCall);
   installStoreBridge({ provider: storePlatform, call: storeCall });
   installCredentialStore({
     get: secureGet,

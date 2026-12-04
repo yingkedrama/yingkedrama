@@ -200,7 +200,7 @@ function ReleaseCard({
     if (
       status === 'published' &&
       !window.confirm(
-        `发布 ${r.versionName}？版本号低于 ${minimum} 的用户将被要求升级。`,
+        `发布 ${r.versionName}？低于 ${minimum} 的用户必须升级。若已启用强制最新版本，所有符合安装条件的旧版用户都必须升级。`,
       )
     )
       return;
@@ -273,7 +273,7 @@ function ReleaseCard({
       </Field>
       <Field
         label="最低支持版本号"
-        hint="低于此版本的用户必须升级；填 1 表示允许所有旧版继续使用。"
+        hint="低于此版本的用户必须升级。运营启用强制最新版本后，所有符合安装条件的旧版用户都必须升级。"
       >
         <input
           type="number"

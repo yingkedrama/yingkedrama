@@ -151,12 +151,13 @@ test('Hobby contexts fit the free instance limit and preserve role isolation', a
         root,
         destination,
         service,
-        'iad1',
+        'sin1',
         'hobby',
       );
       const config = JSON.parse(
         await readFile(join(destination, 'vercel.json'), 'utf8'),
       );
+      assert.deepEqual(config.daemons[service].instances, { sin1: 1 });
       assert.equal(
         config.daemons[service].resources.requests.memory,
         service === 'payments' ? '1Gi' : '2Gi',
@@ -175,9 +176,9 @@ test('Hobby contexts fit the free instance limit and preserve role isolation', a
         join(temp, 'invalid'),
         'media-worker',
         'iad1',
-        'unknown',
+        'hobby',
       ),
-      /profile/,
+      /region/,
     );
   } finally {
     await rm(temp, { recursive: true, force: true });
@@ -187,6 +188,10 @@ test('Hobby contexts fit the free instance limit and preserve role isolation', a
 test('Vercel HTTP gateway uploads only the gateway context and keeps auth in Nginx', async () => {
   const temp = await mkdtemp(join(tmpdir(), 'sv-vercel-gateway-'));
   try {
+    await assert.rejects(
+      createVercelGatewayContext(root, temp, 'iad1'),
+      /region/,
+    );
     const report = await createVercelGatewayContext(root, temp);
     assert.ok(
       report.files.every((file) => file.startsWith('infra/images/gateway')),

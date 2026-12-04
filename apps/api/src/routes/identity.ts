@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { query } from '@shortvideo/database';
+import { query, transaction } from '@shortvideo/database';
 import { rateLimit, digest } from '@shortvideo/runtime';
 import { ApiError } from '../errors';
 import {
@@ -24,6 +24,15 @@ import type { CodeDelivery } from '../adapters/delivery';
 import type { Variables } from './admin';
 import * as repo from '../repositories/identity';
 import { requireRow } from '../errors';
+import {
+  actionProof,
+  deviceChallengePurpose,
+  enrollment,
+  enrollDevice,
+  issueDeviceChallenge,
+  listVerifiedDevices,
+  removeVerifiedDevice,
+} from '../services/verified-devices';
 export function identityRoutes(delivery: CodeDelivery) {
   const api = new Hono<{ Variables: Variables & { identity: Identity } }>();
   const service = identityService(delivery);
@@ -49,7 +58,9 @@ export function identityRoutes(delivery: CodeDelivery) {
   api.post('/login', async (c) =>
     c.json(
       await service.login(
-        userLoginInput.parse(await c.req.json()),
+        userLoginInput
+          .extend({ deviceProof: actionProof.optional() })
+          .parse(await c.req.json()),
         c.get('remote'),
       ),
     ),
@@ -59,10 +70,26 @@ export function identityRoutes(delivery: CodeDelivery) {
   );
   api.post('/refresh', async (c) => {
     const v = z
-      .object({ refreshToken: z.string().regex(/^[a-f0-9]{64}$/) })
+      .object({
+        refreshToken: z.string().regex(/^[a-f0-9]{64}$/),
+        deviceProof: actionProof.optional(),
+      })
       .strict()
       .parse(await c.req.json());
-    return c.json(await refresh(v.refreshToken));
+    return c.json(await refresh(v.refreshToken, v.deviceProof));
+  });
+  api.post('/verified-devices/challenge', async (c) => {
+    const { purpose } = z
+      .object({ purpose: deviceChallengePurpose })
+      .strict()
+      .parse(await c.req.json());
+    await rateLimit('device-proof:ip:' + digest(c.get('remote')), 40, 60);
+    if (purpose === 'login' || purpose === 'refresh')
+      return c.json(await issueDeviceChallenge(purpose));
+    const identity = registered(await identify(c.req.header('authorization')));
+    if (!identity.sessionId)
+      throw new ApiError(401, 'LOGIN_REQUIRED', '请先登录');
+    return c.json(await issueDeviceChallenge(purpose, identity.sessionId));
   });
   api.post('/reset', async (c) =>
     c.json(
@@ -80,6 +107,40 @@ export function identityRoutes(delivery: CodeDelivery) {
       registered(await identify(c.req.header('authorization'))),
     );
     await next();
+  });
+  api.get('/verified-devices', async (c) =>
+    c.json(await listVerifiedDevices(c.get('identity').userId)),
+  );
+  api.post('/verified-devices/contact-code', async (c) => {
+    const identity = c.get('identity');
+    const contact = await service.deviceContact(identity.userId);
+    return c.json(
+      await service.challenge(
+        { ...contact, purpose: 'replace_device' },
+        c.get('remote'),
+        identity,
+      ),
+    );
+  });
+  api.post('/verified-devices', async (c) => {
+    const identity = c.get('identity');
+    await rateLimit('device-enroll:' + identity.userId, 10, 3600);
+    const input = enrollment.parse(await c.req.json());
+    return c.json(
+      await enrollDevice(identity, input, () =>
+        service.verifyDeviceReplacement(identity, input.verification),
+      ),
+    );
+  });
+  api.post('/verified-devices/:id/revoke', async (c) => {
+    const identity = c.get('identity');
+    const id = uuid.parse(c.req.param('id'));
+    await service.verifyDeviceReplacement(
+      identity,
+      proofInput.parse(await c.req.json()),
+    );
+    await transaction((db) => removeVerifiedDevice(db, identity.userId, id));
+    return c.json({ ok: true });
   });
   api.get('/profile', async (c) =>
     c.json(requireRow(await repo.profile(c.get('identity').userId))),

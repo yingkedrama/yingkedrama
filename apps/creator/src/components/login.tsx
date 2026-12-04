@@ -8,7 +8,7 @@ import { message, request } from '../lib/client';
 export function Brand() {
   return (
     <div className="brand">
-      <img src="/brand.png" alt="" width={40} height={40} />
+      <img src="/creator-mark.png" alt="" width={48} height={48} />
       <div>
         <strong>呼拉圈</strong>
         <span>创作者平台</span>
@@ -79,6 +79,9 @@ export function Login({
     <main className="login-layout">
       <section className="login-intro">
         <Brand />
+        <div className="login-art" aria-hidden="true">
+          <img src="/login-mascots.png" alt="" width={428} height={229} />
+        </div>
         <div className="login-intro-copy">
           <h1>呼拉圈创作者平台</h1>
           <p>查看每部作品的净销售额、播放表现和观众增长。</p>
@@ -86,8 +89,10 @@ export function Login({
       </section>
       <section className="login-panel">
         <form onSubmit={signIn} className="login-form">
-          <h2>登录创作者工作台</h2>
-          <p className="muted">使用已开通创作者身份的呼拉圈 App 账号。</p>
+          <header>
+            <h2>登录创作者工作台</h2>
+            <p className="muted">使用已开通创作者身份的呼拉圈 App 账号登录。</p>
+          </header>
           <div
             className="segmented login-modes"
             role="group"
@@ -159,27 +164,28 @@ export function Login({
                   disabled={busy}
                 />
               </label>
-              <div className="code-row">
-                <label className="field">
-                  <span>验证码</span>
+              <div className="field">
+                <label htmlFor="creator-phone-code">验证码</label>
+                <div className="code-row">
                   <input
+                    id="creator-phone-code"
                     name="code"
                     inputMode="numeric"
                     autoComplete="one-time-code"
                     pattern="[0-9]{6}"
                     maxLength={6}
                     required
-                    placeholder="6 位验证码"
+                    placeholder="请输入 6 位验证码"
                   />
-                </label>
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => void sendCode()}
-                  disabled={busy || !/^\+[1-9]\d{7,14}$/.test(phone.trim())}
-                >
-                  {challenge ? '重新发送' : '发送验证码'}
-                </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => void sendCode()}
+                    disabled={busy || !/^\+[1-9]\d{7,14}$/.test(phone.trim())}
+                  >
+                    {challenge ? '重新发送' : '获取验证码'}
+                  </button>
+                </div>
               </div>
               {challenge && (
                 <p className="muted" role="status">
@@ -195,10 +201,13 @@ export function Login({
           >
             {busy ? '正在处理…' : '登录工作台'}
           </button>
-          <p className="login-help">
-            请在呼拉圈 App 的「我的 → 创作者入驻」申请开通，也可在 App
-            注册或找回密码。
-          </p>
+          <div className="login-help">
+            <strong>还没开通创作者身份？</strong>
+            <p>
+              在呼拉圈 App 的「我的 → 创作者入驻」申请开通。注册或找回密码也可在
+              App 内完成。
+            </p>
+          </div>
         </form>
       </section>
     </main>

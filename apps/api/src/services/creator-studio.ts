@@ -1,0 +1,232 @@
+import {
+  changed,
+  enqueueCacheInvalidation,
+  transaction,
+} from '@shortvideo/database';
+import type { Db } from '@shortvideo/database';
+import type {
+  CreatorDramaDetail,
+  creatorDramaInput,
+  creatorDramaUpdate,
+} from '@shortvideo/contracts';
+import { maxDramaEpisodes, maxEpisodeNo } from '@shortvideo/contracts';
+import { key, redis } from '@shortvideo/runtime';
+import { advanceCacheRevision } from '@shortvideo/runtime/cache';
+import type { z } from 'zod';
+import { ApiError, conflict, requireRow } from '../errors';
+import { audit } from '../repositories/auth';
+import type { CreatorActor } from '../repositories/auth';
+import * as studio from '../repositories/creator-studio';
+import * as content from '../repositories/content';
+import { activeCreator } from '../repositories/creators';
+import { signDrama } from './content';
+import { idempotent } from './idempotency';
+import { invalidateCatalog } from './catalog-snapshot';
+
+export const creatorKey = (actor: CreatorActor) => 'creator:' + actor.id;
+
+export async function requireCreator(actor: CreatorActor, db?: Db) {
+  if (!(await activeCreator(actor.id, db)))
+    throw new ApiError(403, 'CREATOR_REQUIRED', '此账号尚未开通创作者身份');
+}
+
+export async function requireOwnedDrama(
+  db: Db,
+  actor: CreatorActor,
+  dramaId: string,
+  editing = false,
+) {
+  return requireRow(
+    await studio.creatorDrama(db, actor.id, dramaId, editing),
+    '剧目不存在',
+  );
+}
+
+async function requireCategory(db: Db, id: string | null) {
+  if (id && !(await content.enabledCategory(db, id)))
+    throw new ApiError(409, 'CATEGORY_UNAVAILABLE', '请选择已启用的题材');
+}
+
+export async function listDramas(actor: CreatorActor, cursor?: string) {
+  const limit = 12;
+  const rows = await content.dramas({
+    creatorUserId: actor.id,
+    limit,
+    cursor,
+    q: '',
+  });
+  const page = rows.slice(0, limit);
+  return {
+    items: await Promise.all(page.map((row) => signDrama(row, true))),
+    nextCursor: rows.length > limit ? (page.at(-1)?.id ?? null) : null,
+  };
+}
+
+export async function dramaDetail(
+  actor: CreatorActor,
+  dramaId: string,
+): Promise<CreatorDramaDetail> {
+  const { drama, episodes } = await transaction(async (db) => {
+    await requireOwnedDrama(db, actor, dramaId);
+    return {
+      drama: requireRow(await content.dramaById(dramaId, db)),
+      episodes: await content.episodes(dramaId, false, db),
+    };
+  });
+  return {
+    drama: await signDrama(drama),
+    episodes: episodes.map(
+      ({
+        id,
+        episodeNo,
+        title,
+        status,
+        versionStatus,
+        jobStatus,
+        progress,
+        activeMediaVersionId,
+        candidateVersionId,
+      }) => ({
+        id,
+        episodeNo,
+        title,
+        status,
+        versionStatus,
+        jobStatus,
+        progress,
+        pendingReview:
+          versionStatus === 'ready' &&
+          candidateVersionId !== activeMediaVersionId,
+      }),
+    ),
+  };
+}
+
+export async function createDrama(
+  actor: CreatorActor,
+  requestId: string,
+  key: string,
+  input: z.infer<typeof creatorDramaInput>,
+) {
+  return transaction(async (db) => {
+    await requireCreator(actor, db);
+    return idempotent(
+      db,
+      creatorKey(actor),
+      'drama.create',
+      key,
+      input,
+      async () => {
+        await requireCategory(db, input.categoryId);
+        const row = requireRow(
+          await studio.insertCreatorDrama(db, actor.id, input),
+        );
+        await audit(db, actor, requestId, 'drama.create', 'drama', row.id);
+        return row;
+      },
+    );
+  });
+}
+
+export async function editDrama(
+  actor: CreatorActor,
+  requestId: string,
+  dramaId: string,
+  input: z.infer<typeof creatorDramaUpdate>,
+) {
+  const { row, homeRevision } = await transaction(async (db) => {
+    await requireCreator(actor, db);
+    const existing = await requireOwnedDrama(db, actor, dramaId, true);
+    if (existing.rowVersion !== input.rowVersion) throw conflict();
+    if (existing.status === 'published' && !input.coverAssetId)
+      throw new ApiError(409, 'COVER_REQUIRED', '已发布剧目必须保留封面');
+    if (input.categoryId !== existing.categoryId)
+      await requireCategory(db, input.categoryId);
+    if (
+      input.coverAssetId &&
+      input.coverAssetId !== existing.coverAssetId &&
+      !(await studio.creatorCover(
+        db,
+        input.coverAssetId,
+        dramaId,
+        creatorKey(actor),
+      ))
+    )
+      throw new ApiError(400, 'INVALID_COVER', '请选择为当前剧目上传的封面');
+    const row = requireRow(await studio.updateCreatorDrama(db, dramaId, input));
+    const homeRevision =
+      existing.status === 'published'
+        ? await changed(db, 'home', 'default')
+        : null;
+    if (homeRevision)
+      await enqueueCacheInvalidation(db, 'drama', dramaId, row.rowVersion);
+    await audit(db, actor, requestId, 'drama.update', 'drama', dramaId);
+    return { row, homeRevision };
+  });
+  if (homeRevision) {
+    await Promise.allSettled([
+      advanceCacheRevision(redis, key('drama:' + dramaId), row.rowVersion),
+      advanceCacheRevision(redis, key('home:default'), homeRevision),
+    ]);
+    invalidateCatalog('home');
+  }
+  return { id: row.id };
+}
+
+export async function appendEpisode(
+  actor: CreatorActor,
+  requestId: string,
+  dramaId: string,
+  key: string,
+  title: string,
+) {
+  return transaction(async (db) => {
+    await requireCreator(actor, db);
+    await content.lockEpisodeList(db, dramaId);
+    await requireOwnedDrama(db, actor, dramaId);
+    return idempotent(
+      db,
+      creatorKey(actor),
+      'episode.create:' + dramaId,
+      key,
+      { title },
+      async () => {
+        const { count, lastEpisodeNo } = requireRow(
+          await content.episodeListBounds(db, dramaId),
+        );
+        if (count >= maxDramaEpisodes || lastEpisodeNo >= maxEpisodeNo)
+          throw new ApiError(409, 'EPISODE_LIMIT', '该剧目已达到分集上限');
+        const [row] = await content.insertEpisodes(
+          db,
+          dramaId,
+          lastEpisodeNo + 1,
+          [title],
+        );
+        const episode = requireRow(row);
+        await audit(
+          db,
+          actor,
+          requestId,
+          'episode.create',
+          'episode',
+          episode.id,
+        );
+        return episode;
+      },
+    );
+  });
+}
+
+export async function requireCreatorUpload(
+  db: Db,
+  actor: CreatorActor & { dramaId: string },
+  episodeId: string | null,
+) {
+  await requireCreator(actor, db);
+  if (episodeId)
+    requireRow(
+      await studio.creatorEpisodeInDrama(db, episodeId, actor.dramaId),
+      '分集不存在',
+    );
+  await requireOwnedDrama(db, actor, actor.dramaId);
+}

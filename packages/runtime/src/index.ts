@@ -275,6 +275,7 @@ export const storage = {
     objectKey: string,
     mimeType: string,
     internal = false,
+    contentLength?: number,
   ) =>
     getSignedUrl(
       objectClient(bucket, objectKey, !internal),
@@ -282,6 +283,9 @@ export const storage = {
         Bucket: bucket,
         Key: objectKey,
         ContentType: mimeType,
+        ...(contentLength === undefined
+          ? {}
+          : { ContentLength: contentLength }),
       }),
       { expiresIn: 900 },
     ),
@@ -299,6 +303,7 @@ export const storage = {
     uploadId: string,
     partNumber: number,
     internal = false,
+    contentLength?: number,
   ) =>
     getSignedUrl(
       objectClient(bucket, objectKey, !internal),
@@ -307,6 +312,9 @@ export const storage = {
         Key: objectKey,
         UploadId: uploadId,
         PartNumber: partNumber,
+        ...(contentLength === undefined
+          ? {}
+          : { ContentLength: contentLength }),
       }),
       { expiresIn: 900 },
     ),

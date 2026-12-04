@@ -1,0 +1,4 @@
+import { DevicePlaybackCall } from '../interface.uts'
+export const devicePlaybackCall: DevicePlaybackCall = (request: string, callback: (result: string) => void): void => {
+  DevicePlayback.handle(request, callback)
+}

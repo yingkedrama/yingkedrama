@@ -37,6 +37,23 @@ worker.on('failed', () =>
   console.error('Media queue delivery failed; database recovery will retry.'),
 );
 let busy = false;
+let historyCleanupAt = 0;
+async function cleanHistory() {
+  const records = await query(`DELETE FROM idempotency_records WHERE ctid IN (
+    SELECT ctid FROM idempotency_records WHERE created_at<now()-interval '7 days' LIMIT 500
+  ) RETURNING 1`);
+  const devices = await query(`DELETE FROM user_devices WHERE ctid IN (
+    SELECT ctid FROM user_devices WHERE expires_at<now() ORDER BY expires_at LIMIT 500
+  ) RETURNING 1`);
+  const sessions = await query(`DELETE FROM playback_sessions WHERE ctid IN (
+    SELECT ctid FROM playback_sessions WHERE expires_at<now() ORDER BY expires_at LIMIT 500
+  ) RETURNING 1`);
+  const events = await query(`DELETE FROM playback_events WHERE ctid IN (
+    SELECT ctid FROM playback_events WHERE received_at<now()-interval '60 days' ORDER BY received_at LIMIT 500
+  ) RETURNING 1`);
+  if ([records, devices, sessions, events].some((rows) => rows.length === 500))
+    historyCleanupAt = Date.now() + 30_000;
+}
 async function maintain() {
   if (busy) return;
   busy = true;
@@ -120,14 +137,10 @@ async function maintain() {
         [u.id],
       );
     }
-    await query(
-      `DELETE FROM idempotency_records WHERE created_at<now()-interval '7 days'`,
-    );
-    await query(`DELETE FROM user_devices WHERE expires_at<now()`);
-    await query(`DELETE FROM playback_sessions WHERE expires_at<now()`);
-    await query(
-      `DELETE FROM playback_events WHERE received_at<now()-interval '60 days'`,
-    );
+    if (Date.now() >= historyCleanupAt) {
+      historyCleanupAt = Date.now() + 10 * 60_000;
+      await cleanHistory();
+    }
   } catch {
     console.error('Media maintenance paused; will retry.');
   } finally {

@@ -4,9 +4,9 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: '呼拉圈创作者平台',
-  description: '查看呼拉圈作品的净销售额、播放表现和观众增长',
+  description: '管理呼拉圈剧目、上传分集视频并查看作品数据',
   robots: { index: false, follow: false },
-  icons: { icon: '/brand.png' },
+  icons: { icon: '/creator-mark.png' },
 };
 
 export const dynamic = 'force-dynamic';

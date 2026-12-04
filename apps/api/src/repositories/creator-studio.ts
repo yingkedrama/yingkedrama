@@ -1,0 +1,82 @@
+import { query } from '@shortvideo/database';
+import type { Db } from '@shortvideo/database';
+import type { Drama } from '@shortvideo/contracts';
+
+export async function creatorDrama(
+  db: Db,
+  userId: string,
+  dramaId: string,
+  editing: boolean,
+) {
+  const [row] = await query<
+    Pick<Drama, 'status' | 'categoryId' | 'coverAssetId' | 'rowVersion'>
+  >(
+    `SELECT status,category_id AS "categoryId",cover_asset_id AS "coverAssetId",row_version::text AS "rowVersion"
+     FROM dramas WHERE id=$1 AND creator_user_id=$2 ${editing ? 'FOR UPDATE' : 'FOR SHARE'}`,
+    [dramaId, userId],
+    db,
+  );
+  return row;
+}
+
+export async function creatorEpisodeInDrama(
+  db: Db,
+  episodeId: string,
+  dramaId: string,
+) {
+  const [row] = await query(
+    'SELECT id FROM episodes WHERE id=$1 AND drama_id=$2 FOR NO KEY UPDATE',
+    [episodeId, dramaId],
+    db,
+  );
+  return row;
+}
+
+export async function creatorCover(
+  db: Db,
+  assetId: string,
+  dramaId: string,
+  uploader: string,
+) {
+  const [row] = await query(
+    `SELECT a.id FROM operation_assets a JOIN upload_sessions s ON s.id=a.upload_session_id
+     WHERE a.id=$1 AND a.status='ready' AND s.creator_drama_id=$2 AND s.created_by_actor=$3
+     FOR SHARE OF a`,
+    [assetId, dramaId, uploader],
+    db,
+  );
+  return row;
+}
+
+export async function insertCreatorDrama(
+  db: Db,
+  userId: string,
+  input: { title: string; summary: string; categoryId: string | null },
+) {
+  const [row] = await query<{ id: string }>(
+    `INSERT INTO dramas(title,summary,category_id,creator_user_id,creator_bound_at)
+     VALUES($1,$2,$3,$4,clock_timestamp()) RETURNING id`,
+    [input.title, input.summary, input.categoryId, userId],
+    db,
+  );
+  return row;
+}
+
+export async function updateCreatorDrama(
+  db: Db,
+  dramaId: string,
+  input: {
+    title: string;
+    summary: string;
+    categoryId: string | null;
+    coverAssetId: string | null;
+  },
+) {
+  const [row] = await query<{ id: string; rowVersion: string }>(
+    `UPDATE dramas SET title=$2,summary=$3,category_id=$4,cover_asset_id=$5,
+       row_version=row_version+1,updated_at=now() WHERE id=$1 RETURNING id,row_version::text AS "rowVersion"`,
+    [dramaId, input.title, input.summary, input.categoryId, input.coverAssetId],
+    db,
+  );
+  return row;
+}

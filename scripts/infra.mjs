@@ -74,6 +74,16 @@ function parseConfig() {
       'ADMIN_ORIGIN must be a single HTTP(S) origin without a path.',
     );
   }
+  if (values.CREATOR_WEB_ORIGIN) {
+    const creator = new URL(values.CREATOR_WEB_ORIGIN);
+    if (
+      creator.origin !== values.CREATOR_WEB_ORIGIN ||
+      !['http:', 'https:'].includes(creator.protocol)
+    )
+      throw new Error(
+        'CREATOR_WEB_ORIGIN must be a single HTTP(S) origin without a path.',
+      );
+  }
   for (const key of [
     'POSTGRES_PORT',
     'REDIS_PORT',
@@ -207,6 +217,7 @@ function writeApplicationEnv() {
     S3_BUCKET_ORIGINALS: 'originals',
     S3_BUCKET_MEDIA: 'media',
     ADMIN_ORIGIN: config.ADMIN_ORIGIN,
+    CREATOR_WEB_ORIGIN: config.CREATOR_WEB_ORIGIN ?? 'http://localhost:3001',
     ADMIN_USERNAME: config.ADMIN_USERNAME,
     ADMIN_PASSWORD: config.ADMIN_PASSWORD,
     SESSION_SECRET: createHash('sha256')
@@ -256,6 +267,7 @@ try {
         MINIO_API_PORT: '0',
         MINIO_CONSOLE_PORT: '0',
         ADMIN_ORIGIN: 'http://localhost:3000',
+        CREATOR_WEB_ORIGIN: 'http://localhost:3001',
         ADMIN_USERNAME: 'admin',
         ADMIN_PASSWORD: secret(),
       };

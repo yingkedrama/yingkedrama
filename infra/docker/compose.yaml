@@ -72,7 +72,7 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
-      MINIO_API_CORS_ALLOW_ORIGIN: ${ADMIN_ORIGIN:?}
+      MINIO_API_CORS_ALLOW_ORIGIN: ${ADMIN_ORIGIN:?},${CREATOR_WEB_ORIGIN:-http://localhost:3001}
     command: ['server', '/data', '--console-address', ':9001']
     ports:
       - '127.0.0.1:${MINIO_API_PORT:-0}:9000'

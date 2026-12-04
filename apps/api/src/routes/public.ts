@@ -8,12 +8,19 @@ import { pageQuery, playbackEventBatch, uuid } from '@shortvideo/contracts';
 import type { Playback } from '@shortvideo/contracts';
 import * as repo from '../repositories/content';
 import { signDrama, signBanner } from '../services/content';
+import { memoizeCatalog } from '../services/catalog-snapshot';
 import { assetUrl } from '../services/asset-delivery';
 import { ApiError, requireRow } from '../errors';
 import type { Variables } from './admin';
 import { identify } from '../services/identity';
 import { createPlayback, renewPlayback } from '../services/media';
 import type { Identity } from '../services/identity';
+import { actionProof } from '../services/verified-devices';
+import {
+  protectedPlayback,
+  renewProtectedPlayback,
+  requiresProtectedPlayback,
+} from '../services/protected-playback';
 
 const cache = new PublicCache(redis, env.CACHE_NAMESPACE);
 export const publicApi = new Hono<{
@@ -25,29 +32,37 @@ publicApi.use('*', async (c, next) => {
     throw new ApiError(429, 'RATE_LIMIT', '请求过于频繁，请稍后再试');
   await next();
 });
-publicApi.get('/categories', async (c) =>
-  c.json(
-    await cache.get(
-      'categories:default',
-      () =>
-        transaction(async (db) => {
-          await db.query(
-            'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY',
-          );
-          const [generation] = await query<{ revision: string }>(
-            "SELECT revision::text FROM cache_generations WHERE domain='categories' AND entity_key='default'",
-            [],
-            db,
-          );
-          return {
-            value: await repo.categories(db),
-            revision: generation?.revision ?? '0',
-          };
-        }),
-      120000,
-    ),
+const readCategories = memoizeCatalog('categories', () =>
+  cache.get(
+    'categories:default',
+    () =>
+      transaction(async (db) => {
+        await db.query(
+          'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY',
+        );
+        const [generation] = await query<{ revision: string }>(
+          "SELECT revision::text FROM cache_generations WHERE domain='categories' AND entity_key='default'",
+          [],
+          db,
+        );
+        return {
+          value: await repo.categories(db),
+          revision: generation?.revision ?? '0',
+        };
+      }),
+    120000,
   ),
 );
+publicApi.get('/categories', async (c) => {
+  const data = await readCategories();
+  if (
+    !c.req.header('Authorization') &&
+    !c.req.header('Cookie') &&
+    !new URL(c.req.url).search
+  )
+    c.header('Vercel-CDN-Cache-Control', 'public, s-maxage=30');
+  return c.json(data);
+});
 publicApi.post('/devices', async (c) => {
   if (!(await rateLimit('device:' + digest(c.get('remote')), 10, 3600)))
     throw new ApiError(429, 'DEVICE_LIMIT', '设备创建次数过多');
@@ -67,8 +82,8 @@ publicApi.post('/devices', async (c) => {
   });
   return c.json({ token, userId }, 201);
 });
-publicApi.get('/home', async (c) => {
-  const data = await cache.get('home:default', () =>
+const readHome = memoizeCatalog('home', () =>
+  cache.get('home:default', () =>
     transaction(async (db) => {
       await db.query(
         'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY',
@@ -107,9 +122,12 @@ publicApi.get('/home', async (c) => {
         },
       };
     }),
-  );
+  ),
+);
+publicApi.get('/home', async (c) => {
+  const data = await readHome();
   const now = Date.now();
-  return c.json({
+  const response = {
     dramas: await Promise.all(data.dramas.map((row) => signDrama(row, true))),
     banners: await Promise.all(
       data.banners
@@ -121,7 +139,26 @@ publicApi.get('/home', async (c) => {
         .map((row) => signBanner(row, true)),
     ),
     slots: data.slots,
-  });
+  };
+  const nextBoundary = data.banners.reduce((next, banner) => {
+    for (const date of [banner.startsAt, banner.endsAt]) {
+      const time = date ? Date.parse(date) : NaN;
+      if (time > now) next = Math.min(next, time);
+    }
+    return next;
+  }, now + 15_000);
+  const ttl = Math.floor((nextBoundary - Date.now()) / 1000);
+  // Signed assets have a five-minute lifetime on the gateway. Leave the
+  // direct-storage mode uncached rather than relying on its signer settings.
+  if (
+    ttl > 0 &&
+    process.env.MEDIA_PUBLIC_BASE_URL &&
+    !c.req.header('Authorization') &&
+    !c.req.header('Cookie') &&
+    !new URL(c.req.url).search
+  )
+    c.header('Vercel-CDN-Cache-Control', `public, s-maxage=${ttl}`);
+  return c.json(response);
 });
 let searches = 0,
   searchWindow = 0,
@@ -191,6 +228,9 @@ publicApi.get('/dramas/:id', async (c) => {
       episodeNo: e.episodeNo,
       durationMs: e.durationMs,
       accessPolicy: e.accessPolicy,
+      ...(requiresProtectedPlayback(e.dramaId, e.accessPolicy)
+        ? { devicePlaybackRequired: true }
+        : {}),
     })),
   });
 });
@@ -217,8 +257,10 @@ publicApi.get('/me/library', async (c) => {
     coverAssetId: string | null;
     coverBucket: string | null;
     coverKey: string | null;
+    coverHasCardImage: boolean | null;
+    coverHasDisplayImage: boolean | null;
   }>(
-    `SELECT d.id,d.title,c.name AS "categoryName",d.cover_asset_id AS "coverAssetId",a.bucket AS "coverBucket",a.object_key AS "coverKey" FROM dramas d LEFT JOIN categories c ON c.id=d.category_id LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE d.id=ANY($1::uuid[])`,
+    `SELECT d.id,d.title,c.name AS "categoryName",d.cover_asset_id AS "coverAssetId",a.bucket AS "coverBucket",a.object_key AS "coverKey",a.has_card_image AS "coverHasCardImage",a.has_display_image AS "coverHasDisplayImage" FROM dramas d LEFT JOIN categories c ON c.id=d.category_id LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE d.id=ANY($1::uuid[])`,
     [rows.map((r) => r.drama_id)],
   );
   const items = await Promise.all(
@@ -230,7 +272,14 @@ publicApi.get('/me/library', async (c) => {
         categoryName: d.categoryName,
         coverUrl:
           d.coverAssetId && d.coverBucket && d.coverKey
-            ? await assetUrl(d.coverAssetId, d.coverBucket, d.coverKey)
+            ? await assetUrl(
+                d.coverAssetId,
+                d.coverBucket,
+                d.coverKey,
+                d.coverHasCardImage === true
+                  ? 'card'
+                  : d.coverHasDisplayImage === true,
+              )
             : null,
         episodeId: r.episode_id,
         positionMs: Number(r.position_ms ?? 0),
@@ -273,19 +322,35 @@ publicApi.get('/me/history', async (c) => {
     coverAssetId: string | null;
     bucket: string | null;
     objectKey: string | null;
+    hasCardImage: boolean | null;
+    hasDisplayImage: boolean | null;
   }>(
-    `SELECT d.id,d.title,e.id AS "episodeId",e.episode_no AS "episodeNo",w.position_ms::float8 AS "positionMs",(to_jsonb(w.updated_at)#>>'{}') AS "updatedAt",d.cover_asset_id AS "coverAssetId",a.bucket,a.object_key AS "objectKey" FROM watch_progress w JOIN dramas d ON d.id=w.drama_id JOIN episodes e ON e.id=w.episode_id LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE w.user_id=$1 AND d.status='published' ORDER BY w.updated_at DESC,d.id LIMIT 100`,
+    `SELECT d.id,d.title,e.id AS "episodeId",e.episode_no AS "episodeNo",w.position_ms::float8 AS "positionMs",(to_jsonb(w.updated_at)#>>'{}') AS "updatedAt",d.cover_asset_id AS "coverAssetId",a.bucket,a.object_key AS "objectKey",a.has_card_image AS "hasCardImage",a.has_display_image AS "hasDisplayImage" FROM watch_progress w JOIN dramas d ON d.id=w.drama_id JOIN episodes e ON e.id=w.episode_id LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE w.user_id=$1 AND d.status='published' ORDER BY w.updated_at DESC,d.id LIMIT 100`,
     [c.get('userId')],
   );
   return c.json(
     await Promise.all(
-      rows.map(async ({ coverAssetId, bucket, objectKey, ...r }) => ({
-        ...r,
-        coverUrl:
-          coverAssetId && bucket && objectKey
-            ? await assetUrl(coverAssetId, bucket, objectKey)
-            : null,
-      })),
+      rows.map(
+        async ({
+          coverAssetId,
+          bucket,
+          objectKey,
+          hasCardImage,
+          hasDisplayImage,
+          ...r
+        }) => ({
+          ...r,
+          coverUrl:
+            coverAssetId && bucket && objectKey
+              ? await assetUrl(
+                  coverAssetId,
+                  bucket,
+                  objectKey,
+                  hasCardImage === true ? 'card' : hasDisplayImage === true,
+                )
+              : null,
+        }),
+      ),
     ),
   );
 });
@@ -298,6 +363,32 @@ publicApi.post('/me/playback/:id', async (c) => {
       c.get('identity'),
       c.req.header('authorization') ?? '',
       id,
+    ),
+  );
+});
+publicApi.post('/me/protected-playback/:id', async (c) => {
+  if (!(await rateLimit('play:' + c.get('userId'), 60, 60)))
+    throw new ApiError(429, 'PLAY_LIMIT', '切集过于频繁');
+  return c.json(
+    await protectedPlayback(
+      c.get('identity'),
+      uuid.parse(c.req.param('id')),
+      actionProof.parse(await c.req.json()),
+    ),
+  );
+});
+publicApi.post('/me/protected-playback-sessions/:id/renew', async (c) => {
+  const id = uuid.parse(c.req.param('id'));
+  await rateLimit(
+    'play:renew:' + id,
+    Number(process.env.PLAYBACK_RENEW_PER_MINUTE ?? 6),
+    60,
+  );
+  return c.json(
+    await renewProtectedPlayback(
+      c.get('identity'),
+      id,
+      actionProof.parse(await c.req.json()),
     ),
   );
 });

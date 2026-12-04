@@ -1,0 +1,4 @@
+import { DevicePlaybackCall } from '../interface.uts'
+export const devicePlaybackCall: DevicePlaybackCall = (_request: string, callback: (result: string) => void): void => {
+  callback('{"error":"DEVICE_UNSUPPORTED"}')
+}

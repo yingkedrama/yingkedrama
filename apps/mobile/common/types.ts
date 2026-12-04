@@ -11,6 +11,7 @@ export type Drama = {
   seriesStatus?: 'ongoing' | 'completed';
 };
 export type Episode = {
+  devicePlaybackRequired?: boolean;
   accessPolicy: 'free' | 'paid';
   id: string;
   dramaId: string;
@@ -47,6 +48,7 @@ export type HistoryItem = {
   updatedAt: string;
 };
 export type Playback = {
+  mediaLease?: string;
   protocol: 'hls';
   renewAfterSeconds: number;
   url: string;

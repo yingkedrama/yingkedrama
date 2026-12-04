@@ -7,6 +7,8 @@ import {
   creatorWorksQuery,
   proofInput,
   userLoginInput,
+  creatorDramaQuery,
+  uuid,
 } from '@shortvideo/contracts';
 import type { CreatorWebLogin } from '@shortvideo/contracts';
 import {
@@ -23,6 +25,14 @@ const invalid = () => failure(400, 'INVALID_INPUT', '请核对填写内容后重
 const loginRequired = () => failure(401, 'LOGIN_REQUIRED', '请登录创作者账号');
 const unavailable = () =>
   failure(503, 'API_UNAVAILABLE', '服务暂不可用，请稍后重试');
+const studioRoutes = [
+  /^GET studio\/(categories|dramas)$/,
+  /^POST studio\/dramas$/,
+  /^(GET|PATCH) studio\/dramas\/[\da-f-]{36}$/i,
+  /^POST studio\/dramas\/[\da-f-]{36}\/(episodes|uploads)$/i,
+  /^GET studio\/dramas\/[\da-f-]{36}\/uploads\/[\da-f-]{36}\/parts\/\d{1,3}$/i,
+  /^POST studio\/dramas\/[\da-f-]{36}\/uploads\/[\da-f-]{36}\/complete$/i,
+];
 
 function failure(status: number, code: string, message: string) {
   return NextResponse.json(
@@ -53,6 +63,7 @@ function sessionCookie(
 
 export async function portal(request: NextRequest, action: string) {
   const route = request.method + ' ' + action;
+  const studio = studioRoutes.some((pattern) => pattern.test(route));
   switch (route) {
     case 'POST login':
     case 'POST challenge':
@@ -63,7 +74,7 @@ export async function portal(request: NextRequest, action: string) {
     case 'GET works':
       break;
     default:
-      return failure(404, 'NOT_FOUND', '接口不存在');
+      if (!studio) return failure(404, 'NOT_FOUND', '接口不存在');
   }
 
   try {
@@ -83,7 +94,7 @@ export async function portal(request: NextRequest, action: string) {
       return unavailable();
     const secure = origin.protocol === 'https:';
     if (
-      request.method === 'POST' &&
+      request.method !== 'GET' &&
       request.headers.get('origin') !== origin.origin
     )
       return failure(403, 'ORIGIN_INVALID', '请求来源不受信任');
@@ -141,9 +152,10 @@ export async function portal(request: NextRequest, action: string) {
       headers.set('x-forwarded-for', ip);
     }
 
-    const path = ['works', 'overview'].includes(action)
-      ? action
-      : 'web/' + action;
+    const path =
+      studio || ['works', 'overview'].includes(action)
+        ? action
+        : 'web/' + action;
     const url = new URL(prefix + path, upstream);
     if (action === 'works' || action === 'overview') {
       const query = Object.fromEntries(request.nextUrl.searchParams);
@@ -153,6 +165,15 @@ export async function portal(request: NextRequest, action: string) {
       if (!parsed.success) return invalid();
       url.searchParams.set('days', String(parsed.data.days));
       if ('cursor' in parsed.data && typeof parsed.data.cursor === 'string')
+        url.searchParams.set('cursor', parsed.data.cursor);
+    }
+    if (studio && request.nextUrl.search) {
+      if (route !== 'GET studio/dramas') return invalid();
+      const parsed = creatorDramaQuery.safeParse(
+        Object.fromEntries(request.nextUrl.searchParams),
+      );
+      if (!parsed.success) return invalid();
+      if (parsed.data.cursor)
         url.searchParams.set('cursor', parsed.data.cursor);
     }
 
@@ -170,6 +191,16 @@ export async function portal(request: NextRequest, action: string) {
       );
       if (!parsed.success) return invalid();
       body = JSON.stringify(parsed.data);
+      headers.set('content-type', 'application/json');
+    } else if (studio && request.method !== 'GET') {
+      if (request.method === 'POST') {
+        const key = uuid.safeParse(request.headers.get('idempotency-key'));
+        if (!key.success) return invalid();
+        headers.set('idempotency-key', key.data);
+      }
+      const maxBytes = action.endsWith('/complete') ? 192 * 1024 : 32 * 1024;
+      const bytes = await limitedBody(request, maxBytes, 5000);
+      body = new TextDecoder().decode(bytes);
       headers.set('content-type', 'application/json');
     }
 

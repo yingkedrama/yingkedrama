@@ -37,6 +37,18 @@
                 src="/static/glyphs/chevron-right.png"
               />
             </view>
+            <text class="section-title mb-16">付费播放设备</text>
+            <view v-for="d in verifiedDevices" :key="d.id" class="account__device mb-16">
+              <text class="body-text mb-8">设备 {{ d.slot }} · {{ d.platform === 'ios' ? 'iOS' : 'Android' }}</text>
+              <text class="text-button" @click="selectDevice(d.id)">{{ replacing === d.id ? '已选中' : '移除或替换' }}</text>
+            </view>
+            <button v-if="!sessionBound && !replacing" class="secondary-button mb-16" :disabled="busy" @click="selectDevice('new')">绑定本机</button>
+            <template v-if="replacing">
+              <button class="secondary-button mb-16" :disabled="busy" @click="sendDeviceCode">发送账号验证码</button>
+              <input v-model="deviceCode" class="input mb-16" type="number" :maxlength="6" placeholder="设备验证码" />
+              <button v-if="replacing !== 'new'" class="secondary-button mb-16" :disabled="busy" @click="changeDevice(false)">移除设备</button>
+              <button class="secondary-button mb-16" :disabled="busy" @click="changeDevice(true)">{{ replacing === 'new' ? '确认绑定本机' : '用此设备替换' }}</button>
+            </template>
           </view>
           <text class="account-group-title">密码管理</text>
           <view
@@ -137,18 +149,25 @@
 </template>
 <script setup lang="ts">
 import { ref } from 'vue';
-import { onShow } from '@dcloudio/uni-app';
+import { onLoad, onShow } from '@dcloudio/uni-app';
 import Feedback from '../../components/feedback.uvue';
 import { maskEmail } from '../../common/account-contact';
 import {
   account,
   accountSession,
+  bindPlaybackDevice,
+  playbackDevices,
   clearAccount,
   message,
 } from '../../common/api';
 import type { AccountProfile, SessionDevice } from '../../common/api';
 const profile = ref<AccountProfile | null>(null),
   devices = ref<SessionDevice[]>([]),
+  verifiedDevices = ref<{ id: string; slot: number; platform: string; createdAt: string }[]>([]),
+  replacing = ref(''),
+  sessionBound = ref(false),
+  deviceChallenge = ref(''),
+  deviceCode = ref(''),
   name = ref(''),
   closeChallenge = ref(''),
   closeCode = ref(''),
@@ -166,6 +185,7 @@ async function toggleManage() {
   if (expanded.value)
     await run(async () => {
       devices.value = await account.sessions();
+      verifiedDevices.value = await playbackDevices.list();
     });
 }
 function copyId() {
@@ -192,7 +212,9 @@ async function load() {
   }
   await run(async () => {
     profile.value = await account.profile();
+    sessionBound.value = Boolean(accountSession()?.verifiedDeviceId);
     name.value = profile.value.displayName;
+    verifiedDevices.value = await playbackDevices.list();
     if (expanded.value) devices.value = await account.sessions();
   });
 }
@@ -201,6 +223,35 @@ const saveName = () =>
     await account.name(name.value);
     notice.value = '昵称已更新';
   });
+function selectDevice(id: string) {
+  replacing.value = replacing.value === id ? '' : id;
+  deviceChallenge.value = '';
+  deviceCode.value = '';
+}
+const sendDeviceCode = () => run(async () => {
+  deviceChallenge.value = (await playbackDevices.challenge()).challengeId;
+  notice.value = '验证码已发送';
+});
+const changeDevice = (replace: boolean) => run(async () => {
+  const verification = { challengeId: deviceChallenge.value, code: deviceCode.value };
+  if (!verification.challengeId || !/^\d{6}$/.test(verification.code)) throw new Error('请输入六位验证码');
+  const id = replacing.value;
+  const current = accountSession()?.verifiedDeviceId;
+  if (replace) {
+    if (current) throw new Error('本机已绑定，请在待绑定的设备上操作');
+    await bindPlaybackDevice({ ...(id === 'new' ? {} : { replaceDeviceId: id }), verification });
+    sessionBound.value = true;
+  } else await playbackDevices.revoke(id, verification);
+  selectDevice(id);
+  if (id === current) {
+    clearAccount();
+    uni.redirectTo({ url: '/pages/login/index' });
+    return;
+  }
+  verifiedDevices.value = await playbackDevices.list();
+  devices.value = await account.sessions();
+  notice.value = id === 'new' ? '本机已绑定' : replace ? '已替换设备' : '已移除设备';
+});
 const logout = (all: boolean) =>
   run(async () => {
     await account.logout(all);
@@ -237,6 +288,9 @@ function close() {
     },
   });
 }
+onLoad((options) => {
+  if (options?.playbackDevice === '1' && !accountSession()?.verifiedDeviceId) selectDevice('new');
+});
 onShow(() => void load());
 </script>
 <style>

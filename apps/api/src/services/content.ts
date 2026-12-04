@@ -26,15 +26,26 @@ import { activeCreator } from '../repositories/creators';
 import { audit } from '../repositories/auth';
 import { ApiError, conflict, requireRow } from '../errors';
 import { idempotent } from './idempotency';
+import { invalidateCatalog } from './catalog-snapshot';
 import { assetUrl } from './asset-delivery';
 
 export async function signDrama<T extends repo.DramaRow>(
   row: T,
   display = false,
 ): Promise<
-  Omit<T, 'coverBucket' | 'coverKey' | 'coverHasDisplayImage'> & Drama
+  Omit<
+    T,
+    'coverBucket' | 'coverKey' | 'coverHasDisplayImage' | 'coverHasCardImage'
+  > &
+    Drama
 > {
-  const { coverBucket, coverKey, coverHasDisplayImage, ...rest } = row;
+  const {
+    coverBucket,
+    coverKey,
+    coverHasDisplayImage,
+    coverHasCardImage,
+    ...rest
+  } = row;
   return {
     ...rest,
     // Snapshots created before the migration can still be served until their TTL expires.
@@ -49,7 +60,9 @@ export async function signDrama<T extends repo.DramaRow>(
             row.coverAssetId,
             coverBucket,
             coverKey,
-            display && coverHasDisplayImage === true,
+            display && coverHasCardImage === true
+              ? 'card'
+              : display && coverHasDisplayImage === true,
           )
         : null,
   };
@@ -124,6 +137,7 @@ export async function createCategory(
   await advanceCacheRevision(redis, key('categories:default'), revision).catch(
     () => {},
   );
+  invalidateCatalog('categories');
   return row;
 }
 export async function updateCategory(
@@ -145,6 +159,8 @@ export async function updateCategory(
     advanceCacheRevision(redis, key('categories:default'), revision),
     advanceCacheRevision(redis, key('home:default'), homeRevision),
   ]);
+  invalidateCatalog('categories');
+  invalidateCatalog('home');
   return row;
 }
 export async function createDrama(

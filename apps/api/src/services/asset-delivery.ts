@@ -4,25 +4,40 @@ import { secretEqual } from '@shortvideo/runtime/security';
 import { ApiError } from '../errors';
 import { mediaOrigin } from './media';
 import { authorizeReleaseDownload } from './app-releases';
-import { displayImageKey, displayImageMimeType } from './asset-images';
+import {
+  cardImageKey,
+  displayImageKey,
+  displayImageMimeType,
+} from './asset-images';
 
 const lifetimeSeconds = 300;
-const signature = (id: string, expires: number, display: boolean) =>
+type Variant = boolean | 'card';
+const variantKey = (objectKey: string, variant: Variant) =>
+  variant === 'card'
+    ? cardImageKey(objectKey)
+    : variant
+      ? displayImageKey(objectKey)
+      : objectKey;
+const signature = (id: string, expires: number, display: Variant) =>
   digest(
-    (display ? 'asset-display:v1:' : 'asset-delivery:v1:') + id + ':' + expires,
+    (display === 'card'
+      ? 'asset-card:v1:'
+      : display
+        ? 'asset-display:v1:'
+        : 'asset-delivery:v1:') +
+      id +
+      ':' +
+      expires,
   );
 
 export async function assetUrl(
   id: string,
   bucket: string,
   objectKey: string,
-  display = false,
+  display: Variant = false,
 ) {
   if (!process.env.MEDIA_PUBLIC_BASE_URL)
-    return storage.readUrl(
-      bucket,
-      display ? displayImageKey(objectKey) : objectKey,
-    );
+    return storage.readUrl(bucket, variantKey(objectKey, display));
   const expires = Math.floor(Date.now() / 1000) + lifetimeSeconds;
   return `${mediaOrigin()}/assets/${id}/${expires}/${signature(id, expires, display)}`;
 }
@@ -46,25 +61,34 @@ export async function authorizeAsset(path: string) {
   )
     throw new ApiError(403, 'ASSET_UNAUTHORIZED', '图片凭证无效或已过期');
   const display = secretEqual(capability, signature(id, expires, true));
-  if (!display && !secretEqual(capability, signature(id, expires, false)))
+  const card = secretEqual(capability, signature(id, expires, 'card'));
+  if (
+    !card &&
+    !display &&
+    !secretEqual(capability, signature(id, expires, false))
+  )
     throw new ApiError(403, 'ASSET_UNAUTHORIZED', '图片凭证无效或已过期');
   const [asset] = await query<{
     bucket: string;
     objectKey: string;
     mimeType: string;
     hasDisplayImage: boolean | null;
+    hasCardImage: boolean | null;
   }>(
-    `SELECT bucket,object_key AS "objectKey",mime_type AS "mimeType",has_display_image AS "hasDisplayImage" FROM operation_assets
+    `SELECT bucket,object_key AS "objectKey",mime_type AS "mimeType",has_display_image AS "hasDisplayImage",has_card_image AS "hasCardImage" FROM operation_assets
      WHERE id=$1 AND status='ready' AND mime_type IN ('image/jpeg','image/png','image/webp')`,
     [id],
   );
   if (!asset) throw new ApiError(403, 'ASSET_UNAVAILABLE', '图片不可用');
-  const useDisplay = display && asset.hasDisplayImage === true;
+  const rendition =
+    card && asset.hasCardImage === true
+      ? 'card'
+      : (display || card) && asset.hasDisplayImage === true;
   return {
     url: await storage.internalReadUrl(
       asset.bucket,
-      useDisplay ? displayImageKey(asset.objectKey) : asset.objectKey,
+      variantKey(asset.objectKey, rendition),
     ),
-    mimeType: useDisplay ? displayImageMimeType : asset.mimeType,
+    mimeType: rendition ? displayImageMimeType : asset.mimeType,
   };
 }

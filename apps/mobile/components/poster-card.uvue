@@ -9,6 +9,7 @@
         v-if="drama.coverUrl"
         class="poster__image"
         :src="drama.coverUrl"
+        lazy-load
         mode="aspectFill"
       /><view v-else class="poster__missing"
         ><text class="poster__missing-text">呼拉圈</text></view

@@ -16,18 +16,18 @@
 
 ## 上传协议
 
-1. 管理员登录并拥有 `media:upload` 或 `asset:write`。
+1. 管理员登录并拥有 `media:upload` 或 `asset:write`。创作者网页使用独立会话，Hono 必须核对目标剧目归属及上传范围。
 2. Hono 确认视频分集的剧目已[绑定创作者](creators.md)，建立 `upload_sessions`，生成固定对象路径、用途、大小上限与短期上传凭证。
 3. 浏览器直传 S3。大文件采用 multipart；不要把整个视频通过 Next.js/Hono 请求体传输。
 4. 浏览器提交完成通知，后端通过 HeadObject 等核验存在性与大小。ETag 在 multipart 下不是文件 MD5，不能用它冒充内容校验和。
 5. 幂等地创建媒体资源、版本与转码任务。客户端通知只是线索，不能直接将视频标记为可发布。
 6. 上传过期与未完成 multipart 由维护任务及存储生命周期策略清理。
 
-原生 App 播放无需浏览器 CORS，但后台浏览器直传需要。MinIO 初始化仅允许 `.env` 配置的本地后台 origin；以后 Next.js 端口变化要同步 `ADMIN_ORIGIN` 并重新运行初始化，禁止生产使用 `*`。
+原生 App 播放无需浏览器 CORS，但后台浏览器直传需要。开发 MinIO 精确允许配置的后台和创作者网页 origin。Next.js 端口变化后同步 `ADMIN_ORIGIN` 或 `CREATOR_WEB_ORIGIN` 并重新运行 `pnpm infra:up` 和 `pnpm infra:env`。生产配置使用精确 origin。
 
-当客户端无法直达存储时，API 设置精确 HTTPS `UPLOAD_RELAY_PUBLIC_BASE_URL`，经现有 Nginx 网关转发图片或视频分片；不经 BFF/Function 传输文件正文。签名接口改为返回 180 秒随机上传凭证，Redis 只存其摘要、管理员会话摘要、上传 ID、固定分片和到期时间。网关每次请求先调用 `/internal/uploads/authorize`，API 重查管理员会话/当前权限、上传归属、状态及精确 Content-Length 后，以内部存储入口签名。浏览器入口和内部回源分别签名，不能替换签名地址的 host。
+当客户端无法直达存储时，API 设置精确 HTTPS `UPLOAD_RELAY_PUBLIC_BASE_URL`，经现有 Nginx 网关转发图片或视频分片；不经 BFF/Function 传输文件正文。签名接口改为返回 180 秒随机上传凭证，Redis 只存其摘要、登录会话摘要、上传 ID、固定分片和到期时间。网关每次请求先调用 `/internal/uploads/authorize`。API 重查管理员或创作者会话、当前权限、上传归属、状态及精确 Content-Length 后，以内部存储入口签名。浏览器入口和内部回源分别签名，不能替换签名地址的 host。
 
-转发入口仅接受配置的后台 Origin、PUT 和有长度的请求，网关单次最多 20 MiB；Vercel 转发模式受平台 4.5 MB 请求上限约束，显式设置 `UPLOAD_RELAY_CHUNK_BYTES=3145728` 时使用 3 MiB 独立对象协议，避开原生 multipart 非末片至少 5 MiB 的限制。普通直传与自建转发默认保留 10 MiB 原生 multipart。0011 持久化分片大小，0012 持久化协议、ETag 清单和清理游标，不随重试或配置变化；旧 3 MiB 原生 multipart 需重新选择文件。转发模式单张图片最大 3 MiB，超限明确提示压缩。权限撤销、退出、过期或上传结束均拒绝新请求，Redis 故障失败关闭。临时源站地址只在 API 与 Nginx 内部传递，Cookie/Authorization/网关秘密不转发到 S3；仅暴露 ETag，存储错误和重定向转成通用错误。网关 CORS 精确允许后台 origin，不依赖存储端浏览器 CORS。未配置转发时沿用直传，失败不会自动降级。
+转发入口仅接受配置的后台或创作者网页 Origin、PUT 和有长度的请求，网关单次最多 20 MiB；Vercel 转发模式受平台 4.5 MB 请求上限约束，显式设置 `UPLOAD_RELAY_CHUNK_BYTES=3145728` 时使用 3 MiB 独立对象协议，避开原生 multipart 非末片至少 5 MiB 的限制。普通直传与自建转发默认保留 10 MiB 原生 multipart。0011 持久化分片大小，0012 持久化协议、ETag 清单和清理游标，不随重试或配置变化；旧 3 MiB 原生 multipart 需重新选择文件。转发模式单张图片最大 3 MiB，超限明确提示压缩。权限撤销、退出、过期或上传结束均拒绝新请求，Redis 故障失败关闭。临时源站地址只在 API 与 Nginx 内部传递，Cookie/Authorization/网关秘密不转发到 S3；仅暴露 ETag，存储错误和重定向转成通用错误。网关上传 CORS 精确允许后台和创作者网页 origin，不依赖存储端浏览器 CORS。未配置转发时沿用直传，失败不会自动降级。
 
 3 MiB 模式每片写入服务端固定的 `source/parts/<序号>` 对象。完成接口只冻结连续、无重复、数量与 ETag 格式受限的清单并创建待处理任务，`actual_bytes` 仍为空，客户端声明不能产生可发布视频。Worker 用原片只读身份逐片执行 `If-Match` GET，核对 ETag、精确分片字节与总量，流式拼入临时文件，再执行 FFprobe/FFmpeg。缺片或替换以 `SOURCE_CHANGED` 永久失败；网络故障按任务租约有限恢复。成功事务才写实际字节、哈希和 ready 成片。原片按块保留，重转码沿用清单，不增加 Worker 写权限。API 在到期 5 分钟后按持久游标清理，每次最多删除 10 个对象、每对象最多 2 秒；失败不推进游标、不伪报完成，免费每日任务的积压需运维受控处理。
 
@@ -100,3 +100,7 @@ Hono 返回 `protocol: "hls"`、网关 URL、`playbackSessionId`、`expiresAt`�
 首次交付验证：重复完成通知、超大/损坏文件、Worker 重启、Redis 丢失、重复消费、任务超时、旧任务晚提交、重新转码切换、下架后新授权、匿名访问私有桶，以及 AES 解密、序号 IV、媒体撤销和网关缓存重新鉴权。
 
 浏览器批量添加分集后，按队列逐个分段上传。弹窗内可重试失败项，重新打开页面后可从分集行重新上传原片。批量创建与排序的权限、限制和接口见 [开发实现与验证](implementation.md#后台与上传流程)。对象孤儿清理尚需生产前补齐。
+
+## 设备绑定播放
+
+试点付费剧使用 [设备租约播放协议](protected-playback.md) 并沿用原有 AES HLS 成片。正式内容切换前先完成同剧码率比较及双端真机测试。首页与列表可用 480×640 上限的 WebP 封面卡片，轮播保留显示版。历史封面通过已有的 `cover-images` 维护入口按小批次回填，缺少卡片时回退到显示版或原图。

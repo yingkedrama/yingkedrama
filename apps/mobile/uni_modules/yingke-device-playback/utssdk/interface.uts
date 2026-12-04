@@ -1,0 +1,1 @@
+export type DevicePlaybackCall = (request: string, callback: (result: string) => void) => void

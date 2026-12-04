@@ -12,6 +12,13 @@ import { ApiError, requireRow } from '../errors';
 import { budget } from '@shortvideo/runtime/security';
 import * as repo from '../repositories/identity';
 import type { CodeDelivery, DeliveryReceipt } from '../adapters/delivery';
+import {
+  consumeDeviceChallenge,
+  lockDeviceAccount,
+  verifiedDevice,
+  verifyDeviceAction,
+} from './verified-devices';
+import type { DeviceActionProof } from './verified-devices';
 const token = () => randomBytes(32).toString('hex');
 const invalid = () =>
   new ApiError(400, 'INVALID_CODE', '验证码无效、过期或已使用');
@@ -43,7 +50,17 @@ export async function identify(
       : scope === 'creator_web' || !/^[a-f0-9]{64}$/.test(credential)
   )
     throw new ApiError(401, 'LOGIN_REQUIRED', '请先登录');
-  const hash = digest(credential);
+  return identifyHash(digest(credential), !web);
+}
+
+export function identifyCreatorHash(hash: string) {
+  return identifyHash(hash, false);
+}
+
+async function identifyHash(
+  hash: string,
+  allowGuest: boolean,
+): Promise<Identity> {
   // Registered credentials take precedence. Web credentials must never fall
   // through to a guest identity; both branches use the same database snapshot.
   const [identity] = await query<{
@@ -55,7 +72,7 @@ export async function identify(
 SELECT user_id,id,true AS registered FROM registered_session
 UNION ALL
 SELECT d.user_id,NULL::uuid AS id,false AS registered FROM user_devices d JOIN users u ON u.id=d.user_id WHERE $2::boolean AND d.token_hash=$1 AND d.expires_at>now() AND u.status='active' AND u.account_kind='guest' AND NOT EXISTS(SELECT 1 FROM registered_session)`,
-    [hash, !web],
+    [hash, allowGuest],
   );
   if (!identity)
     throw new ApiError(401, 'SESSION_EXPIRED', '登录已过期，请重新登录');
@@ -91,7 +108,43 @@ export function identityService(delivery: CodeDelivery) {
     }
     return proof;
   }
+  async function deviceContact(userId: string) {
+    const [contact] = await query<{
+      kind: 'email' | 'phone';
+      identifier: string;
+    }>(
+      'SELECT kind,identifier FROM user_identities WHERE user_id=$1 ORDER BY verified_at,id LIMIT 1',
+      [userId],
+    );
+    if (!contact)
+      throw new ApiError(
+        403,
+        'DEVICE_CONTACT_REQUIRED',
+        '请先验证账号联系方式',
+      );
+    return contact;
+  }
   return {
+    deviceContact,
+    async verifyDeviceReplacement(actor: Identity, proof: ProofInput) {
+      const verified = await consumeCode(
+        proof.challengeId,
+        proof.code,
+        'replace_device',
+        actor.userId,
+      );
+      const contact = await deviceContact(actor.userId);
+      if (
+        verified.kind !== contact.kind ||
+        verified.identifier !== contact.identifier
+      )
+        throw new ApiError(
+          403,
+          'DEVICE_CONTACT_REQUIRED',
+          '请验证账号最早绑定的联系方式',
+        );
+      return verified;
+    },
     async challenge(
       input: { kind: 'email' | 'phone'; identifier: string; purpose: string },
       remote: string,
@@ -116,14 +169,27 @@ export function identityService(delivery: CodeDelivery) {
         input.purpose === 'change_phone_new';
       if (changingPhone && input.kind !== 'phone')
         throw new ApiError(400, 'INVALID_PURPOSE', '请使用手机号验证');
-      if (changingPhone || ['bind', 'close'].includes(input.purpose))
+      if (
+        changingPhone ||
+        ['bind', 'close', 'replace_device'].includes(input.purpose)
+      )
         registered(requireRow(actor));
-      if (input.purpose === 'close' || input.purpose === 'change_phone_old') {
+      if (
+        ['close', 'change_phone_old', 'replace_device'].includes(input.purpose)
+      ) {
         const [own] = await query(
           'SELECT id FROM user_identities WHERE user_id=$1 AND kind=$2 AND identifier=$3',
           [actor?.userId, input.kind, identifier],
         );
-        if (!own)
+        const contact =
+          input.purpose === 'replace_device' && actor
+            ? await deviceContact(actor.userId)
+            : null;
+        if (
+          !own ||
+          (contact &&
+            (contact.kind !== input.kind || contact.identifier !== identifier))
+        )
           throw new ApiError(
             400,
             'INVALID_IDENTITY',
@@ -199,6 +265,7 @@ export function identityService(delivery: CodeDelivery) {
         password: string;
         deviceLabel: string;
         guestToken?: string | undefined;
+        deviceProof?: DeviceActionProof | undefined;
       },
       remote: string,
       mode: 'app' | 'creator_web' = 'app',
@@ -214,6 +281,8 @@ export function identityService(delivery: CodeDelivery) {
       );
       if (!valid || !u?.password_hash)
         throw new ApiError(401, 'INVALID_LOGIN', '邮箱或密码不正确');
+      if (input.deviceProof)
+        await consumeDeviceChallenge(input.deviceProof.challenge, 'login');
       return transaction(async (db) => {
         const [current] = await query<{ password_hash: string }>(
           `SELECT password_hash FROM users WHERE id=$1 AND status='active' FOR UPDATE`,
@@ -227,7 +296,27 @@ export function identityService(delivery: CodeDelivery) {
             '账号状态发生变化，请重新登录',
           );
         await repo.mergeGuest(db, u.id, input.guestToken);
-        return session(db, u.id, input.deviceLabel, mode);
+        if (input.deviceProof && mode === 'app') {
+          const device = await verifiedDevice(
+            db,
+            u.id,
+            input.deviceProof.deviceId,
+          );
+          await verifyDeviceAction(
+            db,
+            device,
+            input.deviceProof,
+            'login',
+            input.email,
+          );
+        }
+        return session(
+          db,
+          u.id,
+          input.deviceLabel,
+          mode,
+          mode === 'app' ? input.deviceProof?.deviceId : undefined,
+        );
       });
     },
     async phoneLogin(
@@ -549,6 +638,7 @@ async function session(
   id: string,
   label: string,
   mode: 'app' | 'creator_web' = 'app',
+  verifiedDeviceId?: string,
 ): Promise<UserTokens> {
   await lockUser(db, id);
   const user = requireRow(await repo.profile(id, db));
@@ -560,10 +650,23 @@ async function session(
   const expiresAt = new Date(
     Date.now() + (web ? 12 * 3600000 : 900000),
   ).toISOString();
+  if (verifiedDeviceId)
+    await db.query(
+      'UPDATE user_sessions SET revoked_at=now() WHERE verified_device_id=$1 AND revoked_at IS NULL',
+      [verifiedDeviceId],
+    );
   await db.query(
-    `INSERT INTO user_sessions(user_id,access_hash,refresh_hash,label,access_expires_at,expires_at)
-     VALUES($1,$2,$3,$4,$5,CASE WHEN $6 THEN $5::timestamptz ELSE now()+interval '30 days' END)`,
-    [id, digest(accessToken), digest(refreshToken), label, expiresAt, web],
+    `INSERT INTO user_sessions(user_id,access_hash,refresh_hash,label,access_expires_at,expires_at,verified_device_id)
+     VALUES($1,$2,$3,$4,$5,CASE WHEN $6 THEN $5::timestamptz ELSE now()+interval '30 days' END,$7)`,
+    [
+      id,
+      digest(accessToken),
+      digest(refreshToken),
+      label,
+      expiresAt,
+      web,
+      verifiedDeviceId ?? null,
+    ],
   );
   await db.query(
     `UPDATE user_sessions SET revoked_at=now() WHERE id IN (SELECT id FROM user_sessions WHERE user_id=$1 AND revoked_at IS NULL ORDER BY created_at DESC,id DESC OFFSET 10)`,
@@ -574,22 +677,45 @@ async function session(
     refreshToken,
     expiresAt,
     user,
+    ...(verifiedDeviceId ? { verifiedDeviceId } : {}),
   };
 }
-export async function refresh(refreshToken: string): Promise<UserTokens> {
+export async function refresh(
+  refreshToken: string,
+  proof?: DeviceActionProof,
+): Promise<UserTokens> {
+  if (proof) await consumeDeviceChallenge(proof.challenge, 'refresh');
+  const hashed = digest(refreshToken);
   const result = await transaction(async (db) => {
+    const [owner] = await query<{ user_id: string }>(
+      'SELECT user_id FROM user_sessions s WHERE s.refresh_hash=$1 OR s.id=(SELECT session_id FROM user_refresh_uses WHERE token_hash=$1)',
+      [hashed],
+      db,
+    );
+    if (!owner) return null;
+    await lockDeviceAccount(db, owner.user_id);
     const [old] = await query<{
       id: string;
       user_id: string;
       expires_at: Date;
       revoked_at: Date | null;
+      verified_device_id: string | null;
     }>(
-      `SELECT s.id,s.user_id,s.expires_at,s.revoked_at FROM user_sessions s WHERE s.refresh_hash=$1 OR s.id=(SELECT session_id FROM user_refresh_uses WHERE token_hash=$1) FOR UPDATE`,
-      [digest(refreshToken)],
+      `SELECT s.id,s.user_id,s.expires_at,s.revoked_at,s.verified_device_id FROM user_sessions s WHERE s.refresh_hash=$1 OR s.id=(SELECT session_id FROM user_refresh_uses WHERE token_hash=$1) FOR UPDATE`,
+      [hashed],
       db,
     );
     if (!old || old.revoked_at || old.expires_at.getTime() < Date.now())
       return null;
+    if (old.verified_device_id) {
+      if (!proof) return null;
+      const device = await verifiedDevice(
+        db,
+        old.user_id,
+        old.verified_device_id,
+      );
+      await verifyDeviceAction(db, device, proof, 'refresh', refreshToken);
+    }
     const [replayed] = await query(
       'SELECT token_hash FROM user_refresh_uses WHERE token_hash=$1',
       [digest(refreshToken)],
@@ -614,7 +740,15 @@ export async function refresh(refreshToken: string): Promise<UserTokens> {
       'UPDATE user_sessions SET access_hash=$2,refresh_hash=$3,access_expires_at=$4,last_seen_at=now() WHERE id=$1',
       [old.id, digest(accessToken), digest(newRefresh), expiresAt],
     );
-    return { accessToken, refreshToken: newRefresh, expiresAt, user };
+    return {
+      accessToken,
+      refreshToken: newRefresh,
+      expiresAt,
+      user,
+      ...(old.verified_device_id
+        ? { verifiedDeviceId: old.verified_device_id }
+        : {}),
+    };
   });
   if (!result)
     throw new ApiError(401, 'REFRESH_EXPIRED', '登录已过期，请重新登录');

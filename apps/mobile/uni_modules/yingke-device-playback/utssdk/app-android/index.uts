@@ -1,0 +1,9 @@
+import { DevicePlaybackCall } from '../interface.uts'
+export const devicePlaybackCall: DevicePlaybackCall = (request: string, callback: (result: string) => void): void => {
+  const context = UTSAndroid.getAppContext()
+  if (context == null) {
+    callback('{"error":"DEVICE_UNSUPPORTED"}')
+    return
+  }
+  callback(DevicePlayback.handle(context, request))
+}

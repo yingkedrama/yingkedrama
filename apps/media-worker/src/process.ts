@@ -109,7 +109,14 @@ export async function probe(program: string, path: string) {
       null,
   };
 }
+export const transcodeProfile = z
+  .enum(['baseline', 'economy'])
+  .default('baseline');
 export const transcodeArgs = (input: string, output: string) => {
+  const economy =
+    transcodeProfile.parse(process.env.FFMPEG_PROFILE) === 'economy';
+  const width = economy ? 480 : 720;
+  const height = economy ? 854 : 1280;
   const threads = String(
     z.coerce
       .number()
@@ -140,13 +147,14 @@ export const transcodeArgs = (input: string, output: string) => {
     '-map',
     '0:a:0?',
     '-vf',
-    "scale=w='min(720,iw)':h='min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",
+    `scale=w='min(${width},iw)':h='min(${height},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1`,
     '-c:v',
     'libx264',
     '-preset',
     'veryfast',
     '-crf',
     '23',
+    ...(economy ? ['-maxrate', '520k', '-bufsize', '1040k'] : []),
     '-force_key_frames',
     'expr:gte(t,n_forced*4)',
     '-pix_fmt',
@@ -154,7 +162,7 @@ export const transcodeArgs = (input: string, output: string) => {
     '-c:a',
     'aac',
     '-b:a',
-    '128k',
+    economy ? '80k' : '128k',
     '-movflags',
     '+faststart',
     '-threads',

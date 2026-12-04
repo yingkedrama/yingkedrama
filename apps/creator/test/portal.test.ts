@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { NextRequest } from 'next/server';
 import { portal } from '../src/lib/portal';
@@ -48,10 +49,16 @@ test('creator BFF keeps a host-only cookie and forwards only its own scoped sess
   const login = { email: 'creator@example.test', password: 'example-password' };
   function make(
     action: string,
-    options: { origin?: string; cookie?: string; body?: object } = {},
+    options: {
+      origin?: string;
+      cookie?: string;
+      body?: object;
+      method?: string;
+      key?: string;
+    } = {},
   ) {
     return new NextRequest(origin + '/api/creator/' + action, {
-      method: options.body ? 'POST' : 'GET',
+      method: options.method ?? (options.body ? 'POST' : 'GET'),
       headers: {
         Origin: options.origin ?? origin,
         'x-vercel-forwarded-for': '203.0.113.4',
@@ -59,6 +66,7 @@ test('creator BFF keeps a host-only cookie and forwards only its own scoped sess
         'x-forwarded-for': '198.51.100.2',
         Cookie: options.cookie ?? '',
         Authorization: 'Bearer ' + 'b'.repeat(64),
+        ...(options.key ? { 'Idempotency-Key': options.key } : {}),
       },
       ...(options.body ? { body: JSON.stringify(options.body) } : {}),
     });
@@ -118,4 +126,44 @@ test('creator BFF keeps a host-only cookie and forwards only its own scoped sess
     'logout',
   );
   assert.match(loggedOut.headers.get('set-cookie') ?? '', /Max-Age=0/);
+
+  const editPath = 'studio/dramas/' + randomUUID();
+  const edit = {
+    cookie,
+    method: 'PATCH',
+    body: { title: '修订', rowVersion: '1' },
+  };
+  assert.equal(
+    (await portal(make(editPath, { ...edit, origin: upstream }), editPath))
+      .status,
+    403,
+  );
+  assert.equal((await portal(make(editPath, edit), editPath)).status, 200);
+  const uploadPath = editPath + '/uploads';
+  const body = { kind: 'image', name: 'cover.png' };
+  assert.equal(
+    (await portal(make(uploadPath, { cookie, body }), uploadPath)).status,
+    400,
+  );
+  const key = randomUUID();
+  assert.equal(
+    (await portal(make(uploadPath, { cookie, body, key }), uploadPath)).status,
+    200,
+  );
+  const uploadCall = calls.mock.calls.at(-1);
+  assert.ok(uploadCall);
+  const [uploadUrl, uploadInit] = uploadCall.arguments;
+  assert.ok(uploadUrl instanceof URL);
+  assert.equal(uploadUrl.href, upstream + '/api/v1/creator/' + uploadPath);
+  assert.equal(new Headers(uploadInit?.headers).get('idempotency-key'), key);
+  assert.equal(uploadInit?.body, JSON.stringify(body));
+  assert.equal(
+    (
+      await portal(
+        make('studio/dramas/../../web/session', { cookie }),
+        'studio/dramas/../../web/session',
+      )
+    ).status,
+    404,
+  );
 });

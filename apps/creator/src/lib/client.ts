@@ -2,6 +2,7 @@ export class PortalError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -14,6 +15,7 @@ export async function request<T>(
   path: string,
   body?: object,
   signal?: AbortSignal,
+  write?: { method?: 'POST' | 'PATCH'; key?: string },
 ): Promise<T> {
   let response: Response;
   try {
@@ -22,8 +24,11 @@ export async function request<T>(
       ...(signal ? { signal } : {}),
       ...(body
         ? {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            method: write?.method ?? 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(write?.key ? { 'Idempotency-Key': write.key } : {}),
+            },
             body: JSON.stringify(body),
           }
         : {}),
@@ -36,6 +41,7 @@ export async function request<T>(
     throw new PortalError(
       data?.error?.message ?? '请求失败，请重试',
       response.status,
+      data?.error?.code,
     );
   return data as T;
 }

@@ -276,12 +276,20 @@ test('creator onboarding, upload attribution and private work metrics', async ()
       );
       assert.ok(product);
       productIds.push(product.id);
-      for (const [currency, amount, environment, refunded, old] of [
-        ['CNY', 299, 'live', false, false],
-        ['CNY', 299, 'live', true, false],
-        ['CNY', 299, 'test', false, false],
-        ['CNY', 299, 'live', false, true],
-        ['JPY', 500, 'live', false, false],
+      for (const [
+        currency,
+        amount,
+        environment,
+        refunded,
+        orderAge,
+        paymentAge,
+      ] of [
+        ['CNY', 299, 'live', false, 0, 0],
+        ['CNY', 299, 'live', true, 0, 0],
+        ['CNY', 299, 'test', false, 0, 0],
+        ['CNY', 299, 'live', false, 21, 0],
+        ['CNY', 120, 'live', false, 8, 8],
+        ['JPY', 500, 'live', false, 0, 0],
       ] as const) {
         const [price] = await query<{ id: string }>(
           'INSERT INTO product_prices(product_id,amount_minor,currency,active) VALUES($1,$2,$3,false) RETURNING id',
@@ -292,7 +300,7 @@ test('creator onboarding, upload attribution and private work metrics', async ()
         const [order] = await query<{ id: string }>(
           `INSERT INTO purchase_orders(user_id,product_id,price_id,method,amount_minor,currency,snapshot,status,idempotency_key,request_hash,created_at)
            VALUES($1,$2,$3,'stripe',$4,$5,'{}',$6,gen_random_uuid(),repeat('a',64),
-             CASE WHEN $7 THEN now()-interval '21 days' ELSE now() END) RETURNING id`,
+             now()-make_interval(days=>$7)) RETURNING id`,
           [
             second.user.id,
             product.id,
@@ -300,15 +308,23 @@ test('creator onboarding, upload attribution and private work metrics', async ()
             amount,
             currency,
             refunded ? 'refunded' : 'paid',
-            old,
+            orderAge,
           ],
           db,
         );
         assert.ok(order);
         const [fact] = await query<{ id: string }>(
-          `INSERT INTO payment_transactions(order_id,provider,environment,transaction_id,amount_minor,currency,refunded)
-           VALUES($1,'stripe',$2,$3,$4,$5,$6) RETURNING id`,
-          [order.id, environment, randomUUID(), amount, currency, refunded],
+          `INSERT INTO payment_transactions(order_id,provider,environment,transaction_id,amount_minor,currency,refunded,created_at)
+           VALUES($1,'stripe',$2,$3,$4,$5,$6,now()-make_interval(days=>$7)) RETURNING id`,
+          [
+            order.id,
+            environment,
+            randomUUID(),
+            amount,
+            currency,
+            refunded,
+            paymentAge,
+          ],
           db,
         );
         assert.ok(fact);
@@ -344,6 +360,16 @@ test('creator onboarding, upload attribution and private work metrics', async ()
       { currency: 'CNY', netMinor: '299' },
       { currency: 'JPY', netMinor: '500' },
     ]);
+    assert.equal(work.episodeCount, 1);
+    assert.equal(work.coverUrl, null);
+    const comparison = await json<CreatorOverview>(
+      await call(overview, 'GET', undefined, webSession.accessToken),
+    );
+    assert.deepEqual(comparison.previous, {
+      plays: 1,
+      viewers: 1,
+      sales: [{ currency: 'CNY', netMinor: '120' }],
+    });
     const other = await json<Page<CreatorWork>>(
       await call(works, 'GET', undefined, second.accessToken),
     );
@@ -355,29 +381,53 @@ test('creator onboarding, upload attribution and private work metrics', async ()
     const extraWork = await createDrama(first.user.id);
     await query(
       `INSERT INTO playback_events(id,playback_session_id,drama_id,episode_id,user_id,event_type,occurred_at)
-       VALUES(gen_random_uuid(),gen_random_uuid(),$1,$2,$3,'start',now())`,
+       SELECT gen_random_uuid(),gen_random_uuid(),$1,$2,$3,'start',now()
+       FROM generate_series(1,2)`,
       [extraWork, randomUUID(), second.user.id],
     );
     const totals = await json<CreatorOverview>(
       await call(overview, 'GET', undefined, webSession.accessToken),
     );
-    assert.deepEqual(totals, {
-      workCount: 2,
-      plays: 2,
-      viewers: 1,
-      favorites: 1,
-      sales: work.sales,
-    });
+    assert.equal(totals.workCount, 2);
+    assert.equal(totals.plays, 3);
+    assert.equal(totals.viewers, 1);
+    assert.equal(totals.favorites, 1);
+    assert.deepEqual(totals.sales, work.sales);
+    assert.equal(totals.previous, null);
+    assert.equal(totals.salesDays?.length, 7);
+    assert.ok(totals.salesDays?.slice(0, -1).every((day) => !day.sales.length));
+    assert.deepEqual(totals.salesDays?.at(-1)?.sales, work.sales);
+    assert.deepEqual(
+      totals.topWorks?.map((item) => item.id),
+      [extraWork, drama],
+    );
+    const month = await json<CreatorOverview>(
+      await call(
+        '/api/v1/creator/overview?days=30',
+        'GET',
+        undefined,
+        webSession.accessToken,
+      ),
+    );
+    assert.equal(month.salesDays?.length, 30);
+    assert.equal(month.plays, 4);
+    assert.deepEqual(month.sales, [
+      { currency: 'CNY', netMinor: '419' },
+      { currency: 'JPY', netMinor: '500' },
+    ]);
     const otherTotals = await json<CreatorOverview>(
       await call(overview, 'GET', undefined, second.accessToken),
     );
-    assert.deepEqual(otherTotals, {
-      workCount: 1,
-      plays: 0,
-      viewers: 0,
-      favorites: 0,
-      sales: [],
-    });
+    assert.equal(otherTotals.workCount, 1);
+    assert.equal(otherTotals.plays, 0);
+    assert.equal(otherTotals.viewers, 0);
+    assert.equal(otherTotals.favorites, 0);
+    assert.deepEqual(otherTotals.sales, []);
+    assert.ok(otherTotals.salesDays?.every((day) => !day.sales.length));
+    assert.deepEqual(
+      otherTotals.topWorks?.map((item) => item.id),
+      [otherDrama],
+    );
     await json(
       await call(creatorPath(first.user.id), 'PUT', { enabled: false }),
     );

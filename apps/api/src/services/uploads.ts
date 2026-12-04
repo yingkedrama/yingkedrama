@@ -8,13 +8,18 @@ import type { Actor, UploadTicket } from '@shortvideo/contracts';
 import type { z } from 'zod';
 import { uploadInput, completedParts } from '@shortvideo/contracts';
 import { audit } from '../repositories/auth';
+import type { CreatorActor } from '../repositories/auth';
 import { episodeCreator } from '../repositories/content';
 import { idempotent } from './idempotency';
 import { ApiError, requireRow } from '../errors';
-import { saveDisplayImage } from './asset-images';
+import { saveCardImage, saveDisplayImage } from './asset-images';
+import { creatorKey, requireCreatorUpload } from './creator-studio';
 
 const DIRECT_CHUNK = 10 * 1024 * 1024;
 const RELAY_CHUNK = 3 * 1024 * 1024;
+type UploadActor = Actor | (CreatorActor & { dramaId: string });
+const uploadActorKey = (actor: UploadActor) =>
+  actor.role === 'creator' ? creatorKey(actor) : actor.id;
 interface UploadRow {
   id: string;
   kind: 'image' | 'video';
@@ -24,6 +29,7 @@ interface UploadRow {
   status: string;
   multipart_upload_id: string | null;
   created_by_actor: string;
+  creator_drama_id: string | null;
   expires_at: Date;
   episode_id: string | null;
   mime_type: string;
@@ -41,22 +47,32 @@ async function requireUploadCreator(episodeId: string, db?: Db) {
       '请先为剧目绑定创作者账号',
     );
 }
-async function owned(actor: Actor, id: string) {
+async function owned(actor: UploadActor, id: string) {
   const u = requireRow(
     (
       await query<UploadRow>('SELECT * FROM upload_sessions WHERE id=$1', [id])
     )[0],
   );
-  if (actor.role !== 'system_admin' && u.created_by_actor !== actor.id)
+  if (actor.role === 'creator') {
+    if (
+      u.creator_drama_id !== actor.dramaId ||
+      u.created_by_actor !== creatorKey(actor)
+    )
+      throw new ApiError(404, 'NOT_FOUND', '上传记录不存在');
+    await transaction((db) => requireCreatorUpload(db, actor, u.episode_id));
+  } else if (
+    u.creator_drama_id ||
+    (actor.role !== 'system_admin' && u.created_by_actor !== actor.id)
+  )
     throw new ApiError(403, 'UPLOAD_OWNER', '不能操作其他账号的上传');
   if (u.expires_at.getTime() < Date.now() && u.status !== 'verified')
     throw new ApiError(409, 'UPLOAD_EXPIRED', '上传凭证已过期，请重新选择文件');
-  if (u.episode_id && u.status !== 'verified')
+  if (actor.role !== 'creator' && u.episode_id && u.status !== 'verified')
     await requireUploadCreator(u.episode_id);
   return u;
 }
 export async function ticket(
-  actor: Actor,
+  actor: UploadActor,
   requestId: string,
   key: string,
   input: z.infer<typeof uploadInput>,
@@ -70,48 +86,59 @@ export async function ticket(
     ? configuredChunk
     : DIRECT_CHUNK;
   const { id } = await transaction((db) =>
-    idempotent(db, actor.id, 'upload.create', key, input, async () => {
-      if (input.episodeId) await requireUploadCreator(input.episodeId, db);
-      if (
-        input.kind === 'image' &&
-        chunk === RELAY_CHUNK &&
-        input.sizeBytes > RELAY_CHUNK
-      )
-        throw new ApiError(
-          413,
-          'IMAGE_TOO_LARGE',
-          '当前上传入口单张图片最大 3 MiB，请压缩后上传',
-        );
-      const id = randomUUID(),
-        bucket =
+    idempotent(
+      db,
+      uploadActorKey(actor),
+      'upload.create',
+      key,
+      actor.role === 'creator' ? { ...input, dramaId: actor.dramaId } : input,
+      async () => {
+        if (actor.role === 'creator')
+          await requireCreatorUpload(db, actor, input.episodeId ?? null);
+        else if (input.episodeId)
+          await requireUploadCreator(input.episodeId, db);
+        if (
+          input.kind === 'image' &&
+          chunk === RELAY_CHUNK &&
+          input.sizeBytes > RELAY_CHUNK
+        )
+          throw new ApiError(
+            413,
+            'IMAGE_TOO_LARGE',
+            '当前上传入口单张图片最大 3 MiB，请压缩后上传',
+          );
+        const id = randomUUID(),
+          bucket =
+            input.kind === 'video'
+              ? env.S3_BUCKET_ORIGINALS
+              : env.S3_BUCKET_MEDIA;
+        const objectKey =
           input.kind === 'video'
-            ? env.S3_BUCKET_ORIGINALS
-            : env.S3_BUCKET_MEDIA;
-      const objectKey =
-        input.kind === 'video'
-          ? `originals/${id}/source`
-          : `assets/${id}/image`;
-      await db.query(
-        `INSERT INTO upload_sessions(id,kind,bucket,object_key,expected_bytes,created_by_actor,expires_at,episode_id,mime_type,original_name,chunk_bytes,transport) VALUES($1,$2,$3,$4,$5,$6,now()+interval '24 hours',$7,$8,$9,$10,$11)`,
-        [
-          id,
-          input.kind,
-          bucket,
-          objectKey,
-          input.sizeBytes,
-          actor.id,
-          input.episodeId ?? null,
-          input.mimeType,
-          input.name,
-          chunk,
-          input.kind === 'video' && chunk === RELAY_CHUNK
-            ? 'objects'
-            : 'multipart',
-        ],
-      );
-      await audit(db, actor, requestId, 'upload.create', 'upload', id);
-      return { id };
-    }),
+            ? `originals/${id}/source`
+            : `assets/${id}/image`;
+        await db.query(
+          `INSERT INTO upload_sessions(id,kind,bucket,object_key,expected_bytes,created_by_actor,expires_at,episode_id,mime_type,original_name,chunk_bytes,transport,creator_drama_id) VALUES($1,$2,$3,$4,$5,$6,now()+interval '24 hours',$7,$8,$9,$10,$11,$12)`,
+          [
+            id,
+            input.kind,
+            bucket,
+            objectKey,
+            input.sizeBytes,
+            uploadActorKey(actor),
+            input.episodeId ?? null,
+            input.mimeType,
+            input.name,
+            chunk,
+            input.kind === 'video' && chunk === RELAY_CHUNK
+              ? 'objects'
+              : 'multipart',
+            actor.role === 'creator' ? actor.dramaId : null,
+          ],
+        );
+        await audit(db, actor, requestId, 'upload.create', 'upload', id);
+        return { id };
+      },
+    ),
   );
   let u = await owned(actor, id);
   if (u.status === 'verified')
@@ -146,13 +173,19 @@ export async function ticket(
     method: u.kind === 'video' ? 'MULTIPART' : 'PUT',
     url:
       u.kind === 'image'
-        ? await storage.putUrl(u.bucket, u.object_key, u.mime_type)
+        ? await storage.putUrl(
+            u.bucket,
+            u.object_key,
+            u.mime_type,
+            false,
+            actor.role === 'creator' ? Number(u.expected_bytes) : undefined,
+          )
         : null,
     chunkBytes: u.chunk_bytes,
     partCount: Math.ceil(Number(u.expected_bytes) / u.chunk_bytes),
   };
 }
-export async function part(actor: Actor, id: string, partNumber: number) {
+export async function part(actor: UploadActor, id: string, partNumber: number) {
   const u = await owned(actor, id);
   if (
     (u.transport === 'multipart' && !u.multipart_upload_id) ||
@@ -179,17 +212,27 @@ export async function part(actor: Actor, id: string, partNumber: number) {
             u.bucket,
             fragmentKey(u.object_key, partNumber),
             'application/octet-stream',
+            false,
+            actor.role === 'creator' ? partSize(u, partNumber) : undefined,
           )
         : await storage.partUrl(
             u.bucket,
             u.object_key,
             u.multipart_upload_id ?? '',
             partNumber,
+            false,
+            actor.role === 'creator' ? partSize(u, partNumber) : undefined,
           ),
   };
 }
+function partSize(upload: UploadRow, partNumber: number) {
+  return Math.min(
+    upload.chunk_bytes,
+    Number(upload.expected_bytes) - (partNumber - 1) * upload.chunk_bytes,
+  );
+}
 export async function relayTarget(
-  actor: Actor,
+  actor: UploadActor,
   id: string,
   partNumber: number | null,
 ) {
@@ -209,7 +252,7 @@ export async function relayTarget(
       '上传入口已更新，请重新选择文件开始上传',
     );
   const permission = u.kind === 'video' ? 'media:upload' : 'asset:write';
-  if (!actor.permissions.includes(permission))
+  if (actor.role !== 'creator' && !actor.permissions.includes(permission))
     throw new ApiError(403, 'FORBIDDEN', '没有上传权限');
   if (u.kind === 'image') {
     if (partNumber !== null)
@@ -244,15 +287,12 @@ export async function relayTarget(
             partNumber,
             true,
           ),
-    sizeBytes: Math.min(
-      u.chunk_bytes,
-      Number(u.expected_bytes) - (partNumber - 1) * u.chunk_bytes,
-    ),
+    sizeBytes: partSize(u, partNumber),
     contentType: 'application/octet-stream',
   };
 }
 export async function complete(
-  actor: Actor,
+  actor: UploadActor,
   requestId: string,
   id: string,
   key: string,
@@ -300,6 +340,7 @@ export async function complete(
   let meta: { width: number; height: number; sha256: string } | null = null;
   let verifiedKey = u.object_key;
   let hasDisplayImage: boolean | null = null;
+  let hasCardImage: boolean | null = null;
   if (u.kind === 'image') {
     const object = await storage.get(u.bucket, u.object_key);
     if (!object.Body) throw new Error('Missing image');
@@ -325,6 +366,9 @@ export async function complete(
     };
     verifiedKey = `assets/${id}/verified-${meta.sha256}`;
     await storage.put(u.bucket, verifiedKey, bytes, u.mime_type);
+    hasCardImage = await saveCardImage(u.bucket, verifiedKey, bytes).catch(
+      () => null,
+    );
     hasDisplayImage = await saveDisplayImage(
       u.bucket,
       verifiedKey,
@@ -332,91 +376,101 @@ export async function complete(
     ).catch(() => null);
   }
   return transaction((db) =>
-    idempotent(db, actor.id, 'upload.complete:' + id, key, input, async () => {
-      const locked = requireRow(
-        (
-          await query<UploadRow>(
-            'SELECT * FROM upload_sessions WHERE id=$1 FOR UPDATE',
-            [id],
-            db,
-          )
-        )[0],
-      );
-      if (locked.status === 'verified') {
-        const [existing] = await query<{ id: string }>(
-          u.kind === 'image'
-            ? 'SELECT id FROM operation_assets WHERE upload_session_id=$1'
-            : 'SELECT id FROM media_assets WHERE upload_session_id=$1',
-          [id],
-          db,
-        );
-        return { assetId: requireRow(existing).id };
-      }
-      if (locked.expires_at.getTime() < Date.now())
-        throw new ApiError(409, 'UPLOAD_EXPIRED', '上传已过期');
-      await db.query(
-        `UPDATE upload_sessions SET status='verified',actual_bytes=$2,source_etags=$3::jsonb,updated_at=now() WHERE id=$1`,
-        [
-          id,
-          u.transport === 'objects' ? null : head.ContentLength,
-          manifest ? JSON.stringify(manifest) : null,
-        ],
-      );
-      let assetId: string;
-      if (u.kind === 'image' && meta) {
-        assetId = requireRow(
+    idempotent(
+      db,
+      uploadActorKey(actor),
+      'upload.complete:' + id,
+      key,
+      input,
+      async () => {
+        const locked = requireRow(
           (
-            await query<{ id: string }>(
-              `INSERT INTO operation_assets(upload_session_id,source,bucket,object_key,mime_type,size_bytes,width,height,sha256,created_by_actor,name,has_display_image) VALUES($1,'upload',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
-              [
-                id,
-                u.bucket,
-                verifiedKey,
-                u.mime_type,
-                u.expected_bytes,
-                meta.width,
-                meta.height,
-                meta.sha256,
-                actor.id,
-                u.original_name,
-                hasDisplayImage,
-              ],
-              db,
-            )
-          )[0],
-        ).id;
-      } else {
-        assetId = requireRow(
-          (
-            await query<{ id: string }>(
-              'INSERT INTO media_assets(upload_session_id) VALUES($1) RETURNING id',
+            await query<UploadRow>(
+              'SELECT * FROM upload_sessions WHERE id=$1 FOR UPDATE',
               [id],
               db,
             )
           )[0],
-        ).id;
-        const versionId = requireRow(
-          (
-            await query<{ id: string }>(
-              `INSERT INTO media_versions(media_asset_id,version_no,template_version) VALUES($1,1,'vertical-hls-aes128-v1') RETURNING id`,
-              [assetId],
-              db,
-            )
-          )[0],
-        ).id;
-        await db.query(
-          'INSERT INTO transcode_jobs(media_version_id) VALUES($1)',
-          [versionId],
         );
+        if (actor.role === 'creator')
+          await requireCreatorUpload(db, actor, locked.episode_id);
+        if (locked.status === 'verified') {
+          const [existing] = await query<{ id: string }>(
+            u.kind === 'image'
+              ? 'SELECT id FROM operation_assets WHERE upload_session_id=$1'
+              : 'SELECT id FROM media_assets WHERE upload_session_id=$1',
+            [id],
+            db,
+          );
+          return { assetId: requireRow(existing).id };
+        }
+        if (locked.expires_at.getTime() < Date.now())
+          throw new ApiError(409, 'UPLOAD_EXPIRED', '上传已过期');
         await db.query(
-          `UPDATE episodes SET pending_media_asset_id=$2,row_version=row_version+1,updated_at=now() WHERE id=$1`,
-          [u.episode_id, assetId],
+          `UPDATE upload_sessions SET status='verified',actual_bytes=$2,source_etags=$3::jsonb,updated_at=now() WHERE id=$1`,
+          [
+            id,
+            u.transport === 'objects' ? null : head.ContentLength,
+            manifest ? JSON.stringify(manifest) : null,
+          ],
         );
-      }
-      await audit(db, actor, requestId, 'upload.complete', 'upload', id, {
-        assetId,
-      });
-      return { assetId };
-    }),
+        let assetId: string;
+        if (u.kind === 'image' && meta) {
+          assetId = requireRow(
+            (
+              await query<{ id: string }>(
+                `INSERT INTO operation_assets(upload_session_id,source,bucket,object_key,mime_type,size_bytes,width,height,sha256,created_by_actor,name,has_display_image,has_card_image) VALUES($1,'upload',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+                [
+                  id,
+                  u.bucket,
+                  verifiedKey,
+                  u.mime_type,
+                  u.expected_bytes,
+                  meta.width,
+                  meta.height,
+                  meta.sha256,
+                  uploadActorKey(actor),
+                  u.original_name,
+                  hasDisplayImage,
+                  hasCardImage,
+                ],
+                db,
+              )
+            )[0],
+          ).id;
+        } else {
+          assetId = requireRow(
+            (
+              await query<{ id: string }>(
+                'INSERT INTO media_assets(upload_session_id) VALUES($1) RETURNING id',
+                [id],
+                db,
+              )
+            )[0],
+          ).id;
+          const versionId = requireRow(
+            (
+              await query<{ id: string }>(
+                `INSERT INTO media_versions(media_asset_id,version_no,template_version) VALUES($1,1,'vertical-hls-aes128-v1') RETURNING id`,
+                [assetId],
+                db,
+              )
+            )[0],
+          ).id;
+          await db.query(
+            'INSERT INTO transcode_jobs(media_version_id) VALUES($1)',
+            [versionId],
+          );
+          await db.query(
+            `UPDATE episodes SET pending_media_asset_id=$2,row_version=row_version+1,updated_at=now() WHERE id=$1`,
+            [u.episode_id, assetId],
+          );
+        }
+        await audit(db, actor, requestId, 'upload.complete', 'upload', id, {
+          assetId,
+        });
+        return { assetId };
+      },
+    ),
   );
 }

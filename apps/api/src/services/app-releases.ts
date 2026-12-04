@@ -289,9 +289,10 @@ export async function publishRelease(
         [r.packageName, id],
       );
     }
+    const { minSupportedVersionCode } = input;
     await db.query(
       "UPDATE app_releases SET status=$2,notes=$3,min_supported_version_code=$4,published_at=CASE WHEN $2='published' THEN COALESCE(published_at,now()) ELSE published_at END,row_version=row_version+1,updated_at=now() WHERE id=$1",
-      [id, input.status, input.notes, input.minSupportedVersionCode],
+      [id, input.status, input.notes, minSupportedVersionCode],
     );
     await audit(
       db,
@@ -300,7 +301,7 @@ export async function publishRelease(
       'app-release.' + input.status,
       'app-release',
       id,
-      { minSupportedVersionCode: input.minSupportedVersionCode },
+      { minSupportedVersionCode },
     );
     return publicRow(requireRow(await repo.findRelease(id, db)));
   });
@@ -333,10 +334,41 @@ export async function checkUpdate(
       certificateSha256: r.certificateSha256,
       minSdk: r.minSdk,
       notes: r.notes,
-      required: version < r.minSupportedVersionCode,
+      required:
+        process.env.UPDATE_DIRECT_ANDROID_REQUIRE_LATEST === 'true' ||
+        version < r.minSupportedVersionCode,
       downloadUrl: `${mediaOrigin()}/app-downloads/${r.id}/${expires}/${signature(r.id, expires)}`,
     },
   };
+}
+export function checkStoreUpdate(
+  channel: 'app_store' | 'google_play',
+  versionCode: number,
+) {
+  const ios = channel === 'app_store';
+  const latest = Number(
+    ios
+      ? process.env.UPDATE_APP_STORE_VERSION_CODE
+      : process.env.UPDATE_GOOGLE_PLAY_VERSION_CODE,
+  );
+  const id = ios
+    ? process.env.UPDATE_APP_STORE_ID
+    : process.env.APP_ANDROID_PACKAGE_NAME;
+  if (
+    !Number.isSafeInteger(latest) ||
+    latest < 1 ||
+    latest > 2147483647 ||
+    latest <= versionCode ||
+    !id
+  )
+    return { update: null };
+  const url =
+    ios && /^\d{5,16}$/.test(id)
+      ? 'https://apps.apple.com/app/id' + id
+      : !ios && /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(id)
+        ? 'https://play.google.com/store/apps/details?id=' + id
+        : null;
+  return { update: url ? { versionCode: latest, required: true, url } : null };
 }
 export async function authorizeReleaseDownload(path: string) {
   const m = /^\/app-downloads\/([a-f0-9-]{36})\/(\d{10})\/([a-f0-9]{64})$/.exec(

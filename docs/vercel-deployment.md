@@ -150,7 +150,7 @@ pnpm infra:vercel --service media-worker --region sin1 --profile hobby
 pnpm infra:vercel --service payments --region sin1 --profile hobby
 ```
 
-Vercel 计算服务统一使用 `sin1`（新加坡），生成工具默认同样为 `sin1`；可显式指定其他区域，但已有数据服务不会随之迁移，跨区连接仍需验收。每次生成新的 `.local/vercel/<service>-<随机后缀>/`，工具仅准备源码，不上传或部署。目录包含顶层 `vercel.json`、无秘密的静态占位页，以及 `worker/` 白名单构建上下文；daemon 的 `root` 固定为该 `worker` 子目录，Docker 不会收到整个 monorepo。API/后台 Git 导入不会自动发布这些生成目录。核对报告后，可以在该目录通过 Vercel CLI 67.0.0 或更新兼容版本关联专用项目，配置该角色的 Production 环境变量，再显式生产部署。
+Vercel 计算服务统一使用 `sin1`（新加坡），生成工具固定为 `sin1` 并拒绝其他区域。每次生成新的 `.local/vercel/<service>-<随机后缀>/`，工具仅准备源码，不上传或部署。目录包含顶层 `vercel.json`、无秘密的静态占位页，以及 `worker/` 白名单构建上下文；daemon 的 `root` 固定为该 `worker` 子目录，Docker 不会收到整个 monorepo。API/后台 Git 导入不会自动发布这些生成目录。核对报告后，可以在该目录通过 Vercel CLI 67.0.0 或更新兼容版本关联专用项目，配置该角色的 Production 环境变量，再显式生产部署。
 
 推荐分别关联媒体与支付两个专用 Vercel 项目，避免它们继承对方的秘密。媒体项目只给受限 Worker 数据库/S3、Redis、媒体主密钥；支付项目只给受限财务数据库及渠道秘密。按[安全部署](security-deployment.md)授予数据权限，不能复制本地开发管理员凭证。
 
@@ -349,3 +349,28 @@ API 提交 `1340ed0` 已由 Git 自动构建为 `dpl_9xRy3Zeu7jz9QbwS7KtbtuCHb2K
 本地网关/API/迁移镜像完成逐层审计与启动检查；真实 Nginx 集成覆盖首个 Range、换凭证后的缓存命中、字节一致、HEAD、非法/多 Range、过期及缓存后撤回；原视频鉴权/加密转码和支付维护检查通过。线上首个 1 MiB Range 已返回正确 `206` 与 `Content-Range`，此前同样请求返回约 26 MB 整包；完整 APK 摘要与原包一致，重复下载命中网关缓存。测量来自本机代理链路，不代表大陆终端带宽；缓存缩容丢失、首次回源及跨境链路波动仍存在。没有新增付费服务。详细线上验收报告 `.local/apk-cache-cloud-acceptance.json`，App 权限/锁屏修复构建另见[移动端验收](mobile.md)。
 
 最新 App 提交 `414f931` 仅改变移动端，API/后台的相应自动构建被忽略，不影响生产。按自有域名实际绑定的部署复核，API、后台与网关均 Ready 并使用 `1340ed0`，创作者网站 Ready 并使用 `414f931`，四个域名响应均为 200；不能把最新列表中的 Canceled 项当作当前生产版本。报告 `.local/android-0111-domain-deployments.json`。Android 0.1.11 已完成十个分片上传、签名/清单核验及可选更新发布，完整网关下载摘要一致，111 不重复提示、109 得到 111，已缓存且凭证尚未到期的旧版下载返回 403；详见[App 发布记录](mobile.md#android-0111-邮箱账号与更新修复云构建2026-12-03)。
+
+## 商业付费播放试点
+
+新加坡单区、Pro 告警、设备租约、私有媒体源站与真机上线流程见 [付费播放试点](protected-playback.md)。
+
+### 2026-12-04 兼容版本上线
+
+Vercel 团队当前为 Pro。四份独立白名单上下文发布到生产，创作者网站和支付维护沿用现有部署。六个项目的生产部署与默认计算区域均为 `sin1`。媒体 Worker 和支付维护各有一个新加坡存活实例，分别为 2 GiB 和 1 GiB。网关以 Vercel 容器服务运行 Nginx，监听 `8080`，`media.hulaquan.tv` 已关联新部署。
+
+| 服务   | 生产部署 ID                        | 上一生产部署 ID                    |
+| ------ | ---------------------------------- | ---------------------------------- |
+| API    | `dpl_5dETqkgnxfyN3QCE7cQCQ4z49Kkr` | `dpl_dfNKhsAKbem6GDE1bGmvpjoHBs1L` |
+| 后台   | `dpl_Ba6PLz47yXCB35WCSwuS4TpucxXt` | `dpl_3XGeV8dr5RRKKEgkEENcdnwa2DB4` |
+| 网关   | `dpl_7riGLax4GucGHTb4yE8bTjPcpPm6` | `dpl_C2NgiVo7ij3BxcdmDjTgJiNAaMfH` |
+| Worker | `dpl_81XT9rfwrBfKuQC2rd2U7RqTNHGK` | `dpl_6qSF7a1L1jEtTZ1gw8QEBnHQQkg7` |
+
+迁移前对新加坡生产库的 69 张表做了一致性加密逻辑快照，读回并通过认证解密。随后应用 `0025` 至 `0027`，重复核验全部 27 项迁移的摘要及三类受限角色。首次候选缺少已跟踪文件的改动，后续候选提前标记了直装 APK 强制更新，两次均回退 API。最终发布前逐文件核对构建输入，并用 `UPDATE_DIRECT_ANDROID_REQUIRE_LATEST` 控制启用时机。
+
+线上验证了主要域名、后台登录、两个既有 HLS 分片的 AES 解密、注销后分片拒绝，以及新媒体路径匿名请求返回 403。Android 110 可选升级到 111，111 无更新，APK 单 Range 返回 206。匿名分类和首页均观察到 Vercel 缓存命中。独立的 `www.hulaquan.tv` DNS CNAME 在验收时指向含路径的目标，公开解析返回 NXDOMAIN。生产部署、上下文摘要及测试报告保存在 `.local/protected-playback-release/`。
+
+付费租约试点和强制更新保持关闭。启用前需配置受限媒体回源身份及双端发行证明，完成发行真机验收与隔离环境容量复测。此次发布保留转码基准配置和既有资源规格。
+
+### 创作者剧目管理部署
+
+此功能上线先应用 `0028_creator_studio.sql`，再部署 API、网关和创作者站。在 API 与网关设置与创作者站相同的 `CREATOR_WEB_ORIGIN=https://hulaquan.tv`，并在创作者站设置 API 使用的 `UPLOAD_RELAY_PUBLIC_BASE_URL` 与 `MEDIA_PUBLIC_BASE_URL`。继续使用现有 3 MiB 对象分片和 Worker，通过网页验证封面上传、视频转码及运营验收入口。步骤见[创作者专题](creators.md)。

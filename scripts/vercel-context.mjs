@@ -11,7 +11,7 @@ export async function createVercelDaemonContext(
 ) {
   if (
     !['media-worker', 'payments'].includes(service) ||
-    !/^[a-z]{3}[1-9]$/.test(region) ||
+    region !== 'sin1' ||
     !['standard', 'hobby'].includes(profile)
   )
     throw new Error('Invalid daemon service, region or profile');
@@ -80,8 +80,7 @@ export async function createVercelGatewayContext(
   destination,
   region = 'sin1',
 ) {
-  if (!/^[a-z]{3}[1-9]$/.test(region))
-    throw new Error('Invalid service region');
+  if (region !== 'sin1') throw new Error('Invalid service region');
   const context = join(destination, 'gateway');
   const files = await createContext(root, context, 'gateway');
   const dockerfile = await readFile(

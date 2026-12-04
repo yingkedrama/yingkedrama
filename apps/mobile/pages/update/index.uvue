@@ -1,6 +1,14 @@
 <template>
  <view class="page"><view class="safe-top"/><scroll-view class="page-scroll" direction="vertical"><view class="page-content">
  <view class="row mb-24"><text class="back-title">应用更新</text></view>
+ <view v-if="store" class="update__card mb-24">
+   <text class="section-title mb-16">{{ storeUpdate.release ? '请升级后继续使用' : '检查新版本' }}</text>
+   <text v-if="storeUpdate.error" class="error-copy mb-16">{{ storeUpdate.error }}</text>
+   <button v-if="storeUpdate.release" class="primary-button mb-16" @click="openStore">前往应用商店更新</button>
+   <button class="secondary-button mb-16" :disabled="storeUpdate.checking" @click="checkStoreUpdate">重新检查</button>
+   <button v-if="!storeUpdate.release" class="secondary-button" @click="back">返回</button>
+ </view>
+ <template v-else>
  <view class="update__card mb-24"><text class="section-title mb-16">{{ state.update ? '发现新版本 '+state.update.versionName : '检查新版本' }}</text>
  <text v-if="state.info" class="muted-label mb-16">当前版本 {{state.info.versionName}}</text>
  <text v-if="state.phase==='checking'" class="body-copy mb-16">正在检查更新…</text>
@@ -17,14 +25,21 @@
  <button v-if="state.phase==='error'||state.phase==='current'||state.phase==='idle'" class="secondary-button mb-16" @click="check">重新检查</button>
  <button v-if="!state.update?.required&&state.phase!=='installing'" class="secondary-button" @click="back">返回</button>
  </view><text class="muted-label">更新通过呼拉圈服务下载，安装由 Android 系统确认。请勿卸载旧版，以保留本机数据。</text>
+ </template>
  </view></scroll-view></view>
 </template>
 <script setup lang="ts">
 import {onLoad,onShow,onBackPress} from '@dcloudio/uni-app';
-import {updateState as state,updater} from '../../common/updates';
-onLoad(()=>{if(!state.update)void updater.check();});
-onShow(()=>{void updater.refreshInstallPermission();});
-onBackPress(()=>state.update?.required===true);
+import {updateState as state, updater, usesStoreUpdate, storeUpdate, checkStoreUpdate} from '../../common/updates';
+import { openUpdateStore } from '../../common/device-playback';
+const store=usesStoreUpdate();
+onLoad(()=>{if(store)void checkStoreUpdate();else if(!state.update)void updater.check();});
+onShow(()=>{if(!store)void updater.refreshInstallPermission();});
+onBackPress(()=>state.update?.required===true||storeUpdate.release?.required===true);
+const openStore=()=>{
+  const url=storeUpdate.release?.url;
+  if(url)void openUpdateStore(url).catch(()=>{storeUpdate.error='无法打开应用商店，请重试';});
+};
 const check=()=>{void updater.check();};
 const download=()=>{void updater.download();};
 const install=()=>{void updater.install();};

@@ -1,0 +1,7 @@
+{
+  "id": "yingke-device-playback",
+  "displayName": "设备验证和加密播放",
+  "version": "1.0.0",
+  "description": "原生设备证明和受保护的 HLS 加载",
+  "uni_modules": {}
+}
