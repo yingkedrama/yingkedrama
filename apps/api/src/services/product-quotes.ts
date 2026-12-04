@@ -1,4 +1,5 @@
 import { transaction } from '@shortvideo/database';
+import { proposedQuoteAccess } from '@shortvideo/contracts';
 import type {
   Actor,
   CreatorPricing,
@@ -13,6 +14,7 @@ import * as products from '../repositories/commerce';
 import * as repo from '../repositories/product-quotes';
 import {
   refreshEpisodeAccess,
+  requirePaymentChannel,
   saveEpisodeAccess,
   saveProductPrice,
 } from './commerce';
@@ -64,7 +66,7 @@ export function submitQuote(
     await requireCreator(actor, db);
     // Publishing also locks the episode before its drama.
     const episode = normalized.episodeId
-      ? await repo.episodeAccess(db, dramaId, normalized.episodeId, 'read')
+      ? await products.episodeAccess(db, normalized.episodeId, 'read', dramaId)
       : undefined;
     await requireOwnedDrama(db, actor, dramaId);
     if (normalized.episodeId) requireRow(episode, '分集不存在');
@@ -89,17 +91,20 @@ export function submitQuote(
               '商品已处于所选售卖状态',
             );
         }
-        const previousPolicy =
-          normalized.action === 'price' && normalized.accessPolicy
-            ? (episode?.policy ?? null)
-            : null;
+        const accessPolicy = proposedQuoteAccess(normalized);
+        const proposal =
+          normalized.action === 'price' && accessPolicy
+            ? { ...normalized, accessPolicy }
+            : normalized;
         const quote = await repo.insertQuote(
           db,
           actor.id,
           dramaId,
-          normalized,
+          proposal,
           product,
-          previousPolicy,
+          proposal.action === 'price' && proposal.accessPolicy
+            ? (episode?.policy ?? null)
+            : null,
         );
         if (!quote)
           throw new ApiError(
@@ -116,7 +121,7 @@ export function submitQuote(
           quote.id,
           {
             dramaId,
-            ...normalized,
+            ...proposal,
           },
         );
         return quote;
@@ -174,27 +179,23 @@ export async function decideQuote(
   if (preview.status === nextStatus && preview.resolutionNote === reason)
     return { ok: true };
   if (preview.status !== 'pending') throw resolved();
-  if (
-    approve &&
-    preview.accessPolicy === 'paid' &&
-    !(await paymentMethods()).enabled
-  )
-    throw new ApiError(
-      409,
-      'PAYMENT_NOT_CONFIGURED',
-      '请先完成至少一种支付渠道配置',
-    );
+  const accessPolicy = approve ? proposedQuoteAccess(preview) : null;
+  const paymentsEnabled =
+    accessPolicy === 'paid' && (await paymentMethods()).enabled;
 
   const updatedAccess = await transaction(async (db) => {
     const creator = { role: 'creator', id: preview.creatorId } as const;
     if (approve) await requireCreator(creator, db);
     const episode =
       approve && preview.episodeId
-        ? await repo.episodeAccess(
-            db,
-            preview.dramaId,
-            preview.episodeId,
-            preview.accessPolicy ? 'write' : 'read',
+        ? requireRow(
+            await products.episodeAccess(
+              db,
+              preview.episodeId,
+              accessPolicy ? 'write' : 'read',
+              preview.dramaId,
+            ),
+            '分集不存在',
           )
         : undefined;
     if (approve) await requireOwnedDrama(db, creator, preview.dramaId);
@@ -217,6 +218,9 @@ export async function decideQuote(
       )
         throw stale();
 
+      if (accessPolicy === 'paid' && episode?.policy !== 'paid')
+        requirePaymentChannel(paymentsEnabled);
+
       if (
         quote.action === 'price' &&
         quote.currency &&
@@ -235,18 +239,6 @@ export async function decideQuote(
           },
         );
         productId = saved.id;
-        if (
-          quote.episodeId &&
-          quote.accessPolicy &&
-          quote.accessPolicy !== episode?.policy
-        )
-          updatedAccess = await saveEpisodeAccess(
-            db,
-            actor,
-            requestId,
-            quote.episodeId,
-            quote.accessPolicy,
-          );
       } else if (quote.action === 'sale' && current) {
         productId = current.id;
         await products.updateProductStatus(db, productId, quote.saleStatus);
@@ -264,6 +256,14 @@ export async function decideQuote(
       } else {
         throw stale();
       }
+      if (quote.episodeId && accessPolicy && accessPolicy !== episode?.policy)
+        updatedAccess = await saveEpisodeAccess(
+          db,
+          actor,
+          requestId,
+          quote.episodeId,
+          accessPolicy,
+        );
     }
     await repo.resolveQuote(db, quote.id, nextStatus, reason);
     await audit(

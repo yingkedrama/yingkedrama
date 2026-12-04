@@ -312,7 +312,7 @@ test('registered identities, session security and purchase lifecycle', async (t)
       },
     );
     await t.test(
-      'paid episode defaults deny, order ownership and concurrent idempotency, amount mismatch cannot grant',
+      'enabling a single episode makes it paid atomically, with purchase ownership and idempotency',
       async () => {
         const [a] = await query<{ id: string }>(
           `INSERT INTO operation_assets(source,bucket,object_key,mime_type,size_bytes,width,height,created_by_actor,name) VALUES('generated','test',$1,'image/png',1,1,1,'system','test') RETURNING id`,
@@ -340,22 +340,45 @@ test('registered identities, session security and purchase lifecycle', async (t)
         );
         version = v?.id ?? '';
         const [e] = await query<{ id: string }>(
-          `INSERT INTO episodes(drama_id,episode_no,title,media_asset_id,active_media_version_id,status,published_at,access_policy) VALUES($1,1,'test',$2,$3,'published',now(),'paid') RETURNING id`,
+          `INSERT INTO episodes(drama_id,episode_no,title,media_asset_id,active_media_version_id,status,published_at) VALUES($1,1,'test',$2,$3,'published',now()) RETURNING id`,
           [drama, media, version],
         );
         episode = e?.id ?? '';
-        await assert.rejects(playbackEntitlement(first.user.id, episode));
-        await commerce.setProduct(actor, prefix, {
+        await playbackEntitlement(first.user.id, episode);
+        const product = {
           kind: 'episode',
           dramaId: drama,
           episodeId: episode,
           status: 'active',
           amountMinor: 299,
           currency: 'CNY',
+        } as const;
+        const draft = await commerce.setProduct(actor, prefix, {
+          ...product,
+          status: 'disabled',
         });
+        resourceIds.push(draft.id);
+        const [draftProduct] = await repo.products(drama);
+        assert.ok(draftProduct);
+        const withoutChannels = commerceService({});
+        withoutChannels.methods = async () => ({ enabled: false, methods: [] });
+        const activation = { ...product, rowVersion: draftProduct.rowVersion };
+        await assert.rejects(
+          withoutChannels.setProduct(actor, prefix, activation),
+          { code: 'PAYMENT_NOT_CONFIGURED' },
+        );
+        assert.deepEqual((await repo.products(drama))[0], draftProduct);
+        await playbackEntitlement(first.user.id, episode);
+        await commerce.setProduct(actor, prefix, activation);
+        await assert.rejects(playbackEntitlement(first.user.id, episode), {
+          code: 'PURCHASE_REQUIRED',
+        });
+        await assert.rejects(
+          commerce.accessPolicy(actor, prefix, episode, 'free'),
+          { code: 'EPISODE_ON_SALE' },
+        );
         const p = (await repo.products(drama))[0];
         assert.ok(p?.prices[0]);
-        resourceIds.push(p.id);
         const input = {
           productId: p.id,
           priceId: p.prices[0].id,

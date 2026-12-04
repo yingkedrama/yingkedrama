@@ -15,7 +15,7 @@
 | [媒体流水线](media-pipeline.md)                   | 私有存储、首页展示图与生产回填、加密播放                         |
 | [连续播放卡顿排查](video-playback-performance.md) | 分片 Range 缓存、鉴权与回源耗时、连续播放验证                    |
 | [管理后台与权限](admin-security.md)               | Next.js、环境变量管理员、运营账号、题材管理与资源控制            |
-| [单集与整剧购买](commerce.md)                     | 价格、订单、权益、渠道适配、退款与发行限制                       |
+| [单集与整剧购买](commerce.md)                     | 单集付费启用、价格、订单、权益、渠道适配与退款                   |
 | [后台支付渠道管理](payment-settings.md)           | 微信、支付宝、Stripe、钱包与 ZPAY 的统一配置和历史版本           |
 | [商店内购与恢复](store-purchases.md)              | StoreKit / Play Billing、SKU、核验与恢复边界                     |
 | [ZPAY 与后台配置](zpay.md)                        | 商户密钥、收银台、通知查单、退款恢复与验收                       |

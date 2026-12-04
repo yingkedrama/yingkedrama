@@ -75,6 +75,15 @@ export interface ProductQuote {
   createdAt: string;
 }
 
+export function proposedQuoteAccess(
+  quote: Pick<ProductQuote, 'episodeId' | 'saleStatus'> & {
+    accessPolicy?: ProductQuote['accessPolicy'] | undefined;
+  },
+): ProductQuote['accessPolicy'] {
+  if (!quote.episodeId) return null;
+  return quote.saleStatus === 'active' ? 'paid' : (quote.accessPolicy ?? null);
+}
+
 export interface CreatorPricing {
   products: Product[];
   episodePolicies: Record<string, 'free' | 'paid'>;

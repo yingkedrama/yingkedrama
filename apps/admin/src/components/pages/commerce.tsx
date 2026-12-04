@@ -35,6 +35,7 @@ export function CommerceProducts({ session }: { session: Session }) {
   }>('/commerce/products/capabilities');
   const [editing, setEditing] = useState<Product | null | undefined>(),
     [dramaId, setDrama] = useState(''),
+    [ruleDramaId, setRuleDrama] = useState(''),
     [episodeId, setEpisode] = useState(''),
     [kind, setKind] = useState<'episode' | 'drama'>('episode'),
     [busy, setBusy] = useState(false),
@@ -42,6 +43,15 @@ export function CommerceProducts({ session }: { session: Session }) {
     [message, setMessage] = useState('');
   const episodes = useResource<Episode[]>(
     dramaId ? '/episodes?dramaId=' + dramaId : null,
+  );
+  const ruleEpisodes = useResource<Episode[]>(
+    ruleDramaId ? '/episodes?dramaId=' + ruleDramaId : null,
+  );
+  const ruleProducts = useResource<Product[]>(
+    ruleDramaId ? '/commerce/products?dramaId=' + ruleDramaId : null,
+  );
+  const ruleProductsByEpisode = new Map(
+    ruleProducts.data?.map((product) => [product.episodeId, product]),
   );
   const open = (p: Product | null) => {
     setEditing(p);
@@ -78,7 +88,8 @@ export function CommerceProducts({ session }: { session: Session }) {
       <ProductQuoteReview
         onApproved={() => {
           list.reload();
-          episodes.reload();
+          ruleProducts.reload();
+          ruleEpisodes.reload();
         }}
       />
       {message && <Notice>{message}</Notice>}
@@ -114,11 +125,14 @@ export function CommerceProducts({ session }: { session: Session }) {
                       ))}
                     </td>
                     <td>
-                      <Badge status={p.status} />
+                      <Badge
+                        status={p.status}
+                        label={p.status === 'active' ? '售卖启用' : '售卖停用'}
+                      />
                     </td>
                     <td>
                       <Button variant="ghost" onClick={() => open(p)}>
-                        编辑价格
+                        编辑商品
                       </Button>
                     </td>
                   </tr>
@@ -130,7 +144,7 @@ export function CommerceProducts({ session }: { session: Session }) {
       </section>
       {editing !== undefined && (
         <Modal
-          title={editing ? '编辑商品价格' : '新增商品'}
+          title={editing ? '编辑商品' : '新增商品'}
           onClose={() => {
             if (!busy) setEditing(undefined);
           }}
@@ -143,10 +157,18 @@ export function CommerceProducts({ session }: { session: Session }) {
               episodeId: kind === 'episode' ? episodeId : null,
             }}
             onBusyChange={setBusy}
-            onSaved={() => {
+            onSaved={(_, status) => {
               setEditing(undefined);
-              setMessage('商品已保存，价格变更不影响既有订单。');
+              setMessage(
+                kind === 'episode' && status === 'active'
+                  ? '商品已保存，本集已设为付费观看。'
+                  : '商品已保存。',
+              );
               list.reload();
+              if (dramaId === ruleDramaId) {
+                ruleProducts.reload();
+                ruleEpisodes.reload();
+              }
             }}
             fields={
               <>
@@ -207,7 +229,10 @@ export function CommerceProducts({ session }: { session: Session }) {
           <h2>分集观看规则</h2>
         </div>
         <Field label="选择剧目">
-          <select value={dramaId} onChange={(e) => setDrama(e.target.value)}>
+          <select
+            value={ruleDramaId}
+            onChange={(e) => setRuleDrama(e.target.value)}
+          >
             <option value="">选择剧目</option>
             {dramas.data?.items.map((d) => (
               <option key={d.id} value={d.id}>
@@ -216,11 +241,14 @@ export function CommerceProducts({ session }: { session: Session }) {
             ))}
           </select>
         </Field>
-        {dramaId && (
+        {ruleDramaId && (
           <State
-            loading={episodes.loading}
-            error={episodes.error}
-            retry={episodes.reload}
+            loading={ruleEpisodes.loading || ruleProducts.loading}
+            error={ruleEpisodes.error || ruleProducts.error}
+            retry={() => {
+              ruleEpisodes.reload();
+              ruleProducts.reload();
+            }}
           >
             <div className="table-wrap">
               <table>
@@ -232,45 +260,63 @@ export function CommerceProducts({ session }: { session: Session }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {episodes.data?.map((ep) => (
-                    <tr key={ep.id}>
-                      <td>
-                        第 {ep.episodeNo} 集 · {ep.title}
-                      </td>
-                      <td>{ep.accessPolicy === 'paid' ? '付费' : '免费'}</td>
-                      <td>
-                        <Button
-                          variant="ghost"
-                          disabled={busy}
-                          onClick={async () => {
-                            setBusy(true);
-                            setError('');
-                            try {
-                              await api(
-                                '/commerce/products/episodes/' + ep.id,
-                                {
-                                  method: 'PUT',
-                                  body: {
-                                    policy:
-                                      ep.accessPolicy === 'paid'
-                                        ? 'free'
-                                        : 'paid',
-                                  },
-                                },
-                              );
-                              episodes.reload();
-                            } catch (e) {
-                              setError(errorText(e));
-                            } finally {
-                              setBusy(false);
-                            }
-                          }}
-                        >
-                          {ep.accessPolicy === 'paid' ? '设为免费' : '设为付费'}
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
+                  {ruleEpisodes.data?.map((ep) => {
+                    const product = ruleProductsByEpisode.get(ep.id);
+                    return (
+                      <tr key={ep.id}>
+                        <td>
+                          第 {ep.episodeNo} 集 · {ep.title}
+                        </td>
+                        <td>{ep.accessPolicy === 'paid' ? '付费' : '免费'}</td>
+                        <td>
+                          {product?.status === 'active' ? (
+                            ep.accessPolicy === 'paid' ? (
+                              '随单集售卖生效'
+                            ) : (
+                              <Button
+                                variant="ghost"
+                                onClick={() => open(product)}
+                              >
+                                更新售卖设置
+                              </Button>
+                            )
+                          ) : (
+                            <Button
+                              variant="ghost"
+                              disabled={busy}
+                              onClick={async () => {
+                                setBusy(true);
+                                setError('');
+                                try {
+                                  await api(
+                                    '/commerce/products/episodes/' + ep.id,
+                                    {
+                                      method: 'PUT',
+                                      body: {
+                                        policy:
+                                          ep.accessPolicy === 'paid'
+                                            ? 'free'
+                                            : 'paid',
+                                      },
+                                    },
+                                  );
+                                  ruleEpisodes.reload();
+                                } catch (e) {
+                                  setError(errorText(e));
+                                } finally {
+                                  setBusy(false);
+                                }
+                              }}
+                            >
+                              {ep.accessPolicy === 'paid'
+                                ? '设为免费'
+                                : '设为付费'}
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

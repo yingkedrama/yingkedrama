@@ -7,6 +7,7 @@ import {
   parseProductAmount,
   productCurrencies,
   productQuoteStatusLabels,
+  proposedQuoteAccess,
 } from '@shortvideo/contracts';
 import type {
   CreatorDramaDetail,
@@ -151,7 +152,9 @@ export function CreatorPricingPanel({
                 saleStatus: proposedStatus,
                 currency,
                 amountMinor,
-                ...(selection && accessPolicy ? { accessPolicy } : {}),
+                ...(selection && proposedStatus === 'disabled' && accessPolicy
+                  ? { accessPolicy }
+                  : {}),
               });
             }}
           >
@@ -223,11 +226,13 @@ export function CreatorPricingPanel({
                       )
                     }
                   >
-                    <option value="active">启用售卖</option>
+                    <option value="active">
+                      {selection ? '启用售卖并设为付费观看' : '启用售卖'}
+                    </option>
                     <option value="disabled">停用售卖</option>
                   </select>
                 </label>
-                {selection && (
+                {selection && proposedStatus === 'disabled' && (
                   <label>
                     审核后的观看规则
                     <select
@@ -266,7 +271,9 @@ export function CreatorPricingPanel({
                   >
                     {product.status === 'active'
                       ? '申请停用售卖'
-                      : '申请启用售卖'}
+                      : selection
+                        ? '申请启用付费售卖'
+                        : '申请启用售卖'}
                   </button>
                 )}
                 {pending && <small>该商品有待审核申请，可在下方撤回。</small>}
@@ -276,43 +283,49 @@ export function CreatorPricingPanel({
           <h3>报价与售卖申请记录</h3>
           {!data.quotes.items.length && <p>暂无申请记录。</p>}
           <ul className="studio-episodes">
-            {data.quotes.items.map((quote) => (
-              <li key={quote.id}>
-                <div className="studio-episode-title">
-                  <strong>
-                    {quote.episodeNo === null
-                      ? '整剧'
-                      : '第 ' + quote.episodeNo + ' 集'}
-                    {' · '}
-                    {quote.amountMinor !== null && quote.currency
-                      ? formatProductAmount(quote.amountMinor, quote.currency) +
-                        ' · '
-                      : ''}
-                    {quote.saleStatus === 'active' ? '启用售卖' : '停用售卖'}
-                    {quote.accessPolicy &&
-                      (quote.accessPolicy === 'paid'
-                        ? ' · 付费观看'
-                        : ' · 免费观看')}
-                  </strong>
-                  <small>
-                    {new Date(quote.createdAt).toLocaleString('zh-CN')} ·{' '}
-                    {productQuoteStatusLabels[quote.status]}
-                  </small>
-                  {quote.resolutionNote && (
-                    <p>驳回原因：{quote.resolutionNote}</p>
+            {data.quotes.items.map((quote) => {
+              const policy =
+                quote.status === 'pending'
+                  ? proposedQuoteAccess(quote)
+                  : quote.accessPolicy;
+              return (
+                <li key={quote.id}>
+                  <div className="studio-episode-title">
+                    <strong>
+                      {quote.episodeNo === null
+                        ? '整剧'
+                        : '第 ' + quote.episodeNo + ' 集'}
+                      {' · '}
+                      {quote.amountMinor !== null && quote.currency
+                        ? formatProductAmount(
+                            quote.amountMinor,
+                            quote.currency,
+                          ) + ' · '
+                        : ''}
+                      {quote.saleStatus === 'active' ? '启用售卖' : '停用售卖'}
+                      {policy &&
+                        (policy === 'paid' ? ' · 付费观看' : ' · 免费观看')}
+                    </strong>
+                    <small>
+                      {new Date(quote.createdAt).toLocaleString('zh-CN')} ·{' '}
+                      {productQuoteStatusLabels[quote.status]}
+                    </small>
+                    {quote.resolutionNote && (
+                      <p>驳回原因：{quote.resolutionNote}</p>
+                    )}
+                  </div>
+                  {quote.status === 'pending' && (
+                    <button
+                      className="secondary"
+                      disabled={disabled}
+                      onClick={() => void mutate({ withdraw: quote.id })}
+                    >
+                      撤回申请
+                    </button>
                   )}
-                </div>
-                {quote.status === 'pending' && (
-                  <button
-                    className="secondary"
-                    disabled={disabled}
-                    onClick={() => void mutate({ withdraw: quote.id })}
-                  >
-                    撤回申请
-                  </button>
-                )}
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
           {(cursor || data.quotes.nextCursor) && (
             <div className="studio-actions">

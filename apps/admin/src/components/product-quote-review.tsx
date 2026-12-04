@@ -4,6 +4,7 @@ import { useState } from 'react';
 import {
   productQuoteStatuses,
   productQuoteStatusLabels,
+  proposedQuoteAccess,
 } from '@shortvideo/contracts';
 import type {
   Page,
@@ -28,12 +29,16 @@ const target = (quote: ProductQuote) =>
   quote.episodeNo === null ? '整剧' : '第 ' + quote.episodeNo + ' 集';
 
 function proposal(quote: ProductQuote) {
+  const policy =
+    quote.status === 'pending'
+      ? proposedQuoteAccess(quote)
+      : quote.accessPolicy;
   const values = [
     quote.amountMinor === null || !quote.currency
       ? null
       : money(quote.amountMinor, quote.currency),
     sale(quote.saleStatus),
-    quote.accessPolicy ? viewing(quote.accessPolicy) : null,
+    policy ? viewing(policy) : null,
   ];
   return values.filter(Boolean).join(' · ');
 }

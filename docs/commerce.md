@@ -26,7 +26,9 @@ Apple Pay 是钱包，Google Pay 也是钱包，分别不等于 StoreKit 和 Pla
 
 ## 商品与权益规则
 
-- `episode` 商品绑定一个分集，`drama` 商品绑定一部剧；通过组合外键验证剧集归属。免费/付费是分集显式策略，不能由缺少商品价格推断免费。既有演示内容仍免费，支付按配置完整性自动提供。
+- `episode` 商品绑定一个分集，`drama` 商品绑定一部剧。后台保存启用售卖的单集商品时，价格、售卖状态和付费观看规则在同一事务生效；从免费切换为付费前，服务端校验至少一个可用支付渠道。渠道未就绪时，可将商品保存为停用状态备价。
+- 启用售卖的单集必须付费观看。如需恢复免费观看，先停用单集售卖，再更新观看规则。停用售卖时保留当前规则及已购权益，支持保留付费规则由整剧购买解锁。整剧定价不会批量更改各集规则，可保留免费试看集。
+- 旧版本中已启用售卖、仍显示免费的单集，配置渠道后可在「商品与价格 → 分集观看规则」点「更新售卖设置」，以启用状态保存商品，使付费观看生效。
 - 金额使用最小货币单位整数及币种，不使用浮点记账。后台支持 CNY/USD/EUR/GBP/HKD/JPY；微信和支付宝当前只接受 CNY，Stripe 仍受商户账户支持币种和最低金额约束。JPY 按日元整数计价，其余当前币种按百分之一单位。
 - 改价新增版本，订单保留商品标题、范围、金额和币种快照；已创建订单在有效期内按快照继续付款。商品停用不删除已购买权益，媒体修复不重复收费。
 - 当前开发默认：购买不按次数消耗，不设置观看到期；整剧覆盖同一剧目当前和后续发布集，续作使用独立剧目。已购单集买整剧不自动抵扣，购买页明确提示。这些是沿用上一版方案的默认规则，实际定价、免费集数、抵扣政策仍可调整。
@@ -35,12 +37,12 @@ Apple Pay 是钱包，Google Pay 也是钱包，分别不等于 StoreKit 和 Pla
 
 ## 创作者报价与运营审核
 
-1. 创作者在本人剧目的「商品与报价」提交整剧或单集定价，或为已有商品申请启用、停用售卖。定价可同时指定售卖状态，以及单集的免费或付费观看规则。待审申请可撤回，正式商品设置从审核通过时生效。
+1. 创作者在本人剧目的「商品与报价」提交整剧或单集定价，或为已有商品申请启用、停用售卖。审核通过启用单集售卖时，系统同时将该集设为付费观看。提交停用状态的单集定价时，可指定观看规则。待审申请可撤回。
 2. 有 `commerce:write` 权限的人员进入「商品与价格 → 创作者报价」，对照当前设置与拟议设置后通过，或填写原因驳回。待审队列支持按状态筛选，每页 20 条。设置单集付费观看沿用现有支付渠道校验，商品是否可购买仍取决于发布、观看规则及渠道配置。
 3. 通过时用同一事务保存商品、价格或观看规则、审核结果和审计。价格按币种新增版本，单独启停沿用原价格。已创建订单保留原快照，停用仅影响新售卖。变更观看规则时同时记录缓存失效事件。
-4. Hono 复核作者身份、归属与提交时的商品版本。涉及观看规则时也核对提交时的规则。运营先后改价或改规则造成冲突时，保留待审申请供驳回，再由创作者按当前设置重新提交。并发撤回和审核只能有一项成功。通过后可发起新的调价或停用申请。
+4. Hono 复核作者身份、归属与提交时的商品版本。定价申请记录了观看规则快照时也核对该快照。运营先后改价或改规则造成冲突时，保留待审申请供驳回，再由创作者按当前设置重新提交。并发撤回和审核只能有一项成功。通过后可发起新的调价或停用申请。
 
-创作者提交使用 `ProductQuoteInput`。整剧用 `episodeId: null`，分集用分集 UUID。报价用 `action: 'price'` 并提交 `amountMinor`、`currency`、`saleStatus`，可选 `accessPolicy` 仅适用于单集。已有商品的启停申请用 `action: 'sale'` 并提交 `saleStatus`。创作者接口见[创作者专题](creators.md#接口与数据)。
+创作者提交使用 `ProductQuoteInput`。整剧用 `episodeId: null`，分集用分集 UUID。报价用 `action: 'price'` 并提交 `amountMinor`、`currency`、`saleStatus`，单集可传 `accessPolicy`。单集的 `saleStatus: 'active'` 统一按 `paid` 审核。已有商品的启停申请用 `action: 'sale'` 并提交 `saleStatus`。创作者接口见[创作者专题](creators.md#接口与数据)。
 
 ## 正常购买流程
 
@@ -68,7 +70,7 @@ Apple Pay 是钱包，Google Pay 也是钱包，分别不等于 StoreKit 和 Pla
 
 ZPAY 商户配置仅系统管理员可读写，支持密钥加密、配置版本与历史商户核对，详见 [ZPAY 专题](zpay.md)。
 
-后台新增 `commerce:write`、`orders:read`、`refunds:write`、`users:write`、`finance:reconcile`，Hono 最终验证。上传/发布不隐含商品、订单或退款权限；成功操作与审计同事务。创建和改价有乐观锁，禁止公开“标记已支付”入口。剧目详情使用按剧目筛选的商品列表，最多返回按集号排列的 500 个单集商品和 1 个整剧商品。分集商品价格和观看规则在同一个窗口独立保存，付费规则仍由服务端检查可用支付渠道。全局商品列表和部分选择器上限为 100 条。
+后台新增 `commerce:write`、`orders:read`、`refunds:write`、`users:write`、`finance:reconcile`，Hono 最终验证。上传/发布不隐含商品、订单或退款权限；成功操作与审计同事务。创建和改价有乐观锁，禁止公开“标记已支付”入口。剧目详情使用按剧目筛选的商品列表，最多返回按集号排列的 500 个单集商品和 1 个整剧商品。全局商品列表和部分选择器上限为 100 条。
 
 全额退款先持久化请求，再事务外调用渠道；响应未知保留 pending，用同一退款号重试，成功后事务撤销对应交易权益。乱序/重复回调不能重新授予已退款权益或把已完成退款退回处理中。渠道主动全额退款通过验签通知与查单交叉核验后撤销；Stripe 查单也核对 full refund。**当前不开放部分退款或拒付/争议管理；已实现日账单对账代码，实际商户账单仍需验收**。
 
@@ -104,6 +106,7 @@ App Store / Google Play 已实现内购商品映射、原生桥接、服务端�
 
 - 用户：`/api/v1/commerce/methods`、`products/:dramaId`、`entitlements/:dramaId`、`orders`、`orders/:id`、`orders/:id/checkout`、`orders/:id/reconcile`、`orders/:id/cancel`。下单使用 UUID `Idempotency-Key`，用户态全程 bearer 及 `no-store`。
 - 管理：`/admin/api/v1/commerce/products`（GET 可传 UUID `dramaId`）、`products/episodes/:id`、`products/capabilities`、`orders`、`orders/:id/reconcile`、`orders/:id/refund`、`users`、`users/:id`。沿用后台 Cookie、Origin 和 CSRF 校验。
+- 启用单集售卖或审核时若需要将该集切为付费且渠道未就绪，返回 `409 PAYMENT_NOT_CONFIGURED`。单集售卖已启用时，请求设为免费返回 `409 EPISODE_ON_SALE`。
 - 审核使用 `GET /admin/api/v1/commerce/products/quotes?status=pending&cursor=` 和 `POST /admin/api/v1/commerce/products/quotes/:id/decision`。通过传 `{ decision: "approve" }`，驳回传 `{ decision: "reject", reason }`。两项都要求 `commerce:write`，写请求沿用后台 CSRF 校验。
 - 财务：`/admin/api/v1/commerce/finance` 下的 `GET runs/issues/alerts/inbox`、`POST runs` 及 `POST retry/:kind/:id`，Cookie、Origin、CSRF 和财务权限均需验证。
 - ZPAY 配置与通知：`GET/PUT /admin/api/v1/commerce/settings/zpay`（仅系统管理员）、`GET /payments/hooks/zpay`；完整启用与限制见 [ZPAY 专题](zpay.md)。

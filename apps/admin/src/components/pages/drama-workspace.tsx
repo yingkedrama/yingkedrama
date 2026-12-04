@@ -652,12 +652,17 @@ function PriceDialog({
           }}
           disabled={saving || Boolean(productError)}
           onBusyChange={setSaving}
-          onSaved={(currency) => {
+          onSaved={(currency, status) => {
             setSavedCurrency(currency);
             reloadProducts();
+            if (episodeId && status === 'active') {
+              setPolicy('paid');
+              setPolicySaved('paid');
+              onPolicySaved();
+            }
           }}
         />
-        {episodeId && (
+        {episodeId && product?.status !== 'active' && (
           <form
             className="form-stack price-access"
             onSubmit={async (event) => {
@@ -704,7 +709,7 @@ function PriceDialog({
             {!paymentsEnabled && (
               <p className="muted">付费观看需要配置可用支付渠道。</p>
             )}
-            {policy === 'paid' && product?.status !== 'active' && (
+            {policy === 'paid' && (
               <p className="muted">如需单独售卖本集，请启用单集商品。</p>
             )}
             {policyError && <Notice error>{policyError}</Notice>}

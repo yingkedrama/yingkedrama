@@ -28,7 +28,7 @@ export function ProductPriceForm({
   fields?: ReactNode;
   disabled?: boolean;
   initialCurrency?: string | undefined;
-  onSaved: (currency: string) => void;
+  onSaved: (currency: string, status: Product['status']) => void;
   onBusyChange: (busy: boolean) => void;
 }) {
   const [currency, setCurrency] = useState(
@@ -82,7 +82,7 @@ export function ProductPriceForm({
             },
           });
           setSaved(true);
-          onSaved(currency);
+          onSaved(currency, status);
         } catch (saveError) {
           setError(errorText(saveError));
         } finally {
@@ -129,12 +129,14 @@ export function ProductPriceForm({
           }
         >
           <option value="disabled">停用</option>
-          <option value="active">启用</option>
+          <option value="active">
+            {target.kind === 'episode' ? '启用售卖并设为付费观看' : '启用售卖'}
+          </option>
         </select>
       </Field>
       <div className="actions">
         <Button type="submit" disabled={disabled || saving || saved}>
-          {saving ? '保存中…' : '保存价格'}
+          {saving ? '保存中…' : '保存商品'}
         </Button>
       </div>
     </form>

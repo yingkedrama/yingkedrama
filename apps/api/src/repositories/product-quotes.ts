@@ -93,20 +93,6 @@ export async function episodePolicies(db: Db, dramaId: string) {
   return Object.fromEntries(rows.map(({ id, policy }) => [id, policy]));
 }
 
-export async function episodeAccess(
-  db: Db,
-  dramaId: string,
-  episodeId: string,
-  lock: 'read' | 'write',
-) {
-  const [row] = await query<{ policy: 'paid' | 'free' }>(
-    `SELECT access_policy AS policy FROM episodes WHERE id=$1 AND drama_id=$2${lock === 'write' ? ' FOR NO KEY UPDATE' : ' FOR KEY SHARE'}`,
-    [episodeId, dramaId],
-    db,
-  );
-  return row;
-}
-
 export async function insertQuote(
   db: Db,
   creatorId: string,

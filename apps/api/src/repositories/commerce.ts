@@ -109,6 +109,22 @@ export async function replacePrice(
   );
 }
 
+export async function episodeAccess(
+  db: Db,
+  episodeId: string,
+  lock: 'read' | 'write',
+  dramaId?: string,
+) {
+  const [row] = await query<{ dramaId: string; policy: 'paid' | 'free' }>(
+    `SELECT drama_id AS "dramaId",access_policy AS policy FROM episodes
+     WHERE id=$1 AND ($2::uuid IS NULL OR drama_id=$2)
+     ${lock === 'write' ? 'FOR NO KEY UPDATE' : 'FOR KEY SHARE'}`,
+    [episodeId, dramaId ?? null],
+    db,
+  );
+  return row;
+}
+
 export async function updateEpisodeAccess(
   db: Db,
   id: string,

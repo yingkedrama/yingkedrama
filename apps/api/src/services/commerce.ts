@@ -72,6 +72,15 @@ export async function saveProductPrice(
   return { id };
 }
 
+export function requirePaymentChannel(enabled: boolean) {
+  if (!enabled)
+    throw new ApiError(
+      409,
+      'PAYMENT_NOT_CONFIGURED',
+      '请先完成至少一种支付渠道配置',
+    );
+}
+
 export async function saveEpisodeAccess(
   db: Db,
   actor: Actor,
@@ -692,11 +701,38 @@ export function commerceService(source: GatewaySource) {
         currency: string;
       },
     ) {
-      return transaction(async (db) => {
+      const paidEpisodeId = input.status === 'active' ? input.episodeId : null;
+      const paymentsEnabled = !!paidEpisodeId && (await this.methods()).enabled;
+      const { product, access } = await transaction(async (db) => {
+        const episode = paidEpisodeId
+          ? requireRow(
+              await repo.episodeAccess(
+                db,
+                paidEpisodeId,
+                'write',
+                input.dramaId,
+              ),
+              '分集不存在',
+            )
+          : null;
         const old = await repo.productForTarget(db, input, true);
         if (old && old.rowVersion !== input.rowVersion) throw conflict();
-        return saveProductPrice(db, actor, requestId, old?.id ?? null, input);
+        const needsPaidAccess = paidEpisodeId && episode?.policy === 'free';
+        if (needsPaidAccess) requirePaymentChannel(paymentsEnabled);
+        const product = await saveProductPrice(
+          db,
+          actor,
+          requestId,
+          old?.id ?? null,
+          input,
+        );
+        const access = needsPaidAccess
+          ? await saveEpisodeAccess(db, actor, requestId, paidEpisodeId, 'paid')
+          : null;
+        return { product, access };
       });
+      if (access) await refreshEpisodeAccess(access);
+      return product;
     },
     async accessPolicy(
       actor: Actor,
@@ -704,15 +740,27 @@ export function commerceService(source: GatewaySource) {
       id: string,
       policy: 'paid' | 'free',
     ) {
-      if (policy === 'paid' && !(await this.methods()).enabled)
-        throw new ApiError(
-          409,
-          'PAYMENT_NOT_CONFIGURED',
-          '请先完成至少一种支付渠道配置',
+      if (policy === 'paid')
+        requirePaymentChannel((await this.methods()).enabled);
+      const update = await transaction(async (db) => {
+        const episode = requireRow(
+          await repo.episodeAccess(db, id, 'write'),
+          '分集不存在',
         );
-      const update = await transaction((db) =>
-        saveEpisodeAccess(db, actor, requestId, id, policy),
-      );
+        if (policy === 'free') {
+          const product = await repo.productForTarget(db, {
+            dramaId: episode.dramaId,
+            episodeId: id,
+          });
+          if (product?.status === 'active')
+            throw new ApiError(
+              409,
+              'EPISODE_ON_SALE',
+              '请先停用单集售卖，再设为免费观看',
+            );
+        }
+        return saveEpisodeAccess(db, actor, requestId, id, policy);
+      });
       await refreshEpisodeAccess(update);
       return { ok: true };
     },

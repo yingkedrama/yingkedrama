@@ -335,6 +335,58 @@ test('creator quotes apply only once after authorized review, with safe withdraw
           item.episodeId === episode && item.prices[0]?.amountMinor === 1299,
       ),
     );
+    const free = await submit({
+      ...price,
+      episodeId: episode,
+      saleStatus: 'disabled',
+      accessPolicy: 'free',
+    });
+    await json(decide(free.id));
+    const beforeActivation = await status();
+    assert.equal(beforeActivation.episodePolicies[episode], 'free');
+    const enableSingle = await submit({
+      action: 'sale',
+      episodeId: episode,
+      saleStatus: 'active',
+    });
+    await json(decide(enableSingle.id));
+    assert.equal((await status()).episodePolicies[episode], 'paid');
+    const activeSingle = (await status()).products.find(
+      (item) => item.episodeId === episode,
+    );
+    assert.equal(activeSingle?.status, 'active');
+    assert.deepEqual(
+      activeSingle?.prices,
+      beforeActivation.products.find((item) => item.episodeId === episode)
+        ?.prices,
+    );
+
+    const stopSingle = await submit({
+      action: 'sale',
+      episodeId: episode,
+      saleStatus: 'disabled',
+    });
+    await json(decide(stopSingle.id));
+    assert.equal((await status()).episodePolicies[episode], 'paid');
+    await json(
+      decide(
+        (
+          await submit({
+            ...price,
+            episodeId: episode,
+            saleStatus: 'disabled',
+            accessPolicy: 'free',
+          })
+        ).id,
+      ),
+    );
+    const activePrice = await submit({
+      ...price,
+      episodeId: episode,
+      accessPolicy: 'free',
+    });
+    await json(decide(activePrice.id));
+    assert.equal((await status()).episodePolicies[episode], 'paid');
 
     const locked = await submit({ ...price, amountMinor: 2999 });
     await query('UPDATE users SET creator_enabled=false WHERE id=$1', [owner]);
