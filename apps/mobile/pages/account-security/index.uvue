@@ -265,7 +265,7 @@ const submit = () =>
         const proof = requireCode(challenge.value, code.value);
         await account.reset(proof.challengeId, proof.code, password.value);
       }
-      clearAccount();
+      await clearAccount();
       uni.reLaunch({ url: '/pages/login/index' });
       return;
     }

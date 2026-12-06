@@ -1,16 +1,50 @@
 const storageKey = (key: string) => 'hulahoop.web:' + key;
+// Cross-tab refresh rotation requires a lock. Older browsers retain tab-scoped sessions.
+const persistent = () => {
+  if (!navigator.locks) return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+};
+
+export function serializeCredentials<T>(run: () => Promise<T>): Promise<T> {
+  return navigator.locks
+    ? navigator.locks.request('hulahoop.web:credentials', async () => {
+        const storage = persistent();
+        if (storage) {
+          for (const key of ['yingke.session', 'yingke.device']) {
+            const name = storageKey(key);
+            const legacy = window.sessionStorage.getItem(name);
+            if (legacy && storage.getItem(name) === null)
+              storage.setItem(name, legacy);
+            if (legacy) window.sessionStorage.removeItem(name);
+          }
+        }
+        return run();
+      })
+    : run();
+}
 
 export function secureGet(key: string) {
-  return window.sessionStorage.getItem(storageKey(key)) ?? '';
+  const name = storageKey(key);
+  const storage = persistent();
+  const saved = storage?.getItem(name);
+  if (saved != null) return saved;
+  return window.sessionStorage.getItem(name) ?? '';
 }
 
 export function secureSet(key: string, value: string) {
-  window.sessionStorage.setItem(storageKey(key), value);
+  (persistent() ?? window.sessionStorage).setItem(storageKey(key), value);
   return true;
 }
 
 export function secureRemove(key: string) {
-  window.sessionStorage.removeItem(storageKey(key));
+  const name = storageKey(key);
+  // A tab that still has the old format must not restore a signed-out session.
+  persistent()?.setItem(name, '');
+  window.sessionStorage.removeItem(name);
   return true;
 }
 
@@ -24,8 +58,26 @@ export const updateSnapshot = () => '{}';
 export const devicePlaybackCall = (_request: string, reply: Reply) =>
   reply('{"error":"DEVICE_UNSUPPORTED"}');
 
-export function openCheckout(_url: string) {
-  return false;
+export function openCheckout(url: string) {
+  let target: URL;
+  try {
+    target = new URL(url);
+  } catch {
+    return false;
+  }
+  if (
+    target.username ||
+    target.password ||
+    (target.origin !== 'https://checkout.stripe.com' &&
+      !(
+        target.origin === 'https://zpayz.cn' &&
+        target.pathname === '/submit.php' &&
+        target.search
+      ))
+  )
+    return false;
+  window.location.assign(target.href);
+  return true;
 }
 
 export function openCreatorWorkbench() {

@@ -70,7 +70,8 @@
               v-if="
                 o.status === 'pending' &&
                 o.method !== 'app_store' &&
-                o.method !== 'google_play'
+                o.method !== 'google_play' &&
+                (!webBuild || browserCheckoutMethod(o.method))
               "
               class="secondary-button mb-12"
               :disabled="busy"
@@ -107,15 +108,23 @@ import SupportBubble from '../../components/support-bubble.uvue';
 import { ref } from 'vue';
 import { formatPurchaseAmount } from '../../common/money';
 import { nativeStore } from '../../common/store';
-import { onShow } from '@dcloudio/uni-app';
-import { shop, accountSession, message } from '../../common/api';
+import { onLoad, onShow } from '@dcloudio/uni-app';
+import { webBuild } from '../../common/build-config';
+import { shop, accountSession, message, NetworkError } from '../../common/api';
 import type { ShopOrder } from '../../common/api';
 import {
   launchCheckout,
   purchaseStatus,
   paymentLabels,
+  browserCheckoutMethod,
+  checkoutOrder,
+  checkPayment,
+  rememberCheckout,
+  forgetCheckout,
 } from '../../common/payment';
 const expanded = ref('');
+let returning = false;
+let returnedOrderId = '';
 function orderDate(value: string) {
   const date = new Date(value);
   return date.getMonth() + 1 + ' 月 ' + date.getDate() + ' 日';
@@ -146,10 +155,12 @@ const items = ref<ShopOrder[]>([]),
   busy = ref(false),
   error = ref(''),
   loggedIn = ref(false);
-const back = () => uni.navigateBack(),
+const back = () => uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/discover/index' }) }),
   login = () => uni.navigateTo({ url: '/pages/login/index' });
 async function load(append = false) {
-  loggedIn.value = !!accountSession();
+  if (busy.value) return;
+  const user = accountSession()?.user.id ?? '';
+  loggedIn.value = !!user;
   if (!loggedIn.value) {
     items.value = [];
     return;
@@ -158,8 +169,20 @@ async function load(append = false) {
   error.value = '';
   try {
     const result = await shop.orders(append ? (cursor.value ?? '') : '');
+    if (accountSession()?.user.id !== user) return;
     items.value = append ? [...items.value, ...result.items] : result.items;
     cursor.value = result.nextCursor;
+    const id = returning && !append ? returnedOrderId || checkoutOrder(user) : '';
+    if (id) {
+      returning = false;
+      expanded.value = id;
+      try {
+        apply(await checkPayment(id), user);
+      } catch (error) {
+        if (error instanceof NetworkError && error.status === 404) forgetCheckout(user, id);
+        else throw error;
+      }
+    }
   } catch (e) {
     error.value = message(e);
   } finally {
@@ -167,11 +190,19 @@ async function load(append = false) {
   }
 }
 const more = () => void load(true);
+function apply(order: ShopOrder, user: string) {
+  if (accountSession()?.user.id !== user) return;
+  const existing = items.value.some((item) => item.id === order.id);
+  items.value = existing ? items.value.map((item) => item.id === order.id ? order : item) : [order, ...items.value];
+  if (order.status !== 'pending') forgetCheckout(user, order.id);
+}
 async function check(id: string) {
+  const user = accountSession()?.user.id ?? '';
+  if (!user) return;
   busy.value = true;
+  error.value = '';
   try {
-    const order = await shop.reconcile(id);
-    items.value = items.value.map((o) => (o.id === id ? order : o));
+    apply(webBuild ? await checkPayment(id) : await shop.reconcile(id), user);
   } catch (e) {
     error.value = message(e);
   } finally {
@@ -179,10 +210,16 @@ async function check(id: string) {
   }
 }
 async function resume(id: string) {
+  const user = accountSession()?.user.id;
+  if (!user) return;
   busy.value = true;
+  error.value = '';
   try {
-    await launchCheckout(await shop.checkout(id));
-    await check(id);
+    const checkout = await shop.checkout(id);
+    if (accountSession()?.user.id !== user) return;
+    rememberCheckout(user, id);
+    await launchCheckout(checkout);
+    if (!webBuild) await check(id);
   } catch (e) {
     error.value = message(e);
   } finally {
@@ -193,6 +230,7 @@ async function cancel(id: string) {
   busy.value = true;
   try {
     await shop.cancel(id);
+    busy.value = false;
     await load();
   } catch (e) {
     error.value = message(e);
@@ -200,6 +238,12 @@ async function cancel(id: string) {
     busy.value = false;
   }
 }
+onLoad((query) => {
+  returning = webBuild && query?.checkout === '1';
+  const id = String(query?.orderId ?? '');
+  if (returning && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id))
+    returnedOrderId = id;
+});
 onShow(() => void load());
 </script>
 <style>

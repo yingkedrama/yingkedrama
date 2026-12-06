@@ -105,6 +105,7 @@ App Store / Google Play 已实现内购商品映射、原生桥接、服务端�
 ## 接口与验收
 
 - 用户：`/api/v1/commerce/methods`、`products/:dramaId`、`entitlements/:dramaId`、`orders`、`orders/:id`、`orders/:id/checkout`、`orders/:id/reconcile`、`orders/:id/cancel`。下单使用 UUID `Idempotency-Key`，用户态全程 bearer 及 `no-store`。
+- 网页购买筛选已启用的 ZPAY 和 Stripe 收银台方式，并按价格币种展示。创建订单后在当前窗口打开受信任的 HTTPS 收银台，`/payments/return` 提供返回网页账单的入口。回跳只携带订单标识，账单通过已登录账号查询本人订单和核对实际付款。订单待确认时可刷新或继续付款。
 - 管理：`/admin/api/v1/commerce/products`（GET 可传 UUID `dramaId`）、`products/episodes/:id`、`products/capabilities`、`orders`、`orders/:id/reconcile`、`orders/:id/refund`、`users`、`users/:id`。沿用后台 Cookie、Origin 和 CSRF 校验。
 - 启用单集售卖或审核时若需要将该集切为付费且渠道未就绪，返回 `409 PAYMENT_NOT_CONFIGURED`。单集售卖已启用时，请求设为免费返回 `409 EPISODE_ON_SALE`。
 - 审核使用 `GET /admin/api/v1/commerce/products/quotes?status=pending&cursor=` 和 `POST /admin/api/v1/commerce/products/quotes/:id/decision`。通过传 `{ decision: "approve" }`，驳回传 `{ decision: "reject", reason }`。两项都要求 `commerce:write`，写请求沿用后台 CSRF 校验。

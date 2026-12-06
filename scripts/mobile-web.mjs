@@ -50,9 +50,12 @@ for (const file of [
 }
 await cp(join(web, 'build-config.ts'), join(source, 'common/build-config.ts'));
 await mkdir(join(source, 'web'));
+for (const file of ['home-screen-install.vue', 'player-video.ts']) {
+  await cp(join(web, file), join(source, 'web', file));
+}
 await cp(
-  join(web, 'home-screen-install.vue'),
-  join(source, 'web/home-screen-install.vue'),
+  join(mobile, 'node_modules/hls.js/dist/hls.mjs'),
+  join(source, 'web/hls.mjs'),
 );
 await symlink(modules, join(source, 'node_modules'), 'dir');
 

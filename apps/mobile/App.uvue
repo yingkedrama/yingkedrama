@@ -2,6 +2,9 @@
 import { storeCall, storePlatform } from './uni_modules/yingke-store';
 import { installStoreBridge } from './common/store';
 import { installCredentialStore } from './common/credentials';
+// #ifdef WEB
+import { serializeCredentials } from './web-bridges';
+// #endif
 import {
   secureGet,
   secureSet,
@@ -20,7 +23,13 @@ onLaunch(() => {
     get: secureGet,
     set: secureSet,
     remove: secureRemove,
+    // #ifdef WEB
+    serialize: serializeCredentials,
+    // #endif
   });
+  // #ifdef WEB
+  void serializeCredentials(async () => {}).catch(() => {});
+  // #endif
   uni.removeStorageSync('yingke.apiBase');
   uni.removeStorageSync('yingke.session');
   uni.removeStorageSync('yingke.device');

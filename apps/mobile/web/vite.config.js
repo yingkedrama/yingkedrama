@@ -10,6 +10,10 @@ export default defineConfig({
   resolve: {
     alias: [
       {
+        find: /^hls\.js$/,
+        replacement: local('./web/hls.mjs'),
+      },
+      {
         find: 'vue',
         replacement: local(
           './node_modules/@dcloudio/uni-h5-vue/dist-x/vue.runtime.esm.js',

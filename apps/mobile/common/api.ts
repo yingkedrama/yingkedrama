@@ -123,6 +123,7 @@ export interface AccountProfile {
 }
 export interface AccountSession {
   verifiedDeviceId?: string;
+  webSessionId?: string;
   accessToken: string;
   refreshToken: string;
   expiresAt: string;
@@ -138,15 +139,29 @@ export const accountSession = (): AccountSession | null => {
   }
 };
 let refreshing: Promise<AccountSession> | null = null;
+let refreshingToken = '';
+function sameAccount(
+  current: AccountSession,
+  latest: AccountSession | null,
+): latest is AccountSession {
+  return (
+    !!latest &&
+    current.user.id === latest.user.id &&
+    current.webSessionId === latest.webSessionId
+  );
+}
 function saveSession(session: AccountSession) {
   credentials.set('yingke.session', JSON.stringify(session));
   credentials.remove('yingke.device');
 }
-export function clearAccount() {
+function removeAccount() {
   authGeneration++;
   void stopAllDeviceMedia();
   credentials.remove('yingke.session');
   credentials.remove('yingke.device');
+}
+export function clearAccount(): Promise<void> {
+  return credentials.serialize(async () => removeAccount());
 }
 async function accountRequest<T>(
   path: string,
@@ -175,46 +190,64 @@ async function accountRequest<T>(
     if (generation !== authGeneration)
       throw new NetworkError(401, '登录状态已改变', 'LOGIN_REQUIRED');
     const latest = accountSession();
-    if (!latest)
+    if (!sameAccount(current, latest))
       throw new NetworkError(401, '登录状态已改变', 'LOGIN_REQUIRED');
     if (latest.accessToken !== current.accessToken)
       return request<T>(path, method, body, latest.accessToken, idempotencyKey);
-    if (!refreshing) {
-      const pending = (async () => {
-        const deviceProof = current.verifiedDeviceId
-          ? await proveDevice(
-              current.user.id,
-              current.verifiedDeviceId,
-              'refresh',
-              current.refreshToken,
+    if (!refreshing || refreshingToken !== current.refreshToken) {
+      const pending = credentials
+        .serialize(async () => {
+          const stored = accountSession();
+          if (generation !== authGeneration || !sameAccount(current, stored))
+            throw new NetworkError(401, '登录状态已改变', 'LOGIN_REQUIRED');
+          if (stored.refreshToken !== current.refreshToken) return stored;
+          const deviceProof = current.verifiedDeviceId
+            ? await proveDevice(
+                current.user.id,
+                current.verifiedDeviceId,
+                'refresh',
+                current.refreshToken,
+              )
+            : undefined;
+          try {
+            const next = await request<AccountSession>(
+              '/auth/refresh',
+              'POST',
+              {
+                refreshToken: current.refreshToken,
+                ...(deviceProof ? { deviceProof } : {}),
+              },
+            );
+            if (
+              generation !== authGeneration ||
+              accountSession()?.refreshToken !== current.refreshToken
             )
-          : undefined;
-        return request<AccountSession>('/auth/refresh', 'POST', {
-          refreshToken: current.refreshToken,
-          ...(deviceProof ? { deviceProof } : {}),
-        });
-      })()
-        .then((next) => {
-          if (accountSession()?.refreshToken !== current.refreshToken)
-            throw new NetworkError(401, '登录状态已改变');
-          saveSession(next);
-          return next;
-        })
-        .catch((error) => {
-          if (
-            error instanceof NetworkError &&
-            error.status === 401 &&
-            accountSession()?.refreshToken === current.refreshToken
-          )
-            clearAccount();
-          throw error;
+              throw new NetworkError(401, '登录状态已改变');
+            const session = current.webSessionId
+              ? { ...next, webSessionId: current.webSessionId }
+              : next;
+            saveSession(session);
+            return session;
+          } catch (error) {
+            if (
+              error instanceof NetworkError &&
+              error.status === 401 &&
+              generation === authGeneration &&
+              accountSession()?.refreshToken === current.refreshToken
+            )
+              removeAccount();
+            throw error;
+          }
         })
         .finally(() => {
           if (refreshing === pending) refreshing = null;
         });
       refreshing = pending;
+      refreshingToken = current.refreshToken;
     }
     const next = await refreshing;
+    if (generation !== authGeneration || !sameAccount(next, accountSession()))
+      throw new NetworkError(401, '登录状态已改变', 'LOGIN_REQUIRED');
     return request<T>(path, method, body, next.accessToken, idempotencyKey);
   }
 }
@@ -280,10 +313,13 @@ async function acceptLogin(path: string, body: object) {
     }
   } else
     session = await request<AccountSession>('/auth/' + path, 'POST', details);
-  if (apiBase() !== base || generation !== authGeneration)
-    throw new Error('连接或登录状态已改变，请重新登录');
-  saveSession(session);
-  return session;
+  return credentials.serialize(async () => {
+    if (apiBase() !== base || generation !== authGeneration)
+      throw new Error('连接或登录状态已改变，请重新登录');
+    if (webBuild) session = { ...session, webSessionId: clientId() };
+    saveSession(session);
+    return session;
+  });
 }
 async function proveDevice(
   accountId: string,
@@ -506,16 +542,19 @@ export const account = {
   sessions: () => accountRequest<SessionDevice[]>('/auth/sessions'),
   revoke: (id: string) => accountRequest('/auth/sessions/' + id, 'DELETE'),
   logout: async (all = false) => {
+    const current = accountSession();
     await accountRequest(
       '/auth/' + (all ? 'logout-all' : 'logout'),
       'POST',
       {},
     );
-    clearAccount();
+    await credentials.serialize(async () => {
+      if (current && sameAccount(current, accountSession())) removeAccount();
+    });
   },
   close: async (challengeId: string, code: string) => {
     await accountRequest('/auth/close', 'POST', { challengeId, code });
-    clearAccount();
+    await clearAccount();
   },
 };
 export interface NativeCatalog {
@@ -571,6 +610,7 @@ export const shop = {
     accountRequest<{ items: ShopOrder[]; nextCursor: string | null }>(
       '/commerce/orders' + (cursor ? '?cursor=' + cursor : ''),
     ),
+  order: (id: string) => accountRequest<ShopOrder>('/commerce/orders/' + id),
   checkout: (id: string) =>
     accountRequest<PayCheckout>(
       '/commerce/orders/' + id + '/checkout',

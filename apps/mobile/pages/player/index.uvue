@@ -1,12 +1,17 @@
 <template>
   <view class="player" @touchstart="touchStart" @touchend="touchEnd" @touchcancel="resetTouch" @wheel="wheel">
     <image v-if="(!playback || error) && (feedItem?.coverUrl || detail?.drama.coverUrl)" class="player__poster" :src="feedItem?.coverUrl || detail?.drama.coverUrl || ''" :mode="feedMode && !landscape ? 'aspectFill' : 'aspectFit'" />
+    <!-- #ifdef WEB -->
+    <view v-if="playback && !error" :id="videoId" class="player__video" />
+    <!-- #endif -->
+    <!-- #ifndef WEB -->
     <video v-for="active in activeVideos" :key="active.generation" :id="videoId" class="player__video"
       :src="active.authorization.url" :autoplay="autoplay" :controls="false" :loop="feedMode" :muted="feedMode && muted"
       :show-fullscreen-btn="false" :initial-time="startSeconds" :object-fit="feedMode && !landscape ? 'cover' : 'contain'"
       :show-center-play-btn="false" @timeupdate="onTimeUpdate(active.generation, $event)"
       @play="onPlay(active.generation)" @pause="onPause(active.generation)"
       @ended="onEnded(active.generation)" @error="onVideoError(active.generation)" />
+    <!-- #endif -->
     <view :class="['player__top', feedMode ? 'player__top-feed' : '', landscape ? 'player__top-landscape' : '']">
       <view class="safe-top" />
       <view class="row">
@@ -102,6 +107,10 @@ import type { Point } from '../../common/gesture';
 import { PlaybackController } from '../../common/playback-controller';
 import type { ActivePlayback } from '../../common/playback-controller';
 import type { Detail, Episode, FeedItem } from '../../common/types';
+// #ifdef WEB
+import { watch } from 'vue';
+import { mountWebVideo } from '../../web/player-video';
+// #endif
 const controller = new PlaybackController(service, (generation, text) => {
     if (playback.value?.generation !== generation || hidden || unloaded) return;
     pause();
@@ -170,9 +179,37 @@ const current = computed<Episode | undefined>(() =>
 const videoId = computed(
   () => 'yingke-video-' + (playback.value?.generation ?? 0),
 );
-// Bind each native event to its rendered source, including events with no target ID.
+// #ifdef WEB
+let webVideo: ReturnType<typeof mountWebVideo> | undefined;
+const context = () => webVideo;
+const webFit = () => feedMode.value && !landscape.value ? 'cover' : 'contain';
+watch([playback, error], ([active, failure], _previous, cleanup) => {
+  if (!active || failure) return;
+  const generation = active.generation;
+  const video = mountWebVideo(videoId.value, {
+    url: active.authorization.url,
+    autoplay: autoplay.value,
+    muted: feedMode.value && muted.value,
+    loop: feedMode.value,
+    fit: webFit(),
+    start: startSeconds.value,
+    onTime: (position, duration) => updateVideoTime(generation, position, duration),
+    onPlay: () => onPlay(generation),
+    onPause: () => onPause(generation),
+    onEnded: () => onEnded(generation),
+    onError: () => onVideoError(generation),
+  });
+  if (!video) return;
+  webVideo = video;
+  cleanup(() => { webVideo = undefined; video.dispose(); });
+}, { flush: 'post' });
+watch(muted, (value) => webVideo?.mute(feedMode.value && value));
+watch(landscape, () => webVideo?.fit(webFit()));
+// #endif
+// #ifndef WEB
 const activeVideos = computed(() => playback.value && !error.value ? [playback.value] : []);
 const context = () => uni.createVideoContext(videoId.value);
+// #endif
 function togglePlayback() {
   if (!playback.value || error.value || anySheet()) return;
   if (paused.value) context()?.play();
@@ -351,9 +388,13 @@ async function refreshDiscussion(id: string, currentRequest: number) {
 }
 const matches = (generation: number) => !hidden && !unloaded && !error.value &&
   playback.value?.generation === generation && controller.current(generation);
+// #ifndef WEB
 function onTimeUpdate(generation: number, e: UniVideoTimeUpdateEvent) {
+  updateVideoTime(generation, e.detail.currentTime, e.detail.duration);
+}
+// #endif
+function updateVideoTime(generation: number, currentTime: number, duration: number) {
   if (!matches(generation)) return;
-  const { currentTime, duration } = e.detail;
   if (Number.isFinite(duration) && duration > 0) durationMs.value = Math.round(duration * 1000);
   if (!Number.isFinite(currentTime) || currentTime < 0) return;
   positionMs.value = Math.round(currentTime * 1000);

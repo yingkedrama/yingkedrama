@@ -6,7 +6,7 @@
 
 2026-12-06 将呼拉圈 App 的 uni-app x 页面发布至独立 Vercel 项目 `yingkedrama/yingkedrama-app`。生产入口为 `https://app.hulaquan.tv`，平台域名为 `https://yingkedrama-app.vercel.app`。Cloudflare 在 `hulaquan.tv` 中配置 `app` 的 CNAME，目标为 Vercel 为该域名返回的 `ac33aa0d1bea58d1.vercel-dns-016.com`，代理状态为 DNS only。Vercel 管理 HTTPS 证书。
 
-网页构建复用 `apps/mobile` 的页面、样式、资源与控制器。网页入口和平台桥接在 `apps/mobile/web`，不使用验收用的模拟接口。Vercel 将同源 `/api/v1/*` 转发至既有公开 API `https://api.hulaquan.tv/api/v1/*`，沿用服务端的登录、权益及设备校验。浏览器会话使用当前标签页的 `sessionStorage`。网页提供邮箱账号入口，购买和需要原生设备证明的播放由 App 承载。
+网页构建复用 `apps/mobile` 的页面、样式、资源与控制器。网页入口和平台桥接在 `apps/mobile/web`。Vercel 将同源 `/api/v1/*` 转发至既有公开 API `https://api.hulaquan.tv/api/v1/*`，沿用服务端的登录、权益及设备校验。网页提供邮箱账号和持久会话、加密 HLS 播放及浏览器收银台，具体见[用户账号](user-auth.md)、[媒体交付](video-playback-performance.md)与[购买专题](commerce.md)。正式网页的媒体跨域许可随网关部署，支付返回入口随 API 部署。
 
 在已安装 HBuilderX 5.34 的发布机从根目录执行下面的命令。Web 发行目录仅包含编译后的公开文件与路由配置。使用 `pnpm mobile:web` 输出的路径设置 `web_context`，关联信息只复制项目元数据文件。
 

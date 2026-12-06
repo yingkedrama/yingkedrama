@@ -55,8 +55,7 @@
             </view>
             <text class="purchase-radio">{{ !usingStore && method === option ? '◉' : '○' }}</text>
           </view>
-          <text v-if="webBuild" class="muted-label purchase-note">请在呼拉圈 App 中购买。</text>
-          <text v-else-if="!loading && !availableStoreOffer && !directMethods.length" class="muted-label purchase-note">当前暂无可用支付方式。</text>
+          <text v-if="!loading && !availableStoreOffer && !directMethods.length" class="muted-label purchase-note">{{ webBuild ? '当前商品暂无可用的网页支付方式。' : '当前暂无可用支付方式。' }}</text>
           <text v-else class="muted-label purchase-note">支付成功后，可在「追剧 → 已购买」查看。</text>
           <view v-if="!usingStore && (product?.prices.length ?? 0) > 1" class="purchase-options">
             <button v-for="price in product?.prices ?? []" :key="price.id" class="secondary-button purchase-small" :disabled="busy || checking" @click="choosePrice(price.id)"
@@ -68,7 +67,7 @@
         </template>
       </view>
     </scroll-view>
-    <view v-if="!webBuild && !success && detail && loggedIn" class="purchase-footer">
+    <view v-if="!success && detail && loggedIn && (directMethods.length || availableStoreOffer || pending)" class="purchase-footer">
       <view class="row purchase-total">
         <text class="list-title">实付金额</text>
         <text class="purchase-money purchase-big-money">{{ amount || '—' }}</text>
@@ -87,7 +86,7 @@ import Feedback from '../../components/feedback.uvue';
 import { shop, accountSession, message, service, openLogin, openPlayerPurchased } from '../../common/api';
 import type { ShopProduct, ShopOrder } from '../../common/api';
 import type { Detail } from '../../common/types';
-import { launchCheckout, paymentLabels, requestKey } from '../../common/payment';
+import { browserCheckoutMethod, checkPayment, forgetCheckout, launchCheckout, paymentLabels, rememberCheckout, requestKey } from '../../common/payment';
 import { formatPurchaseAmount } from '../../common/money';
 import { nativeStore } from '../../common/store';
 import { openPurchasedLibrary } from '../../common/library-navigation';
@@ -136,14 +135,19 @@ const product = computed(() => kind.value === 'drama'
 const targetEpisode = computed(() => kind.value === 'episode' ? product.value?.episodeId ?? episodeId.value : episodeId.value);
 const selectedPrice = computed(() => product.value?.prices.find((price) => price.id === priceId.value) ?? product.value?.prices[0]);
 const availableStoreOffer = computed(() => offers.value.find((offer) => offer.productId === product.value?.id));
-const directMethods = computed(() => product.value && !owned(product.value) && selectedPrice.value ? methods.value : []);
+const directMethods = computed(() => {
+  const price = selectedPrice.value;
+  if (!product.value || owned(product.value) || !price) return [];
+  return methods.value.filter((option) => price.currency === 'CNY' ||
+    ['stripe', 'apple_pay', 'google_pay'].includes(option));
+});
 const amount = computed(() => {
   if (!product.value || owned(product.value)) return '';
   if (usingStore.value) return availableStoreOffer.value?.displayPrice ?? '';
   const price = selectedPrice.value;
   return price ? formatPurchaseAmount(price.amountMinor, price.currency) : '';
 });
-const canPay = computed(() => !webBuild && ready.value && loggedIn.value && !!product.value && !owned(product.value) &&
+const canPay = computed(() => ready.value && loggedIn.value && !!product.value && !owned(product.value) &&
   !busy.value && !checking.value && !loading.value && !pending.value &&
   (usingStore.value ? !!availableStoreOffer.value : !!selectedPrice.value && directMethods.value.includes(method.value)));
 const back = () => uni.navigateBack();
@@ -158,8 +162,12 @@ function scope(type: Kind, target: string): Selection {
 }
 function resetChoice() {
   priceId.value = '';
+  selectAvailableMethod();
   usingStore.value = !!availableStoreOffer.value;
   key = requestKey();
+}
+function selectAvailableMethod() {
+  if (!directMethods.value.includes(method.value)) method.value = directMethods.value[0] ?? '';
 }
 function switchKind(next: Kind) {
   if (busy.value || checking.value || kind.value === next) return;
@@ -172,6 +180,7 @@ function chooseEpisode(id: string) {
 }
 function choosePrice(id: string) {
   priceId.value = id;
+  selectAvailableMethod();
   key = requestKey();
 }
 function selectStore() {
@@ -201,7 +210,7 @@ async function load() {
   offers.value = [];
   try {
     const [capability, currentDetail, catalog] = await Promise.all([
-      webBuild ? Promise.resolve({ methods: [] }) : shop.methods(), service.detail(dramaId.value), shop.products(dramaId.value),
+      shop.methods(), service.detail(dramaId.value), shop.products(dramaId.value),
     ]);
     if (!active || (accountSession()?.user.id ?? '') !== user) return;
     detail.value = currentDetail;
@@ -214,8 +223,8 @@ async function load() {
     const provider = nativeStore.provider();
     distribution.value = provider;
     storeMode.value = capability.methods.includes(provider) && (provider === 'app_store' || provider === 'google_play');
-    methods.value = capability.methods.filter((m) => m !== 'app_store' && m !== 'google_play');
-    if (!methods.value.includes(method.value)) method.value = methods.value[0] ?? '';
+    methods.value = capability.methods.filter((m) => webBuild ? browserCheckoutMethod(m) : m !== 'app_store' && m !== 'google_play');
+    selectAvailableMethod();
     if (!user) return;
     const entitlements = await shop.entitlements(dramaId.value);
     if (!active || accountSession()?.user.id !== user) return;
@@ -289,12 +298,17 @@ async function buy() {
     if (!active || accountSession()?.user.id !== user) return;
     if (result.order.status === 'paid') { showResult(selection, result.order); return; }
     pending.value = { id: result.order.id, user, selection };
-    if (result.checkout) await launchCheckout(result.checkout);
+    if (result.checkout) {
+      rememberCheckout(user, result.order.id);
+      await launchCheckout(result.checkout);
+      if (webBuild) return;
+    }
     await check();
   } catch (failure) { if (active) error.value = message(failure); }
   finally { busy.value = false; }
 }
 function applyOrder(current: Pending, order: ShopOrder) {
+  if (order.status !== 'pending') forgetCheckout(current.user, current.id);
   if (order.status === 'paid') showResult(current.selection, order);
   else if (order.status === 'pending') notice.value = '支付结果待确认，可刷新结果或前往我的订单。';
   else {
@@ -308,7 +322,7 @@ async function check() {
   if (!current || checking.value || accountSession()?.user.id !== current.user) return;
   checking.value = true;
   try {
-    const order = await shop.reconcile(current.id);
+    const order = webBuild ? await checkPayment(current.id) : await shop.reconcile(current.id);
     if (active && pending.value?.id === current.id && accountSession()?.user.id === current.user)
       applyOrder(current, order);
   } catch (failure) { if (active) error.value = message(failure); }

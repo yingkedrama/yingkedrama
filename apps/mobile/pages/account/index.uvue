@@ -244,7 +244,7 @@ const changeDevice = (replace: boolean) => run(async () => {
   } else await playbackDevices.revoke(id, verification);
   selectDevice(id);
   if (id === current) {
-    clearAccount();
+    await clearAccount();
     uni.redirectTo({ url: '/pages/login/index' });
     return;
   }
@@ -261,7 +261,7 @@ const revoke = (d: SessionDevice) =>
   run(async () => {
     await account.revoke(d.id);
     if (d.current) {
-      clearAccount();
+      await clearAccount();
       uni.redirectTo({ url: '/pages/login/index' });
     } else devices.value = await account.sessions();
   });

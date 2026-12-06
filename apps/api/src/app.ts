@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { secureHeaders } from 'hono/secure-headers';
-import { ZodError } from 'zod';
+import { ZodError, z } from 'zod';
 import { redis, RateLimitError } from '@shortvideo/runtime';
 import { readFileSync } from 'node:fs';
 import {
@@ -107,11 +107,28 @@ export function createApp(
   );
   app.route('/payments/store', storeHooks(options.storeGateways));
   app.route('/payments/hooks', paymentHooks(gateways));
-  app.get('/payments/return', (c) =>
-    c.html(
-      '<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>返回呼拉圈</title><body><h1>请返回呼拉圈查看订单</h1><p>支付状态以服务端核验结果为准，可在“我的订单”中刷新确认。</p></body></html>',
-    ),
-  );
+  app.get('/payments/return', (c) => {
+    const compactId = c.req.query('out_trade_no') ?? '';
+    const orderId = z
+      .uuid()
+      .safeParse(
+        c.req.query('orderId') ??
+          compactId.replace(
+            /^(.{8})(.{4})(.{4})(.{4})(.{12})$/,
+            '$1-$2-$3-$4-$5',
+          ),
+      );
+    const target =
+      'https://app.hulaquan.tv/#/pages/purchases/index?checkout=1' +
+      (orderId.success ? '&amp;orderId=' + orderId.data : '');
+    return c.html(
+      '<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>返回呼拉圈</title><body><h1>请返回呼拉圈查看订单</h1><p><a href="' +
+        target +
+        '">返回呼拉圈网页版查看订单</a></p><p>支付状态以服务端核验结果为准。如从 App 发起支付，请回到 App 查看订单。</p></body></html>',
+      200,
+      { 'Cache-Control': 'no-store' },
+    );
+  });
   app.route('/api/v1/app-updates', appUpdateRoutes);
   app.route('/api/v1/community', communityApi);
   app.route('/api/v1', publicApi);
