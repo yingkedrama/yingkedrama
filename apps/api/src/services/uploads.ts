@@ -284,6 +284,10 @@ export function directVideoParts(actor: UploadActor, upload: UploadRow) {
   );
 }
 
+export function blobVideoParts(upload: UploadRow) {
+  return isBlobUpload(upload.bucket);
+}
+
 export async function videoParts(
   actor: UploadActor,
   id: string,
@@ -356,6 +360,8 @@ export async function relayTarget(
   partNumber: number | null,
 ) {
   const u = await owned(actor, id);
+  if (isBlobUpload(u.bucket))
+    throw new ApiError(403, 'DIRECT_UPLOAD_REQUIRED', '请使用原片直传入口');
   if (u.status === 'verified' || !['uploading', 'uploaded'].includes(u.status))
     throw new ApiError(409, 'UPLOAD_FINISHED', '上传已结束');
   if (
@@ -391,22 +397,20 @@ export async function relayTarget(
   )
     throw new ApiError(400, 'INVALID_PART', '无效的上传分段');
   return {
-    url: await (isBlobUpload(u.bucket)
-      ? signPart(u, partNumber, true)
-      : u.transport === 'objects'
-        ? storage.putUrl(
-            u.bucket,
-            fragmentKey(u.object_key, partNumber),
-            'application/octet-stream',
-            true,
-          )
-        : storage.partUrl(
-            u.bucket,
-            u.object_key,
-            u.multipart_upload_id ?? '',
-            partNumber,
-            true,
-          )),
+    url: await (u.transport === 'objects'
+      ? storage.putUrl(
+          u.bucket,
+          fragmentKey(u.object_key, partNumber),
+          'application/octet-stream',
+          true,
+        )
+      : storage.partUrl(
+          u.bucket,
+          u.object_key,
+          u.multipart_upload_id ?? '',
+          partNumber,
+          true,
+        )),
     sizeBytes: partSize(u, partNumber),
     contentType: 'application/octet-stream',
   };

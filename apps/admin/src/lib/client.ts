@@ -289,7 +289,8 @@ async function uploadParts(
   ).filter((part) => !complete.has(part));
   report();
   let current = ticket;
-  let useDirect = !!ticket.directParts && !directFailed;
+  const directOnly = ticket.partChecksum === 'sha256';
+  let useDirect = directOnly || (!!ticket.directParts && !directFailed);
   for (let i = 0; i < pending.length; i += maxUploadPartBatch) {
     const partNumbers = pending.slice(i, i + maxUploadPartBatch);
     if (current.fileGrant && current.fileGrant.expiresAt - Date.now() < 60000)
@@ -331,7 +332,8 @@ async function uploadParts(
           };
           let checksum = '';
           if (useDirect) {
-            for (let attempt = 0; attempt < 2 && useDirect; attempt++) {
+            const attempts = directOnly ? 3 : 2;
+            for (let attempt = 0; attempt < attempts && useDirect; attempt++) {
               try {
                 const { url } = await api<{ url: string }>(
                   partPath + '?direct=1',
@@ -347,11 +349,21 @@ async function uploadParts(
                 checksum = sha256 || etag;
                 if (checksum) break;
               } catch (error) {
-                if (!(error instanceof UploadTransferError)) throw error;
-                if (error.status === 401 || error.status === 403) break;
-                if (attempt === 0 && useDirect)
+                if (error instanceof UploadTransferError) {
+                  if ([401, 403].includes(error.status) && !directOnly) break;
+                  if ([400, 413].includes(error.status)) throw error;
+                } else if (
+                  !directOnly ||
+                  (error instanceof RequestError &&
+                    error.status < 500 &&
+                    error.status !== 429)
+                ) {
+                  throw error;
+                }
+                if (directOnly && attempt === attempts - 1) throw error;
+                if (attempt < attempts - 1 && useDirect)
                   await new Promise<void>((resolve) =>
-                    setTimeout(resolve, 1000),
+                    setTimeout(resolve, (attempt + 1) * 1000),
                   );
               }
             }

@@ -421,7 +421,9 @@ export function admin(gateways: GatewaySource) {
     const { actor } = c.get('session');
     const upload = await uploads.videoParts(actor, uploadId, partNumbers);
     const direct =
-      c.req.query('direct') === '1' && uploads.directVideoParts(actor, upload);
+      uploads.blobVideoParts(upload) ||
+      (c.req.query('direct') === '1' &&
+        uploads.directVideoParts(actor, upload));
     const relay = direct
       ? null
       : await uploadRelayUrls(
@@ -450,7 +452,9 @@ export function admin(gateways: GatewaySource) {
       .parse(c.req.param('part'));
     const upload = await uploads.videoParts(actor, uploadId, [partNumber]);
     const direct =
-      c.req.query('direct') === '1' && uploads.directVideoParts(actor, upload);
+      uploads.blobVideoParts(upload) ||
+      (c.req.query('direct') === '1' &&
+        uploads.directVideoParts(actor, upload));
     return c.json({
       url:
         (direct

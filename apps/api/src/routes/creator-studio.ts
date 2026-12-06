@@ -164,7 +164,9 @@ export function creatorStudioRoutes() {
     const part = partNumber.parse(c.req.param('part'));
     const upload = await uploads.videoParts(actor, uploadId, [part]);
     const direct =
-      c.req.query('direct') === '1' && uploads.directVideoParts(actor, upload);
+      uploads.blobVideoParts(upload) ||
+      (c.req.query('direct') === '1' &&
+        uploads.directVideoParts(actor, upload));
     return c.json({
       url:
         (direct

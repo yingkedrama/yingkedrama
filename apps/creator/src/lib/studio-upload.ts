@@ -144,7 +144,7 @@ export function prepareUpload(
           { key },
         ),
       );
-      useDirect = !!ticket.directParts;
+      useDirect = ticket.partChecksum === 'sha256' || !!ticket.directParts;
     }
     const path = base + '/' + ticket.id;
     if (ticket.method === 'PUT' && !transferredImage) {
@@ -186,18 +186,29 @@ export function prepareUpload(
         };
         let checksum = '';
         if (useDirect) {
-          for (let attempt = 0; attempt < 2; attempt++) {
+          const attempts = sha256 ? 3 : 2;
+          for (let attempt = 0; attempt < attempts; attempt++) {
             try {
               checksum = await withRetry(() => sendPart(true));
               if (checksum) break;
             } catch (error) {
               signal.throwIfAborted();
+              if (sha256 && attempt === attempts - 1) throw error;
               if (
                 error instanceof PortalError &&
-                [401, 403, 404].includes(error.status)
+                [401, 404, 413].includes(error.status)
+              ) {
+                if (sha256) throw error;
+                break;
+              }
+              if (
+                !sha256 &&
+                error instanceof PortalError &&
+                error.status === 403
               )
                 break;
-              if (attempt === 0) await wait(1000, signal);
+              if (attempt < attempts - 1)
+                await wait((attempt + 1) * 1000, signal);
             }
           }
           if (!checksum) useDirect = false;

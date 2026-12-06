@@ -33,7 +33,7 @@
 
 使用 3 MiB 独立对象协议时，可在 API 设置 `DIRECT_VIDEO_UPLOAD=admin`、`creator` 或 `both`，为对应网页的原片分片签发有效期 180 秒的直传 `PUT`。Hono 继续校验运营权限或创作者归属，每个地址绑定固定对象和字节数。已签发 URL 在到期前可以重用，客户端不获得存储读凭证。浏览器按需签发，直传每片等待最多 120 秒，临时失败会重新签发并重试一次，持续失败时当前文件自动切回网关。当前页面可重试未确认分片，已确认分片和 ETag 可复用。素材、APK 和成片读取使用原有入口。两站 CSP 放行各自配置的 `S3_PUBLIC_ENDPOINT`，桶保持私有，原片桶 CORS 精确允许 `ADMIN_ORIGIN` 和 `CREATOR_WEB_ORIGIN` 的 PUT，并暴露 `ETag`。
 
-生产可通过 API 的 `UPLOAD_BLOB_STORE_ID` 让两站的新视频会话使用同一新加坡 Vercel 私有 Blob 桶。新客户端创建会话时加 `direct=1&checksum=sha256`，收到 `partChecksum: "sha256"` 后在完成清单逐片提交 `sha256`。每个签名只允许上传固定路径和 MIME，大小上限为该分片声明的字节数，有效期最多 180 秒。两站 CSP 允许 `https://vercel.com/api/blob/`。Blob 自行处理跨域，私有读请求必须单独授权。回退网关仍写入同一 Blob 分片，由网关校验精确长度和网页来源。存储归属固定在会话的 `bucket`，Worker 根据它选择读取端，逐片验证精确长度和哈希。存量 S3 会话沿用 ETag 协议。过期清理按同一字段删除 Blob 或 S3 分片。
+生产可通过 API 的 `UPLOAD_BLOB_STORE_ID` 让两站的新视频会话使用同一新加坡 Vercel 私有 Blob 桶。新客户端创建会话时加 `direct=1&checksum=sha256`，收到 `partChecksum: "sha256"` 后在完成清单逐片提交 `sha256`。每个签名只允许上传固定路径和 MIME，大小上限为该分片声明的字节数，有效期最多 180 秒。两站 CSP 允许 `https://vercel.com/api/blob/`。Blob 自行处理跨域，私有读请求必须单独授权。Blob 会话保留已确认分片，临时失败时每片最多尝试三次，每次重签，用户也可在当前页面继续重试。Blob 会话始终直传。存储归属固定在会话的 `bucket`，Worker 根据它选择读取端，逐片验证精确长度和哈希。存量 S3 会话沿用 ETag 协议。过期清理按同一字段删除 Blob 或 S3 分片。
 
 配置媒体网关后，封面、轮播和素材返回 `/assets/<id>/<到期秒>/<HMAC>`，有效期 300 秒、签名带独立用途前缀。网关每次鉴权只允许 ready 的 JPG/PNG/WebP，源站由数据库决定，不接受 bucket/key 或任意 URL，不跳转或暴露 S3 签名；禁止缓存并设置 nosniff。草稿图片的临时能力与原签名图片一样可在到期前转发，不授予视频权限。
 
