@@ -117,7 +117,7 @@ export async function createVercelGatewayContext(
 }
 
 export async function createVercelFunctionContext(root, destination, service) {
-  if (!['api', 'admin'].includes(service))
+  if (!['api', 'admin', 'creator'].includes(service))
     throw new Error('Invalid Vercel function service');
   const files = await createContext(root, destination, service, {
     deployment: 'vercel',

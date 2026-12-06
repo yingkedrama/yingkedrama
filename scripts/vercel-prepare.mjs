@@ -25,28 +25,29 @@ const service = options.get('--service');
 const region = options.get('--region') ?? 'sin1';
 const profile = options.get('--profile') ?? 'standard';
 if (
-  !['api', 'admin', 'media-worker', 'payments', 'gateway'].includes(service) ||
+  !['api', 'admin', 'creator', 'media-worker', 'payments', 'gateway'].includes(
+    service,
+  ) ||
   region !== 'sin1' ||
   !['standard', 'hobby'].includes(profile)
 )
   throw new Error(
-    'Usage: pnpm infra:vercel --service api|admin|media-worker|payments|gateway [--region sin1] [--profile standard|hobby]',
+    'Usage: pnpm infra:vercel --service api|admin|creator|media-worker|payments|gateway [--region sin1] [--profile standard|hobby]',
   );
 const parent = join(root, '.local/vercel');
 await mkdir(parent, { recursive: true, mode: 0o700 });
 const directory = await mkdtemp(join(parent, service + '-'));
-const report =
-  service === 'api' || service === 'admin'
-    ? await createVercelFunctionContext(root, directory, service)
-    : service === 'gateway'
-      ? await createVercelGatewayContext(root, directory, region)
-      : await createVercelDaemonContext(
-          root,
-          directory,
-          service,
-          region,
-          profile,
-        );
+const report = ['api', 'admin', 'creator'].includes(service)
+  ? await createVercelFunctionContext(root, directory, service)
+  : service === 'gateway'
+    ? await createVercelGatewayContext(root, directory, region)
+    : await createVercelDaemonContext(
+        root,
+        directory,
+        service,
+        region,
+        profile,
+      );
 await writeFile(
   join(directory, 'context-report.json'),
   JSON.stringify(report, null, 2),

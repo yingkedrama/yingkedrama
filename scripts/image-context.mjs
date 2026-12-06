@@ -13,7 +13,11 @@ const forbidden =
   /^(?:\.env(?:\..*)?|\.git|node_modules|\.next|dist|coverage|unpackage|\.hbuilderx|\.local|test|tests|__tests__|secrets?|credentials?|\.ssh|\.aws)$/;
 const suffix = /\.(?:pem|key|p12|pfx|crt|map|log|tsbuildinfo)$/i;
 export async function createContext(root, destination, service, options = {}) {
-  if (!services.includes(service)) throw new Error('Unknown service');
+  if (
+    !services.includes(service) &&
+    !(service === 'creator' && options.deployment === 'vercel')
+  )
+    throw new Error('Unknown service');
   root = await realpath(root);
   await mkdir(destination, { recursive: true, mode: 0o700 });
   const files = [];
@@ -70,7 +74,7 @@ export async function createContext(root, destination, service, options = {}) {
     const shared =
       service === 'admin'
         ? ['contracts', 'config']
-        : service === 'api'
+        : ['api', 'creator'].includes(service)
           ? ['contracts', 'config', 'database', 'runtime']
           : ['config', 'database', 'runtime'];
     for (const name of shared) {
@@ -83,7 +87,7 @@ export async function createContext(root, destination, service, options = {}) {
       );
     }
     if (options.deployment === 'vercel') {
-      if (!['api', 'admin'].includes(service))
+      if (!['api', 'admin', 'creator'].includes(service))
         throw new Error('Invalid function context');
       await copy('apps/' + service + '/vercel.json');
       if (service === 'api') {
@@ -97,14 +101,15 @@ export async function createContext(root, destination, service, options = {}) {
       await copy('packages/database/scripts/migrate.mjs');
       await copy('packages/database/scripts/environment.mjs');
     }
-    if (service === 'admin')
+    if (['admin', 'creator'].includes(service))
       for (const file of ['public', 'next.config.ts', 'next-env.d.ts'])
-        await copy('apps/admin/' + file);
-    await copy(
-      'infra/images/' +
-        (service === 'admin' ? 'admin' : 'server') +
-        '.Dockerfile',
-    );
+        await copy('apps/' + service + '/' + file);
+    if (service !== 'creator')
+      await copy(
+        'infra/images/' +
+          (service === 'admin' ? 'admin' : 'server') +
+          '.Dockerfile',
+      );
     if (service === 'media-worker') {
       const file = join(destination, 'infra/images/server.Dockerfile');
       let dockerfile = await readFile(file, 'utf8');

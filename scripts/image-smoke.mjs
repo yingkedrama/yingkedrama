@@ -152,6 +152,7 @@ export async function smokeImage({
         env.GATEWAY_PLATFORM = 'vercel';
         env.RUNTIME_SECRETS_FROM_ENV = 'vercel';
         env.GATEWAY_AUTH_SECRET = (await readFile(ingress, 'utf8')).trim();
+        env.GATEWAY_RELAY_IPV4 = '198.51.100.10';
       } else {
         const copy = join(temporary, 'gateway-secret');
         await writeFile(copy, await readFile(ingress), { mode: 0o444 });
@@ -265,6 +266,31 @@ export async function smokeImage({
         [{ 'x-vercel-forwarded-for': '192.0.2.1' }, 404],
         [{ 'x-vercel-forwarded-for': '2001:db8::' }, 404],
         [{ 'x-vercel-forwarded-for': '::ffff:192.0.2.1' }, 404],
+        [{ 'x-vercel-forwarded-for': '198.51.100.10' }, 503],
+        [
+          {
+            'x-vercel-forwarded-for': '198.51.100.10',
+            'x-gateway-secret': 'forged',
+            'x-gateway-client-ip': '192.0.2.1',
+          },
+          503,
+        ],
+        ...['192.0.2.1', '2001:db8::1'].map((ip) => [
+          {
+            'x-vercel-forwarded-for': '198.51.100.10',
+            'x-gateway-secret': env.GATEWAY_AUTH_SECRET,
+            'x-gateway-client-ip': ip,
+          },
+          404,
+        ]),
+        [
+          {
+            'x-vercel-forwarded-for': '198.51.100.10',
+            'x-gateway-secret': env.GATEWAY_AUTH_SECRET,
+            'x-gateway-client-ip': '192.0.2.1,192.0.2.2',
+          },
+          503,
+        ],
       ];
       for (const [headers, expected] of cases) {
         const response = await fetch(target, {

@@ -33,7 +33,7 @@ if (args[position] === '--context') {
     await readFile(
       join(
         directory,
-        ['api', 'admin'].includes(service)
+        ['api', 'admin', 'creator'].includes(service)
           ? 'apps/' + service + '/vercel.json'
           : 'vercel.json',
       ),
@@ -41,7 +41,7 @@ if (args[position] === '--context') {
     ),
   );
   if (
-    !(['api', 'admin'].includes(service)
+    !(['api', 'admin', 'creator'].includes(service)
       ? config.framework === (service === 'api' ? 'hono' : 'nextjs')
       : service === 'gateway'
         ? config.services?.gateway

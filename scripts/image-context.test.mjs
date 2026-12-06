@@ -220,10 +220,10 @@ test('Vercel HTTP gateway uploads only the gateway context and keeps auth in Ngi
   }
 });
 
-test('Vercel API and admin uploads isolate their source contexts', async () => {
+test('Vercel API, admin and creator uploads isolate their source contexts', async () => {
   const temp = await mkdtemp(join(tmpdir(), 'sv-function-context-'));
   try {
-    for (const service of ['api', 'admin']) {
+    for (const service of ['api', 'admin', 'creator']) {
       const destination = join(temp, service),
         report = await createVercelFunctionContext(root, destination, service);
       assert.equal(report.kind, 'functions');
