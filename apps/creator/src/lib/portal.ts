@@ -8,6 +8,7 @@ import {
   creatorDramaQuery,
   creatorProductQuoteQuery,
   uuid,
+  blobMultipartQuery,
 } from '@shortvideo/contracts';
 import type { CreatorWebLogin } from '@shortvideo/contracts';
 import {
@@ -32,7 +33,7 @@ const studioRoutes = [
   /^(GET|POST) studio\/dramas\/[\da-f-]{36}\/pricing$/i,
   /^POST studio\/dramas\/[\da-f-]{36}\/pricing\/[\da-f-]{36}\/withdraw$/i,
   /^GET studio\/dramas\/[\da-f-]{36}\/uploads\/[\da-f-]{36}\/parts\/\d{1,3}$/i,
-  /^POST studio\/dramas\/[\da-f-]{36}\/uploads\/[\da-f-]{36}\/complete$/i,
+  /^POST studio\/dramas\/[\da-f-]{36}\/uploads\/[\da-f-]{36}\/(complete|renew)$/i,
 ];
 
 function failure(status: number, code: string, message: string) {
@@ -170,9 +171,11 @@ export async function portal(request: NextRequest, action: string) {
       studio &&
       ((request.method === 'POST' &&
         action.endsWith('/uploads') &&
-        ['?direct=1', '?direct=1&checksum=sha256'].includes(
-          request.nextUrl.search,
-        )) ||
+        [
+          '?direct=1',
+          '?direct=1&checksum=sha256',
+          '?' + blobMultipartQuery,
+        ].includes(request.nextUrl.search)) ||
         (request.nextUrl.search === '?direct=1' &&
           request.method === 'GET' &&
           /\/uploads\/[a-f0-9-]{36}\/parts\/\d{1,3}$/i.test(action)))

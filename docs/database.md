@@ -32,6 +32,8 @@
 
 [0030_hulahoop_engagement.sql](../packages/database/migrations/0030_hulahoop_engagement.sql) 新增每日签到、彩虹圈余额及剧目 CP 榜配置。签到以账号和北京时间业务日期唯一，领取时锁账号并在同一事务更新记录与余额。榜单索引按最近 30 天播放开始事件及可见评论查询。新增表仅授权 API，旧迁移与奖励以外的订单账务数据继续独立维护。
 
+[0031_blob_multipart_uploads.sql](../packages/database/migrations/0031_blob_multipart_uploads.sql) 为私有 Blob 新增 `blob-multipart` 协议和 `source_blob_etag`。该协议固定 10 MiB 分片，完成时保存对象 ETag 和实际大小。存量独立分片清单沿用原约束。
+
 ## 建模规则
 
 - 主键 UUID，默认 `gen_random_uuid()`；时间 `timestamptz`，数据库连接统一 UTC。

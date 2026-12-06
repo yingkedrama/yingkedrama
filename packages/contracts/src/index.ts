@@ -170,6 +170,7 @@ export const uploadInput = z
       });
   });
 export const maxUploadPartBatch = 6;
+export const blobMultipartQuery = 'direct=1&checksum=sha256&blobMultipart=1';
 export const uploadPartBatch = z
   .object({
     partNumbers: z
@@ -403,7 +404,13 @@ export interface UploadTicket {
   batchParts?: boolean;
   directParts?: boolean;
   partChecksum?: 'sha256';
+  blobMultipart?: BlobMultipartGrant;
   fileGrant?: { url: string; expiresAt: number };
+}
+export interface BlobMultipartGrant {
+  url: string;
+  expiresAt: number;
+  serverTime: number;
 }
 export interface UploadPartUrl {
   partNumber: number;

@@ -1,9 +1,15 @@
 'use client';
 import { useEffect, useState, useCallback } from 'react';
-import { hashUploadPart, maxUploadPartBatch } from '@shortvideo/contracts';
+import {
+  blobMultipartQuery,
+  hashUploadPart,
+  maxUploadPartBatch,
+} from '@shortvideo/contracts';
+import { createBlobMultipartTransfer } from '@shortvideo/contracts/blob-multipart-upload';
 import type {
   Session,
   ApiErrorBody,
+  BlobMultipartGrant,
   UploadTicket,
   UploadPartUrl,
 } from '@shortvideo/contracts';
@@ -149,6 +155,7 @@ export function createFileUpload(
   let assetId: string | undefined;
   const parts = new Map<number, string>();
   let directFailed = false;
+  let blobTransfer: ReturnType<typeof createBlobMultipartTransfer> | undefined;
 
   async function upload(onProgress: (n: number) => void) {
     if (!file.size) throw new Error('文件为空，请重新选择。');
@@ -163,7 +170,7 @@ export function createFileUpload(
     const getTicket = () =>
       api<UploadTicket>(
         kind === 'video'
-          ? '/uploads?fileGrant=1&direct=1&checksum=sha256'
+          ? '/uploads?fileGrant=1&' + blobMultipartQuery
           : '/uploads',
         {
           method: 'POST',
@@ -178,7 +185,20 @@ export function createFileUpload(
         },
       );
     const current = (ticket ??= await getTicket());
-    if (current.method === 'PUT') {
+    if (current.blobMultipart) {
+      blobTransfer ??= createBlobMultipartTransfer(
+        file,
+        current.chunkBytes,
+        current.blobMultipart,
+      );
+      await blobTransfer(
+        () =>
+          api<BlobMultipartGrant>(`/uploads/${current.id}/renew`, {
+            method: 'POST',
+          }),
+        onProgress,
+      );
+    } else if (current.method === 'PUT') {
       if (!imageUploaded && current.url) {
         await sendUpload(current.url, file, mimeType, (bytes) =>
           onProgress(Math.min(94, Math.round((bytes / file.size) * 95))),
@@ -243,7 +263,8 @@ export function createFileUpload(
             'UPLOAD_RESTART_REQUIRED',
             'SOURCE_CHANGED',
             'INCOMPLETE_UPLOAD',
-          ].includes(error.code)
+          ].includes(error.code) &&
+          (error.code !== 'INCOMPLETE_UPLOAD' || !blobTransfer)
         ) {
           ticket = undefined;
           createKey = crypto.randomUUID();
@@ -251,6 +272,7 @@ export function createFileUpload(
           parts.clear();
           imageUploaded = false;
           directFailed = false;
+          blobTransfer = undefined;
         }
         throw error;
       })

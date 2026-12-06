@@ -396,6 +396,7 @@ export function admin(gateways: GatewaySource) {
       input,
       c.req.query('direct') === '1',
       c.req.query('checksum') === 'sha256',
+      c.req.query('blobMultipart') === '1',
     );
     if (ticket.method === 'PUT' && ticket.url)
       ticket.url =
@@ -415,6 +416,14 @@ export function admin(gateways: GatewaySource) {
     }
     return c.json(ticket, 201);
   });
+  admin.post('/uploads/:id/renew', permit('media:upload'), async (c) =>
+    c.json(
+      await uploads.renewBlobMultipart(
+        c.get('session').actor,
+        id(c.req.param('id')),
+      ),
+    ),
+  );
   admin.post('/uploads/:id/parts', permit('media:upload'), async (c) => {
     const uploadId = id(c.req.param('id'));
     const { partNumbers } = uploadPartBatch.parse(await c.req.json());

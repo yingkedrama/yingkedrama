@@ -146,6 +146,7 @@ export function creatorStudioRoutes() {
       uploadInput.parse(await c.req.json()),
       c.req.query('direct') === '1',
       c.req.query('checksum') === 'sha256',
+      c.req.query('blobMultipart') === '1',
     );
     if (ticket.url) {
       ticket.url =
@@ -157,6 +158,16 @@ export function creatorStudioRoutes() {
         )) ?? ticket.url;
     }
     return c.json(ticket, 201);
+  });
+  api.post('/dramas/:id/uploads/:uploadId/renew', async (c) => {
+    const actor = { ...c.get('creator'), dramaId: dramaId(c.req.param('id')) };
+    await rateLimit('creator:studio:upload:' + actor.id, 25, 60);
+    return c.json(
+      await uploads.renewBlobMultipart(
+        actor,
+        uuid.parse(c.req.param('uploadId')),
+      ),
+    );
   });
   api.get('/dramas/:id/uploads/:uploadId/parts/:part', async (c) => {
     const actor = { ...c.get('creator'), dramaId: dramaId(c.req.param('id')) };

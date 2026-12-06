@@ -81,7 +81,10 @@ async function verifyUpload(hasGrant: boolean) {
   let peak = 0;
   let failPart = true;
   globalThis.fetch = async (path, options) => {
-    if (path === '/api/admin/uploads?fileGrant=1&direct=1&checksum=sha256') {
+    if (
+      path ===
+      '/api/admin/uploads?fileGrant=1&direct=1&checksum=sha256&blobMultipart=1'
+    ) {
       created++;
       return Response.json({
         id: 'fixture',
@@ -203,3 +206,124 @@ async function verifyUpload(hasGrant: boolean) {
     globalThis.XMLHttpRequest = originalXhr;
   }
 }
+
+test('one Blob capability uploads chunks in parallel and retains parts across network retry and renewal', async (t) => {
+  const grant = 'https://storage.example/mpu';
+  const refreshed = grant + '?renewed';
+  const authorize: string[] = [];
+  const actions: { action: string; url: string; part: string | undefined }[] =
+    [];
+  let live = 0;
+  let peak = 0;
+  let breakPart = true;
+  let forceExpiry = false;
+  const clock = t.mock.method(performance, 'now', () =>
+    forceExpiry ? 80_000 : 0,
+  );
+  t.after(() => clock.mock.restore());
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (path: string, options?: RequestInit) => {
+      authorize.push(path);
+      const expiresAt = Date.now() + 60_000;
+      if (path.endsWith('/renew'))
+        return Response.json({
+          url: refreshed,
+          expiresAt,
+          serverTime: Date.now(),
+        });
+      if (path.endsWith('/complete')) {
+        assert.deepEqual(JSON.parse(String(options?.body)), { parts: [] });
+        return Response.json({ assetId: 'blob-asset' });
+      }
+      assert.match(path, /blobMultipart=1$/);
+      return Response.json({
+        id: 'blob',
+        method: 'MULTIPART',
+        chunkBytes: 4,
+        partCount: 4,
+        blobMultipart: { url: grant, expiresAt, serverTime: Date.now() },
+      });
+    },
+  );
+  class FixtureXhr {
+    url = '';
+    status = 200;
+    upload = {};
+    headers = new Map<string, string>();
+    responseText = '';
+    onload = () => {};
+    onerror = () => {};
+    open(method: string, url: string) {
+      assert.equal(method, 'POST');
+      this.url = url;
+    }
+    setRequestHeader(key: string, value: string) {
+      this.headers.set(key, value);
+    }
+    send(body: Blob | string | null) {
+      const action = this.headers.get('x-mpu-action') ?? '';
+      const part = this.headers.get('x-mpu-part-number');
+      actions.push({ action, url: this.url, part });
+      if (action === 'create') {
+        this.responseText = JSON.stringify({
+          key: 'source',
+          uploadId: 'provider',
+        });
+        this.onload();
+        return;
+      }
+      assert.equal(this.headers.get('x-mpu-upload-id'), 'provider');
+      if (action === 'complete') {
+        assert.deepEqual(
+          JSON.parse(String(body)),
+          Array.from({ length: 4 }, (_, i) => ({
+            partNumber: i + 1,
+            etag: 'stored-' + (i + 1),
+          })),
+        );
+        this.responseText = '{}';
+        this.onload();
+        return;
+      }
+      assert.ok(body instanceof Blob);
+      assert.equal(body.size, part === '4' ? 1 : 4);
+      peak = Math.max(peak, ++live);
+      setTimeout(
+        () => {
+          live--;
+          if (part === '2' && breakPart) {
+            breakPart = false;
+            forceExpiry = true;
+            this.onerror();
+            return;
+          }
+          this.responseText = JSON.stringify({ etag: 'stored-' + part });
+          this.onload();
+        },
+        part === '2' ? 0 : 10,
+      );
+    }
+  }
+  const oldXhr = globalThis.XMLHttpRequest;
+  globalThis.XMLHttpRequest = FixtureXhr as unknown as typeof XMLHttpRequest;
+  t.after(() => {
+    globalThis.XMLHttpRequest = oldXhr;
+  });
+  const upload = createFileUpload(
+    new File([new Uint8Array(13)], 'episode.mp4'),
+    'video',
+  );
+  assert.equal(await upload(() => {}), 'blob-asset');
+  assert.equal(peak, 3);
+  assert.equal(actions.filter((r) => r.action === 'create').length, 1);
+  assert.equal(actions.filter((r) => r.part === '2').length, 2);
+  assert.equal(actions.findLast((r) => r.part === '2')?.url, refreshed);
+  assert.equal(actions.filter((r) => r.part === '1').length, 1);
+  assert.deepEqual(authorize, [
+    '/api/admin/uploads?fileGrant=1&direct=1&checksum=sha256&blobMultipart=1',
+    '/api/admin/uploads/blob/renew',
+    '/api/admin/uploads/blob/complete',
+  ]);
+});

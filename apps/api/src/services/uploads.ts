@@ -10,7 +10,9 @@ import {
 } from '@shortvideo/runtime/upload-source';
 import {
   blobUploadBucket,
+  blobMultipartGrant,
   blobUploadUrl,
+  headBlobUpload,
   isBlobUpload,
 } from '@shortvideo/runtime/upload-blob';
 import type { Actor, UploadTicket } from '@shortvideo/contracts';
@@ -46,8 +48,9 @@ interface UploadRow {
   mime_type: string;
   original_name: string;
   chunk_bytes: number;
-  transport: 'multipart' | 'objects';
+  transport: 'multipart' | 'objects' | 'blob-multipart';
   source_etags: string[] | null;
+  source_blob_etag: string | null;
 }
 async function requireUploadCreator(episodeId: string, db?: Db) {
   const { creatorUserId } = requireRow(await episodeCreator(episodeId, db));
@@ -144,6 +147,7 @@ export async function ticket(
   input: z.infer<typeof uploadInput>,
   preferDirect = false,
   supportsBlob = false,
+  supportsBlobMultipart = false,
 ): Promise<UploadTicket> {
   const configuredChunk = Number(
     process.env.UPLOAD_RELAY_CHUNK_BYTES ?? DIRECT_CHUNK,
@@ -182,7 +186,15 @@ export async function ticket(
           directEnabled(actor)
             ? blobUploadBucket()
             : null;
-        const uploadChunk = blobBucket ? RELAY_CHUNK : chunk;
+        const nativeBlob =
+          blobBucket &&
+          supportsBlobMultipart &&
+          process.env.UPLOAD_BLOB_MULTIPART === 'true';
+        const uploadChunk = nativeBlob
+          ? DIRECT_CHUNK
+          : blobBucket
+            ? RELAY_CHUNK
+            : chunk;
         const id = randomUUID(),
           bucket =
             blobBucket ??
@@ -206,9 +218,11 @@ export async function ticket(
             input.mimeType,
             input.name,
             uploadChunk,
-            input.kind === 'video' && uploadChunk === RELAY_CHUNK
-              ? 'objects'
-              : 'multipart',
+            nativeBlob
+              ? 'blob-multipart'
+              : input.kind === 'video' && uploadChunk === RELAY_CHUNK
+                ? 'objects'
+                : 'multipart',
             actor.role === 'creator' ? actor.dramaId : null,
           ],
         );
@@ -225,6 +239,16 @@ export async function ticket(
       url: null,
       chunkBytes: u.chunk_bytes,
       partCount: Math.ceil(Number(u.expected_bytes) / u.chunk_bytes),
+    };
+  if (u.transport === 'blob-multipart')
+    return {
+      id,
+      method: 'MULTIPART',
+      url: null,
+      chunkBytes: u.chunk_bytes,
+      partCount: Math.ceil(Number(u.expected_bytes) / u.chunk_bytes),
+      directParts: true,
+      blobMultipart: await grantBlobMultipart(u),
     };
   if (
     u.kind === 'video' &&
@@ -288,6 +312,21 @@ export function blobVideoParts(upload: UploadRow) {
   return isBlobUpload(upload.bucket);
 }
 
+function grantBlobMultipart(u: UploadRow) {
+  if (u.transport !== 'blob-multipart' || u.status !== 'uploading')
+    throw new ApiError(409, 'UPLOAD_FINISHED', '上传已结束');
+  return blobMultipartGrant(
+    u.bucket,
+    u.object_key,
+    Number(u.expected_bytes),
+    u.expires_at.getTime(),
+  );
+}
+
+export async function renewBlobMultipart(actor: UploadActor, id: string) {
+  return grantBlobMultipart(await owned(actor, id));
+}
+
 export async function videoParts(
   actor: UploadActor,
   id: string,
@@ -296,6 +335,7 @@ export async function videoParts(
   const u = await owned(actor, id);
   const count = Math.ceil(Number(u.expected_bytes) / u.chunk_bytes);
   if (
+    u.transport === 'blob-multipart' ||
     (u.transport === 'multipart' && !u.multipart_upload_id) ||
     u.kind !== 'video' ||
     !['uploading', 'uploaded'].includes(u.status) ||
@@ -424,7 +464,11 @@ export async function complete(
 ) {
   const u = await owned(actor, id);
   let manifest: string[] | null = u.source_etags;
-  if (u.status !== 'verified' && u.kind === 'video') {
+  if (
+    u.status !== 'verified' &&
+    u.kind === 'video' &&
+    u.transport !== 'blob-multipart'
+  ) {
     const parts = [...input.parts].sort((a, b) => a.partNumber - b.partNumber);
     if (
       parts.length !== Math.ceil(Number(u.expected_bytes) / u.chunk_bytes) ||
@@ -466,10 +510,22 @@ export async function complete(
       }
     }
   }
+  const blobHead =
+    u.transport === 'blob-multipart' && u.status !== 'verified'
+      ? await headBlobUpload(u.bucket, u.object_key)
+      : null;
+  if (
+    u.transport === 'blob-multipart' &&
+    u.status !== 'verified' &&
+    (input.parts.length || !blobHead?.ETag)
+  )
+    throw new ApiError(409, 'INCOMPLETE_UPLOAD', '原片尚未完成上传');
   const head =
     u.transport === 'objects'
       ? { ContentLength: Number(u.expected_bytes) }
-      : await storage.head(u.bucket, u.object_key);
+      : u.transport === 'blob-multipart'
+        ? (blobHead ?? { ContentLength: Number(u.expected_bytes) })
+        : await storage.head(u.bucket, u.object_key);
   if (head.ContentLength !== Number(u.expected_bytes))
     throw new ApiError(400, 'SIZE_MISMATCH', '文件大小校验失败，请重新上传');
   let meta: { width: number; height: number; sha256: string } | null = null;
@@ -541,14 +597,19 @@ export async function complete(
         }
         if (locked.expires_at.getTime() < Date.now())
           throw new ApiError(409, 'UPLOAD_EXPIRED', '上传已过期');
-        if (locked.transport === 'objects' && actor.role !== 'creator')
+        if (
+          locked.transport === 'objects' &&
+          !isBlobUpload(locked.bucket) &&
+          actor.role !== 'creator'
+        )
           await revokeFileGrant(id);
         await db.query(
-          `UPDATE upload_sessions SET status='verified',actual_bytes=$2,source_etags=$3::jsonb,updated_at=now() WHERE id=$1`,
+          `UPDATE upload_sessions SET status='verified',actual_bytes=$2,source_etags=$3::jsonb,source_blob_etag=$4,updated_at=now() WHERE id=$1`,
           [
             id,
             u.transport === 'objects' ? null : head.ContentLength,
             manifest ? JSON.stringify(manifest) : null,
+            blobHead?.ETag ?? null,
           ],
         );
         let assetId: string;

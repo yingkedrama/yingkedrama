@@ -2,6 +2,7 @@ import {
   BlobNotFoundError,
   del,
   get,
+  head,
   issueSignedToken,
   presignUrl,
 } from '@vercel/blob';
@@ -41,7 +42,24 @@ export async function blobUploadUrl(
   maximumSizeInBytes: number,
   expiresAt: number,
 ) {
-  const validUntil = Math.min(Date.now() + 180000, expiresAt);
+  return (
+    await signBlobPut(
+      bucket,
+      pathname,
+      maximumSizeInBytes,
+      Math.min(Date.now() + 180000, expiresAt),
+      true,
+    )
+  ).presignedUrl;
+}
+
+async function signBlobPut(
+  bucket: string,
+  pathname: string,
+  maximumSizeInBytes: number,
+  validUntil: number,
+  allowOverwrite: boolean,
+) {
   const constraints = {
     allowedContentTypes: [contentType],
     maximumSizeInBytes,
@@ -54,14 +72,46 @@ export async function blobUploadUrl(
     validUntil,
     abortSignal: AbortSignal.timeout(5000),
   });
-  const { presignedUrl } = await presignUrl(signed, {
+  return presignUrl(signed, {
     access: 'private',
     operation: 'put',
     pathname,
-    allowOverwrite: true,
+    allowOverwrite,
     ...constraints,
   });
-  return presignedUrl;
+}
+
+export async function blobMultipartGrant(
+  bucket: string,
+  pathname: string,
+  bytes: number,
+  expiresAt: number,
+) {
+  const validUntil = Math.min(Date.now() + 15 * 60_000, expiresAt);
+  const { presignedUrl } = await signBlobPut(
+    bucket,
+    pathname,
+    bytes,
+    validUntil,
+    false,
+  );
+  const url = new URL(presignedUrl);
+  // The same PUT authorization covers create, upload and complete at Blob's /mpu route.
+  url.pathname = url.pathname.replace(/\/$/, '') + '/mpu';
+  return { url: url.href, expiresAt: validUntil, serverTime: Date.now() };
+}
+
+export async function headBlobUpload(bucket: string, pathname: string) {
+  try {
+    const result = await head(pathname, {
+      ...credentials(bucket),
+      abortSignal: AbortSignal.timeout(5000),
+    });
+    return { ContentLength: result.size, ETag: result.etag };
+  } catch (error) {
+    if (error instanceof BlobNotFoundError) return null;
+    throw error;
+  }
 }
 
 export async function readBlobPart(
@@ -94,7 +144,7 @@ export async function readBlobPart(
     ),
     // A cache-bypassed Blob GET can stream with no Content-Length.
     ContentLength: result.blob.size || undefined,
-    ETag: undefined,
+    ETag: result.blob.etag,
   };
 }
 

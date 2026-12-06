@@ -10,17 +10,34 @@ export async function cleanupExpiredUploads() {
     bucket: string;
     object_key: string;
     multipart_upload_id: string | null;
-    transport: 'multipart' | 'objects';
+    transport: 'multipart' | 'objects' | 'blob-multipart';
     expected_bytes: string;
     chunk_bytes: number;
     cleanup_part: number;
   }>(
-    "SELECT id,bucket,object_key,multipart_upload_id,transport,expected_bytes::text,chunk_bytes,cleanup_part FROM upload_sessions WHERE status IN('uploading','uploaded') AND expires_at<now()-CASE WHEN transport='objects' THEN interval '5 minutes' ELSE interval '0 seconds' END ORDER BY expires_at,id LIMIT 5",
+    "SELECT id,bucket,object_key,multipart_upload_id,transport,expected_bytes::text,chunk_bytes,cleanup_part FROM upload_sessions WHERE status IN('uploading','uploaded') AND expires_at<now()-CASE WHEN transport='multipart' THEN interval '0 seconds' ELSE interval '5 minutes' END ORDER BY expires_at,id LIMIT 5",
   );
   let expired = 0,
     pending = 0,
     remainingDeletes = 10;
   for (const row of rows) {
+    if (row.transport === 'blob-multipart') {
+      if (remainingDeletes === 0) {
+        pending++;
+        continue;
+      }
+      remainingDeletes--;
+      try {
+        await deleteBlobPart(
+          row.bucket,
+          row.object_key,
+          AbortSignal.timeout(2000),
+        );
+      } catch {
+        pending++;
+        continue;
+      }
+    }
     if (row.transport === 'objects') {
       const count = Math.ceil(Number(row.expected_bytes) / row.chunk_bytes);
       let cursor = row.cleanup_part;

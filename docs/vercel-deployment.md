@@ -159,7 +159,7 @@ pnpm infra:vercel --service gateway --region sin1
 
 ## 媒体与支付 Worker：Daemons
 
-使用私有 Blob 接收新原片时，先为媒体 Worker 配置同一私有桶的服务端凭证并部署支持 Blob 的 Worker，再给 API 设置 `UPLOAD_BLOB_STORE_ID` 和 `DIRECT_VIDEO_UPLOAD=both`。优先使用项目关联的 OIDC，运行环境无法使用 OIDC 时配置桶专用 `BLOB_READ_WRITE_TOKEN`。网页项目仅需连接已在 CSP 声明的 Blob 上传入口。回滚新会话时撤下 `UPLOAD_BLOB_STORE_ID` 并重新部署 API，已有 Blob 会话仍按数据库中的桶继续上传、转码和清理。Blob 直传避免网页和媒体网关中转原片，桶存储、上传操作与 Worker 下载另按 [Blob 用量](https://vercel.com/docs/vercel-blob/usage-and-pricing)计费。
+启用文件级 Blob multipart 时，先应用 0031 迁移并发布兼容的媒体 Worker，再给 API 配置 `UPLOAD_BLOB_MULTIPART=true`，最后核验两站签名次数和转码。关闭该开关只影响新会话。使用私有 Blob 接收新原片时，先为媒体 Worker 配置同一私有桶的服务端凭证并部署支持 Blob 的 Worker，再给 API 设置 `UPLOAD_BLOB_STORE_ID` 和 `DIRECT_VIDEO_UPLOAD=both`。优先使用项目关联的 OIDC，运行环境无法使用 OIDC 时配置桶专用 `BLOB_READ_WRITE_TOKEN`。网页项目仅需连接已在 CSP 声明的 Blob 上传入口。回滚新会话时撤下 `UPLOAD_BLOB_STORE_ID` 并重新部署 API，已有 Blob 会话仍按数据库中的桶继续上传、转码和清理。Blob 直传避免网页和媒体网关中转原片，桶存储、上传操作与 Worker 下载另按 [Blob 用量](https://vercel.com/docs/vercel-blob/usage-and-pricing)计费。
 
 核对 2026-11-27 的官方文档，Vercel Daemons 已公开测试，支持从 Dockerfile 运行常驻 BullMQ 等消费者。当前媒体 Worker 可保留 FFmpeg 及数据库任务领取/恢复逻辑；支付维护也可独立运行，无需改成不可靠的请求结束后后台循环。
 

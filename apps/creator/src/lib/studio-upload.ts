@@ -1,5 +1,6 @@
-import type { UploadTicket } from '@shortvideo/contracts';
-import { hashUploadPart } from '@shortvideo/contracts';
+import type { BlobMultipartGrant, UploadTicket } from '@shortvideo/contracts';
+import { blobMultipartQuery, hashUploadPart } from '@shortvideo/contracts';
+import { createBlobMultipartTransfer } from '@shortvideo/contracts/blob-multipart-upload';
 import { PortalError, request } from './client';
 
 const types = {
@@ -122,6 +123,7 @@ export function prepareUpload(
   let ticket: UploadTicket | undefined;
   let transferredImage = false;
   let useDirect = false;
+  let blobTransfer: ReturnType<typeof createBlobMultipartTransfer> | undefined;
   const parts: (
     | { partNumber: number; etag: string }
     | { partNumber: number; sha256: string }
@@ -138,7 +140,7 @@ export function prepareUpload(
       // Refresh the cover URL on retry while preserving the reservation.
       ticket = await withRetry(() =>
         request<UploadTicket>(
-          base + (kind === 'video' ? '?direct=1&checksum=sha256' : ''),
+          base + (kind === 'video' ? '?' + blobMultipartQuery : ''),
           input,
           signal,
           { key },
@@ -158,7 +160,23 @@ export function prepareUpload(
       );
       transferredImage = true;
     }
-    if (ticket.method === 'MULTIPART') {
+    if (ticket.blobMultipart) {
+      blobTransfer ??= createBlobMultipartTransfer(
+        file,
+        ticket.chunkBytes,
+        ticket.blobMultipart,
+      );
+      await blobTransfer(
+        () =>
+          withRetry(() =>
+            request<BlobMultipartGrant>(path + '/renew', {}, signal, {
+              key: crypto.randomUUID(),
+            }),
+          ),
+        progress,
+        signal,
+      );
+    } else if (ticket.method === 'MULTIPART') {
       const { chunkBytes, partCount } = ticket;
       for (let i = parts.length; i < partCount; i++) {
         const partNumber = i + 1;

@@ -42,11 +42,12 @@ export async function processTask(taskId: string) {
       expected_bytes: string;
       media_asset_id: string;
       upload_id: string;
-      transport: 'multipart' | 'objects';
+      transport: 'multipart' | 'objects' | 'blob-multipart';
       chunk_bytes: number;
       source_etags: unknown;
+      source_blob_etag: string | null;
     }>(
-      `SELECT u.id AS upload_id,u.bucket,u.object_key,u.expected_bytes::text,u.transport,u.chunk_bytes,u.source_etags,v.media_asset_id FROM media_versions v JOIN media_assets m ON m.id=v.media_asset_id JOIN upload_sessions u ON u.id=m.upload_session_id WHERE v.id=$1 AND u.status='verified'`,
+      `SELECT u.id AS upload_id,u.bucket,u.object_key,u.expected_bytes::text,u.transport,u.chunk_bytes,u.source_etags,u.source_blob_etag,v.media_asset_id FROM media_versions v JOIN media_assets m ON m.id=v.media_asset_id JOIN upload_sessions u ON u.id=m.upload_session_id WHERE v.id=$1 AND u.status='verified'`,
       [job.media_version_id],
       db,
     );
@@ -100,7 +101,7 @@ export async function processTask(taskId: string) {
         const path = checksum
           ? fragmentKey(sourceTask.object_key, i + 1)
           : sourceTask.object_key;
-        const partHash = blob ? createHash('sha256') : null;
+        const partHash = blob && checksum ? createHash('sha256') : null;
         let source;
         try {
           source = blob
@@ -139,7 +140,9 @@ export async function processTask(taskId: string) {
         if (
           ((!blob || source.ContentLength !== undefined) &&
             source.ContentLength !== expected) ||
-          (!blob && checksum && source.ETag !== checksum)
+          (!blob && checksum && source.ETag !== checksum) ||
+          (sourceTask.transport === 'blob-multipart' &&
+            source.ETag !== sourceTask.source_blob_etag)
         ) {
           source.Body.destroy();
           throw new MediaError('SOURCE_CHANGED', true, '原片分块校验失败');
