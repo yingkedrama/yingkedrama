@@ -25,12 +25,19 @@ export function mountWebVideo(
   video.muted = options.muted;
   video.loop = options.loop;
   video.style.cssText =
-    'display:block;width:100%;height:100%;object-fit:' + options.fit;
+    'display:block;width:100%;height:100%;object-fit:contain';
   host.append(video);
   let hls: Hls | undefined;
   let disposed = false;
   let wantsPlay = options.autoplay;
   let pendingSeek = options.start;
+  let requestedFit = options.fit;
+  const applyFit = () => {
+    video.style.objectFit =
+      video.videoWidth > 0 && video.videoHeight > video.videoWidth
+        ? requestedFit
+        : 'contain';
+  };
   const play = () => {
     wantsPlay = true;
     if (disposed || video.readyState < 1) return;
@@ -46,9 +53,11 @@ export function mountWebVideo(
     if (video.readyState >= 1) video.currentTime = seconds;
   };
   video.addEventListener('loadedmetadata', () => {
+    applyFit();
     if (pendingSeek > 0 && pendingSeek < video.duration) seek(pendingSeek);
     if (wantsPlay) play();
   });
+  video.addEventListener('resize', applyFit);
   video.addEventListener('timeupdate', () =>
     options.onTime(video.currentTime, video.duration),
   );
@@ -81,7 +90,8 @@ export function mountWebVideo(
       video.muted = muted;
     },
     fit(fit: 'cover' | 'contain') {
-      video.style.objectFit = fit;
+      requestedFit = fit;
+      applyFit();
     },
     dispose() {
       disposed = true;
