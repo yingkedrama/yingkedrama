@@ -2,11 +2,11 @@
   <view class="player" @touchstart="touchStart" @touchend="touchEnd" @touchcancel="resetTouch" @wheel="wheel">
     <image v-if="(!playback || error) && (feedItem?.coverUrl || detail?.drama.coverUrl)" class="player__poster" :src="feedItem?.coverUrl || detail?.drama.coverUrl || ''" :mode="feedMode && !landscape ? 'aspectFill' : 'aspectFit'" />
     <!-- #ifdef WEB -->
-    <view v-if="playback && !error" :id="videoId" class="player__video" />
+    <view :id="webVideoId" class="player__video" />
     <!-- #endif -->
     <!-- #ifndef WEB -->
     <video v-for="active in activeVideos" :key="active.generation" :id="videoId" class="player__video"
-      :src="active.authorization.url" :autoplay="autoplay" :controls="false" :loop="feedMode" :muted="feedMode && muted"
+      :src="active.authorization.url" :autoplay="autoplay" :controls="false" :loop="feedMode"
       :show-fullscreen-btn="false" :initial-time="startSeconds" :object-fit="feedMode && !landscape ? 'cover' : 'contain'"
       :show-center-play-btn="false" @timeupdate="onTimeUpdate(active.generation, $event)"
       @play="onPlay(active.generation)" @pause="onPause(active.generation)"
@@ -25,7 +25,6 @@
           <text v-else class="player__heading" :max-lines="1">{{ detail?.drama.title || '正在加载' }}</text>
           <text v-if="!feedMode && current" class="player__summary">第 {{ current?.episodeNo }} 集 / 共 {{ episodes.length }} 集</text>
         </view>
-        <text v-if="webBuild && feedMode && playback && !error" class="player__sound" role="button" @click="muted = !muted">{{ muted ? '开启声音' : '静音' }}</text>
       </view>
     </view>
     <view v-if="error" class="player__error-scrim" />
@@ -38,6 +37,7 @@
       <button v-if="error && purchaseRequired" class="secondary-button mb-20" @click="purchase">购买本集 / 整剧</button>
       <button v-if="error" class="secondary-button player__return" @click="returnToDrama">{{ feedMode ? '返回发现' : '返回剧目' }}</button>
     </view>
+    <button v-if="webBuild && autoplayBlocked && playback && !error && !anySheet()" class="primary-button player__start" @click="togglePlayback">点击播放</button>
     <view v-if="!loading" :class="['player__bottom', feedMode && !landscape ? 'player__bottom-feed' : '', landscape ? 'player__bottom-landscape' : '']">
       <text v-if="feedMode && feedItem && !landscape" class="player__summary mb-6">{{ feedItem.categoryName }} · 第 {{ feedItem.episodeNo }} 集</text>
       <text :class="['player__title', feedMode && !landscape ? 'player__title-feed' : '']" :max-lines="landscape ? 1 : 2">{{ feedItem?.title || detail?.drama.title }}{{ !feedMode && current ? ' · 第 ' + current.episodeNo + ' 集' : '' }}</text>
@@ -128,7 +128,7 @@ const controller = new PlaybackController(service, (generation, text) => {
   dramaId = ref(''),
   episodeId = ref('');
 const feedMode = ref(false);
-const muted = ref(webBuild);
+const autoplayBlocked = ref(false);
 const landscape = ref(false);
 const episodeSheetHeight = ref(0);
 function updateLayout() {
@@ -176,26 +176,26 @@ let hidden = false,
 const current = computed<Episode | undefined>(() =>
   detail.value?.episodes.find((e) => e.id === episodeId.value),
 );
-const videoId = computed(
-  () => 'yingke-video-' + (playback.value?.generation ?? 0),
-);
 // #ifdef WEB
+const webVideoId = 'yingke-web-video-' + clientId();
 let webVideo: ReturnType<typeof mountWebVideo> | undefined;
 const context = () => webVideo;
 const webFit = () => feedMode.value && !landscape.value ? 'cover' : 'contain';
 watch([playback, error], ([active, failure], _previous, cleanup) => {
   if (!active || failure) return;
   const generation = active.generation;
-  const video = mountWebVideo(videoId.value, {
+  const video = mountWebVideo(webVideoId, {
     url: active.authorization.url,
     autoplay: autoplay.value,
-    muted: feedMode.value && muted.value,
     loop: feedMode.value,
     fit: webFit(),
     start: startSeconds.value,
     onTime: (position, duration) => updateVideoTime(generation, position, duration),
     onPlay: () => onPlay(generation),
     onPause: () => onPause(generation),
+    onAutoplayBlocked: () => {
+      if (matches(generation)) autoplayBlocked.value = true;
+    },
     onEnded: () => onEnded(generation),
     onError: () => onVideoError(generation),
   });
@@ -203,10 +203,10 @@ watch([playback, error], ([active, failure], _previous, cleanup) => {
   webVideo = video;
   cleanup(() => { webVideo = undefined; video.dispose(); });
 }, { flush: 'post' });
-watch(muted, (value) => webVideo?.mute(feedMode.value && value));
 watch(landscape, () => webVideo?.fit(webFit()));
 // #endif
 // #ifndef WEB
+const videoId = computed(() => 'yingke-video-' + (playback.value?.generation ?? 0));
 const activeVideos = computed(() => playback.value && !error.value ? [playback.value] : []);
 const context = () => uni.createVideoContext(videoId.value);
 // #endif
@@ -270,6 +270,7 @@ async function choose(id: string, autoPlay = true) {
   sheet.value = false;
   wasPlaying = false;
   loading.value = true;
+  autoplayBlocked.value = false;
   error.value = '';
   purchaseRequired.value = false;
   deviceSetup.value = false;
@@ -414,6 +415,7 @@ function onPlay(generation: number) {
     return;
   }
   if (!matches(generation)) return;
+  autoplayBlocked.value = false;
   paused.value = false;
   if (firstFrame) report('resume');
 }
@@ -609,7 +611,7 @@ onUnmounted(() => {
 .player__heading-box { flex: 1; }
 .player__feed-nav { min-height: 44px; flex-direction: row; align-items: center; }
 .player__feed-nav-link { color: #f6e5ef; font-size: 14px; padding: 12px 9px; }
-.player__sound { color: #fff; font-size: 12px; padding: 8px; background-color: #2b2830; border-radius: 12px; }
+.player__start { position: absolute; top: 44%; left: 25%; width: 50%; z-index: 4; }
 .player__heading { color: #fff; font-size: 16px; font-family: HulaHoopUIBold; line-height: 22px; }
 .player__heading-feed { color: #ff8bc3; font-size: 25px; line-height: 32px; font-family: HulaHoopUIBold; margin-right: 4px; }
 .player__bottom { position: absolute; left: 0; right: 0; bottom: 0; min-height: 166px; padding: 12px 20px 22px; padding-bottom: calc(22px + env(safe-area-inset-bottom)); background-image: linear-gradient(to top, #0b080d, rgba(15, 9, 18, 0.65)); }

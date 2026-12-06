@@ -5,28 +5,30 @@ export function mountWebVideo(
   options: {
     url: string;
     autoplay: boolean;
-    muted: boolean;
     loop: boolean;
     start: number;
     fit: 'cover' | 'contain';
     onTime: (currentTime: number, duration: number) => void;
     onPlay: () => void;
     onPause: () => void;
+    onAutoplayBlocked: () => void;
     onEnded: () => void;
     onError: () => void;
   },
 ) {
   const host = document.getElementById(id);
   if (!host) return undefined;
-  const video = document.createElement('video');
+  // WebKit applies autoplay permission to the element. Keep it across source changes.
+  const video = host.querySelector('video') ?? document.createElement('video');
   video.playsInline = true;
   video.crossOrigin = 'anonymous';
   video.preload = 'metadata';
-  video.muted = options.muted;
   video.loop = options.loop;
   video.style.cssText =
     'display:block;width:100%;height:100%;object-fit:contain';
-  host.append(video);
+  if (!video.parentNode) host.append(video);
+  const listeners = new AbortController();
+  const events = { signal: listeners.signal };
   let hls: Hls | undefined;
   let disposed = false;
   let wantsPlay = options.autoplay;
@@ -45,35 +47,54 @@ export function mountWebVideo(
       if (disposed || !wantsPlay) return;
       if (error instanceof DOMException && error.name === 'NotSupportedError')
         options.onError();
-      else options.onPause(); // A user tap can retry autoplay blocked by browser policy.
+      else if (
+        error instanceof DOMException &&
+        error.name === 'NotAllowedError'
+      )
+        options.onAutoplayBlocked();
+      else options.onPause();
     });
   };
   const seek = (seconds: number) => {
     pendingSeek = seconds;
     if (video.readyState >= 1) video.currentTime = seconds;
   };
-  video.addEventListener('loadedmetadata', () => {
-    applyFit();
-    if (pendingSeek > 0 && pendingSeek < video.duration) seek(pendingSeek);
-    if (wantsPlay) play();
-  });
-  video.addEventListener('resize', applyFit);
-  video.addEventListener('timeupdate', () =>
-    options.onTime(video.currentTime, video.duration),
+  video.addEventListener(
+    'loadedmetadata',
+    () => {
+      applyFit();
+      if (pendingSeek > 0 && pendingSeek < video.duration) seek(pendingSeek);
+      if (wantsPlay) play();
+    },
+    events,
   );
-  video.addEventListener('play', options.onPlay);
-  video.addEventListener('pause', options.onPause);
-  video.addEventListener('ended', options.onEnded);
-  video.addEventListener('error', options.onError);
-  if (video.canPlayType('application/vnd.apple.mpegurl')) {
-    video.src = options.url;
-  } else if (Hls.isSupported()) {
-    hls = new Hls({ maxBufferLength: 20, backBufferLength: 20 });
+  video.addEventListener('resize', applyFit, events);
+  video.addEventListener(
+    'timeupdate',
+    () => options.onTime(video.currentTime, video.duration),
+    events,
+  );
+  video.addEventListener('play', options.onPlay, events);
+  video.addEventListener('pause', options.onPause, events);
+  video.addEventListener('ended', options.onEnded, events);
+  video.addEventListener('error', options.onError, events);
+  // Chromium also advertises native HLS. Prefer MSE so our bounded buffering
+  // policy applies there; retain native playback where MSE is unavailable.
+  if (Hls.isSupported()) {
+    hls = new Hls({
+      startPosition: options.start,
+      maxBufferLength: 45,
+      maxMaxBufferLength: 60,
+      maxBufferSize: 20 * 1024 * 1024,
+      backBufferLength: 15,
+    });
     hls.on(Hls.Events.ERROR, (_event, data) => {
       if (!disposed && data.fatal) options.onError();
     });
     hls.loadSource(options.url);
     hls.attachMedia(video);
+  } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+    video.src = options.url;
   } else {
     queueMicrotask(() => {
       if (!disposed) options.onError();
@@ -86,17 +107,16 @@ export function mountWebVideo(
       wantsPlay = false;
       video.pause();
     },
-    mute(muted: boolean) {
-      video.muted = muted;
-    },
     fit(fit: 'cover' | 'contain') {
       requestedFit = fit;
       applyFit();
     },
     dispose() {
       disposed = true;
+      listeners.abort();
+      video.pause();
       hls?.destroy();
-      video.remove();
+      video.style.display = 'none';
       video.removeAttribute('src');
       video.load();
     },
