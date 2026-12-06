@@ -35,10 +35,13 @@ test('creator studio scopes drafts, covers and upload capabilities to the signed
   const appToken = randomUUID().replaceAll('-', '').repeat(2);
   const studio = '/api/v1/creator/studio';
   const relay = process.env.UPLOAD_RELAY_PUBLIC_BASE_URL;
+  const relayChunk = process.env.UPLOAD_RELAY_CHUNK_BYTES;
+  const directVideo = process.env.DIRECT_VIDEO_UPLOAD;
   const creatorOrigin =
     process.env.CREATOR_WEB_ORIGIN ?? 'http://localhost:3001';
   const assets: string[] = [];
   const sessions: string[] = [];
+  const originalParts: string[] = [];
 
   function call(
     path: string,
@@ -324,6 +327,51 @@ test('creator studio scopes drafts, covers and upload capabilities to the signed
     );
 
     process.env.UPLOAD_RELAY_PUBLIC_BASE_URL = 'https://uploads.example.test';
+    process.env.UPLOAD_RELAY_CHUNK_BYTES = '3145728';
+    process.env.DIRECT_VIDEO_UPLOAD = 'both';
+    const videoTicket = await json<UploadTicket>(
+      call(path + '/uploads?direct=1', 'POST', {
+        kind: 'video',
+        name: 'fixture.mp4',
+        mimeType: 'video/mp4',
+        sizeBytes: 3145728 + 4,
+        episodeId: episode.id,
+      }),
+      201,
+    );
+    sessions.push(videoTicket.id);
+    assert.equal(videoTicket.chunkBytes, 3145728);
+    assert.equal(videoTicket.directParts, true);
+    const partPath = `${path}/uploads/${videoTicket.id}/parts/2`;
+    assert.equal(
+      (await call(partPath + '?direct=1', 'GET', undefined, otherToken)).status,
+      404,
+    );
+    const { url: partUrl } = await json<{ url: string }>(
+      call(partPath + '?direct=1'),
+    );
+    const signed = new URL(partUrl);
+    assert.equal(signed.origin, new URL(env.S3_PUBLIC_ENDPOINT).origin);
+    assert.equal(signed.searchParams.get('X-Amz-Expires'), '180');
+    const partKey = `originals/${videoTicket.id}/source/parts/2`;
+    assert.ok(signed.pathname.endsWith('/' + partKey));
+    originalParts.push(partKey);
+    const directPut = await fetch(signed, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: new Uint8Array(4),
+    });
+    assert.equal(directPut.status, 200);
+    assert.ok(directPut.headers.get('etag'));
+    const fallback = await json<{ url: string }>(call(partPath));
+    assert.equal(new URL(fallback.url).origin, 'https://uploads.example.test');
+    const fallbackToken =
+      new URL(fallback.url).pathname.split('/').at(-1) ?? '';
+    assert.equal(
+      (await authorizeUploadRelay(fallbackToken, '4', creatorOrigin)).sizeBytes,
+      4,
+    );
+    delete process.env.DIRECT_VIDEO_UPLOAD;
     const relayTicket = await json<UploadTicket>(
       call(path + '/uploads', 'POST', upload),
       201,
@@ -373,11 +421,18 @@ test('creator studio scopes drafts, covers and upload capabilities to the signed
   } finally {
     if (relay === undefined) delete process.env.UPLOAD_RELAY_PUBLIC_BASE_URL;
     else process.env.UPLOAD_RELAY_PUBLIC_BASE_URL = relay;
+    if (relayChunk === undefined) delete process.env.UPLOAD_RELAY_CHUNK_BYTES;
+    else process.env.UPLOAD_RELAY_CHUNK_BYTES = relayChunk;
+    if (directVideo === undefined) delete process.env.DIRECT_VIDEO_UPLOAD;
+    else process.env.DIRECT_VIDEO_UPLOAD = directVideo;
     const stored = await query<{ object_key: string }>(
       'SELECT object_key FROM operation_assets WHERE id=ANY($1::uuid[])',
       [assets],
     );
     await Promise.allSettled([
+      ...originalParts.map((key) =>
+        storage.remove(env.S3_BUCKET_ORIGINALS, key),
+      ),
       ...stored.map(({ object_key }) =>
         storage.remove(env.S3_BUCKET_MEDIA, object_key),
       ),

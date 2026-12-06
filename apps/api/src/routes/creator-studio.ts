@@ -144,6 +144,7 @@ export function creatorStudioRoutes() {
       c.get('requestId'),
       uuid.parse(c.req.header('idempotency-key')),
       uploadInput.parse(await c.req.json()),
+      c.req.query('direct') === '1',
     );
     if (ticket.url) {
       ticket.url =
@@ -160,15 +161,19 @@ export function creatorStudioRoutes() {
     const actor = { ...c.get('creator'), dramaId: dramaId(c.req.param('id')) };
     const uploadId = uuid.parse(c.req.param('uploadId'));
     const part = partNumber.parse(c.req.param('part'));
-    const { url } = await uploads.part(actor, uploadId, part);
+    const upload = await uploads.videoParts(actor, uploadId, [part]);
+    const direct =
+      c.req.query('direct') === '1' && uploads.directVideoParts(actor, upload);
     return c.json({
       url:
-        (await uploadRelayUrl(
-          c.req.header('authorization')?.slice(7) ?? '',
-          uploadId,
-          part,
-          { creatorDramaId: actor.dramaId },
-        )) ?? url,
+        (direct
+          ? null
+          : await uploadRelayUrl(
+              c.req.header('authorization')?.slice(7) ?? '',
+              uploadId,
+              part,
+              { creatorDramaId: actor.dramaId },
+            )) ?? (await uploads.signPart(upload, part, true, direct)),
     });
   });
   api.post('/dramas/:id/uploads/:uploadId/complete', async (c) => {

@@ -132,6 +132,7 @@ export async function ticket(
   requestId: string,
   key: string,
   input: z.infer<typeof uploadInput>,
+  preferDirect = false,
 ): Promise<UploadTicket> {
   const configuredChunk = Number(
     process.env.UPLOAD_RELAY_CHUNK_BYTES ?? DIRECT_CHUNK,
@@ -239,11 +240,23 @@ export async function ticket(
         : null,
     chunkBytes: u.chunk_bytes,
     partCount: Math.ceil(Number(u.expected_bytes) / u.chunk_bytes),
+    ...(preferDirect && directVideoParts(actor, u)
+      ? { directParts: true }
+      : {}),
   };
 }
 export async function part(actor: UploadActor, id: string, partNumber: number) {
   const u = await videoParts(actor, id, [partNumber]);
   return { url: await signPart(u, partNumber, actor.role === 'creator') };
+}
+
+export function directVideoParts(actor: UploadActor, upload: UploadRow) {
+  const setting = process.env.DIRECT_VIDEO_UPLOAD;
+  const surface = actor.role === 'creator' ? 'creator' : 'admin';
+  return (
+    upload.transport === 'objects' &&
+    (setting === 'both' || setting === surface)
+  );
 }
 
 export async function videoParts(
@@ -278,8 +291,9 @@ export function signPart(
   u: UploadRow,
   partNumber: number,
   signLength: boolean,
+  direct = false,
 ) {
-  const length = signLength ? partSize(u, partNumber) : undefined;
+  const length = signLength || direct ? partSize(u, partNumber) : undefined;
   return u.transport === 'objects'
     ? storage.putUrl(
         u.bucket,
@@ -287,6 +301,7 @@ export function signPart(
         'application/octet-stream',
         false,
         length,
+        direct ? 180 : undefined,
       )
     : storage.partUrl(
         u.bucket,

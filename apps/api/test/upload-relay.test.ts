@@ -26,6 +26,7 @@ test('upload relay binds capability to active administrator, upload owner, origi
   const fields = [
     'UPLOAD_RELAY_PUBLIC_BASE_URL',
     'UPLOAD_RELAY_CHUNK_BYTES',
+    'DIRECT_VIDEO_UPLOAD',
     'GATEWAY_AUTH_SECRET',
     'GATEWAY_AUTH_SECRET_FILE',
   ];
@@ -150,17 +151,20 @@ test('upload relay binds capability to active administrator, upload owner, origi
       "UPDATE upload_sessions SET transport='objects', multipart_upload_id=NULL WHERE id=$1",
       [videoId],
     );
-    const batch = (partNumbers: number[]) =>
-      app.request(`/admin/api/v1/uploads/${videoId}/parts`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Cookie: `yk_admin=${credential}`,
-          Origin: env.ADMIN_ORIGIN,
-          'x-csrf-token': signedIn.session.csrfToken,
+    const batch = (partNumbers: number[], direct = false) =>
+      app.request(
+        `/admin/api/v1/uploads/${videoId}/parts${direct ? '?direct=1' : ''}`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `yk_admin=${credential}`,
+            Origin: env.ADMIN_ORIGIN,
+            'x-csrf-token': signedIn.session.csrfToken,
+          },
+          body: JSON.stringify({ partNumbers }),
         },
-        body: JSON.stringify({ partNumbers }),
-      });
+      );
     assert.equal((await batch([1, 1])).status, 400);
     assert.equal((await batch([4])).status, 400);
     const issued = await batch([1, 3]);
@@ -207,6 +211,42 @@ test('upload relay binds capability to active administrator, upload owner, origi
         assert.equal(head.ETag, put.headers.get('etag'));
       }),
     );
+    process.env.DIRECT_VIDEO_UPLOAD = 'admin';
+    const directResponse = await batch([3], true);
+    assert.equal(directResponse.status, 200);
+    const { parts: directParts } = (await directResponse.json()) as {
+      parts: { url: string }[];
+    };
+    const directUrl = new URL(directParts[0]?.url ?? '');
+    assert.equal(directUrl.origin, new URL(env.S3_PUBLIC_ENDPOINT).origin);
+    assert.equal(directUrl.searchParams.get('X-Amz-Expires'), '180');
+    assert.match(
+      directUrl.searchParams.get('X-Amz-SignedHeaders') ?? '',
+      /(?:^|;)content-length(?:;|$)/,
+    );
+    assert.equal((await fetch(directUrl)).status, 403);
+    assert.equal(
+      (await fetch(new URL(directUrl.pathname, directUrl.origin))).status,
+      403,
+    );
+    const bucketPath = directUrl.pathname.split('/')[1];
+    assert.ok(bucketPath);
+    assert.equal(
+      (await fetch(new URL(`/${bucketPath}?list-type=2`, directUrl.origin)))
+        .status,
+      403,
+    );
+    assert.equal(
+      (await fetch(directUrl, { method: 'PUT', body: new Uint8Array(1) }))
+        .status,
+      403,
+    );
+    const valid = await fetch(directUrl, {
+      method: 'PUT',
+      body: new Uint8Array(1024 * 1024),
+    });
+    assert.equal(valid.status, 200);
+    assert.ok(valid.headers.get('etag'));
     await query(
       "UPDATE upload_sessions SET created_by_actor='other-operator' WHERE id=$1",
       [id],

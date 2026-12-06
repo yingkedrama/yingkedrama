@@ -158,6 +158,7 @@ if (command === 'neon-provision') {
       uploadBranch: branches.uploads,
       mediaBranch: branches.media,
       adminOrigin: 'https://admin.hulaquan.tv',
+      creatorOrigin: 'https://hulaquan.tv',
     }),
     { mode: 0o600 },
   );

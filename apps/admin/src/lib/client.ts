@@ -148,6 +148,7 @@ export function createFileUpload(
   let inFlight: Promise<string> | undefined;
   let assetId: string | undefined;
   const parts = new Map<number, string>();
+  let directFailed = false;
 
   async function upload(onProgress: (n: number) => void) {
     if (!file.size) throw new Error('文件为空，请重新选择。');
@@ -161,7 +162,7 @@ export function createFileUpload(
         : file.type || 'image/jpeg';
     const getTicket = () =>
       api<UploadTicket>(
-        kind === 'video' ? '/uploads?fileGrant=1' : '/uploads',
+        kind === 'video' ? '/uploads?fileGrant=1&direct=1' : '/uploads',
         {
           method: 'POST',
           key: createKey,
@@ -183,10 +184,20 @@ export function createFileUpload(
         imageUploaded = true;
       }
     } else {
-      await uploadParts(file, current, parts, onProgress, async () => {
-        ticket = await getTicket();
-        return ticket;
-      });
+      await uploadParts(
+        file,
+        current,
+        parts,
+        onProgress,
+        async () => {
+          ticket = await getTicket();
+          return ticket;
+        },
+        directFailed,
+        () => {
+          directFailed = true;
+        },
+      );
     }
     onProgress(95);
     const result = await api<{ assetId: string }>(
@@ -233,6 +244,7 @@ export function createFileUpload(
           completeKey = crypto.randomUUID();
           parts.clear();
           imageUploaded = false;
+          directFailed = false;
         }
         throw error;
       })
@@ -248,6 +260,8 @@ async function uploadParts(
   complete: Map<number, string>,
   onProgress: (n: number) => void,
   refreshTicket: () => Promise<UploadTicket>,
+  directFailed: boolean,
+  onDirectFailure: () => void,
 ) {
   const sizeOf = (part: number) =>
     Math.min(ticket.chunkBytes, file.size - (part - 1) * ticket.chunkBytes);
@@ -269,6 +283,7 @@ async function uploadParts(
   ).filter((part) => !complete.has(part));
   report();
   let current = ticket;
+  let useDirect = !!ticket.directParts && !directFailed;
   for (let i = 0; i < pending.length; i += maxUploadPartBatch) {
     const partNumbers = pending.slice(i, i + maxUploadPartBatch);
     if (current.fileGrant && current.fileGrant.expiresAt - Date.now() < 60000)
@@ -276,7 +291,7 @@ async function uploadParts(
     const grant = current.fileGrant;
     const path = `/uploads/${ticket.id}/parts`;
     const urls =
-      !grant && current.batchParts
+      !useDirect && !grant && current.batchParts
         ? new Map(
             (
               await api<{ parts: UploadPartUrl[] }>(path, {
@@ -293,18 +308,49 @@ async function uploadParts(
         const part = partNumbers.shift();
         if (part === undefined) return;
         try {
-          const url = grant
-            ? grant.url + '&part=' + part
-            : urls
-              ? urls.get(part)
-              : (await api<{ url: string }>(`${path}/${part}`)).url;
-          if (!url) throw new Error('未取得分片上传凭证');
           const start = (part - 1) * ticket.chunkBytes;
           const blob = file.slice(start, start + sizeOf(part));
-          const etag = await sendUpload(url, blob, undefined, (bytes) => {
+          const progress = (bytes: number) => {
             active.set(part, bytes);
             report();
-          });
+          };
+          const partPath = `${path}/${part}`;
+          const fallback = async () => {
+            const url = grant
+              ? grant.url + '&part=' + part
+              : (urls?.get(part) ?? (await api<{ url: string }>(partPath)).url);
+            return sendUpload(url, blob, undefined, progress);
+          };
+          let etag = '';
+          if (useDirect) {
+            for (let attempt = 0; attempt < 2 && useDirect; attempt++) {
+              const { url } = await api<{ url: string }>(
+                partPath + '?direct=1',
+              );
+              try {
+                etag = await sendUpload(
+                  url,
+                  blob,
+                  'application/octet-stream',
+                  progress,
+                  true,
+                );
+                if (etag) break;
+              } catch (error) {
+                if (!(error instanceof UploadTransferError)) throw error;
+                if (error.status === 401 || error.status === 403) break;
+                if (attempt === 0 && useDirect)
+                  await new Promise<void>((resolve) =>
+                    setTimeout(resolve, 1000),
+                  );
+              }
+            }
+            if (!etag) {
+              useDirect = false;
+              onDirectFailure();
+            }
+          }
+          etag ||= await fallback();
           if (!etag) throw new Error('存储未返回 ETag，请联系管理员');
           complete.set(part, etag);
           confirmed += blob.size;
@@ -328,6 +374,7 @@ async function sendUpload(
   blob: Blob,
   contentType: string | undefined,
   onProgress: (bytes: number) => void,
+  direct = false,
 ) {
   async function send() {
     onProgress(0);
@@ -338,7 +385,7 @@ async function sendUpload(
       xhr.upload.onprogress = (event) => {
         if (event.lengthComputable) onProgress(event.loaded);
       };
-      xhr.timeout = 300000;
+      xhr.timeout = direct ? 120000 : 300000;
       xhr.onload = () => {
         if (xhr.status >= 200 && xhr.status < 300) {
           resolve(xhr.getResponseHeader('etag') ?? '');
@@ -367,6 +414,7 @@ async function sendUpload(
       xhr.send(blob);
     });
   }
+  if (direct) return send();
   try {
     return await send();
   } catch (error) {

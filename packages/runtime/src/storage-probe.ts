@@ -9,7 +9,7 @@ import type { S3Client } from '@aws-sdk/client-s3';
 export async function inspectBucket(
   client: S3Client,
   bucket: string,
-  expectedOrigin?: string,
+  expectedOrigins?: string | readonly string[],
 ) {
   async function check(operation: () => Promise<unknown>) {
     try {
@@ -51,14 +51,16 @@ export async function inspectBucket(
       options(),
     );
     corsConfigured = !!result.CORSRules?.length;
+    const expected = new Set(
+      typeof expectedOrigins === 'string' ? [expectedOrigins] : expectedOrigins,
+    );
+    const actual = new Set(
+      result.CORSRules?.flatMap((rule) => rule.AllowedOrigins ?? []),
+    );
     corsExactOrigin =
-      corsConfigured &&
-      !!expectedOrigin &&
-      !!result.CORSRules?.every(
-        (rule) =>
-          rule.AllowedOrigins?.length === 1 &&
-          rule.AllowedOrigins[0] === expectedOrigin,
-      );
+      expected.size > 0 &&
+      actual.size === expected.size &&
+      [...actual].every((origin) => expected.has(origin));
     corsExposesEtag = !!result.CORSRules?.some((rule) =>
       rule.ExposeHeaders?.some((header) =>
         ['etag', '*'].includes(header.toLowerCase()),

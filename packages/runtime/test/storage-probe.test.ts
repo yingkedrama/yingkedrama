@@ -5,6 +5,7 @@ import { S3Client } from '@aws-sdk/client-s3';
 import { inspectBucket } from '../src/storage-probe';
 
 test('storage status distinguishes a missing bucket and hides provider error details', async () => {
+  let corsOrigins: string[] | undefined;
   const server = createServer((req, res) => {
     req.resume();
     res.setHeader('Content-Type', 'application/xml');
@@ -15,6 +16,13 @@ test('storage status distinguishes a missing bucket and hides provider error det
     } else if (req.method === 'HEAD') {
       res.statusCode = 404;
       res.end();
+    } else if (corsOrigins) {
+      const origins = corsOrigins
+        .map((origin) => `<AllowedOrigin>${origin}</AllowedOrigin>`)
+        .join('');
+      res.end(
+        `<CORSConfiguration><CORSRule>${origins}<AllowedMethod>PUT</AllowedMethod><ExposeHeader>ETag</ExposeHeader></CORSRule></CORSConfiguration>`,
+      );
     } else {
       res.statusCode = 404;
       res.end(
@@ -40,6 +48,18 @@ test('storage status distinguishes a missing bucket and hides provider error det
     assert.doesNotMatch(
       JSON.stringify(status),
       /secret-provider-path|127\.0\.0\.1|fixture/,
+    );
+    const admin = 'https://admin.example.test';
+    const creator = 'https://creator.example.test';
+    corsOrigins = [creator, admin];
+    const both = await inspectBucket(client, 'private', [admin, creator]);
+    assert.equal(both.corsExactOrigin, true);
+    assert.equal(both.corsExposesEtag, true);
+    corsOrigins.push('*');
+    assert.equal(
+      (await inspectBucket(client, 'private', [admin, creator]))
+        .corsExactOrigin,
+      false,
     );
   } finally {
     client.destroy();

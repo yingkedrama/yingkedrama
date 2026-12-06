@@ -392,6 +392,7 @@ export interface UploadTicket {
   chunkBytes: number;
   partCount: number;
   batchParts?: boolean;
+  directParts?: boolean;
   fileGrant?: { url: string; expiresAt: number };
 }
 export interface UploadPartUrl {

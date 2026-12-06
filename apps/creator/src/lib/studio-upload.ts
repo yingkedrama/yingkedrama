@@ -16,6 +16,7 @@ function send(
   mime: string,
   progress: (value: number) => void,
   signal: AbortSignal,
+  direct = false,
 ) {
   return new Promise<string>((resolve, reject) => {
     signal.throwIfAborted();
@@ -23,7 +24,7 @@ function send(
     const abort = () => xhr.abort();
     xhr.open('PUT', url);
     xhr.setRequestHeader('Content-Type', mime);
-    xhr.timeout = 300000;
+    xhr.timeout = direct ? 120000 : 300000;
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable) progress(event.loaded / event.total);
     };
@@ -32,7 +33,7 @@ function send(
         resolve(xhr.getResponseHeader('etag') ?? '');
       else if (xhr.status === 429)
         reject(new PortalError('上传过于频繁，请稍后重试', 429));
-      else reject(new Error('文件传输失败，请重试'));
+      else reject(new PortalError('文件传输失败，请重试', xhr.status));
     };
     xhr.onerror = () => reject(new Error('连接上传服务失败，请重试'));
     xhr.ontimeout = () => reject(new Error('文件传输超时，请重试'));
@@ -55,23 +56,25 @@ async function retryRateLimit<T>(
     signal.throwIfAborted();
     const seconds = Math.max(1, Math.min(60, error.retryAfter ?? 60));
     onWait?.(seconds);
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(
-        () => {
-          signal.removeEventListener('abort', abort);
-          resolve();
-        },
-        seconds * 1000 + 250,
-      );
-      function abort() {
-        clearTimeout(timer);
-        reject(signal.reason);
-      }
-      signal.addEventListener('abort', abort, { once: true });
-    });
+    await wait(seconds * 1000 + 250, signal);
     onWait?.(0);
     return work();
   }
+}
+
+function wait(ms: number, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    signal.throwIfAborted();
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', abort);
+      resolve();
+    }, ms);
+    function abort() {
+      clearTimeout(timer);
+      reject(signal.reason);
+    }
+    signal.addEventListener('abort', abort, { once: true });
+  });
 }
 
 export function validateUploadFile(file: File, kind: 'video' | 'image') {
@@ -116,6 +119,7 @@ export function prepareUpload(
   };
   let ticket: UploadTicket | undefined;
   let transferredImage = false;
+  let useDirect = false;
   const parts: { partNumber: number; etag: string }[] = [];
 
   return async (
@@ -128,8 +132,14 @@ export function prepareUpload(
     if (!ticket || (ticket.method === 'PUT' && !transferredImage)) {
       // Refresh the cover URL on retry while preserving the reservation.
       ticket = await withRetry(() =>
-        request<UploadTicket>(base, input, signal, { key }),
+        request<UploadTicket>(
+          base + (kind === 'video' ? '?direct=1' : ''),
+          input,
+          signal,
+          { key },
+        ),
       );
+      useDirect = !!ticket.directParts;
     }
     const path = base + '/' + ticket.id;
     if (ticket.method === 'PUT' && !transferredImage) {
@@ -147,21 +157,43 @@ export function prepareUpload(
       const { chunkBytes, partCount } = ticket;
       for (let i = parts.length; i < partCount; i++) {
         const partNumber = i + 1;
-        const etag = await withRetry(async () => {
+        const partPath = path + '/parts/' + partNumber;
+        const blob = file.slice(i * chunkBytes, partNumber * chunkBytes);
+        const sendPart = async (direct: boolean) => {
           const { url } = await request<{ url: string }>(
-            path + '/parts/' + partNumber,
+            partPath + (direct ? '?direct=1' : ''),
             undefined,
             signal,
           );
           return send(
             url,
-            file.slice(i * chunkBytes, partNumber * chunkBytes),
+            blob,
             'application/octet-stream',
             (fraction) =>
               progress(Math.round(((i + fraction) / partCount) * 95)),
             signal,
+            direct,
           );
-        });
+        };
+        let etag = '';
+        if (useDirect) {
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+              etag = await withRetry(() => sendPart(true));
+              if (etag) break;
+            } catch (error) {
+              signal.throwIfAborted();
+              if (
+                error instanceof PortalError &&
+                [401, 403, 404].includes(error.status)
+              )
+                break;
+              if (attempt === 0) await wait(1000, signal);
+            }
+          }
+          if (!etag) useDirect = false;
+        }
+        etag ||= await withRetry(() => sendPart(false));
         if (!etag) throw new Error('存储未返回视频分片校验值，请重试');
         parts.push({ partNumber, etag });
       }

@@ -7,6 +7,68 @@ test('video batches signatures, sends at most three parts and resumes accepted b
 test('one file grant sends all parts without part URL requests and resumes accepted bytes', () =>
   verifyUpload(true));
 
+test('direct upload refreshes the interrupted part and falls back without resending confirmed parts', async (t) => {
+  const issued: string[] = [];
+  let directAttempts = 0;
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (path: string, options?: RequestInit) => {
+      if (path.includes('fileGrant'))
+        return Response.json({
+          id: 'fixture',
+          method: 'MULTIPART',
+          chunkBytes: 4,
+          partCount: 2,
+          directParts: true,
+        });
+      if (path.endsWith('/complete')) {
+        assert.deepEqual(JSON.parse(String(options?.body)).parts, [
+          { partNumber: 1, etag: 'stored-1' },
+          { partNumber: 2, etag: 'stored-2' },
+        ]);
+        return Response.json({ assetId: 'fixture' });
+      }
+      const part = path.split('/').at(-1);
+      issued.push(part ?? '');
+      return Response.json({ url: `https://storage.example/${part}` });
+    },
+  );
+  class FixtureXhr {
+    url = '';
+    status = 200;
+    upload = {};
+    onload = () => {};
+    onerror = () => {};
+    open(_method: string, url: string) {
+      this.url = url;
+    }
+    setRequestHeader() {}
+    getResponseHeader() {
+      return 'stored-' + new URL(this.url).pathname.slice(1);
+    }
+    send() {
+      if (this.url.endsWith('2?direct=1')) {
+        directAttempts++;
+        if (directAttempts === 1) return this.onerror();
+        this.status = 403;
+      }
+      this.onload();
+    }
+  }
+  const xhr = globalThis.XMLHttpRequest;
+  globalThis.XMLHttpRequest = FixtureXhr as unknown as typeof XMLHttpRequest;
+  t.after(() => {
+    globalThis.XMLHttpRequest = xhr;
+  });
+  const upload = createFileUpload(
+    new File([new Uint8Array(8)], 'entry.mp4'),
+    'video',
+  );
+  assert.equal(await upload(() => {}), 'fixture');
+  assert.deepEqual(issued, ['1?direct=1', '2?direct=1', '2?direct=1', '2']);
+});
+
 async function verifyUpload(hasGrant: boolean) {
   const originalFetch = globalThis.fetch;
   const originalXhr = globalThis.XMLHttpRequest;
@@ -19,7 +81,7 @@ async function verifyUpload(hasGrant: boolean) {
   let peak = 0;
   let failPart = true;
   globalThis.fetch = async (path, options) => {
-    if (path === '/api/admin/uploads?fileGrant=1') {
+    if (path === '/api/admin/uploads?fileGrant=1&direct=1') {
       created++;
       return Response.json({
         id: 'fixture',

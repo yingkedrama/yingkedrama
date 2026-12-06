@@ -163,36 +163,44 @@ const objectClient = (bucket: string, objectKey: string, browser = false) =>
     : browser
       ? publicS3
       : s3;
+
+const uploadSiteOrigins = () => [
+  ...new Set(
+    [env.ADMIN_ORIGIN, process.env.CREATOR_WEB_ORIGIN].filter(
+      (origin): origin is string => !!origin,
+    ),
+  ),
+];
+
 export const storage = {
   inspect: async () => ({
     originals: await inspectBucket(
       s3,
       env.S3_BUCKET_ORIGINALS,
-      env.ADMIN_ORIGIN,
+      uploadSiteOrigins(),
     ),
-    assets: await inspectBucket(s3, env.S3_BUCKET_MEDIA, env.ADMIN_ORIGIN),
+    assets: await inspectBucket(s3, env.S3_BUCKET_MEDIA, uploadSiteOrigins()),
     media: await inspectBucket(mediaS3, env.S3_BUCKET_MEDIA, env.ADMIN_ORIGIN),
     uploadOriginsMatch: env.S3_ENDPOINT === env.S3_PUBLIC_ENDPOINT,
   }),
-  configureUploadCors: async (origin: string) => {
-    const url = new URL(origin);
-    if (
-      url.origin !== origin ||
-      url.username ||
-      url.password ||
-      url.protocol !== 'https:'
-    )
-      throw new Error(
-        'Upload CORS requires an exact HTTPS administrator origin',
-      );
+  configureUploadCors: async () => {
+    const origins = uploadSiteOrigins();
+    for (const origin of origins) {
+      const url = URL.parse(origin);
+      if (url?.origin !== origin || url.protocol !== 'https:')
+        throw new Error('Upload CORS requires exact HTTPS site origins');
+    }
     for (const Bucket of new Set([
       env.S3_BUCKET_ORIGINALS,
       env.S3_BUCKET_MEDIA,
     ]))
       await configureBucketCors(s3, Bucket, [
         {
-          AllowedOrigins: [origin],
-          AllowedMethods: ['GET', 'HEAD', 'PUT'],
+          AllowedOrigins: origins,
+          AllowedMethods:
+            Bucket === env.S3_BUCKET_ORIGINALS && Bucket !== env.S3_BUCKET_MEDIA
+              ? ['PUT']
+              : ['GET', 'HEAD', 'PUT'],
           AllowedHeaders: ['content-type', 'range', 'x-amz-*'],
           ExposeHeaders: ['ETag', 'Content-Length', 'Content-Range'],
           MaxAgeSeconds: 300,
@@ -276,6 +284,7 @@ export const storage = {
     mimeType: string,
     internal = false,
     contentLength?: number,
+    expiresIn = 900,
   ) =>
     getSignedUrl(
       objectClient(bucket, objectKey, !internal),
@@ -287,7 +296,7 @@ export const storage = {
           ? {}
           : { ContentLength: contentLength }),
       }),
-      { expiresIn: 900 },
+      { expiresIn },
     ),
   multipart: async (bucket: string, objectKey: string, mimeType: string) =>
     objectClient(bucket, objectKey).send(

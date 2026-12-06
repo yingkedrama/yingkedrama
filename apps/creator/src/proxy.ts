@@ -20,8 +20,11 @@ export function proxy(request: NextRequest) {
   const coverOrigin = allowedOrigin(
     process.env.MEDIA_PUBLIC_BASE_URL ?? process.env.S3_PUBLIC_ENDPOINT,
   );
-  const uploadOrigin = allowedOrigin(
-    process.env.UPLOAD_RELAY_PUBLIC_BASE_URL ?? process.env.S3_PUBLIC_ENDPOINT,
+  const uploadOrigins = new Set(
+    [
+      allowedOrigin(process.env.UPLOAD_RELAY_PUBLIC_BASE_URL),
+      allowedOrigin(process.env.S3_PUBLIC_ENDPOINT),
+    ].filter(Boolean),
   );
   const policy = [
     "default-src 'self'",
@@ -32,7 +35,7 @@ export function proxy(request: NextRequest) {
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${process.env.NODE_ENV === 'development' ? " 'unsafe-eval'" : ''}`,
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob:${coverOrigin ? ' ' + coverOrigin : ''}`,
-    `connect-src 'self'${uploadOrigin ? ' ' + uploadOrigin : ''}`,
+    ["connect-src 'self'", ...uploadOrigins].join(' '),
   ].join('; ');
   const headers = new Headers(request.headers);
   headers.set('Content-Security-Policy', policy);

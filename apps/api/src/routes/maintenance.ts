@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { uuid } from '@shortvideo/contracts';
-import { rateLimit, storage, env } from '@shortvideo/runtime';
+import { rateLimit, storage } from '@shortvideo/runtime';
 import { budget, secretEqual } from '@shortvideo/runtime/security';
 import { ApiError } from '../errors';
 import { cleanupAppReleases } from '../services/app-release-cleanup';
@@ -25,8 +25,8 @@ maintenance.get('/storage/status', async (c) => {
 });
 maintenance.post('/storage/cors', async (c) => {
   await rateLimit('maintenance:storage', 1, 60);
-  // No caller-provided origin, bucket, credential or URL is accepted.
-  await storage.configureUploadCors(env.ADMIN_ORIGIN);
+  // Use only the site origins and buckets configured by the server.
+  await storage.configureUploadCors();
   return c.json({ ok: true });
 });
 const backfillQuery = z.object({ after: uuid.optional() }).strict();

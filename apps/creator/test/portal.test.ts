@@ -214,6 +214,37 @@ test('creator BFF keeps a host-only cookie and forwards only its own scoped sess
   assert.equal(uploadUrl.href, upstream + '/api/v1/creator/' + uploadPath);
   assert.equal(new Headers(uploadInit?.headers).get('idempotency-key'), key);
   assert.equal(uploadInit?.body, JSON.stringify(body));
+  const partPath = uploadPath + '/' + randomUUID() + '/parts/2';
+  assert.equal(
+    (
+      await portal(
+        make(uploadPath + '?direct=1', { cookie, body, key }),
+        uploadPath,
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    new URL(String(calls.mock.calls.at(-1)?.arguments[0])).search,
+    '?direct=1',
+  );
+  assert.equal(
+    (await portal(make(partPath + '?direct=1', { cookie }), partPath)).status,
+    200,
+  );
+  assert.equal(
+    new URL(String(calls.mock.calls.at(-1)?.arguments[0])).search,
+    '?direct=1',
+  );
+  assert.equal(
+    (
+      await portal(
+        make(partPath + '?direct=1&unexpected=1', { cookie }),
+        partPath,
+      )
+    ).status,
+    400,
+  );
   assert.equal(
     (
       await portal(

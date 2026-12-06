@@ -28,6 +28,11 @@ export function proxy(request: NextRequest) {
   const upload = origin(
     process.env.ADMIN_UPLOAD_ORIGINS ?? process.env.S3_PUBLIC_ENDPOINT,
   );
+  const connect = new Set([
+    ...media,
+    ...upload,
+    ...origin(process.env.S3_PUBLIC_ENDPOINT),
+  ]);
   const csp = [
     "default-src 'self'",
     "base-uri 'self'",
@@ -37,7 +42,7 @@ export function proxy(request: NextRequest) {
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${process.env.NODE_ENV === 'development' ? " 'unsafe-eval'" : ''}`,
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob: ${[...media, ...upload].join(' ')}`,
-    `connect-src 'self' ${[...media, ...upload].join(' ')}`,
+    `connect-src 'self' ${[...connect].join(' ')}`,
     `media-src 'self' blob: ${media.join(' ')}`,
     "worker-src 'self' blob:",
   ].join('; ');

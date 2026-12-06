@@ -394,6 +394,7 @@ export function admin(gateways: GatewaySource) {
       c.get('requestId'),
       id(c.req.header('idempotency-key') ?? ''),
       input,
+      c.req.query('direct') === '1',
     );
     if (ticket.method === 'PUT' && ticket.url)
       ticket.url =
@@ -401,7 +402,9 @@ export function admin(gateways: GatewaySource) {
     if (ticket.method === 'MULTIPART') {
       ticket.batchParts = true;
       const origin =
-        c.req.query('fileGrant') === '1' && fileGrantsEnabled()
+        !ticket.directParts &&
+        c.req.query('fileGrant') === '1' &&
+        fileGrantsEnabled()
           ? uploadRelayOrigin()
           : null;
       const grant = origin
@@ -414,39 +417,48 @@ export function admin(gateways: GatewaySource) {
   admin.post('/uploads/:id/parts', permit('media:upload'), async (c) => {
     const uploadId = id(c.req.param('id'));
     const { partNumbers } = uploadPartBatch.parse(await c.req.json());
-    const upload = await uploads.videoParts(
-      c.get('session').actor,
-      uploadId,
-      partNumbers,
-    );
-    const relay = await uploadRelayUrls(
-      getCookie(c, 'yk_admin') ?? '',
-      uploadId,
-      partNumbers,
-    );
+    const { actor } = c.get('session');
+    const upload = await uploads.videoParts(actor, uploadId, partNumbers);
+    const direct =
+      c.req.query('direct') === '1' && uploads.directVideoParts(actor, upload);
+    const relay = direct
+      ? null
+      : await uploadRelayUrls(
+          getCookie(c, 'yk_admin') ?? '',
+          uploadId,
+          partNumbers,
+        );
     const parts =
       relay ??
       (await Promise.all(
         partNumbers.map(async (partNumber) => ({
           partNumber,
-          url: await uploads.signPart(upload, partNumber, false),
+          url: await uploads.signPart(upload, partNumber, false, direct),
         })),
       ));
     return c.json({ parts });
   });
   admin.get('/uploads/:id/parts/:part', permit('media:upload'), async (c) => {
-    const target = await uploads.part(
-      c.get('session').actor,
-      id(c.req.param('id')),
-      z.coerce.number().int().min(1).max(1024).parse(c.req.param('part')),
-    );
+    const { actor } = c.get('session');
+    const uploadId = id(c.req.param('id'));
+    const partNumber = z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(1024)
+      .parse(c.req.param('part'));
+    const upload = await uploads.videoParts(actor, uploadId, [partNumber]);
+    const direct =
+      c.req.query('direct') === '1' && uploads.directVideoParts(actor, upload);
     return c.json({
       url:
-        (await uploadRelayUrl(
-          getCookie(c, 'yk_admin') ?? '',
-          id(c.req.param('id')),
-          Number(c.req.param('part')),
-        )) ?? target.url,
+        (direct
+          ? null
+          : await uploadRelayUrl(
+              getCookie(c, 'yk_admin') ?? '',
+              uploadId,
+              partNumber,
+            )) ?? (await uploads.signPart(upload, partNumber, false, direct)),
     });
   });
   admin.post('/uploads/:id/complete', async (c) => {

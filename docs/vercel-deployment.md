@@ -395,3 +395,9 @@ Vercel 团队当前为 Pro。四份独立白名单上下文发布到生产，创
 ### 创作者剧目管理部署
 
 此功能上线先应用 `0028_creator_studio.sql`，再部署 API、网关和创作者站。在 API 与网关设置与创作者站相同的 `CREATOR_WEB_ORIGIN=https://hulaquan.tv`，并在创作者站设置 API 使用的 `UPLOAD_RELAY_PUBLIC_BASE_URL` 与 `MEDIA_PUBLIC_BASE_URL`。继续使用现有 3 MiB 对象分片和 Worker，通过网页验证封面上传、视频转码及运营验收入口。步骤见[创作者专题](creators.md)。
+
+### Neon 原片直传试点
+
+先部署 API 和两站的 CSP，并在两站设置与 API 一致的 Neon `S3_PUBLIC_ENDPOINT`。API 保留 `UPLOAD_RELAY_PUBLIC_BASE_URL` 和 `UPLOAD_RELAY_CHUNK_BYTES=3145728`。由生产 API 的认证维护入口 `/internal/maintenance/storage/cors` 从服务端配置读取 `ADMIN_ORIGIN=https://admin.hulaquan.tv` 和 `CREATOR_WEB_ORIGIN=https://hulaquan.tv`，写入并回读两站精确 CORS。原片和成片桶继续设为私有。该入口只调整上传分支的 CORS。
+
+在两个实际浏览器来源验证 `OPTIONS`、签名 `PUT`、读取 ETag、完成上传和 Worker 转码，同时验证匿名列桶、匿名 GET、上传 URL 改用 GET、错误长度及创作者越权均被拒绝。API 设置 `DIRECT_VIDEO_UPLOAD=admin` 或 `creator` 可单站启用，`both` 为两站启用。直传遇到预检失败、连接中断或临时错误时，网页为当前分片重新签名，仍失败就将该文件切回原网关，保留已确认的分片和 ETag。清除开关后，同一分片协议继续走网关。关闭页面后需从分集行重新选择文件。

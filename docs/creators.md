@@ -75,7 +75,7 @@ Hono 仅接受创作者网页会话访问管理接口，每次查验身份与剧
 
 - `pnpm build:creator` 生成独立 Next.js standalone 产物，`pnpm start:creator` 在本机启动该产物，默认监听 `localhost:3001`。
 - 生产为创作者平台配置独立 HTTPS 域名，并设置精确的 `CREATOR_WEB_ORIGIN`。其服务端上游使用 `CREATOR_API_INTERNAL_URL`，可复用已有 `API_INTERNAL_URL`。两端使用同一个网关秘密。Vercel 将 `apps/creator` 作为单独项目根目录，配置 HTTPS API origin、`GATEWAY_AUTH_SECRET` 和上述公开 origin。
-- 上传走网关时，在创作者站和 API 设置相同的 `UPLOAD_RELAY_PUBLIC_BASE_URL`，并在创作者站、API、网关设置相同的 `CREATOR_WEB_ORIGIN`。直传时创作者站的 `S3_PUBLIC_ENDPOINT` 必须与 API 相同，两个上传桶的 CORS 均需精确放行创作者站 Origin 及 PUT，并向浏览器暴露 ETag。开发环境更新 Compose 后运行 `pnpm infra:up` 和 `pnpm infra:env`，刷新 MinIO 的 Origin 规则及本地映射端口。
+- 在创作者站和 API 设置相同的 `UPLOAD_RELAY_PUBLIC_BASE_URL`，并在创作者站、API、网关设置相同的 `CREATOR_WEB_ORIGIN`。生产试点原片直传时，在创作者站设置与 API 相同的 `S3_PUBLIC_ENDPOINT`，并在 API 设置 `DIRECT_VIDEO_UPLOAD=creator` 或 `both`。原片桶保持私有，CORS 精确放行主站 Origin 及 PUT，并暴露 ETag。单集和批量上传共用分片接口。开发环境更新 Compose 后运行 `pnpm infra:up` 和 `pnpm infra:env`，刷新 MinIO 的 Origin 规则及本地映射端口。启用前验收见[生产直传试点](vercel-deployment.md#neon-原片直传试点)。
 - 网页封面使用 API 签发的短期图片地址。创作者服务的 `MEDIA_PUBLIC_BASE_URL` 应与 API 相同，未使用媒体网关的本地环境沿用 `S3_PUBLIC_ENDPOINT`。浏览器只允许加载配置来源的封面，图片缺失、过期或加载失败时显示占位内容。
 - 当前生产入口为 `https://hulaquan.tv`，`www.hulaquan.tv`、`creator.hulaquan.tv` 和旧 Vercel 默认域名重定向到该入口；`CREATOR_WEB_ORIGIN` 必须使用主入口，避免 Origin 拒绝与 Cookie 分散。2026-12-01 已通过网页会话、作品/概览、身份停用与退出撤销验收；自有域名切换记录与存储限制见[部署记录](vercel-deployment.md)。
 - 自建 HTTPS 入口只将已认证的网关请求送进 standalone 服务，覆盖外部传入的 `X-Gateway-Secret` 与 `X-Forwarded-For`。Hono 在接收转发地址时核验网关秘密与可信代理网段。配置详见[安全部署](security-deployment.md)。现有业务 Compose 继续提供现有服务，创作者站按独立进程部署。

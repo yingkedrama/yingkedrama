@@ -166,7 +166,15 @@ export async function portal(request: NextRequest, action: string) {
       if ('cursor' in parsed.data && typeof parsed.data.cursor === 'string')
         url.searchParams.set('cursor', parsed.data.cursor);
     }
-    if (studio && request.nextUrl.search) {
+    if (
+      studio &&
+      request.nextUrl.search === '?direct=1' &&
+      ((request.method === 'POST' && action.endsWith('/uploads')) ||
+        (request.method === 'GET' &&
+          /\/uploads\/[a-f0-9-]{36}\/parts\/\d{1,3}$/i.test(action)))
+    ) {
+      url.searchParams.set('direct', '1');
+    } else if (studio && request.nextUrl.search) {
       const schema =
         route === 'GET studio/dramas'
           ? creatorDramaQuery

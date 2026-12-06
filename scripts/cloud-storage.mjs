@@ -18,16 +18,22 @@ const folder = new URL(
   destination ? '../.local/data-migration/destination/' : '../.local/cloud/',
   import.meta.url,
 );
-const { uploadBranch, mediaBranch, adminOrigin } = JSON.parse(
-  await readFile(new URL('storage-layout.json', folder), 'utf8'),
-);
+const {
+  uploadBranch,
+  mediaBranch,
+  adminOrigin,
+  creatorOrigin = 'https://hulaquan.tv',
+} = JSON.parse(await readFile(new URL('storage-layout.json', folder), 'utf8'));
 if (
   ![uploadBranch, mediaBranch].every((name) => /^br-[a-z0-9-]+$/.test(name)) ||
   uploadBranch === mediaBranch ||
-  new URL(adminOrigin).origin !== adminOrigin ||
-  !adminOrigin.startsWith('https://')
+  ![adminOrigin, creatorOrigin].every(
+    (origin) =>
+      new URL(origin).origin === origin && origin.startsWith('https://'),
+  )
 )
   throw new Error('Invalid private storage layout');
+const uploadOrigins = [...new Set([adminOrigin, creatorOrigin])];
 const clients = [];
 async function identity(path, branch) {
   const values = parseEnv(await readFile(new URL(path, folder), 'utf8'));
@@ -204,8 +210,11 @@ try {
         CORSConfiguration: {
           CORSRules: [
             {
-              AllowedOrigins: [adminOrigin],
-              AllowedMethods: ['GET', 'HEAD', 'PUT'],
+              AllowedOrigins: uploadOrigins,
+              AllowedMethods:
+                Bucket === 'yingke-originals'
+                  ? ['PUT']
+                  : ['GET', 'HEAD', 'PUT'],
               AllowedHeaders: ['content-type', 'range', 'x-amz-*'],
               ExposeHeaders: ['ETag', 'Content-Length', 'Content-Range'],
               MaxAgeSeconds: 300,
@@ -215,7 +224,10 @@ try {
       }),
     );
     const cors = await uw.send(new s3.GetBucketCorsCommand({ Bucket }));
-    assert.deepEqual(cors.CORSRules?.[0]?.AllowedOrigins, [adminOrigin]);
+    assert.deepEqual(
+      cors.CORSRules?.[0]?.AllowedOrigins?.sort(),
+      [...uploadOrigins].sort(),
+    );
   }
   console.log(
     'Verified private storage: read/write isolation, sibling rejection, anonymous rejection, streaming, signed PUT, multipart and exact upload CORS.',
