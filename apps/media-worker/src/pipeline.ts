@@ -142,7 +142,8 @@ export async function processTask(taskId: string) {
             source.ContentLength !== expected) ||
           (!blob && checksum && source.ETag !== checksum) ||
           (sourceTask.transport === 'blob-multipart' &&
-            source.ETag !== sourceTask.source_blob_etag)
+            // Blob metadata omits the weak validator prefix used on CDN responses.
+            source.ETag?.replace(/^W\//, '') !== sourceTask.source_blob_etag)
         ) {
           source.Body.destroy();
           throw new MediaError('SOURCE_CHANGED', true, '原片分块校验失败');
