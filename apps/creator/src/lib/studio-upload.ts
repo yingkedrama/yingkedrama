@@ -18,6 +18,7 @@ function send(
   progress: (value: number) => void,
   signal: AbortSignal,
   direct = false,
+  readEtag = true,
 ) {
   return new Promise<string>((resolve, reject) => {
     signal.throwIfAborted();
@@ -31,7 +32,7 @@ function send(
     };
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300)
-        resolve(xhr.getResponseHeader('etag') ?? '');
+        resolve(readEtag ? (xhr.getResponseHeader('etag') ?? '') : '');
       else if (xhr.status === 429)
         reject(new PortalError('上传过于频繁，请稍后重试', 429));
       else reject(new PortalError('文件传输失败，请重试', xhr.status));
@@ -179,6 +180,7 @@ export function prepareUpload(
               progress(Math.round(((i + fraction) / partCount) * 95)),
             signal,
             direct,
+            !sha256,
           );
           return sha256 || etag;
         };

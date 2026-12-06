@@ -92,7 +92,8 @@ export async function readBlobPart(
         }
       })(),
     ),
-    ContentLength: result.blob.size,
+    // A cache-bypassed Blob GET can stream with no Content-Length.
+    ContentLength: result.blob.size || undefined,
     ETag: undefined,
   };
 }

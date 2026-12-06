@@ -342,6 +342,7 @@ async function uploadParts(
                   'application/octet-stream',
                   progress,
                   true,
+                  !sha256,
                 );
                 checksum = sha256 || etag;
                 if (checksum) break;
@@ -387,6 +388,7 @@ async function sendUpload(
   contentType: string | undefined,
   onProgress: (bytes: number) => void,
   direct = false,
+  readEtag = true,
 ) {
   async function send() {
     onProgress(0);
@@ -400,7 +402,7 @@ async function sendUpload(
       xhr.timeout = direct ? 120000 : 300000;
       xhr.onload = () => {
         if (xhr.status >= 200 && xhr.status < 300) {
-          resolve(xhr.getResponseHeader('etag') ?? '');
+          resolve(readEtag ? (xhr.getResponseHeader('etag') ?? '') : '');
           return;
         }
         const text =

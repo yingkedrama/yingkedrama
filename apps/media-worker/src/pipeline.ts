@@ -137,7 +137,8 @@ export async function processTask(taskId: string) {
             )
           : Number(sourceTask.expected_bytes);
         if (
-          source.ContentLength !== expected ||
+          ((!blob || source.ContentLength !== undefined) &&
+            source.ContentLength !== expected) ||
           (!blob && checksum && source.ETag !== checksum)
         ) {
           source.Body.destroy();
