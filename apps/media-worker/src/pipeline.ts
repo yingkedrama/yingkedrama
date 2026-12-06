@@ -42,7 +42,7 @@ export async function processTask(taskId: string) {
       expected_bytes: string;
       media_asset_id: string;
       upload_id: string;
-      transport: 'multipart' | 'objects' | 'blob-multipart';
+      transport: 'multipart' | 'objects' | 'blob-multipart' | 'blob-put';
       chunk_bytes: number;
       source_etags: unknown;
       source_blob_etag: string | null;
@@ -141,7 +141,8 @@ export async function processTask(taskId: string) {
           ((!blob || source.ContentLength !== undefined) &&
             source.ContentLength !== expected) ||
           (!blob && checksum && source.ETag !== checksum) ||
-          (sourceTask.transport === 'blob-multipart' &&
+          (blob &&
+            sourceTask.transport !== 'objects' &&
             // Blob metadata omits the weak validator prefix used on CDN responses.
             source.ETag?.replace(/^W\//, '') !== sourceTask.source_blob_etag)
         ) {

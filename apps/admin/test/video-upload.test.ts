@@ -327,3 +327,73 @@ test('one Blob capability uploads chunks in parallel and retains parts across ne
     '/api/admin/uploads/blob/complete',
   ]);
 });
+
+test('whole-file authorization retries its original session and sends a single complete file per attempt', async (t) => {
+  const urls: string[] = [];
+  const putSizes: number[] = [];
+  const keys: (string | null)[] = [];
+  let interrupted = true;
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (path: string, options?: RequestInit) => {
+      urls.push(path);
+      if (path.endsWith('/complete')) {
+        assert.deepEqual(JSON.parse(String(options?.body)), { parts: [] });
+        return interrupted
+          ? Response.json(
+              { error: { code: 'INCOMPLETE_UPLOAD', message: '未完成' } },
+              { status: 409 },
+            )
+          : Response.json({ assetId: 'whole-asset' });
+      }
+      keys.push(new Headers(options?.headers).get('idempotency-key'));
+      return Response.json({
+        id: 'whole',
+        method: 'PUT',
+        url: 'https://storage.example/whole',
+        chunkBytes: 13,
+        partCount: 1,
+        directFile: true,
+      });
+    },
+  );
+  class FixtureXhr {
+    upload = {};
+    status = 200;
+    onload = () => {};
+    onerror = () => {};
+    open(method: string, url: string) {
+      assert.equal(method, 'PUT');
+      assert.equal(url, 'https://storage.example/whole');
+    }
+    setRequestHeader(key: string, value: string) {
+      assert.deepEqual([key, value], ['Content-Type', 'video/mp4']);
+    }
+    send(file: Blob) {
+      putSizes.push(file.size);
+      if (putSizes.length === 1) return this.onerror();
+      interrupted = false;
+      this.onload();
+    }
+  }
+  const previous = globalThis.XMLHttpRequest;
+  globalThis.XMLHttpRequest = FixtureXhr as unknown as typeof XMLHttpRequest;
+  t.after(() => {
+    globalThis.XMLHttpRequest = previous;
+  });
+  const upload = createFileUpload(
+    new File([new Uint8Array(13)], 'episode.mp4'),
+    'video',
+  );
+  await assert.rejects(
+    upload(() => {}),
+    /网络中断/,
+  );
+  assert.equal(await upload(() => {}), 'whole-asset');
+  assert.deepEqual(putSizes, [13, 13]);
+  assert.equal(urls.length, 4);
+  assert.equal(urls.filter((p) => p.endsWith('/complete')).length, 2);
+  assert.equal(keys.length, 2);
+  assert.equal(keys[0], keys[1]);
+});

@@ -34,6 +34,8 @@
 
 [0031_blob_multipart_uploads.sql](../packages/database/migrations/0031_blob_multipart_uploads.sql) 为私有 Blob 新增 `blob-multipart` 协议和 `source_blob_etag`。该协议固定 10 MiB 分片，完成时保存对象 ETag 和实际大小。存量独立分片清单沿用原约束。
 
+[0032_blob_single_put.sql](../packages/database/migrations/0032_blob_single_put.sql) 为新原片加入整文件 `blob-put` 协议，沿用单对象 ETag 校验及存量会话约束。
+
 ## 建模规则
 
 - 主键 UUID，默认 `gen_random_uuid()`；时间 `timestamptz`，数据库连接统一 UTC。

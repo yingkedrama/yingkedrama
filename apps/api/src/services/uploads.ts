@@ -10,6 +10,7 @@ import {
 } from '@shortvideo/runtime/upload-source';
 import {
   blobUploadBucket,
+  blobFileUploadUrl,
   blobMultipartGrant,
   blobUploadUrl,
   headBlobUpload,
@@ -48,7 +49,7 @@ interface UploadRow {
   mime_type: string;
   original_name: string;
   chunk_bytes: number;
-  transport: 'multipart' | 'objects' | 'blob-multipart';
+  transport: 'multipart' | 'objects' | 'blob-multipart' | 'blob-put';
   source_etags: string[] | null;
   source_blob_etag: string | null;
 }
@@ -147,7 +148,6 @@ export async function ticket(
   input: z.infer<typeof uploadInput>,
   preferDirect = false,
   supportsBlob = false,
-  supportsBlobMultipart = false,
 ): Promise<UploadTicket> {
   const configuredChunk = Number(
     process.env.UPLOAD_RELAY_CHUNK_BYTES ?? DIRECT_CHUNK,
@@ -186,15 +186,7 @@ export async function ticket(
           directEnabled(actor)
             ? blobUploadBucket()
             : null;
-        const nativeBlob =
-          blobBucket &&
-          supportsBlobMultipart &&
-          process.env.UPLOAD_BLOB_MULTIPART === 'true';
-        const uploadChunk = nativeBlob
-          ? DIRECT_CHUNK
-          : blobBucket
-            ? RELAY_CHUNK
-            : chunk;
+        const uploadChunk = blobBucket ? DIRECT_CHUNK : chunk;
         const id = randomUUID(),
           bucket =
             blobBucket ??
@@ -218,8 +210,8 @@ export async function ticket(
             input.mimeType,
             input.name,
             uploadChunk,
-            nativeBlob
-              ? 'blob-multipart'
+            blobBucket
+              ? 'blob-put'
               : input.kind === 'video' && uploadChunk === RELAY_CHUNK
                 ? 'objects'
                 : 'multipart',
@@ -232,6 +224,27 @@ export async function ticket(
     ),
   );
   let u = await owned(actor, id);
+  if (u.transport === 'blob-put') {
+    if (!['uploading', 'verified'].includes(u.status))
+      throw new ApiError(409, 'UPLOAD_FINISHED', '上传已结束');
+    return {
+      id,
+      method: 'PUT',
+      url:
+        u.status === 'verified'
+          ? null
+          : await blobFileUploadUrl(
+              u.bucket,
+              u.object_key,
+              Number(u.expected_bytes),
+              u.expires_at.getTime(),
+              u.mime_type,
+            ),
+      chunkBytes: Number(u.expected_bytes),
+      partCount: 1,
+      directFile: true,
+    };
+  }
   if (u.status === 'verified')
     return {
       id,
@@ -335,6 +348,7 @@ export async function videoParts(
   const u = await owned(actor, id);
   const count = Math.ceil(Number(u.expected_bytes) / u.chunk_bytes);
   if (
+    u.transport === 'blob-put' ||
     u.transport === 'blob-multipart' ||
     (u.transport === 'multipart' && !u.multipart_upload_id) ||
     u.kind !== 'video' ||
@@ -463,12 +477,10 @@ export async function complete(
   input: z.infer<typeof completedParts>,
 ) {
   const u = await owned(actor, id);
+  const wholeBlob =
+    u.transport === 'blob-put' || u.transport === 'blob-multipart';
   let manifest: string[] | null = u.source_etags;
-  if (
-    u.status !== 'verified' &&
-    u.kind === 'video' &&
-    u.transport !== 'blob-multipart'
-  ) {
+  if (u.status !== 'verified' && u.kind === 'video' && !wholeBlob) {
     const parts = [...input.parts].sort((a, b) => a.partNumber - b.partNumber);
     if (
       parts.length !== Math.ceil(Number(u.expected_bytes) / u.chunk_bytes) ||
@@ -511,11 +523,11 @@ export async function complete(
     }
   }
   const blobHead =
-    u.transport === 'blob-multipart' && u.status !== 'verified'
+    wholeBlob && u.status !== 'verified'
       ? await headBlobUpload(u.bucket, u.object_key)
       : null;
   if (
-    u.transport === 'blob-multipart' &&
+    wholeBlob &&
     u.status !== 'verified' &&
     (input.parts.length || !blobHead?.ETag)
   )
@@ -523,7 +535,7 @@ export async function complete(
   const head =
     u.transport === 'objects'
       ? { ContentLength: Number(u.expected_bytes) }
-      : u.transport === 'blob-multipart'
+      : wholeBlob
         ? (blobHead ?? { ContentLength: Number(u.expected_bytes) })
         : await storage.head(u.bucket, u.object_key);
   if (head.ContentLength !== Number(u.expected_bytes))

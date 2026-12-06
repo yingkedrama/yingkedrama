@@ -403,6 +403,7 @@ export interface UploadTicket {
   partCount: number;
   batchParts?: boolean;
   directParts?: boolean;
+  directFile?: boolean;
   partChecksum?: 'sha256';
   blobMultipart?: BlobMultipartGrant;
   fileGrant?: { url: string; expiresAt: number };

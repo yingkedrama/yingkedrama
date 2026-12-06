@@ -59,9 +59,10 @@ async function signBlobPut(
   maximumSizeInBytes: number,
   validUntil: number,
   allowOverwrite: boolean,
+  mime = contentType,
 ) {
   const constraints = {
-    allowedContentTypes: [contentType],
+    allowedContentTypes: [mime],
     maximumSizeInBytes,
   };
   const signed = await issueSignedToken({
@@ -79,6 +80,18 @@ async function signBlobPut(
     allowOverwrite,
     ...constraints,
   });
+}
+
+export async function blobFileUploadUrl(
+  bucket: string,
+  pathname: string,
+  bytes: number,
+  expiresAt: number,
+  mime: string,
+) {
+  const validUntil = Math.min(Date.now() + 15 * 60_000, expiresAt);
+  return (await signBlobPut(bucket, pathname, bytes, validUntil, false, mime))
+    .presignedUrl;
 }
 
 export async function blobMultipartGrant(

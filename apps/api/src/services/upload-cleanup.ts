@@ -10,7 +10,7 @@ export async function cleanupExpiredUploads() {
     bucket: string;
     object_key: string;
     multipart_upload_id: string | null;
-    transport: 'multipart' | 'objects' | 'blob-multipart';
+    transport: 'multipart' | 'objects' | 'blob-multipart' | 'blob-put';
     expected_bytes: string;
     chunk_bytes: number;
     cleanup_part: number;
@@ -21,7 +21,7 @@ export async function cleanupExpiredUploads() {
     pending = 0,
     remainingDeletes = 10;
   for (const row of rows) {
-    if (row.transport === 'blob-multipart') {
+    if (row.transport === 'blob-multipart' || row.transport === 'blob-put') {
       if (remainingDeletes === 0) {
         pending++;
         continue;

@@ -13,7 +13,7 @@
 | [系统架构](architecture.md)                        | 技术选型、组件关系、业务边界、部署与演进                         |
 | [数据库规范](database.md)                          | 关系模型、约束、事务、索引、迁移与连接预算                       |
 | [缓存与高并发](cache.md)                           | 防穿透、防击穿、防雪崩、失效与受控回源                           |
-| [媒体流水线](media-pipeline.md)                    | 私有存储、私有 Blob multipart、S3 直传、整集上传凭证、加密播放   |
+| [媒体流水线](media-pipeline.md)                    | 私有存储、私有 Blob 整文件、S3 直传、整集上传凭证、加密播放      |
 | [连续播放卡顿排查](video-playback-performance.md)  | 分片 Range 缓存、鉴权与回源耗时、连续播放验证                    |
 | [管理后台与权限](admin-security.md)                | Next.js、环境变量管理员、运营账号、题材管理与资源控制            |
 | [单集与整剧购买](commerce.md)                      | 单集付费启用、价格、订单、权益、渠道适配与退款                   |

@@ -20,6 +20,7 @@ function send(
   signal: AbortSignal,
   direct = false,
   readEtag = true,
+  wholeFile = false,
 ) {
   return new Promise<string>((resolve, reject) => {
     signal.throwIfAborted();
@@ -27,7 +28,7 @@ function send(
     const abort = () => xhr.abort();
     xhr.open('PUT', url);
     xhr.setRequestHeader('Content-Type', mime);
-    xhr.timeout = direct ? 120000 : 300000;
+    xhr.timeout = wholeFile ? 60 * 60_000 : direct ? 120000 : 300000;
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable) progress(event.loaded / event.total);
     };
@@ -121,7 +122,8 @@ export function prepareUpload(
     ...(episodeId ? { episodeId } : {}),
   };
   let ticket: UploadTicket | undefined;
-  let transferredImage = false;
+  let transferredFile = false;
+  let wholeFileAttempted = false;
   let useDirect = false;
   let blobTransfer: ReturnType<typeof createBlobMultipartTransfer> | undefined;
   const parts: (
@@ -136,9 +138,8 @@ export function prepareUpload(
   ) => {
     const withRetry = <T>(work: () => Promise<T>) =>
       retryRateLimit(work, signal, onWait);
-    if (!ticket || (ticket.method === 'PUT' && !transferredImage)) {
-      // Refresh the cover URL on retry while preserving the reservation.
-      ticket = await withRetry(() =>
+    const getTicket = () =>
+      withRetry(() =>
         request<UploadTicket>(
           base + (kind === 'video' ? '?' + blobMultipartQuery : ''),
           input,
@@ -146,19 +147,51 @@ export function prepareUpload(
           { key },
         ),
       );
+    if (
+      !ticket ||
+      (ticket.method === 'PUT' && !ticket.directFile && !transferredFile)
+    ) {
+      ticket = await getTicket();
       useDirect = ticket.partChecksum === 'sha256' || !!ticket.directParts;
     }
     const path = base + '/' + ticket.id;
-    if (ticket.method === 'PUT' && !transferredImage) {
-      if (!ticket.url) throw new Error('封面上传地址不可用，请重新选择文件');
-      await send(
-        ticket.url,
-        file,
-        mime,
-        (fraction) => progress(Math.round(fraction * 95)),
-        signal,
+    const submit = () =>
+      withRetry(() =>
+        request<{ assetId: string }>(path + '/complete', { parts }, signal, {
+          key: completionKey,
+        }),
       );
-      transferredImage = true;
+    if (ticket.directFile && wholeFileAttempted && !transferredFile) {
+      try {
+        const { assetId } = await submit();
+        progress(100);
+        return assetId;
+      } catch (error) {
+        if (
+          !(error instanceof PortalError) ||
+          error.code !== 'INCOMPLETE_UPLOAD'
+        )
+          throw error;
+        ticket = await getTicket();
+      }
+    }
+    if (ticket.method === 'PUT' && !transferredFile) {
+      if (ticket.url) {
+        wholeFileAttempted = !!ticket.directFile;
+        await send(
+          ticket.url,
+          file,
+          mime,
+          (fraction) => progress(Math.round(fraction * 95)),
+          signal,
+          false,
+          !ticket.directFile,
+          ticket.directFile,
+        );
+      } else if (!ticket.directFile) {
+        throw new Error('封面上传地址不可用，请重新选择文件');
+      }
+      transferredFile = true;
     }
     if (ticket.blobMultipart) {
       blobTransfer ??= createBlobMultipartTransfer(
@@ -241,11 +274,7 @@ export function prepareUpload(
       }
     }
     progress(95);
-    const { assetId } = await withRetry(() =>
-      request<{ assetId: string }>(path + '/complete', { parts }, signal, {
-        key: completionKey,
-      }),
-    );
+    const { assetId } = await submit();
     progress(100);
     return assetId;
   };

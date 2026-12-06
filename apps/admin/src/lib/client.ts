@@ -150,7 +150,8 @@ export function createFileUpload(
   let ticket: UploadTicket | undefined;
   let createKey = crypto.randomUUID();
   let completeKey = crypto.randomUUID();
-  let imageUploaded = false;
+  let fileUploaded = false;
+  let wholeFileAttempted = false;
   let inFlight: Promise<string> | undefined;
   let assetId: string | undefined;
   const parts = new Map<number, string>();
@@ -184,7 +185,35 @@ export function createFileUpload(
           },
         },
       );
-    const current = (ticket ??= await getTicket());
+    let current = (ticket ??= await getTicket());
+    const submit = () =>
+      api<{ assetId: string }>(`/uploads/${current.id}/complete`, {
+        method: 'POST',
+        key: completeKey,
+        body: {
+          parts: [...parts]
+            .sort(([a], [b]) => a - b)
+            .map(([partNumber, checksum]) =>
+              current.partChecksum === 'sha256'
+                ? { partNumber, sha256: checksum }
+                : { partNumber, etag: checksum },
+            ),
+        },
+      });
+    if (current.directFile && wholeFileAttempted && !fileUploaded) {
+      try {
+        assetId = (await submit()).assetId;
+        onProgress(100);
+        return assetId;
+      } catch (error) {
+        if (
+          !(error instanceof RequestError) ||
+          error.code !== 'INCOMPLETE_UPLOAD'
+        )
+          throw error;
+        current = ticket = await getTicket();
+      }
+    }
     if (current.blobMultipart) {
       blobTransfer ??= createBlobMultipartTransfer(
         file,
@@ -199,11 +228,19 @@ export function createFileUpload(
         onProgress,
       );
     } else if (current.method === 'PUT') {
-      if (!imageUploaded && current.url) {
-        await sendUpload(current.url, file, mimeType, (bytes) =>
-          onProgress(Math.min(94, Math.round((bytes / file.size) * 95))),
+      if (!fileUploaded && current.url) {
+        wholeFileAttempted = !!current.directFile;
+        await sendUpload(
+          current.url,
+          file,
+          mimeType,
+          (bytes) =>
+            onProgress(Math.min(94, Math.round((bytes / file.size) * 95))),
+          false,
+          !current.directFile,
+          current.directFile,
         );
-        imageUploaded = true;
+        fileUploaded = true;
       }
     } else {
       await uploadParts(
@@ -222,22 +259,7 @@ export function createFileUpload(
       );
     }
     onProgress(95);
-    const result = await api<{ assetId: string }>(
-      `/uploads/${current.id}/complete`,
-      {
-        method: 'POST',
-        key: completeKey,
-        body: {
-          parts: [...parts]
-            .sort(([a], [b]) => a - b)
-            .map(([partNumber, checksum]) =>
-              current.partChecksum === 'sha256'
-                ? { partNumber, sha256: checksum }
-                : { partNumber, etag: checksum },
-            ),
-        },
-      },
-    );
+    const result = await submit();
     assetId = result.assetId;
     onProgress(100);
     return assetId;
@@ -270,7 +292,8 @@ export function createFileUpload(
           createKey = crypto.randomUUID();
           completeKey = crypto.randomUUID();
           parts.clear();
-          imageUploaded = false;
+          fileUploaded = false;
+          wholeFileAttempted = false;
           directFailed = false;
           blobTransfer = undefined;
         }
@@ -423,6 +446,7 @@ async function sendUpload(
   onProgress: (bytes: number) => void,
   direct = false,
   readEtag = true,
+  wholeFile = false,
 ) {
   async function send() {
     onProgress(0);
@@ -433,7 +457,7 @@ async function sendUpload(
       xhr.upload.onprogress = (event) => {
         if (event.lengthComputable) onProgress(event.loaded);
       };
-      xhr.timeout = direct ? 120000 : 300000;
+      xhr.timeout = wholeFile ? 60 * 60_000 : direct ? 120000 : 300000;
       xhr.onload = () => {
         if (xhr.status >= 200 && xhr.status < 300) {
           resolve(readEtag ? (xhr.getResponseHeader('etag') ?? '') : '');
@@ -462,7 +486,7 @@ async function sendUpload(
       xhr.send(blob);
     });
   }
-  if (direct) return send();
+  if (direct || wholeFile) return send();
   try {
     return await send();
   } catch (error) {
