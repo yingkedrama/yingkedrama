@@ -3,7 +3,16 @@ import sharp from 'sharp';
 import { query, transaction } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
 import { digest, env, storage } from '@shortvideo/runtime';
-import { fragmentKey, sourceEtags } from '@shortvideo/runtime/upload-source';
+import {
+  fragmentKey,
+  sourceEtags,
+  sourceSha256,
+} from '@shortvideo/runtime/upload-source';
+import {
+  blobUploadBucket,
+  blobUploadUrl,
+  isBlobUpload,
+} from '@shortvideo/runtime/upload-blob';
 import type { Actor, UploadTicket } from '@shortvideo/contracts';
 import type { z } from 'zod';
 import { uploadInput, completedParts } from '@shortvideo/contracts';
@@ -100,7 +109,8 @@ export async function authorizeFile(
     if (
       upload.kind !== 'video' ||
       upload.transport !== 'objects' ||
-      upload.status === 'verified'
+      upload.status === 'verified' ||
+      isBlobUpload(upload.bucket)
     )
       return null;
     if (!['uploading', 'uploaded'].includes(upload.status))
@@ -133,6 +143,7 @@ export async function ticket(
   key: string,
   input: z.infer<typeof uploadInput>,
   preferDirect = false,
+  supportsBlob = false,
 ): Promise<UploadTicket> {
   const configuredChunk = Number(
     process.env.UPLOAD_RELAY_CHUNK_BYTES ?? DIRECT_CHUNK,
@@ -164,11 +175,20 @@ export async function ticket(
             'IMAGE_TOO_LARGE',
             '当前上传入口单张图片最大 3 MiB，请压缩后上传',
           );
+        const blobBucket =
+          input.kind === 'video' &&
+          preferDirect &&
+          supportsBlob &&
+          directEnabled(actor)
+            ? blobUploadBucket()
+            : null;
+        const uploadChunk = blobBucket ? RELAY_CHUNK : chunk;
         const id = randomUUID(),
           bucket =
-            input.kind === 'video'
+            blobBucket ??
+            (input.kind === 'video'
               ? env.S3_BUCKET_ORIGINALS
-              : env.S3_BUCKET_MEDIA;
+              : env.S3_BUCKET_MEDIA);
         const objectKey =
           input.kind === 'video'
             ? `originals/${id}/source`
@@ -185,8 +205,8 @@ export async function ticket(
             input.episodeId ?? null,
             input.mimeType,
             input.name,
-            chunk,
-            input.kind === 'video' && chunk === RELAY_CHUNK
+            uploadChunk,
+            input.kind === 'video' && uploadChunk === RELAY_CHUNK
               ? 'objects'
               : 'multipart',
             actor.role === 'creator' ? actor.dramaId : null,
@@ -243,6 +263,7 @@ export async function ticket(
     ...(preferDirect && directVideoParts(actor, u)
       ? { directParts: true }
       : {}),
+    ...(isBlobUpload(u.bucket) ? { partChecksum: 'sha256' as const } : {}),
   };
 }
 export async function part(actor: UploadActor, id: string, partNumber: number) {
@@ -250,12 +271,16 @@ export async function part(actor: UploadActor, id: string, partNumber: number) {
   return { url: await signPart(u, partNumber, actor.role === 'creator') };
 }
 
-export function directVideoParts(actor: UploadActor, upload: UploadRow) {
+function directEnabled(actor: UploadActor) {
   const setting = process.env.DIRECT_VIDEO_UPLOAD;
   const surface = actor.role === 'creator' ? 'creator' : 'admin';
+  return setting === 'both' || setting === surface;
+}
+
+export function directVideoParts(actor: UploadActor, upload: UploadRow) {
   return (
     upload.transport === 'objects' &&
-    (setting === 'both' || setting === surface)
+    (isBlobUpload(upload.bucket) || directEnabled(actor))
   );
 }
 
@@ -293,6 +318,13 @@ export function signPart(
   signLength: boolean,
   direct = false,
 ) {
+  if (isBlobUpload(u.bucket))
+    return blobUploadUrl(
+      u.bucket,
+      fragmentKey(u.object_key, partNumber),
+      partSize(u, partNumber),
+      u.expires_at.getTime(),
+    );
   const length = signLength || direct ? partSize(u, partNumber) : undefined;
   return u.transport === 'objects'
     ? storage.putUrl(
@@ -359,21 +391,22 @@ export async function relayTarget(
   )
     throw new ApiError(400, 'INVALID_PART', '无效的上传分段');
   return {
-    url:
-      u.transport === 'objects'
-        ? await storage.putUrl(
+    url: await (isBlobUpload(u.bucket)
+      ? signPart(u, partNumber, true)
+      : u.transport === 'objects'
+        ? storage.putUrl(
             u.bucket,
             fragmentKey(u.object_key, partNumber),
             'application/octet-stream',
             true,
           )
-        : await storage.partUrl(
+        : storage.partUrl(
             u.bucket,
             u.object_key,
             u.multipart_upload_id ?? '',
             partNumber,
             true,
-          ),
+          )),
     sizeBytes: partSize(u, partNumber),
     contentType: 'application/octet-stream',
   };
@@ -395,28 +428,39 @@ export async function complete(
       (u.transport === 'multipart' && !u.multipart_upload_id)
     )
       throw new ApiError(400, 'INCOMPLETE_UPLOAD', '上传分段不完整');
-    if (u.transport === 'objects') {
-      // Only fixed numbered objects are accepted. Worker verifies each conditional GET
-      // and exact byte count before probing/transcoding; client completion grants no playback.
-      manifest = sourceEtags.parse(parts.map((p) => p.etag));
-    } else
-      try {
-        await storage.complete(
-          u.bucket,
-          u.object_key,
-          u.multipart_upload_id ?? '',
-          parts,
-        );
-      } catch (error) {
-        if (error instanceof Error && error.name === 'EntityTooSmall')
-          throw new ApiError(
-            409,
-            'UPLOAD_PART_TOO_SMALL',
-            '存储服务不支持当前分片大小',
+    if (isBlobUpload(u.bucket)) {
+      // Blob stores SHA-256 values in the existing part manifest column.
+      manifest = sourceSha256.parse(
+        parts.map((p) => ('sha256' in p ? p.sha256 : null)),
+      );
+    } else {
+      const etagParts = parts.map((p) => {
+        if (!('etag' in p))
+          throw new ApiError(400, 'INVALID_PART', '缺少上传分片 ETag');
+        return p;
+      });
+      if (u.transport === 'objects') {
+        manifest = sourceEtags.parse(etagParts.map((p) => p.etag));
+      } else {
+        try {
+          await storage.complete(
+            u.bucket,
+            u.object_key,
+            u.multipart_upload_id ?? '',
+            etagParts,
           );
-        if (!(error instanceof Error) || error.name !== 'NoSuchUpload')
-          throw error;
+        } catch (error) {
+          if (error instanceof Error && error.name === 'EntityTooSmall')
+            throw new ApiError(
+              409,
+              'UPLOAD_PART_TOO_SMALL',
+              '存储服务不支持当前分片大小',
+            );
+          if (!(error instanceof Error) || error.name !== 'NoSuchUpload')
+            throw error;
+        }
       }
+    }
   }
   const head =
     u.transport === 'objects'

@@ -24,6 +24,7 @@ export function proxy(request: NextRequest) {
     [
       allowedOrigin(process.env.UPLOAD_RELAY_PUBLIC_BASE_URL),
       allowedOrigin(process.env.S3_PUBLIC_ENDPOINT),
+      'https://vercel.com/api/blob/',
     ].filter(Boolean),
   );
   const policy = [

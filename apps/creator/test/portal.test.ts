@@ -218,7 +218,7 @@ test('creator BFF keeps a host-only cookie and forwards only its own scoped sess
   assert.equal(
     (
       await portal(
-        make(uploadPath + '?direct=1', { cookie, body, key }),
+        make(uploadPath + '?direct=1&checksum=sha256', { cookie, body, key }),
         uploadPath,
       )
     ).status,
@@ -226,7 +226,7 @@ test('creator BFF keeps a host-only cookie and forwards only its own scoped sess
   );
   assert.equal(
     new URL(String(calls.mock.calls.at(-1)?.arguments[0])).search,
-    '?direct=1',
+    '?direct=1&checksum=sha256',
   );
   assert.equal(
     (await portal(make(partPath + '?direct=1', { cookie }), partPath)).status,

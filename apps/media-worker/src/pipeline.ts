@@ -14,7 +14,12 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { query, transaction } from '@shortvideo/database';
 import { storage, env } from '@shortvideo/runtime';
-import { fragmentKey, sourceEtags } from '@shortvideo/runtime/upload-source';
+import {
+  fragmentKey,
+  sourceEtags,
+  sourceSha256,
+} from '@shortvideo/runtime/upload-source';
+import { isBlobUpload, readBlobPart } from '@shortvideo/runtime/upload-blob';
 import { wrapMediaKey } from '@shortvideo/runtime/media-crypto';
 import { MediaError, command, probe, transcodeArgs, hlsArgs } from './process';
 
@@ -79,9 +84,10 @@ export async function processTask(taskId: string) {
     let bytes = 0;
     const sha = createHash('sha256');
     async function* sourceBytes(sourceTask: NonNullable<typeof task>) {
+      const blob = isBlobUpload(sourceTask.bucket);
       const parts =
         sourceTask.transport === 'objects'
-          ? sourceEtags.parse(sourceTask.source_etags)
+          ? (blob ? sourceSha256 : sourceEtags).parse(sourceTask.source_etags)
           : [undefined];
       if (
         sourceTask.transport === 'objects' &&
@@ -90,21 +96,30 @@ export async function processTask(taskId: string) {
       )
         throw new MediaError('SOURCE_MANIFEST', true, '原片分块记录无效');
       for (let i = 0; i < parts.length; i++) {
-        const etag = parts[i];
+        const checksum = parts[i];
+        const path = checksum
+          ? fragmentKey(sourceTask.object_key, i + 1)
+          : sourceTask.object_key;
+        const partHash = blob ? createHash('sha256') : null;
         let source;
         try {
-          source = await storage.get(
-            sourceTask.bucket,
-            etag
-              ? fragmentKey(sourceTask.object_key, i + 1)
-              : sourceTask.object_key,
-            etag,
-            controller.signal,
-          );
+          source = blob
+            ? await readBlobPart(sourceTask.bucket, path, controller.signal)
+            : await storage.get(
+                sourceTask.bucket,
+                path,
+                checksum,
+                controller.signal,
+              );
         } catch (error) {
           if (
             error instanceof Error &&
-            ['PreconditionFailed', 'NoSuchKey', 'NotFound'].includes(error.name)
+            [
+              'PreconditionFailed',
+              'NoSuchKey',
+              'NotFound',
+              'BlobNotFoundError',
+            ].includes(error.name)
           )
             throw new MediaError(
               'SOURCE_CHANGED',
@@ -115,7 +130,7 @@ export async function processTask(taskId: string) {
         }
         if (!(source.Body instanceof Readable))
           throw new Error('Streaming body unavailable');
-        const expected = etag
+        const expected = checksum
           ? Math.min(
               sourceTask.chunk_bytes,
               Number(sourceTask.expected_bytes) - i * sourceTask.chunk_bytes,
@@ -123,7 +138,7 @@ export async function processTask(taskId: string) {
           : Number(sourceTask.expected_bytes);
         if (
           source.ContentLength !== expected ||
-          (etag && source.ETag !== etag)
+          (!blob && checksum && source.ETag !== checksum)
         ) {
           source.Body.destroy();
           throw new MediaError('SOURCE_CHANGED', true, '原片分块校验失败');
@@ -136,10 +151,13 @@ export async function processTask(taskId: string) {
             received += chunk.length;
             if (received > expected)
               throw new MediaError('SIZE_MISMATCH', true, '原片大小校验失败');
+            partHash?.update(chunk);
             yield chunk;
           }
           if (received !== expected)
             throw new MediaError('SIZE_MISMATCH', true, '原片大小校验失败');
+          if (partHash && partHash.digest('hex') !== checksum)
+            throw new MediaError('SOURCE_CHANGED', true, '原片分块校验失败');
         } finally {
           source.Body.destroy();
         }

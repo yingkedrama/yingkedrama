@@ -1,5 +1,6 @@
 import { query } from '@shortvideo/database';
 import { storage } from '@shortvideo/runtime';
+import { deleteBlobPart, isBlobUpload } from '@shortvideo/runtime/upload-blob';
 import { fragmentKey } from '@shortvideo/runtime/upload-source';
 
 // Bounded, idempotent cleanup with the API upload identity. No transaction spans S3.
@@ -26,7 +27,10 @@ export async function cleanupExpiredUploads() {
       while (cursor < count && remainingDeletes > 0) {
         remainingDeletes--;
         try {
-          await storage.remove(
+          const remove = isBlobUpload(row.bucket)
+            ? deleteBlobPart
+            : storage.remove;
+          await remove(
             row.bucket,
             fragmentKey(row.object_key, cursor + 1),
             AbortSignal.timeout(2000),

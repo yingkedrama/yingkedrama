@@ -66,6 +66,7 @@ if (
     'project',
     'integration',
     'api',
+    'blob',
   ].includes(command[0])
 )
   throw new Error('Unsupported cloud operation');

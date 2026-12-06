@@ -9,14 +9,16 @@
     "./security": "./src/security.ts",
     "./media-crypto": "./src/media-crypto.ts",
     "./platform-secrets": "./src/platform-secrets.ts",
-    "./upload-source": "./src/upload-source.ts"
+    "./upload-source": "./src/upload-source.ts",
+    "./upload-blob": "./src/upload-blob.ts"
   },
   "dependencies": {
-    "@shortvideo/database": "workspace:*",
     "@aws-sdk/client-s3": "3.1156.0",
     "@aws-sdk/s3-request-presigner": "3.1156.0",
-    "ioredis": "6.0.0",
+    "@shortvideo/database": "workspace:*",
+    "@vercel/blob": "2.9.0",
     "bullmq": "6.5.0",
+    "ioredis": "6.0.0",
     "zod": "4.6.7"
   },
   "scripts": {

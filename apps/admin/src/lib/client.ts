@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState, useCallback } from 'react';
-import { maxUploadPartBatch } from '@shortvideo/contracts';
+import { hashUploadPart, maxUploadPartBatch } from '@shortvideo/contracts';
 import type {
   Session,
   ApiErrorBody,
@@ -162,7 +162,9 @@ export function createFileUpload(
         : file.type || 'image/jpeg';
     const getTicket = () =>
       api<UploadTicket>(
-        kind === 'video' ? '/uploads?fileGrant=1&direct=1' : '/uploads',
+        kind === 'video'
+          ? '/uploads?fileGrant=1&direct=1&checksum=sha256'
+          : '/uploads',
         {
           method: 'POST',
           key: createKey,
@@ -208,7 +210,11 @@ export function createFileUpload(
         body: {
           parts: [...parts]
             .sort(([a], [b]) => a - b)
-            .map(([partNumber, etag]) => ({ partNumber, etag })),
+            .map(([partNumber, checksum]) =>
+              current.partChecksum === 'sha256'
+                ? { partNumber, sha256: checksum }
+                : { partNumber, etag: checksum },
+            ),
         },
       },
     );
@@ -310,6 +316,8 @@ async function uploadParts(
         try {
           const start = (part - 1) * ticket.chunkBytes;
           const blob = file.slice(start, start + sizeOf(part));
+          const sha256 =
+            ticket.partChecksum === 'sha256' ? await hashUploadPart(blob) : '';
           const progress = (bytes: number) => {
             active.set(part, bytes);
             report();
@@ -321,21 +329,22 @@ async function uploadParts(
               : (urls?.get(part) ?? (await api<{ url: string }>(partPath)).url);
             return sendUpload(url, blob, undefined, progress);
           };
-          let etag = '';
+          let checksum = '';
           if (useDirect) {
             for (let attempt = 0; attempt < 2 && useDirect; attempt++) {
-              const { url } = await api<{ url: string }>(
-                partPath + '?direct=1',
-              );
               try {
-                etag = await sendUpload(
+                const { url } = await api<{ url: string }>(
+                  partPath + '?direct=1',
+                );
+                const etag = await sendUpload(
                   url,
                   blob,
                   'application/octet-stream',
                   progress,
                   true,
                 );
-                if (etag) break;
+                checksum = sha256 || etag;
+                if (checksum) break;
               } catch (error) {
                 if (!(error instanceof UploadTransferError)) throw error;
                 if (error.status === 401 || error.status === 403) break;
@@ -345,14 +354,17 @@ async function uploadParts(
                   );
               }
             }
-            if (!etag) {
+            if (!checksum) {
               useDirect = false;
               onDirectFailure();
             }
           }
-          etag ||= await fallback();
-          if (!etag) throw new Error('存储未返回 ETag，请联系管理员');
-          complete.set(part, etag);
+          if (!checksum) {
+            const etag = await fallback();
+            checksum = sha256 || etag;
+          }
+          if (!checksum) throw new Error('存储未返回 ETag，请联系管理员');
+          complete.set(part, checksum);
           confirmed += blob.size;
         } catch (error) {
           halted = true;

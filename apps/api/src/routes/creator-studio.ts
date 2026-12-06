@@ -145,6 +145,7 @@ export function creatorStudioRoutes() {
       uuid.parse(c.req.header('idempotency-key')),
       uploadInput.parse(await c.req.json()),
       c.req.query('direct') === '1',
+      c.req.query('checksum') === 'sha256',
     );
     if (ticket.url) {
       ticket.url =

@@ -81,7 +81,7 @@ async function verifyUpload(hasGrant: boolean) {
   let peak = 0;
   let failPart = true;
   globalThis.fetch = async (path, options) => {
-    if (path === '/api/admin/uploads?fileGrant=1&direct=1') {
+    if (path === '/api/admin/uploads?fileGrant=1&direct=1&checksum=sha256') {
       created++;
       return Response.json({
         id: 'fixture',

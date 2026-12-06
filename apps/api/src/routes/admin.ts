@@ -395,6 +395,7 @@ export function admin(gateways: GatewaySource) {
       id(c.req.header('idempotency-key') ?? ''),
       input,
       c.req.query('direct') === '1',
+      c.req.query('checksum') === 'sha256',
     );
     if (ticket.method === 'PUT' && ticket.url)
       ticket.url =

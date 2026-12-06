@@ -168,12 +168,16 @@ export async function portal(request: NextRequest, action: string) {
     }
     if (
       studio &&
-      request.nextUrl.search === '?direct=1' &&
-      ((request.method === 'POST' && action.endsWith('/uploads')) ||
-        (request.method === 'GET' &&
+      ((request.method === 'POST' &&
+        action.endsWith('/uploads') &&
+        ['?direct=1', '?direct=1&checksum=sha256'].includes(
+          request.nextUrl.search,
+        )) ||
+        (request.nextUrl.search === '?direct=1' &&
+          request.method === 'GET' &&
           /\/uploads\/[a-f0-9-]{36}\/parts\/\d{1,3}$/i.test(action)))
     ) {
-      url.searchParams.set('direct', '1');
+      url.search = request.nextUrl.search;
     } else if (studio && request.nextUrl.search) {
       const schema =
         route === 'GET studio/dramas'

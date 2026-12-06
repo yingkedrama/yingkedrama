@@ -1,4 +1,5 @@
 import type { UploadTicket } from '@shortvideo/contracts';
+import { hashUploadPart } from '@shortvideo/contracts';
 import { PortalError, request } from './client';
 
 const types = {
@@ -120,7 +121,10 @@ export function prepareUpload(
   let ticket: UploadTicket | undefined;
   let transferredImage = false;
   let useDirect = false;
-  const parts: { partNumber: number; etag: string }[] = [];
+  const parts: (
+    | { partNumber: number; etag: string }
+    | { partNumber: number; sha256: string }
+  )[] = [];
 
   return async (
     progress: (value: number) => void,
@@ -133,7 +137,7 @@ export function prepareUpload(
       // Refresh the cover URL on retry while preserving the reservation.
       ticket = await withRetry(() =>
         request<UploadTicket>(
-          base + (kind === 'video' ? '?direct=1' : ''),
+          base + (kind === 'video' ? '?direct=1&checksum=sha256' : ''),
           input,
           signal,
           { key },
@@ -159,13 +163,15 @@ export function prepareUpload(
         const partNumber = i + 1;
         const partPath = path + '/parts/' + partNumber;
         const blob = file.slice(i * chunkBytes, partNumber * chunkBytes);
+        const sha256 =
+          ticket.partChecksum === 'sha256' ? await hashUploadPart(blob) : '';
         const sendPart = async (direct: boolean) => {
           const { url } = await request<{ url: string }>(
             partPath + (direct ? '?direct=1' : ''),
             undefined,
             signal,
           );
-          return send(
+          const etag = await send(
             url,
             blob,
             'application/octet-stream',
@@ -174,13 +180,14 @@ export function prepareUpload(
             signal,
             direct,
           );
+          return sha256 || etag;
         };
-        let etag = '';
+        let checksum = '';
         if (useDirect) {
           for (let attempt = 0; attempt < 2; attempt++) {
             try {
-              etag = await withRetry(() => sendPart(true));
-              if (etag) break;
+              checksum = await withRetry(() => sendPart(true));
+              if (checksum) break;
             } catch (error) {
               signal.throwIfAborted();
               if (
@@ -191,11 +198,15 @@ export function prepareUpload(
               if (attempt === 0) await wait(1000, signal);
             }
           }
-          if (!etag) useDirect = false;
+          if (!checksum) useDirect = false;
         }
-        etag ||= await withRetry(() => sendPart(false));
-        if (!etag) throw new Error('存储未返回视频分片校验值，请重试');
-        parts.push({ partNumber, etag });
+        checksum ||= await withRetry(() => sendPart(false));
+        if (!checksum) throw new Error('存储未返回视频分片校验值，请重试');
+        parts.push(
+          sha256
+            ? { partNumber, sha256: checksum }
+            : { partNumber, etag: checksum },
+        );
       }
     }
     progress(95);

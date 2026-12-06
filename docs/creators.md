@@ -74,6 +74,7 @@ Hono 仅接受创作者网页会话访问管理接口，每次查验身份与剧
 浏览器调用 `/api/creator/{login,challenge,phone,session,overview,works,logout}` 与 `/api/creator/studio/*`。BFF 将登录结果写入域名专用 HttpOnly Cookie，HTTPS 下启用 Secure、使用 SameSite=Lax，并校验 POST 和 PATCH 的 Origin。网页会话绝对 12 小时，占用账号的一个登录设备名额，过期后重新登录。Hono 使用该网页凭证校验管理接口，退出仅撤销当前网页会话。账号禁用、密码重置、退出全部设备和注销沿用现有会话撤销机制。工作台的请求与响应均不共享缓存。
 
 - `pnpm build:creator` 生成独立 Next.js standalone 产物，`pnpm start:creator` 在本机启动该产物，默认监听 `localhost:3001`。
+- 两站共用[原片直传协议](media-pipeline.md#上传协议)。
 - 生产为创作者平台配置独立 HTTPS 域名，并设置精确的 `CREATOR_WEB_ORIGIN`。其服务端上游使用 `CREATOR_API_INTERNAL_URL`，可复用已有 `API_INTERNAL_URL`。两端使用同一个网关秘密。Vercel 将 `apps/creator` 作为单独项目根目录，配置 HTTPS API origin、`GATEWAY_AUTH_SECRET` 和上述公开 origin。
 - 在创作者站和 API 设置相同的 `UPLOAD_RELAY_PUBLIC_BASE_URL`，并在创作者站、API、网关设置相同的 `CREATOR_WEB_ORIGIN`。生产试点原片直传时，在创作者站设置与 API 相同的 `S3_PUBLIC_ENDPOINT`，并在 API 设置 `DIRECT_VIDEO_UPLOAD=creator` 或 `both`。原片桶保持私有，CORS 精确放行主站 Origin 及 PUT，并暴露 ETag。单集和批量上传共用分片接口。开发环境更新 Compose 后运行 `pnpm infra:up` 和 `pnpm infra:env`，刷新 MinIO 的 Origin 规则及本地映射端口。启用前验收见[生产直传试点](vercel-deployment.md#neon-原片直传试点)。
 - 网页封面使用 API 签发的短期图片地址。创作者服务的 `MEDIA_PUBLIC_BASE_URL` 应与 API 相同，未使用媒体网关的本地环境沿用 `S3_PUBLIC_ENDPOINT`。浏览器只允许加载配置来源的封面，图片缺失、过期或加载失败时显示占位内容。

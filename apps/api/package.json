@@ -26,6 +26,7 @@
     "@shortvideo/contracts": "workspace:*",
     "@shortvideo/database": "workspace:*",
     "@shortvideo/runtime": "workspace:*",
+    "@vercel/blob": "2.9.0",
     "@vercel/functions": "3.11.4",
     "alipay-sdk": "4.14.0",
     "asn1js": "4.0.0",

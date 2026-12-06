@@ -32,6 +32,7 @@ export function proxy(request: NextRequest) {
     ...media,
     ...upload,
     ...origin(process.env.S3_PUBLIC_ENDPOINT),
+    'https://vercel.com/api/blob/',
   ]);
   const csp = [
     "default-src 'self'",

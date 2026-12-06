@@ -179,16 +179,25 @@ export const uploadPartBatch = z
       .refine((parts) => new Set(parts).size === parts.length, '分片不能重复'),
   })
   .strict();
+export const uploadPartSha256 = z.string().regex(/^[a-f0-9]{64}$/);
 export const completedParts = z
   .object({
     parts: z
       .array(
-        z
-          .object({
-            partNumber: z.number().int().min(1).max(684),
-            etag: z.string().min(1).max(200),
-          })
-          .strict(),
+        z.union([
+          z
+            .object({
+              partNumber: z.number().int().min(1).max(684),
+              etag: z.string().min(1).max(200),
+            })
+            .strict(),
+          z
+            .object({
+              partNumber: z.number().int().min(1).max(684),
+              sha256: uploadPartSha256,
+            })
+            .strict(),
+        ]),
       )
       .max(684)
       .default([]),
@@ -393,11 +402,21 @@ export interface UploadTicket {
   partCount: number;
   batchParts?: boolean;
   directParts?: boolean;
+  partChecksum?: 'sha256';
   fileGrant?: { url: string; expiresAt: number };
 }
 export interface UploadPartUrl {
   partNumber: number;
   url: string;
+}
+export async function hashUploadPart(part: Blob) {
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    await part.arrayBuffer(),
+  );
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
 }
 export interface ApiErrorBody {
   error: { code: string; message: string };
