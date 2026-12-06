@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh Hulaquan Vercel origin DNS
+After=network-online.target nginx.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hulaquan-origin-refresh
+NoNewPrivileges=true
+PrivateTmp=true

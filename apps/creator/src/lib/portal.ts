@@ -15,6 +15,7 @@ import {
   limitedBody,
   normalizeIp,
   secretEqual,
+  vercelClientIp,
 } from '@shortvideo/runtime/security';
 
 const prefix = '/api/v1/creator/';
@@ -141,11 +142,9 @@ export async function portal(request: NextRequest, action: string) {
         !secretEqual(request.headers.get('x-gateway-secret') ?? '', secret)
       )
         return failure(403, 'UNTRUSTED_PROXY', '请求来源不受信任');
-      const ip = normalizeIp(
-        request.headers.get(
-          vercel ? 'x-vercel-forwarded-for' : 'x-forwarded-for',
-        ) ?? '',
-      );
+      const ip = vercel
+        ? vercelClientIp(request.headers, secret)
+        : normalizeIp(request.headers.get('x-forwarded-for') ?? '');
       if (!ip) return unavailable();
       headers.set('x-gateway-secret', secret);
       headers.set('x-gateway-client-ip', ip);

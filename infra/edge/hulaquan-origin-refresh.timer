@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Hulaquan Vercel origin DNS periodically
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+RandomizedDelaySec=30s
+
+[Install]
+WantedBy=timers.target

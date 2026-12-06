@@ -121,6 +121,20 @@ test('creator BFF keeps a host-only cookie and forwards only its own scoped sess
   assert.equal(headers.get('cookie'), null);
   assert.equal(headers.get('x-gateway-client-ip'), '203.0.113.4');
   assert.equal(calls.mock.callCount(), 2);
+  const relayed = make('works?days=30', { cookie });
+  relayed.headers.set('x-gateway-secret', secret);
+  relayed.headers.set('x-gateway-client-ip', '2001:db8::123');
+  assert.equal((await portal(relayed, 'works')).status, 200);
+  assert.equal(
+    new Headers(calls.mock.calls.at(-1)?.arguments[1]?.headers).get(
+      'x-gateway-client-ip',
+    ),
+    '2001:db8::123',
+  );
+  const invalidRelay = make('works?days=30', { cookie });
+  invalidRelay.headers.set('x-gateway-secret', secret);
+  invalidRelay.headers.set('x-gateway-client-ip', '1.1.1.1,2.2.2.2');
+  assert.equal((await portal(invalidRelay, 'works')).status, 503);
   const loggedOut = await portal(
     make('logout', { cookie, body: {} }),
     'logout',

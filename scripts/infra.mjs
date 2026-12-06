@@ -383,6 +383,9 @@ try {
     case 'cloud':
       await import('./cloud.mjs');
       break;
+    case 'edge-proxy':
+      await import('./edge-proxy.mjs');
+      break;
     case 'cloud-database':
       await import('./cloud-database.mjs');
       break;

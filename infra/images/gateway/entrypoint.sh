@@ -41,6 +41,24 @@ case "${GATEWAY_PLATFORM:-docker}" in
     [ "${VERCEL:-}" = 1 ] || { echo 'Missing platform ingress' >&2; exit 1; }
     # geo parses IPv4/IPv6 and treats invalid input as 255.255.255.255.
     printf '%s\n' 'geo $http_x_vercel_forwarded_for $gateway_valid_platform_ip { default 1; 255.255.255.255 0; }' 'map $gateway_valid_platform_ip $gateway_client_ip { default ""; 1 $http_x_vercel_forwarded_for; }' 'map $scheme $gateway_forwarded_proto { default https; }' > /tmp/client-ip.conf
+    if [ -n "${GATEWAY_RELAY_IPV4:-}" ]; then
+      printf '%s' "$GATEWAY_RELAY_IPV4" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$' || exit 1
+      # Only the configured relay, identified by Vercel's overwritten peer
+      # header AND the runtime secret, may supply an end-user address.
+      # A broken relay must fail closed, never put every user in one IP bucket.
+      cat > /tmp/client-ip.conf <<EOF
+geo \$http_x_vercel_forwarded_for \$gateway_valid_platform_ip { default 1; 255.255.255.255 0; }
+geo \$http_x_vercel_forwarded_for \$gateway_relay_peer { default 0; ${GATEWAY_RELAY_IPV4}/32 1; }
+geo \$http_x_gateway_client_ip \$gateway_valid_relay_ip { default 1; 255.255.255.255 0; }
+map \$http_x_gateway_secret \$gateway_relay_auth { default 0; "$secret" 1; }
+map "\$gateway_relay_peer:\$gateway_relay_auth:\$gateway_valid_relay_ip:\$gateway_valid_platform_ip" \$gateway_client_ip {
+  default "";
+  "1:1:1:1" \$http_x_gateway_client_ip;
+  ~^0:.*:1$ \$http_x_vercel_forwarded_for;
+}
+map \$scheme \$gateway_forwarded_proto { default https; }
+EOF
+    fi
     ;;
   *) echo 'Invalid ingress platform' >&2; exit 1;;
 esac
