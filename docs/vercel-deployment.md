@@ -1,5 +1,7 @@
 # GitHub 公开仓库与 Vercel 部署
 
+香港入口反向代理已接入，六个业务域名的 DNS、内部调用 origin、可信客户端 IP 与证书运维见[香港入口代理](edge-proxy.md)。API、后台、创作者和媒体服务仍运行于 Vercel 新加坡；香港负责入口转发。
+
 本文件保留历次接入过程，2026-12-02 数据区域重建与切换以[新加坡迁移记录](cloud-data-migration.md)为准；早期美国数据服务、ALB/CORS 阻断记录为当时状态。
 
 ## App 网页版
@@ -403,3 +405,9 @@ Vercel 团队当前为 Pro。四份独立白名单上下文发布到生产，创
 先部署 API 和两站的 CSP，并在两站设置与 API 一致的 Neon `S3_PUBLIC_ENDPOINT`。API 保留 `UPLOAD_RELAY_PUBLIC_BASE_URL` 和 `UPLOAD_RELAY_CHUNK_BYTES=3145728`。由生产 API 的认证维护入口 `/internal/maintenance/storage/cors` 从服务端配置读取 `ADMIN_ORIGIN=https://admin.hulaquan.tv` 和 `CREATOR_WEB_ORIGIN=https://hulaquan.tv`，写入并回读两站精确 CORS。原片和成片桶继续设为私有。该入口只调整上传分支的 CORS。
 
 在两个实际浏览器来源验证 `OPTIONS`、签名 `PUT`、读取 ETag、完成上传和 Worker 转码，同时验证匿名列桶、匿名 GET、上传 URL 改用 GET、错误长度及创作者越权均被拒绝。API 设置 `DIRECT_VIDEO_UPLOAD=admin` 或 `creator` 可单站启用，`both` 为两站启用。直传遇到预检失败、连接中断或临时错误时，网页为当前分片重新签名，仍失败就将该文件切回原网关，保留已确认的分片和 ETag。清除开关后，同一分片协议继续走网关。关闭页面后需从分集行重新选择文件。
+
+### 2026-12-07 运营后台整文件上传恢复
+
+后台生产部署 `dpl_FnpKoSabs1rbAvJWWVeHUV97VaPg` 已就绪，修复范围和恢复预算见[媒体流水线](media-pipeline.md)。仅通过后台白名单上下文发布，沿用现有 API 的存储核验、幂等事务和 Worker。10 项后台行为测试、类型检查、仓库检查及 Vercel 生产构建通过；故障测试覆盖响应丢失但对象已存在、核验暂不可用、确实未完成后重签、完成接口 503、自动重试耗尽后的手动恢复，以及权限拒绝不重试。
+
+经已登录 Chrome 从原第 25 集补传实际 `159253536` 字节、约 78 秒 H.264/AAC 原片。界面确认提交处理，随后 Worker 完成转码；该批第 25–30 集均显示处理完成、待验收，总集数保持 30。原先传输层断开的具体原因未捕获，本次实际补传没有人为注入网络故障；不能把行为测试当作公网故障注入验收。原片摘要、部署和验收记录保存在本机忽略目录 `.local/cloud/admin-upload-recovery-20261207.json`。
