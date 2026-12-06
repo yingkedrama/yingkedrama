@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { discoverySwipe } from '../common/gesture';
+import { discoverySwipe, playbackSwipe } from '../common/gesture';
 import { GroupEventDecoder } from '../common/group-events';
 import type { GroupEvent } from '../common/group-events';
 
@@ -22,6 +22,14 @@ test('discovery only opens the feed for an interior, clearly horizontal left swi
     discoverySwipe({ x: 100, y: 300 }, { x: 260, y: 315 }, 393),
     false,
   );
+});
+
+test('playback swipes change one item in the dominant vertical direction', () => {
+  const start = { x: 190, y: 350 };
+  assert.equal(playbackSwipe(start, { x: 200, y: 190 }), 1);
+  assert.equal(playbackSwipe(start, { x: 200, y: 510 }), -1);
+  assert.equal(playbackSwipe(start, { x: 45, y: 230 }), 0);
+  assert.equal(playbackSwipe(start, { x: 200, y: 330 }), 0);
 });
 
 test('real-time frames decode across native chunk boundaries and preserve Unicode', () => {

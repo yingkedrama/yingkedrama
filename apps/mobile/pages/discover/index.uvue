@@ -3,10 +3,10 @@
     <view class="safe-top" />
     <view class="discover__header">
       <text class="discover__title">{{ tab === 'theater' ? '剧场' : '发现' }}</text>
-      <view class="discover__header-tab" role="button" @click="recommend">
+      <view class="discover__header-tab" role="button" @click="tab === 'theater' ? showDiscovery() : openFeed()">
         <text class="discover__header-label">{{ tab === 'theater' ? '发现' : '推荐' }}</text>
       </view>
-      <view class="discover__header-tab" role="button" @click="tab === 'theater' ? recommend() : theater()">
+      <view class="discover__header-tab" role="button" @click="tab === 'theater' ? openFeed() : theater()">
         <text class="discover__header-label">{{ tab === 'theater' ? '推荐' : '剧场' }}</text>
       </view>
       <view class="discover__header-spacer" />
@@ -170,7 +170,7 @@ async function load() {
 const search = () => uni.navigateTo({ url: '/pages/search/index' });
 const tab = ref('recommend');
 const theaterReady = ref(false);
-const recommend = () => { tab.value = 'recommend'; };
+const showDiscovery = () => { tab.value = 'recommend'; };
 const theater = () => { theaterReady.value = true; tab.value = 'theater'; };
 const openFeed = () => uni.navigateTo({ url: '/pages/player/index?mode=feed' });
 let startPoint: Point | null = null;
@@ -191,7 +191,7 @@ onShow(() => {
   if (showTheater === true || showTheater === false) {
     uni.removeStorageSync(discoverTheaterKey);
     if (showTheater) theater();
-    else recommend();
+    else showDiscovery();
   }
   if (!dramas.value.length) void load();
 });

@@ -14,7 +14,7 @@
 | ----------------------------------------------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------- |
 | [01 · 发现 / 推荐](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-8)         | 冷启动进入发现                        | `figma-discover.png`；精选卡、三列海报、四个底部入口                    |
 | [02 · 发现 / 剧场](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-126)       | 发现 → 剧场，切换题材后返回推荐再回来 | 选中态、搜索、分类和滚动位置                                            |
-| [03 · 沉浸推荐](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-343)          | 发现推荐的内容区左滑，再上下刷        | 每剧首个可播免费集；横向轮播仍可滑动；系统边缘手势可用                  |
+| [03 · 沉浸推荐](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-343)          | 点顶部「推荐」或在发现内容区左滑      | 上滑下一条、下滑上一条，每剧首个可播免费集；可返回发现或进入剧场        |
 | [04 · 剧目详情](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-413)          | 点击海报进入详情                      | 头图、简介、首屏选集和播放／购买入口                                    |
 | [05 · 沉浸播放](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-461)          | 点击观看，用手势切下一集              | 右侧操作、可播放状态和进度                                              |
 | [06 · 评论区](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-516)            | 播放页 → 评论，发送后点进两类群       | `figma-comments.png`；缩略区、评论、键盘和暂停恢复                      |
