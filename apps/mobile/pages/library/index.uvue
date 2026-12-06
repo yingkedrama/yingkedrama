@@ -17,18 +17,22 @@
             <view v-if="purchased" class="segment-indicator" />
           </view>
         </view>
+        <view class="library-filters" role="group" aria-label="连载状态">
+          <view v-for="filter in filters" :key="filter.id" role="button"
+            :class="['library-filter', series === filter.id ? 'library-filter-active' : '']" @click="setSeries(filter.id)">
+            <text :class="['library-filter-label', series === filter.id ? 'library-filter-label-active' : '']">{{ filter.label }}</text>
+          </view>
+        </view>
         <template v-if="purchased">
           <button v-if="!signedIn" class="primary-button" @click="openLogin">登录后查看已购买</button>
           <template v-else>
-            <Feedback :loading="ownedLoading" :error="ownedError" :empty="!ownedLoading && !ownedError && !owned.length" empty-title="还没有已购买剧集" @retry="loadOwned" />
-            <view v-for="d in owned" :key="d.id" class="pink-card owned-item mb-10">
-              <image class="owned-cover mr-12" :src="d.coverUrl || ''" mode="aspectFill" />
-              <view class="list-info">
-                <text class="list-title mb-5">{{ d.title }}</text>
-                <text class="muted-label mb-5">{{ d.wholeDrama ? '已购整剧' : '已购 ' + d.episodeCount + ' 集' }}</text>
-                <text v-if="!d.episodeId" class="muted-label">暂不可播放</text>
+            <Feedback :loading="ownedLoading" :error="ownedError" :empty="!ownedLoading && !ownedError && !owned.length" empty-title="还没有已购买剧集" @retry="reloadOwned" />
+            <view class="poster-grid">
+              <view v-for="(item, index) in owned" :key="item.id" :class="['poster-grid-item', index % 3 === 2 ? 'poster-grid-last' : '']">
+                <PosterCard :drama="ownedPoster(item)" :tone="index % 3" show-status
+                  :badge="!item.episodeId ? '暂不可播放' : item.wholeDrama ? '已购整剧' : '已购 ' + item.episodeCount + ' 集'"
+                  @open="playOwned(item)" />
               </view>
-              <button v-if="d.episodeId" class="secondary-button owned-play" @click="playOwned(d)">观看</button>
             </view>
             <button v-if="ownedCursor" class="secondary-button" :disabled="ownedLoading" @click="more">加载更多</button>
           </template>
@@ -77,6 +81,7 @@ import AppTabBar from '../../components/app-tab-bar.uvue';
 import SupportBubble from '../../components/support-bubble.uvue';
 import PosterCard from '../../components/poster-card.uvue';
 import Feedback from '../../components/feedback.uvue';
+import { libraryPurchasedKey } from '../../common/library-navigation';
 import { openDiscover } from '../../common/discover-navigation';
 import {
   accountSession, community, openLogin, openPlayerPurchased,
@@ -86,25 +91,42 @@ import {
   openPlayer,
   clock,
 } from '../../common/api';
-import type { Drama, HistoryItem, LibraryItem, PurchasedItem } from '../../common/types';
+import type { Drama, HistoryItem, LibraryItem, PurchasedItem, SeriesFilter } from '../../common/types';
+const filters: { id: SeriesFilter; label: string }[] = [
+  { id: 'all', label: '全部' },
+  { id: 'ongoing', label: '连载中' },
+  { id: 'completed', label: '已完结' },
+];
+const series = ref<SeriesFilter>('all');
 const recent = ref<HistoryItem | null>(null);
 function asPoster(item: LibraryItem): Drama {
-  return { id: item.id, title: item.title, coverUrl: item.coverUrl, categoryName: item.categoryName, categoryId: null, summary: '', episodeCount: 0, publishedCount: 0 };
+  return { id: item.id, title: item.title, coverUrl: item.coverUrl, categoryName: item.categoryName, categoryId: null, summary: '', episodeCount: item.publishedCount ?? 0, publishedCount: item.publishedCount ?? 0, seriesStatus: item.seriesStatus };
 }
+function ownedPoster(item: PurchasedItem): Drama {
+  return { id: item.id, title: item.title, coverUrl: item.coverUrl, categoryName: item.categoryName ?? null, categoryId: null, summary: '', episodeCount: item.episodeCount, publishedCount: 0, seriesStatus: item.seriesStatus };
+}
+let libraryRequest = 0;
 const items = ref<LibraryItem[]>([]),
   loading = ref(true),
   error = ref('');
 async function load() {
+  const request = ++libraryRequest;
+  const activeSeries = series.value;
+  const user = accountSession()?.user.id;
   loading.value = true;
   error.value = '';
   try {
-    const [library, history] = await Promise.all([service.library(), service.history().catch(() => [] as HistoryItem[])]);
+    const [library, history] = await Promise.all([
+      service.library(activeSeries),
+      service.history().catch(() => [] as HistoryItem[]),
+    ]);
+    if (request !== libraryRequest || accountSession()?.user.id !== user) return;
     items.value = library;
     recent.value = history.find((item) => library.some((saved) => saved.id === item.id)) ?? null;
   } catch (e) {
-    error.value = message(e);
+    if (request === libraryRequest) error.value = message(e);
   } finally {
-    loading.value = false;
+    if (request === libraryRequest) loading.value = false;
   }
 }
 const purchased = ref(false);
@@ -123,36 +145,57 @@ async function loadOwned(next = '') {
   ownedLoading.value = true;
   ownedError.value = '';
   try {
-    const response = await community.purchased(next);
+    const response = await community.purchased(next, series.value);
     if (request !== ownedRequest || accountSession()?.user.id !== user) return;
     owned.value = next ? [...owned.value, ...response.items] : response.items;
     ownedCursor.value = response.nextCursor ?? '';
   } catch (e) { if (request === ownedRequest) ownedError.value = message(e); }
   finally { if (request === ownedRequest) ownedLoading.value = false; }
 }
+function reloadOwned() { void loadOwned(); }
 function show(active: boolean) {
   if (active === purchased.value) return;
   purchased.value = active;
-  if (active) void loadOwned();
-  else void load();
+  series.value = 'all';
+  if (active) { libraryRequest++; void loadOwned(); }
+  else { ownedRequest++; void load(); }
+}
+function setSeries(next: SeriesFilter) {
+  if (series.value === next) return;
+  series.value = next;
+  if (purchased.value) void loadOwned();
+  else { items.value = []; recent.value = null; void load(); }
 }
 function more() { if (ownedCursor.value && !ownedLoading.value) void loadOwned(ownedCursor.value); }
-function playOwned(item: PurchasedItem) { if (item.episodeId) openPlayerPurchased(item.id, item.episodeId); }
-onShow(() => { if (purchased.value) void loadOwned(); else void load(); });
+function playOwned(item: PurchasedItem) {
+  if (item.episodeId) openPlayerPurchased(item.id, item.episodeId);
+  else uni.showToast({ title: '暂不可播放', icon: 'none' });
+}
+onShow(() => {
+  if (uni.getStorageSync(libraryPurchasedKey) === true) {
+    uni.removeStorageSync(libraryPurchasedKey);
+    purchased.value = true;
+    series.value = 'all';
+  }
+  if (purchased.value) void loadOwned();
+  else void load();
+});
 </script>
 
 <style>
 .library { background-image: linear-gradient(to bottom, #fdf0f7, #ffffff); }
 .library-content { padding-top: 0; }
 .library-title { min-height: 63px; }
-.library-segments { min-height: 43px; margin: 0 0 20px -8px; }
+.library-segments { min-height: 43px; margin: 0 0 4px -8px; }
 .library-segment { margin-right: 18px; }
 .library-empty { margin-top: 42px; }
-.owned-item { flex-direction: row; align-items: center; min-height: 79px; padding: 8px; }
-.owned-cover { width: 52px; height: 61px; border-radius: 10px; }
-.owned-play { margin-left: 10px; height: 31px; line-height: 31px; font-size: 11px; border-radius: 16px; color: #ac2065; padding: 0 10px; }
-.library-resume { flex-direction: row; align-items: center; min-height: 120px; padding: 12px; border-radius: 17px; margin-bottom: 14px; background-image: linear-gradient(to right, #ffe1ee, #fff9fc); }
-.library-resume-cover { width: 66px; height: 96px; margin-right: 16px; }
+.library-filters { flex-direction: row; margin: 0 0 9px; }
+.library-filter { min-width: 62px; min-height: 34px; margin-right: 8px; justify-content: center; align-items: center; border-radius: 17px; background-color: #fffdfd; }
+.library-filter-active { background-color: #f9dcea; }
+.library-filter-label { font-size: 12px; color: #695b69; }
+.library-filter-label-active { font-family: HulaHoopUIBold; color: #a81459; }
+.library-resume { flex-direction: row; align-items: center; min-height: 80px; padding: 8px; border-radius: 17px; margin-bottom: 14px; background-image: linear-gradient(to right, #ffe1ee, #fff9fc); }
+.library-resume-cover { width: 48px; height: 61px; margin-right: 16px; }
 .library-resume-label { font-size: 12px; color: #ac2065; margin-bottom: 7px; }
 .library-resume-play { width: 40px; height: 40px; border-radius: 20px; align-items: center; justify-content: center; margin-right: 8px; background-image: linear-gradient(to bottom right, #fff5cb, #ffdd71); }
 .library-heading { min-height: 49px; }

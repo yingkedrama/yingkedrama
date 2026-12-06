@@ -1,324 +1,378 @@
 <template>
-  <view class="page"
-    ><view class="safe-top" /><scroll-view
-      class="page-scroll"
-      direction="vertical"
-      ><view class="page-content">
-        <view class="row mb-24"
-          ><text class="text-button" @click="back">返回</text
-          ><text class="section-title">购买观看</text></view
-        >
-        <text class="muted-label mb-24"
-          >单集解锁对应分集，整剧解锁本剧当前与后续更新。已购单集暂不抵扣整剧价格。</text
-        >
-        <text v-if="error" class="purchase__error mb-24">{{ error }}</text
-        ><text v-if="notice" class="muted-label mb-24">{{ notice }}</text>
-        <button v-if="!loggedIn" class="primary-button mb-24" @click="login">
-          登录后购买
-        </button>
-        <view v-if="storeMode">
-          <text v-if="!offers.length" class="muted-label mb-24"
-            >商店尚未开放可售商品。</text
-          >
-          <view
-            v-for="offer in offers"
-            :key="offer.skuId"
-            class="purchase__card mb-24"
-            @click="selectOffer(offer.skuId)"
-            ><text class="section-title mb-14">{{ offer.title }}</text
-            ><text class="body-text mb-14">{{ offer.displayPrice }}</text
-            ><text class="text-button">{{
-              storeSkuId === offer.skuId ? '已选择' : '选择购买'
-            }}</text></view
-          >
-          <text class="muted-label mb-24"
-            >通过
-            {{ distribution === 'app_store' ? 'App Store' : 'Google Play' }}
-            一次性购买，最终价格与币种以商店确认面板为准。不会自动续费。</text
-          >
-          <button
-            class="primary-button mb-24"
-            :disabled="busy || !loggedIn || !storeSkuId"
-            @click="buyStore"
-          >
-            {{ busy ? '处理中…' : '前往商店购买' }}
-          </button>
-          <button
-            class="secondary-button mb-24"
-            :disabled="busy || !loggedIn"
-            @click="restore"
-          >
-            恢复商店购买
-          </button>
+  <view class="page purchase-page">
+    <view class="safe-top" />
+    <view class="screen-heading purchase-heading">
+      <view v-if="!success" class="screen-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view>
+      <view v-else class="purchase-heading-spacer" />
+      <text class="purchase-heading-text">{{ success ? '购买结果' : '确认购买' }}</text>
+    </view>
+    <scroll-view class="page-scroll" direction="vertical">
+      <view v-if="success" class="purchase-result">
+        <view class="purchase-result-mark"><text class="purchase-result-check">✓</text></view>
+        <text class="purchase-result-title">购买成功</text>
+        <text class="muted-label purchase-result-note">《{{ dramaTitle }}》{{ success.scope }}</text>
+        <view class="purchase-card purchase-receipt">
+          <text class="list-title">{{ success.label }}</text>
+          <text v-if="success.amount" class="purchase-money">已支付 {{ success.amount }}</text>
         </view>
-        <view v-if="methods.length || !storeMode">
-          <text v-if="!products.length" class="muted-label mb-24"
-            >当前没有可售商品，请稍后再试。</text
-          >
-          <view v-for="p in products" :key="p.id" class="purchase__card mb-24"
-            ><text class="section-title mb-14">{{ p.title }}</text
-            ><text v-if="owned(p)" class="muted-label mb-14"
-              >已拥有，无需重复购买</text
-            ><view
-              v-for="price in p.prices"
-              :key="price.id"
-              class="purchase__price mb-14"
-              @click="choose(p, price.id)"
-              ><text class="body-text">{{
-                formatPrice(price.amountMinor, price.currency)
-              }}</text
-              ><text class="text-button">{{
-                selected?.id === p.id && priceId === price.id
-                  ? '已选择'
-                  : '选择购买'
-              }}</text></view
-            ></view
-          >
-          <text class="section-title mb-24">支付方式</text
-          ><text v-if="!methods.length" class="muted-label mb-24"
-            >当前暂未开放购买。</text
-          >
-          <view
-            v-for="m in methods"
-            :key="m"
-            class="purchase__method mb-24"
-            @click="
-              method = m;
-              key = requestKey();
-            "
-            ><text class="body-text">{{ paymentLabels[m] || m }}</text
-            ><text class="text-button">{{
-              method === m ? '已选择' : '选择'
-            }}</text></view
-          >
-          <text class="muted-label mb-24"
-            >Apple Pay / Google Pay 将在系统浏览器的 Stripe
-            收银台按设备、地区和商户资格显示。</text
-          >
-          <button
-            class="primary-button mb-24"
-            :disabled="busy || !loggedIn || !selected || !method"
-            @click="buy"
-          >
-            {{ busy ? '处理中…' : '确认购买' }}
-          </button>
+        <button class="purchase-cta purchase-button" @click="watch">{{ success.episodeNo > 0 ? '观看第 ' + success.episodeNo + ' 集' : '开始观看' }}</button>
+        <button class="purchase-cta purchase-button purchase-cta-secondary" @click="openPurchasedLibrary">查看已购买</button>
+      </view>
+      <view v-else class="purchase-content">
+        <view class="purchase-tabs" role="group" aria-label="购买范围">
+          <view v-for="tab in tabs" :key="tab.kind" role="button" :class="['purchase-tab', kind === tab.kind ? 'purchase-tab-active' : '']" @click="switchKind(tab.kind)">
+            <text :class="['purchase-tab-label', kind === tab.kind ? 'purchase-tab-selected' : '']">{{ tab.title }}</text>
+          </view>
         </view>
-        <text class="muted-label mb-24"
-          >以服务端核验结果解锁；不会因自动切集而自动扣款。</text
-        ><button class="secondary-button" @click="orders">我的订单</button>
-      </view></scroll-view
-    ></view
-  >
+        <Feedback :loading="loading && !detail" :error="!detail ? error : ''" @retry="load" />
+        <view v-if="detail" class="purchase-card purchase-summary">
+          <image v-if="detail.drama.coverUrl" class="purchase-cover" :src="detail.drama.coverUrl" mode="aspectFill" />
+          <view class="purchase-summary-copy">
+            <text class="purchase-title">{{ dramaTitle }}</text>
+            <text class="muted-label">{{ scope(kind, targetEpisode).scope }}</text>
+            <text v-if="amount" class="purchase-money purchase-big-money">{{ amount }}</text>
+            <text v-else-if="product && owned(product)" class="muted-label">已拥有，无需重复购买</text>
+          </view>
+        </view>
+        <text v-if="error && detail" class="purchase-error" aria-live="polite">{{ error }}</text>
+        <button v-if="detail && error && !ready" class="secondary-button purchase-button" @click="load">重新加载商品</button>
+        <text v-if="notice" class="muted-label purchase-note" aria-live="polite">{{ notice }}</text>
+        <button v-if="!loggedIn" class="primary-button purchase-button" @click="openLogin">登录后购买</button>
+        <template v-if="detail">
+          <view v-if="kind === 'episode' && episodeOptions.length > 1" class="purchase-options">
+            <button v-for="option in episodeOptions" :key="option.id" class="secondary-button purchase-small"
+              :disabled="busy || checking" @click="chooseEpisode(option.episodeId ?? '')">{{ option.title }}</button>
+          </view>
+          <text class="section-title purchase-section">支付方式</text>
+          <view v-if="availableStoreOffer" class="purchase-card purchase-method" role="button" @click="selectStore()">
+            <text class="list-title">{{ distribution === 'app_store' ? 'App Store' : 'Google Play' }}</text>
+            <text class="purchase-radio">{{ usingStore ? '◉' : '○' }}</text>
+          </view>
+          <view v-for="option in directMethods" :key="option" class="purchase-card purchase-method" role="button" @click="chooseMethod(option)">
+            <view class="purchase-method-title">
+              <text v-if="option === 'wechat' || option === 'zpay_wechat'" class="purchase-wechat">微</text>
+              <text class="list-title">{{ paymentLabels[option] || option }}</text>
+            </view>
+            <text class="purchase-radio">{{ !usingStore && method === option ? '◉' : '○' }}</text>
+          </view>
+          <text v-if="webBuild" class="muted-label purchase-note">请在呼拉圈 App 中购买。</text>
+          <text v-else-if="!loading && !availableStoreOffer && !directMethods.length" class="muted-label purchase-note">当前暂无可用支付方式。</text>
+          <text v-else class="muted-label purchase-note">支付成功后，可在「追剧 → 已购买」查看。</text>
+          <view v-if="!usingStore && (product?.prices.length ?? 0) > 1" class="purchase-options">
+            <button v-for="price in product?.prices ?? []" :key="price.id" class="secondary-button purchase-small" :disabled="busy || checking" @click="choosePrice(price.id)"
+              >{{ priceId === price.id ? '✓ ' : '' }}{{ formatPurchaseAmount(price.amountMinor, price.currency) }}</button>
+          </view>
+          <button v-if="storeMode && loggedIn" class="secondary-button purchase-button" :disabled="busy || checking" @click="restore">恢复商店购买</button>
+          <button v-if="loggedIn && (pending || notice || error)" class="secondary-button purchase-button" @click="orders">我的订单</button>
+          <button v-if="pending" class="secondary-button purchase-button" :disabled="checking || busy" @click="check">刷新支付结果</button>
+        </template>
+      </view>
+    </scroll-view>
+    <view v-if="!webBuild && !success && detail && loggedIn" class="purchase-footer">
+      <view class="row purchase-total">
+        <text class="list-title">实付金额</text>
+        <text class="purchase-money purchase-big-money">{{ amount || '—' }}</text>
+      </view>
+      <button class="purchase-cta purchase-pay" :disabled="!canPay" @click="buy">{{ busy || checking ? '处理中…' : pending ? '等待支付结果' : amount ? '支付 ' + amount : '暂不可购买' }}</button>
+      <view class="purchase-safe" />
+    </view>
+  </view>
 </template>
+
 <script setup lang="ts">
-import { ref } from 'vue';
-import { onLoad, onShow } from '@dcloudio/uni-app';
-import { shop, accountSession, message } from '../../common/api';
-import type { ShopProduct } from '../../common/api';
+import { webBuild } from '../../common/build-config';
+import { computed, ref } from 'vue';
+import { onLoad, onShow, onUnload } from '@dcloudio/uni-app';
+import Feedback from '../../components/feedback.uvue';
+import { shop, accountSession, message, service, openLogin, openPlayerPurchased } from '../../common/api';
+import type { ShopProduct, ShopOrder } from '../../common/api';
+import type { Detail } from '../../common/types';
+import { launchCheckout, paymentLabels, requestKey } from '../../common/payment';
+import { formatPurchaseAmount } from '../../common/money';
 import { nativeStore } from '../../common/store';
-import {
-  launchCheckout,
-  formatPrice,
-  paymentLabels,
-  requestKey,
-} from '../../common/payment';
-const dramaId = ref(''),
-  episodeId = ref(''),
-  products = ref<ShopProduct[]>([]),
-  methods = ref<string[]>([]),
-  selected = ref<ShopProduct | null>(null),
-  priceId = ref(''),
-  method = ref(''),
-  key = ref(requestKey()),
-  loggedIn = ref(false),
-  busy = ref(false),
-  error = ref(''),
-  notice = ref(''),
-  whole = ref(false),
-  episodeIds = ref<string[]>([]),
-  distribution = ref(nativeStore.provider()),
-  storeMode = ref(false),
-  storeSkuId = ref(''),
-  offers = ref<{ skuId: string; title: string; displayPrice: string }[]>([]);
-let pendingOrder = '',
-  loading = false,
-  recovered = false;
-const back = () => uni.navigateBack(),
-  login = () => uni.navigateTo({ url: '/pages/login/index' }),
-  orders = () => uni.navigateTo({ url: '/pages/purchases/index' });
-const owned = (p: ShopProduct) =>
-  whole.value ||
-  (p.kind === 'episode' &&
-    p.episodeId !== null &&
-    episodeIds.value.includes(p.episodeId));
-function choose(p: ShopProduct, id: string) {
-  if (owned(p)) return;
-  selected.value = p;
-  priceId.value = id;
-  key.value = requestKey();
+import { openPurchasedLibrary } from '../../common/library-navigation';
+
+type Kind = 'episode' | 'drama';
+type Selection = { scope: string; label: string; episodeId: string; episodeNo: number };
+type Pending = { id: string; user: string; selection: Selection };
+type Result = Selection & { amount: string };
+type Offer = { skuId: string; productId: string; displayPrice: string };
+const tabs: { kind: Kind; title: string }[] = [{ kind: 'episode', title: '单集购买' }, { kind: 'drama', title: '整剧购买' }];
+const dramaId = ref('');
+const episodeId = ref('');
+const requestedEpisode = ref('');
+const kind = ref<Kind>('episode');
+const detail = ref<Detail | null>(null);
+const products = ref<ShopProduct[]>([]);
+const methods = ref<string[]>([]);
+const offers = ref<Offer[]>([]);
+const priceId = ref('');
+const method = ref('');
+const distribution = ref('');
+const storeMode = ref(false);
+const usingStore = ref(false);
+const loggedIn = ref(false);
+const whole = ref(false);
+const episodeIds = ref<string[]>([]);
+const loading = ref(false);
+const ready = ref(false);
+const busy = ref(false);
+const checking = ref(false);
+const error = ref('');
+const notice = ref('');
+const pending = ref<Pending | null>(null);
+const success = ref<Result | null>(null);
+let key = requestKey();
+let owner = '';
+let recoveredFor = '';
+let active = true;
+
+const dramaTitle = computed(() => detail.value?.drama.title ?? '');
+const episodeOptions = computed(() => products.value.filter((item) =>
+  item.kind === 'episode' && (!requestedEpisode.value || item.episodeId === requestedEpisode.value)));
+const product = computed(() => kind.value === 'drama'
+  ? products.value.find((item) => item.kind === 'drama')
+  : episodeOptions.value.find((item) => item.episodeId === episodeId.value) ?? episodeOptions.value[0]);
+const targetEpisode = computed(() => kind.value === 'episode' ? product.value?.episodeId ?? episodeId.value : episodeId.value);
+const selectedPrice = computed(() => product.value?.prices.find((price) => price.id === priceId.value) ?? product.value?.prices[0]);
+const availableStoreOffer = computed(() => offers.value.find((offer) => offer.productId === product.value?.id));
+const directMethods = computed(() => product.value && !owned(product.value) && selectedPrice.value ? methods.value : []);
+const amount = computed(() => {
+  if (!product.value || owned(product.value)) return '';
+  if (usingStore.value) return availableStoreOffer.value?.displayPrice ?? '';
+  const price = selectedPrice.value;
+  return price ? formatPurchaseAmount(price.amountMinor, price.currency) : '';
+});
+const canPay = computed(() => !webBuild && ready.value && loggedIn.value && !!product.value && !owned(product.value) &&
+  !busy.value && !checking.value && !loading.value && !pending.value &&
+  (usingStore.value ? !!availableStoreOffer.value : !!selectedPrice.value && directMethods.value.includes(method.value)));
+const back = () => uni.navigateBack();
+const orders = () => uni.navigateTo({ url: '/pages/purchases/index' });
+function owned(item: ShopProduct) { return whole.value || (item.episodeId !== null && episodeIds.value.includes(item.episodeId)); }
+function scope(type: Kind, target: string): Selection {
+  const episodes = detail.value?.episodes ?? [];
+  const episode = episodes.find((item) => item.id === target) ?? (type === 'drama' ? episodes[0] : undefined);
+  const episodeNo = episode?.episodeNo ?? 0;
+  const label = type === 'drama' ? '全 ' + episodes.length + ' 集' : episodeNo ? '第 ' + episodeNo + ' 集' : '所选分集';
+  return { label, scope: (type === 'episode' ? '仅解锁' : '解锁') + label, episodeId: episode?.id ?? '', episodeNo };
 }
-function selectOffer(id: string) {
-  storeSkuId.value = id;
-  key.value = requestKey();
+function resetChoice() {
+  priceId.value = '';
+  usingStore.value = !!availableStoreOffer.value;
+  key = requestKey();
+}
+function switchKind(next: Kind) {
+  if (busy.value || checking.value || kind.value === next) return;
+  kind.value = next;
+  resetChoice();
+}
+function chooseEpisode(id: string) {
+  episodeId.value = id;
+  resetChoice();
+}
+function choosePrice(id: string) {
+  priceId.value = id;
+  key = requestKey();
+}
+function selectStore() {
+  if (busy.value || checking.value) return;
+  usingStore.value = true;
+  key = requestKey();
+}
+function chooseMethod(value: string) {
+  if (busy.value || checking.value) return;
+  usingStore.value = false;
+  method.value = value;
+  key = requestKey();
 }
 async function load() {
-  if (loading || busy.value) return;
-  loading = true;
-  loggedIn.value = !!accountSession();
+  if (loading.value || busy.value || !dramaId.value || success.value) return;
+  const user = accountSession()?.user.id ?? '';
+  if (user !== owner) {
+    owner = user;
+    pending.value = null;
+    success.value = null;
+    resetChoice();
+  }
+  loggedIn.value = !!user;
+  loading.value = true;
+  ready.value = false;
+  error.value = '';
+  offers.value = [];
   try {
-    const capability = await shop.methods();
-    distribution.value = nativeStore.provider();
-    storeMode.value =
-      capability.methods.includes(distribution.value) &&
-      (distribution.value === 'app_store' ||
-        distribution.value === 'google_play');
-    products.value = (await shop.products(dramaId.value)).filter(
-      (p) =>
-        p.kind === 'drama' ||
-        !episodeId.value ||
-        p.episodeId === episodeId.value,
-    );
-    methods.value = capability.methods.filter(
-      (m) => m !== 'app_store' && m !== 'google_play',
-    );
-    if (!methods.value.includes(method.value))
-      method.value = methods.value[0] ?? '';
-    error.value = '';
-    if (loggedIn.value) {
-      const e = await shop.entitlements(dramaId.value);
-      whole.value = e.wholeDrama;
-      episodeIds.value = e.episodeIds;
-      if (storeMode.value && capability.enabled) {
-        const catalog = await shop.storeCatalog(
-            dramaId.value,
-            distribution.value,
-          ),
-          available = catalog.products.filter((s) =>
-            products.value.some((p) => p.id === s.productId && !owned(p)),
-          );
-        const prices = await nativeStore.products(available.map((s) => s.sku));
-        offers.value = available.flatMap((s) => {
-          const price = prices.find((p) => p.sku === s.sku);
-          return price
-            ? [
-                {
-                  skuId: s.skuId,
-                  title: s.title,
-                  displayPrice: price.displayPrice,
-                },
-              ]
-            : [];
-        });
-        if (!offers.value.some((o) => o.skuId === storeSkuId.value))
-          storeSkuId.value = '';
-      } else offers.value = [];
-      if (storeMode.value && !recovered) {
-        recovered = true;
-        const result = await nativeStore.restore(false);
-        if (result.failed) notice.value = '部分购买待确认，请稍后恢复购买。';
+    const [capability, currentDetail, catalog] = await Promise.all([
+      webBuild ? Promise.resolve({ methods: [] }) : shop.methods(), service.detail(dramaId.value), shop.products(dramaId.value),
+    ]);
+    if (!active || (accountSession()?.user.id ?? '') !== user) return;
+    detail.value = currentDetail;
+    products.value = catalog;
+    if (kind.value === 'episode' && requestedEpisode.value &&
+        !episodeOptions.value.length && catalog.some((item) => item.kind === 'drama'))
+      switchKind('drama');
+    whole.value = false;
+    episodeIds.value = [];
+    const provider = nativeStore.provider();
+    distribution.value = provider;
+    storeMode.value = capability.methods.includes(provider) && (provider === 'app_store' || provider === 'google_play');
+    methods.value = capability.methods.filter((m) => m !== 'app_store' && m !== 'google_play');
+    if (!methods.value.includes(method.value)) method.value = methods.value[0] ?? '';
+    if (!user) return;
+    const entitlements = await shop.entitlements(dramaId.value);
+    if (!active || accountSession()?.user.id !== user) return;
+    whole.value = entitlements.wholeDrama;
+    episodeIds.value = entitlements.episodeIds;
+    if (storeMode.value) {
+      const skus = (await shop.storeCatalog(dramaId.value, provider)).products.filter((sku) =>
+        catalog.some((item) => item.id === sku.productId && !owned(item)));
+      const prices = await nativeStore.products(skus.map((sku) => sku.sku));
+      if (!active || accountSession()?.user.id !== user) return;
+      offers.value = skus.flatMap((sku) => {
+        const price = prices.find((item) => item.sku === sku.sku);
+        return price ? [{ skuId: sku.skuId, productId: sku.productId, displayPrice: price.displayPrice }] : [];
+      });
+      if (!usingStore.value && !!availableStoreOffer.value && !directMethods.value.length) usingStore.value = true;
+      if (recoveredFor !== user) {
+        recoveredFor = user;
+        const restored = await nativeStore.restore(false).catch(() => ({ failed: 1, restored: 0, remaining: 0 }));
+        if (restored.failed || restored.remaining) notice.value = '部分购买待确认，请稍后恢复购买。';
+        if (restored.restored && accountSession()?.user.id === user) {
+          const latest = await shop.entitlements(dramaId.value);
+          if (!active || accountSession()?.user.id !== user) return;
+          whole.value = latest.wholeDrama;
+          episodeIds.value = latest.episodeIds;
+        }
       }
     }
-  } catch (e) {
-    error.value = message(e);
-  } finally {
-    loading = false;
-  }
+    ready.value = true;
+  } catch (failure) {
+    if (active) error.value = message(failure);
+  } finally { loading.value = false; }
 }
-async function buyStore() {
-  busy.value = true;
-  error.value = '';
-  try {
-    await nativeStore.purchase(storeSkuId.value, key.value);
-    notice.value = '购买已核验，返回播放器即可继续观看。';
-    key.value = requestKey();
-  } catch (e) {
-    error.value = message(e);
-  } finally {
-    busy.value = false;
-    await load();
-  }
+function showResult(selection: Selection, order: { amountMinor?: number; currency?: string }) {
+  success.value = {
+    ...selection,
+    amount: order.amountMinor === undefined || !order.currency ? '' : formatPurchaseAmount(order.amountMinor, order.currency),
+  };
+  pending.value = null;
+  key = requestKey();
 }
 async function restore() {
   busy.value = true;
   error.value = '';
   try {
-    const r = await nativeStore.restore();
-    notice.value =
-      '已核验 ' +
-      r.restored +
-      ' 项购买。' +
-      (r.failed || r.remaining ? '部分购买待确认，请稍后再次恢复。' : '');
-  } catch (e) {
-    error.value = message(e);
-  } finally {
-    busy.value = false;
-    await load();
-  }
+    const result = await nativeStore.restore();
+    notice.value = '已核验 ' + result.restored + ' 项购买。' +
+      (result.failed || result.remaining ? '部分购买待确认，请稍后再次恢复。' : '');
+  } catch (failure) { error.value = message(failure); }
+  finally { busy.value = false; await load(); }
 }
 async function buy() {
-  if (!selected.value) return;
+  const item = product.value;
+  const user = accountSession()?.user.id;
+  if (!canPay.value || !item || !user) return;
+  const selection = scope(item.kind, targetEpisode.value);
   busy.value = true;
   error.value = '';
+  notice.value = '';
   try {
-    const r = await shop.create(
-      selected.value.id,
-      priceId.value,
-      method.value,
-      key.value,
-    );
-    pendingOrder = r.order.id;
-    if (r.checkout) await launchCheckout(r.checkout);
-    notice.value = '请返回后查看订单确认结果。';
+    const offer = availableStoreOffer.value;
+    if (usingStore.value && offer) {
+      const order = await nativeStore.purchase(offer.skuId, key);
+      if (!active || accountSession()?.user.id !== user) return;
+      if (order.status === 'paid') showResult(selection, order);
+      else { notice.value = '订单已退款，请查看我的订单。'; key = requestKey(); }
+      return;
+    }
+    const price = selectedPrice.value;
+    if (!price) return;
+    const result = await shop.create(item.id, price.id, method.value, key);
+    if (!active || accountSession()?.user.id !== user) return;
+    if (result.order.status === 'paid') { showResult(selection, result.order); return; }
+    pending.value = { id: result.order.id, user, selection };
+    if (result.checkout) await launchCheckout(result.checkout);
     await check();
-  } catch (e) {
-    error.value = message(e);
-  } finally {
-    busy.value = false;
+  } catch (failure) { if (active) error.value = message(failure); }
+  finally { busy.value = false; }
+}
+function applyOrder(current: Pending, order: ShopOrder) {
+  if (order.status === 'paid') showResult(current.selection, order);
+  else if (order.status === 'pending') notice.value = '支付结果待确认，可刷新结果或前往我的订单。';
+  else {
+    pending.value = null;
+    key = requestKey();
+    notice.value = '该订单已结束，请在我的订单查看。';
   }
 }
 async function check() {
-  if (!pendingOrder) return;
-  const order = await shop.reconcile(pendingOrder);
-  if (order.status === 'paid') {
-    notice.value = '购买成功，返回播放器即可继续观看。';
-    pendingOrder = '';
-    await load();
-  } else notice.value = '结果尚未确认，可在我的订单中刷新。';
+  const current = pending.value;
+  if (!current || checking.value || accountSession()?.user.id !== current.user) return;
+  checking.value = true;
+  try {
+    const order = await shop.reconcile(current.id);
+    if (active && pending.value?.id === current.id && accountSession()?.user.id === current.user)
+      applyOrder(current, order);
+  } catch (failure) { if (active) error.value = message(failure); }
+  finally { checking.value = false; }
 }
-onLoad((q) => {
-  dramaId.value = String(q?.dramaId || '');
-  episodeId.value = String(q?.episodeId || '');
-  void load();
+function watch() {
+  const id = success.value?.episodeId;
+  if (id) openPlayerPurchased(dramaId.value, id);
+  else openPurchasedLibrary();
+}
+onLoad((query) => {
+  dramaId.value = String(query?.dramaId ?? '');
+  episodeId.value = String(query?.episodeId ?? '');
+  requestedEpisode.value = episodeId.value;
+  if (query?.kind === 'drama' || !episodeId.value) kind.value = 'drama';
 });
 onShow(() => {
-  if (dramaId.value) void load();
-  if (pendingOrder)
-    void check().catch((e) => {
-      error.value = message(e);
-    });
+  const current = accountSession()?.user.id ?? '';
+  if (owner !== current) success.value = null;
+  if (pending.value && current === pending.value.user) {
+    if (!busy.value) void check();
+  } else void load();
 });
+onUnload(() => { active = false; });
 </script>
+
 <style>
-.purchase__card {
-  background: #fae9f3;
-  border-radius: 14px;
-  padding: 18px;
-}
-.purchase__price {
-  flex-direction: row;
-  justify-content: space-between;
-  align-items: center;
-  padding: 10px 0;
-}
-.purchase__method {
-  flex-direction: row;
-  justify-content: space-between;
-  background: #fae9f3;
-  border-radius: 12px;
-  padding: 16px;
-}
-.purchase__error {
-  color: #a81459;
-  font-size: 13px;
-}
+.purchase-page { background-color: #fff9fc; background-image: none; }
+.purchase-heading { padding: 0 20px; min-height: 50px; }
+.purchase-heading-spacer { width: 32px; }
+.purchase-heading-text { margin-left: 8px; color: #251624; font-family: HulaHoopUIBold; font-size: 20px; }
+.purchase-content { padding: 22px 20px 20px; }
+.purchase-tabs { flex-direction: row; padding: 4px; border-radius: 14px; background-color: #fce1ef; margin-bottom: 24px; }
+.purchase-tab { flex: 1; align-items: center; justify-content: center; min-height: 40px; border-radius: 13px; }
+.purchase-tab-active { background-color: #ffffff; }
+.purchase-tab-label { color: #584858; font-size: 13px; }
+.purchase-tab-selected { color: #f54fa4; font-family: HulaHoopUIBold; }
+.purchase-card { border-radius: 15px; border: 1px solid #ebdde8; background-color: #ffffff; }
+.purchase-summary { flex-direction: row; align-items: center; min-height: 150px; padding: 13px; }
+.purchase-cover { width: 82px; height: 122px; margin-right: 14px; border-radius: 10px; }
+.purchase-summary-copy { flex: 1; }
+.purchase-title { color: #201420; font-size: 20px; font-family: HulaHoopUIBold; margin-bottom: 4px; }
+.purchase-money { font-family: HulaHoopUIBold; color: #f54fa4; font-size: 14px; }
+.purchase-big-money { font-size: 23px; margin-top: 9px; }
+.purchase-section { margin-top: 28px; margin-bottom: 16px; }
+.purchase-method { flex-direction: row; align-items: center; justify-content: space-between; padding: 10px 12px; min-height: 62px; margin-bottom: 12px; }
+.purchase-method-title { flex-direction: row; align-items: center; }
+.purchase-wechat { width: 27px; height: 25px; line-height: 25px; border-radius: 7px; background-color: #dbfbf1; color: #096851; text-align: center; font-family: HulaHoopUIBold; margin-right: 9px; }
+.purchase-radio { font-size: 19px; color: #f54fa4; }
+.purchase-note, .purchase-error { margin: 10px 0; }
+.purchase-error { color: #a81459; font-size: 13px; }
+.purchase-options { flex-direction: row; flex-wrap: wrap; margin-top: 8px; }
+.purchase-small { margin: 0 6px 6px 0; min-height: 38px; line-height: 38px; }
+.purchase-button { margin-top: 9px; width: 100%; }
+.purchase-footer { padding: 17px 28px 22px; background-color: #ffffff; border-top: 1px solid #ebdde8; }
+.purchase-total { min-height: 34px; margin-bottom: 17px; }
+.purchase-cta { min-height: 52px; line-height: 52px; border-radius: 27px; background-color: #f550a5; color: #ffffff; font-size: 15px; font-family: HulaHoopUIBold; text-align: center; }
+.purchase-cta-secondary { background-color: #fce1ef; color: #f54fa4; }
+.purchase-pay { min-height: 54px; line-height: 54px; }
+.purchase-safe { height: env(safe-area-inset-bottom); min-height: 10px; }
+.purchase-result { padding: 35px 28px 28px; align-items: center; }
+.purchase-result-mark { width: 72px; height: 72px; border-radius: 36px; justify-content: center; align-items: center; background-color: #fce1ef; }
+.purchase-result-check { font-size: 30px; color: #f54fa4; }
+.purchase-result-title { margin-top: 14px; font-size: 26px; font-family: HulaHoopUIBold; color: #201420; }
+.purchase-result-note { margin: 6px 0 37px; }
+.purchase-receipt { flex-direction: row; justify-content: space-between; align-items: center; min-height: 66px; padding: 15px; margin-bottom: 22px; width: 100%; }
 </style>

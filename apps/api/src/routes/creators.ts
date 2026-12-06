@@ -1,12 +1,7 @@
 import { Hono } from 'hono';
 import { budget } from '@shortvideo/runtime/security';
 import { digest, rateLimit } from '@shortvideo/runtime';
-import {
-  creatorWebPhone,
-  creatorWorksQuery,
-  proofInput,
-  userLoginInput,
-} from '@shortvideo/contracts';
+import { creatorWorksQuery, userLoginInput } from '@shortvideo/contracts';
 import type { CreatorWebLogin, UserTokens } from '@shortvideo/contracts';
 import type { Variables } from './admin';
 import { identify, identityService, registered } from '../services/identity';
@@ -43,15 +38,10 @@ export function creatorRoutes(delivery: CodeDelivery) {
       throw authLimit();
     await next();
   });
-  api.post('/web/challenge', async (c) => {
-    const { phone } = creatorWebPhone.parse(await c.req.json());
-    return c.json(
-      await identity.challenge(
-        { kind: 'phone', identifier: phone, purpose: 'login' },
-        c.get('remote'),
-      ),
-    );
-  });
+  for (const path of ['/web/challenge', '/web/phone'])
+    api.post(path, () => {
+      throw new ApiError(410, 'PHONE_AUTH_REMOVED', '请使用邮箱登录');
+    });
   api.post('/web/login', async (c) => {
     const input = userLoginInput
       .omit({ deviceLabel: true, guestToken: true })
@@ -63,14 +53,6 @@ export function creatorRoutes(delivery: CodeDelivery) {
           c.get('remote'),
           'creator_web',
         ),
-      ),
-    );
-  });
-  api.post('/web/phone', async (c) => {
-    const input = proofInput.parse(await c.req.json());
-    return c.json(
-      webLogin(
-        await identity.phoneLogin({ ...input, deviceLabel }, 'creator_web'),
       ),
     );
   });

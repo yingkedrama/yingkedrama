@@ -269,11 +269,9 @@ const sendClose = () =>
   run(async () => {
     const p = profile.value;
     if (!p) throw new Error('请先加载账号');
-    const kind = p.email ? 'email' : 'phone';
-    closeChallenge.value = (
-      await account.closeChallenge(kind, p.email || p.phone || '')
-    ).challengeId;
-    notice.value = '注销验证码已发送至已绑定的' + (p.email ? '邮箱' : '手机号');
+    if (!p.email) throw new Error('请先绑定邮箱');
+    closeChallenge.value = (await account.closeChallenge(p.email)).challengeId;
+    notice.value = '注销验证码已发送至已绑定的邮箱';
   });
 function close() {
   uni.showModal({

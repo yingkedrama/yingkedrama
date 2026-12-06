@@ -2,6 +2,27 @@
 
 本文件保留历次接入过程，2026-12-02 数据区域重建与切换以[新加坡迁移记录](cloud-data-migration.md)为准；早期美国数据服务、ALB/CORS 阻断记录为当时状态。
 
+## App 网页版
+
+2026-12-06 将呼拉圈 App 的 uni-app x 页面发布至独立 Vercel 项目 `yingkedrama/yingkedrama-app`。生产入口为 `https://app.hulaquan.tv`，平台域名为 `https://yingkedrama-app.vercel.app`。Cloudflare 在 `hulaquan.tv` 中配置 `app` 的 CNAME，目标为 Vercel 为该域名返回的 `ac33aa0d1bea58d1.vercel-dns-016.com`，代理状态为 DNS only。Vercel 管理 HTTPS 证书。
+
+网页构建复用 `apps/mobile` 的页面、样式、资源与控制器。网页入口和平台桥接在 `apps/mobile/web`，不使用验收用的模拟接口。Vercel 将同源 `/api/v1/*` 转发至既有公开 API `https://api.hulaquan.tv/api/v1/*`，沿用服务端的登录、权益及设备校验。浏览器会话使用当前标签页的 `sessionStorage`。网页提供邮箱账号入口，购买和需要原生设备证明的播放由 App 承载。
+
+在已安装 HBuilderX 5.34 的发布机从根目录执行下面的命令。Web 发行目录仅包含编译后的公开文件与路由配置。使用 `pnpm mobile:web` 输出的路径设置 `web_context`，关联信息只复制项目元数据文件。
+
+```sh
+pnpm mobile:web
+web_context=.local/vercel/web-实际生成后缀
+pnpm infra:cloud --service web link --yes --project yingkedrama-app
+mkdir -p "$web_context/.vercel"
+cp .local/cloud/web/.vercel/project.json "$web_context/.vercel/project.json"
+pnpm infra:cloud --service web --context "$web_context" deploy --prod --yes
+```
+
+验收通过自定义域名检查 HTTPS、首页、公开分类和真实首页接口，并使用移动视口确认邮箱登录入口。若出现 API 错误，可比较同源路径和既有 API 的状态码。签到和榜单随 API 项目发布，需先应用 `0030_hulahoop_engagement.sql` 并刷新 API 数据库角色权限，再推送 `main` 触发 Vercel 构建。在自定义域名核对匿名签到拒绝、邮箱账号签到及同日重复领取不累加，并核对三种榜单。
+
+网页版在 iPhone 和 iPad 的「发现」显示可关闭的主屏幕引导，并在「我的」保留入口。从主屏幕以独立模式打开时隐藏引导。Safari 中通过「分享 → 添加到主屏幕 → 添加」完成操作，系统提供「作为网页 App 打开」选项时保持开启。微信等内置浏览器先引导至 Safari。主屏幕启动路径、显示模式和品牌图标由 `/static/web/home-screen.webmanifest` 和 `apple-touch-icon` 配置。验收时分别检查发现页关闭、我的入口、独立模式和非 iOS 浏览器；系统分享菜单与添加后的实际启动使用 iPhone 或 iPad 真机验收。
+
 ## 范围与账号
 
 2026-11-27 将本仓库远程改为 `https://github.com/yingkedrama/yingkedrama.git`。GitHub CLI 使用获得写权限的 `otoTree` 推送；只设置本仓库的作者为 `ototree <160241347+otoTree@users.noreply.github.com>`，不改全局身份，不冒用仓库所有者。首次提交前检查 Git 索引，排除本地环境、签名证书、原生包、部署元数据和生成秘密。再次发布前执行 `git add <本次文件>` 和 `pnpm publish:check`；扫描器检查暂存版本而非仅工作区。

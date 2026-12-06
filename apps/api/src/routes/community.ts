@@ -4,6 +4,8 @@ import { digest, rateLimit } from '@shortvideo/runtime';
 import { budget } from '@shortvideo/runtime/security';
 import {
   communityPage,
+  rankingKind,
+  purchasePage,
   creatorApplicationInput,
   contentId,
   discussionInput,
@@ -23,6 +25,7 @@ import * as community from '../services/community';
 import * as social from '../services/mobile-social';
 import { ApiError } from '../errors';
 import * as engagement from '../services/engagement';
+import { dailyCheckin, ranking } from '../services/hulahoop';
 import { member } from '../repositories/community';
 import type { Group } from '../repositories/community';
 
@@ -54,6 +57,21 @@ const groupFrom = (
   kind: string | undefined,
   id: string | undefined,
 ): Group => ({ kind: fanKind.parse(kind), id: contentId.parse(id) });
+
+communityApi.get('/rankings/:kind', async (c) =>
+  c.json(await ranking(rankingKind.parse(c.req.param('kind')))),
+);
+communityApi.get('/checkin', async (c) =>
+  c.json(await dailyCheckin(await user(c.req.header('authorization')), false)),
+);
+communityApi.post('/checkin', async (c) =>
+  c.json(
+    await dailyCheckin(
+      await write(c.req.header('authorization'), 'checkin', 15),
+      true,
+    ),
+  ),
+);
 
 communityApi.get('/inbox', async (c) => {
   const id = await user(c.req.header('authorization'));
@@ -105,14 +123,16 @@ communityApi.get('/recommendations', async (c) =>
     ),
   ),
 );
-communityApi.get('/purchased', async (c) =>
-  c.json(
+communityApi.get('/purchased', async (c) => {
+  const input = purchasePage.parse(c.req.query());
+  return c.json(
     await community.purchased(
       await user(c.req.header('authorization')),
-      cursorFrom(c.req.query()),
+      input.cursor ?? null,
+      input.series,
     ),
-  ),
-);
+  );
+});
 communityApi.get('/comments/:episodeId', async (c) =>
   c.json(
     await community.comments(

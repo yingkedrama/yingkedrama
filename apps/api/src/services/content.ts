@@ -174,18 +174,22 @@ export async function createDrama(
       await verifyAssets(db, input.coverAssetId);
       await verifyCategory(db, input.categoryId);
       const creatorUserId = input.creatorUserId ?? null;
+      const cpCover = input.cpName ? (input.cpCoverAssetId ?? null) : null;
+      await verifyAssets(db, cpCover);
       await verifyCreator(db, creatorUserId);
       const row = requireRow(
         (
           await query<{ id: string }>(
-            `INSERT INTO dramas(title,summary,category_id,cover_asset_id,creator_user_id,creator_bound_at)
-             VALUES($1,$2,$3,$4,$5,CASE WHEN $5::uuid IS NOT NULL THEN now() END) RETURNING id`,
+            `INSERT INTO dramas(title,summary,category_id,cover_asset_id,creator_user_id,creator_bound_at,cp_name,cp_cover_asset_id)
+             VALUES($1,$2,$3,$4,$5,CASE WHEN $5::uuid IS NOT NULL THEN now() END,$6,$7) RETURNING id`,
             [
               input.title,
               input.summary,
               input.categoryId,
               input.coverAssetId,
               creatorUserId,
+              input.cpName ?? null,
+              cpCover,
             ],
             db,
           )
@@ -208,6 +212,13 @@ export async function updateDrama(
   return transaction(async (db) => {
     const binding = await repo.lockDramaBinding(db, id, version);
     if (!binding) throw conflict();
+    const cpName = input.cpName === undefined ? binding.cpName : input.cpName;
+    const cpCover = cpName
+      ? input.cpCoverAssetId === undefined
+        ? binding.cpCoverAssetId
+        : input.cpCoverAssetId
+      : null;
+    if (cpCover !== binding.cpCoverAssetId) await verifyAssets(db, cpCover);
     if (input.categoryId !== binding.categoryId)
       await verifyCategory(db, input.categoryId);
     const creatorUserId =
@@ -229,7 +240,7 @@ export async function updateDrama(
       `UPDATE dramas SET title=$2,summary=$3,category_id=$4,cover_asset_id=$5,
        creator_user_id=$6,creator_bound_at=CASE
          WHEN $6::uuid IS NULL THEN NULL WHEN $7 THEN clock_timestamp() ELSE creator_bound_at END,
-       row_version=row_version+1,updated_at=now() WHERE id=$1 RETURNING id`,
+       cp_name=$8,cp_cover_asset_id=$9,row_version=row_version+1,updated_at=now() WHERE id=$1 RETURNING id`,
       [
         id,
         input.title,
@@ -238,6 +249,8 @@ export async function updateDrama(
         input.coverAssetId,
         creatorUserId,
         creatorChanged,
+        cpName,
+        cpCover,
       ],
       db,
     );

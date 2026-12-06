@@ -54,8 +54,6 @@ Hono 仅接受创作者网页会话访问管理接口，每次查验身份与剧
 | `POST /admin/api/v1/dramas`、`PATCH /admin/api/v1/dramas/:id`                                                                | `content:write`，接受可选的 `creatorUserId`                                                                                 |
 | `GET /api/v1/creator/works?days=7&cursor=`                                                                                   | 正式或创作者网页 Bearer 会话，返回本人作品、题材、分集数、短期封面 URL 和绑定总数，每页 10 部                               |
 | `GET /api/v1/creator/overview?days=7`                                                                                        | 正式或创作者网页 Bearer 会话，返回汇总、分日净销售额、上期汇总及播放排行，观看人数跨作品去重                                |
-| `POST /api/v1/creator/web/challenge`                                                                                         | 发送手机号登录验证码，沿用服务端号码格式、投递与限流                                                                        |
-| `POST /api/v1/creator/web/login`、`POST /api/v1/creator/web/phone`                                                           | 校验已注册且已开通的账号，签发网页会话                                                                                      |
 | `GET /api/v1/creator/web/session`、`POST /api/v1/creator/web/logout`                                                         | 查验或撤销当前网页会话                                                                                                      |
 | `GET /api/v1/creator/studio/categories`                                                                                      | 创作者网页会话，读取已启用题材                                                                                              |
 | `GET /api/v1/creator/studio/dramas?cursor=`、`POST /api/v1/creator/studio/dramas`                                            | 本人剧目列表及创建草稿，可传 `seriesStatus`，省略时为 `ongoing`                                                             |
@@ -71,7 +69,7 @@ Hono 仅接受创作者网页会话访问管理接口，每次查验身份与剧
 
 ## 独立网页运行与部署
 
-在仓库根目录分别运行 `pnpm dev:api` 和 `pnpm dev:creator`，访问 `http://localhost:3001`。在运营后台的「用户管理」开通身份后，用账号邮箱及密码或已绑定的手机号登录网页。App 支持邮箱注册、绑定及找回密码。验证码投递故障使用服务端错误提示，见[用户账号](user-auth.md)。
+在仓库根目录分别运行 `pnpm dev:api` 和 `pnpm dev:creator`，访问 `http://localhost:3001`。在运营后台的「用户管理」开通身份后，用账号邮箱及密码登录网页。App 支持邮箱注册、绑定及找回密码。验证码投递故障使用服务端错误提示，见[用户账号](user-auth.md)。
 
 浏览器调用 `/api/creator/{login,challenge,phone,session,overview,works,logout}` 与 `/api/creator/studio/*`。BFF 将登录结果写入域名专用 HttpOnly Cookie，HTTPS 下启用 Secure、使用 SameSite=Lax，并校验 POST 和 PATCH 的 Origin。网页会话绝对 12 小时，占用账号的一个登录设备名额，过期后重新登录。Hono 使用该网页凭证校验管理接口，退出仅撤销当前网页会话。账号禁用、密码重置、退出全部设备和注销沿用现有会话撤销机制。工作台的请求与响应均不共享缓存。
 
@@ -84,4 +82,4 @@ Hono 仅接受创作者网页会话访问管理接口，每次查验身份与剧
 
 ## 验证
 
-在隔离开发库运行 `pnpm db:migrate`、`pnpm build:creator`、`pnpm typecheck`、`pnpm test` 和 `pnpm check`。用两个已开通账号核对网页访问范围，验证邮箱和短信凭证、退出撤销、跨作品观看人去重、后台上传校验、测试交易、历史订单和退款汇总。网页登录后创建剧目、选择题材并更换封面，批量追加分集、调整顺序并上传短视频至转码完成。验证其中一集失败时可重试该集，重复提交创建请求只生成一批分集。核对第二个账号无法读取、编辑、完成上传或引用第一个账号的封面，撤销会话后原网关凭证应拒绝。手机验证码集成测试使用模拟投递，真实短信渠道另行联调。原生 App 验收见[运行与验收](mobile.md)。
+在隔离开发库运行 `pnpm db:migrate`、`pnpm build:creator`、`pnpm typecheck`、`pnpm test` 和 `pnpm check`。用两个已开通账号核对网页访问范围，验证邮箱凭证、退出撤销、跨作品观看人去重、后台上传校验、测试交易、历史订单和退款汇总。网页登录后创建剧目、选择题材并更换封面，批量追加分集、调整顺序并上传短视频至转码完成。验证其中一集失败时可重试该集，重复提交创建请求只生成一批分集。核对第二个账号无法读取、编辑、完成上传或引用第一个账号的封面，撤销会话后原网关凭证应拒绝。手机号接口停用行为与邮件流程分别通过接口测试验证。原生 App 验收见[运行与验收](mobile.md)。

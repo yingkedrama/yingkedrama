@@ -3,8 +3,6 @@ import { transaction } from '@shortvideo/database';
 import { digest, rateLimit } from '@shortvideo/runtime';
 import {
   email,
-  phone,
-  verificationChannel,
   verificationProviders,
   verificationPublicFields,
 } from '@shortvideo/contracts';
@@ -17,10 +15,7 @@ import type {
   VerificationSettingsItem,
 } from '@shortvideo/contracts';
 import { ApiError } from '../errors';
-import {
-  sendUsingVerificationChannel,
-  verificationChannelFor,
-} from '../adapters/delivery';
+import { sendUsingVerificationChannel } from '../adapters/delivery';
 import {
   verificationKey,
   encryptVerificationSecret,
@@ -29,7 +24,6 @@ import {
 import { audit } from '../repositories/auth';
 import {
   findVerificationChannel,
-  listVerificationChannels,
   writeVerificationChannel,
 } from '../repositories/verification-channels';
 import type { VerificationChannelRecord } from '../repositories/verification-channels';
@@ -54,7 +48,7 @@ function summarize(
 }
 
 export async function readVerificationSettings(): Promise<VerificationSettings> {
-  const rows = await listVerificationChannels();
+  const emailChannel = await findVerificationChannel('email');
   let encryptionReady = false;
   try {
     verificationKey();
@@ -64,13 +58,13 @@ export async function readVerificationSettings(): Promise<VerificationSettings> 
   }
   return {
     encryptionReady,
-    channels: verificationChannel.options.map((channel) =>
-      summarize(
-        channel,
-        rows.find((row) => row.channel === channel),
-      ),
-    ),
+    channels: [summarize('email', emailChannel)],
   };
+}
+
+function requireEmailChannel(channel: VerificationChannel) {
+  if (channel !== 'email')
+    throw new ApiError(410, 'PHONE_AUTH_REMOVED', '只支持邮箱验证码');
 }
 
 export const verificationConflict = () =>
@@ -82,6 +76,7 @@ export async function saveVerificationSettings(
   channel: VerificationChannel,
   input: VerificationSettingsInput,
 ) {
+  requireEmailChannel(channel);
   const providers: readonly VerificationProvider[] =
     verificationProviders[channel];
   if (!providers.includes(input.provider))
@@ -155,14 +150,8 @@ export async function testVerificationSettings(
   channel: VerificationChannel,
   input: { rowVersion: string; recipient: string },
 ) {
-  const kind = channel === 'email' ? 'email' : 'phone';
-  const recipient = (kind === 'email' ? email : phone).parse(input.recipient);
-  if (verificationChannelFor(kind, recipient) !== channel)
-    throw new ApiError(
-      400,
-      'INVALID_TEST_RECIPIENT',
-      '收件号码不属于所选渠道覆盖的区号',
-    );
+  requireEmailChannel(channel);
+  const recipient = email.parse(input.recipient);
   const row = await findVerificationChannel(channel);
   if (!row || row.rowVersion !== input.rowVersion) throw verificationConflict();
   if (!summarize(channel, row).configured)

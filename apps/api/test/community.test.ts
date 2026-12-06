@@ -4,10 +4,13 @@ import { test } from 'node:test';
 import { pool, query, transaction } from '@shortvideo/database';
 import { closeRuntime, connectRuntime, digest, env } from '@shortvideo/runtime';
 import { createApp } from '../src/app';
+import { ranking as readRankRows } from '../src/repositories/hulahoop';
 import { closeCommunityStreams } from '../src/services/community';
 import { initializeAuth, login, logout } from '../src/services/auth';
 import { hash } from '@node-rs/argon2';
 import type {
+  CheckinState,
+  RankingItem,
   DiscussionPost,
   FanSubject,
   InboxItem,
@@ -208,6 +211,123 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
     assert.equal((await operatorRequest('/support')).status, 200);
     assert.equal((await operatorRequest('/reports')).status, 403);
     assert.equal((await operatorRequest('/applications')).status, 403);
+    assert.equal((await request(p + '/checkin')).status, 401);
+    const firstCheckin = await json<CheckinState>(
+      await request(p + '/checkin', 'GET', undefined, bearer),
+    );
+    assert.equal(firstCheckin.reward, 2);
+    assert.equal(firstCheckin.claimedToday, false);
+    const claimed = await Promise.all(
+      Array.from({ length: 4 }, async () =>
+        json<CheckinState>(
+          await request(p + '/checkin', 'POST', undefined, bearer),
+        ),
+      ),
+    );
+    for (const state of claimed) {
+      assert.equal(state.claimedToday, true);
+      assert.equal(state.balance, 2);
+    }
+    assert.equal(
+      (
+        await json<CheckinState>(
+          await request(p + '/checkin', 'GET', undefined, other),
+        )
+      ).balance,
+      0,
+    );
+    await query(
+      'UPDATE daily_checkins SET reward_date=reward_date-1 WHERE user_id=$1',
+      [ids.first],
+    );
+    assert.equal(
+      (
+        await json<CheckinState>(
+          await request(p + '/checkin', 'POST', undefined, bearer),
+        )
+      ).balance,
+      5,
+    );
+    await query(
+      'UPDATE daily_checkins SET reward_date=reward_date-8 WHERE user_id=$1',
+      [ids.first],
+    );
+    const restarted = await json<CheckinState>(
+      await request(p + '/checkin', 'POST', undefined, bearer),
+    );
+    assert.equal(restarted.cycleDay, 1);
+    assert.equal(restarted.balance, 7);
+
+    assert.equal((await request(p + '/rankings/unknown')).status, 400);
+    const rankingEditor = await request(
+      '/admin/api/v1/dramas/' + ids.drama,
+      'GET',
+      undefined,
+      undefined,
+      true,
+    );
+    const dramaRow = await json<{ rowVersion: string }>(rankingEditor);
+    await json(
+      await request(
+        '/admin/api/v1/dramas/' + ids.drama,
+        'PATCH',
+        {
+          title: '测试剧集',
+          summary: '剧情简介',
+          categoryId: null,
+          coverAssetId: ids.cover,
+          rowVersion: dramaRow.rowVersion,
+          cpName: '测试 CP',
+          cpCoverAssetId: null,
+        },
+        undefined,
+        true,
+      ),
+    );
+    const commentId = randomUUID();
+    const playbackId = randomUUID();
+    await query(
+      "INSERT INTO discussion_posts(id,author_id,client_id,episode_id,body) VALUES($1,$2,$3,$4,'榜单评论')",
+      [commentId, ids.first, randomUUID(), ids.free],
+    );
+    await query(
+      "INSERT INTO playback_events(id,playback_session_id,user_id,drama_id,episode_id,event_type,occurred_at) VALUES($1,$2,$3,$4,$5,'start',now()),($6,$2,$3,$4,$5,'start',now())",
+      [randomUUID(), playbackId, ids.first, ids.drama, ids.free, randomUUID()],
+    );
+    const cp = await json<RankingItem[]>(await request(p + '/rankings/cp'));
+    const ownCp = cp.find((item) => item.id === ids.drama);
+    assert.equal(ownCp?.title, '测试 CP');
+    assert.equal(ownCp?.score, 1);
+    assert.equal(
+      (await readRankRows('popular')).find((item) => item.id === ids.drama)
+        ?.score,
+      1,
+    );
+    await query('UPDATE discussion_posts SET hidden_at=now() WHERE id=$1', [
+      commentId,
+    ]);
+    assert.equal(
+      (await readRankRows('cp')).find((item) => item.id === ids.drama)?.score,
+      0,
+    );
+    await query('DELETE FROM discussion_posts WHERE id=$1', [commentId]);
+    await query('DELETE FROM playback_events WHERE playback_session_id=$1', [
+      playbackId,
+    ]);
+    const ongoing = await json<{ items: { id: string }[] }>(
+      await request(p + '/purchased?series=ongoing', 'GET', undefined, bearer),
+    );
+    assert.ok(ongoing.items.some((item) => item.id === ids.drama));
+    const completed = await json<{ items: { id: string }[] }>(
+      await request(
+        p + '/purchased?series=completed',
+        'GET',
+        undefined,
+        bearer,
+      ),
+    );
+    assert.ok(!completed.items.some((item) => item.id === ids.drama));
+
     const feed = await json<{ items: { id: string; episodeId: string }[] }>(
       await request(p + '/recommendations'),
     );

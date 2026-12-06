@@ -384,7 +384,7 @@ onUnload(() => {
   padding: 0 14px;
   border: 0;
   border-radius: 27px;
-  background-color: #f54fa4;
+  background-color: #f550a5;
   color: #fff;
   font-family: HulaHoopUIBold;
   font-size: 16px;

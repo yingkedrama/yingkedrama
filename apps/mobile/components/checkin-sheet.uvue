@@ -1,0 +1,156 @@
+<template>
+  <view class="checkin-overlay" @click.self="$emit('close')">
+    <scroll-view class="checkin-scroll" direction="vertical" :style="{ height: sheetHeight + 'px' }">
+      <view class="checkin-content">
+        <view class="checkin-heading">
+            <text class="checkin-title">连续签到</text>
+            <image class="checkin-coin checkin-coin-small" src="/static/brand/rainbow-circle.png" mode="aspectFit" />
+            <image class="checkin-coin checkin-coin-large" src="/static/brand/rainbow-circle.png" mode="aspectFit" />
+        </view>
+        <view class="checkin-panel">
+          <view class="checkin-inner">
+            <Feedback :loading="!state && loading" :error="!state ? error : ''" @retry="load(false)" />
+            <template v-if="state">
+              <text class="checkin-streak">已连续签到 {{ completed }} 天</text>
+              <text class="checkin-hint">{{ state.claimedToday ? '今日奖励已到账' : '签到后领取今日奖励' }}</text>
+              <view class="checkin-grid">
+                <view v-for="(reward, index) in state.rewardSchedule" :key="index"
+                  :class="['checkin-cell', index % 4 === 3 ? 'checkin-cell-end' : '', index + 1 === state.cycleDay ? 'checkin-cell-today' : '']">
+                  <text class="checkin-day">{{ index + 1 === state.cycleDay ? '今日' : '第 ' + (index + 1) + ' 天' }}</text>
+                  <image class="checkin-reward-coin" src="/static/brand/rainbow-circle.png" mode="aspectFit" />
+                  <text class="checkin-value">{{ index < completed ? '✓ ' : '' }}+{{ reward }}</text>
+                </view>
+              </view>
+              <text class="checkin-hint">每天可签到一次</text>
+              <text v-if="error" class="checkin-error" aria-live="polite">{{ error }}</text>
+            </template>
+          </view>
+        </view>
+        <button v-if="state" :class="['checkin-claim', state.claimedToday ? 'checkin-claimed' : '']"
+          :disabled="loading || state.claimedToday" @click="load(true)">
+          {{ state.claimedToday ? '今日已签到' : loading ? '领取中…' : '立即签到 · 领 ' + state.reward + ' 彩虹圈' }}
+        </button>
+        <button class="checkin-close" aria-label="关闭签到" @click="$emit('close')">×</button>
+      </view>
+    </scroll-view>
+  </view>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue';
+import Feedback from './feedback.uvue';
+import { accountSession, community, message } from '../common/api';
+import type { CheckinState } from '../common/types';
+
+const sheetHeight = Math.min(486, Math.floor(uni.getWindowInfo().windowHeight * 0.85));
+const emit = defineEmits(['close', 'state']);
+const state = ref<CheckinState | null>(null);
+const loading = ref(false);
+const error = ref('');
+const completed = computed(() => {
+  const current = state.value;
+  return current ? current.cycleDay - (current.claimedToday ? 0 : 1) : 0;
+});
+async function load(claim: boolean) {
+  if (loading.value) return;
+  const user = accountSession()?.user.id;
+  loading.value = true;
+  error.value = '';
+  try {
+    const next = await community.checkin(claim);
+    if (accountSession()?.user.id !== user) return;
+    state.value = next;
+    emit('state', next);
+  } catch (failure) {
+    error.value = message(failure);
+  } finally {
+    loading.value = false;
+  }
+}
+onMounted(() => { void load(false); });
+</script>
+
+<style>
+.checkin-overlay {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 50;
+  justify-content: center;
+  align-items: center;
+  padding: 0 24px;
+  background-color: rgba(28, 16, 29, 0.64);
+}
+.checkin-scroll { width: 100%; max-width: 330px; height: 486px; }
+.checkin-content { padding: 24px 5px 6px; align-items: center; }
+.checkin-panel {
+  width: 100%;
+  padding: 19px 9px 10px;
+  border-radius: 23px;
+  border: 2px solid #ffc574;
+  background-image: linear-gradient(to bottom, #fff3d7, #ffdb9e, #fbb2d2);
+}
+.checkin-heading {
+  width: 85%;
+  margin-bottom: -18px;
+  position: relative;
+  overflow: visible;
+  z-index: 2;
+  padding: 11px 13px;
+  min-height: 53px;
+  border: 2px solid #ffcf85;
+  border-radius: 18px;
+  background-image: linear-gradient(to bottom, #fff5d5, #fcaacb);
+}
+.checkin-title, .checkin-streak { color: #32172c; font-family: HulaHoopUIBold; font-size: 22px; }
+.checkin-coin { position: absolute; }
+.checkin-coin-small { width: 35px; height: 35px; top: 1px; right: 37px; }
+.checkin-coin-large { width: 52px; height: 52px; top: -14px; right: -2px; }
+.checkin-inner { padding: 12px 8px 10px; background-color: #fff9f8; border-radius: 13px; }
+.checkin-streak { font-size: 16px; }
+.checkin-hint { margin: 5px 0 8px; font-size: 12px; color: #695b69; }
+.checkin-grid { flex-direction: row; flex-wrap: wrap; }
+.checkin-cell {
+  width: 23%;
+  margin-right: 2.66%;
+  margin-bottom: 6px;
+  padding: 6px 1px;
+  border: 1px solid #f5d9e5;
+  border-radius: 12px;
+  align-items: center;
+  background-color: #fff1e7;
+}
+.checkin-cell-end { margin-right: 0; }
+.checkin-cell-today { background-color: #ffebb1; border-color: #ecaf55; }
+.checkin-day, .checkin-value { color: #704834; font-size: 11px; font-family: HulaHoopUIBold; }
+.checkin-reward-coin { width: 25px; height: 25px; margin: 3px 0; }
+.checkin-error { color: #a81459; font-size: 12px; }
+.checkin-claim {
+  width: 73%;
+  height: 46px;
+  line-height: 46px;
+  margin-top: 10px;
+  border-radius: 23px;
+  border: 1px solid #ffd49c;
+  background-image: linear-gradient(to bottom, #f550a5, #ac2065);
+  color: white;
+  text-align: center;
+  font-family: HulaHoopUIBold;
+  font-size: 14px;
+}
+.checkin-claimed { background-image: linear-gradient(to bottom, #fff6fb, #ffd9ec); color: #7e365c; }
+.checkin-close {
+  width: 44px;
+  height: 44px;
+  line-height: 44px;
+  margin-top: 8px;
+  border-radius: 22px;
+  border: 1px solid #fff9fb;
+  background-color: #766471;
+  color: #fff9fb;
+  font-size: 20px;
+  text-align: center;
+}
+</style>

@@ -8,31 +8,16 @@ export const password = z.string().min(12, '密码至少 12 位').max(128);
 export const accountChallengePurposes = [
   'bind',
   'close',
-  'change_phone_old',
-  'change_phone_new',
   'replace_device',
 ] as const;
-export const challengeInput = z
-  .object({
-    kind: z.enum(['email', 'phone']),
-    identifier: z.string().max(254),
-    purpose: z.enum([
-      'register',
-      'reset',
-      'login',
-      ...accountChallengePurposes,
-    ]),
-  })
-  .strict()
-  .superRefine((v, c) => {
-    if (!(v.kind === 'email' ? email : phone).safeParse(v.identifier).success)
-      c.addIssue({ code: 'custom', message: '邮箱或手机号格式不正确' });
-  });
+export const challengeInput = z.strictObject({
+  kind: z.literal('email'),
+  identifier: email,
+  purpose: z.enum(['register', 'reset', ...accountChallengePurposes]),
+});
+export type EmailChallenge = z.infer<typeof challengeInput>;
 export const proofInput = z
   .object({ challengeId: uuid, code: z.string().regex(/^\d{6}$/) })
-  .strict();
-export const phoneChangeInput = z
-  .object({ current: proofInput, replacement: proofInput })
   .strict();
 export const registerInput = proofInput
   .extend({
@@ -49,15 +34,6 @@ export const userLoginInput = z
   .object({
     email,
     password: z.string().min(1).max(128),
-    deviceLabel: z.string().max(80).default('我的设备'),
-    guestToken: z
-      .string()
-      .regex(/^[a-f0-9]{64}$/)
-      .optional(),
-  })
-  .strict();
-export const phoneLoginInput = proofInput
-  .extend({
     deviceLabel: z.string().max(80).default('我的设备'),
     guestToken: z
       .string()
@@ -112,7 +88,6 @@ export interface UserProfile {
   displayName: string;
   kind: 'guest' | 'registered';
   email: string | null;
-  phone: string | null;
   hasPassword: boolean;
   creatorEnabled: boolean;
 }

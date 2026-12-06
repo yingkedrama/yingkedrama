@@ -36,7 +36,7 @@
           <text class="apply-label">创作者名称</text>
           <input v-model="name" class="form-input apply-input" maxlength="60" aria-label="创作者名称" />
           <text class="apply-label">联系方式</text>
-          <input v-model="contact" class="form-input apply-input" maxlength="160" placeholder="邮箱或手机号" />
+          <input v-model="contact" class="form-input apply-input" type="email" maxlength="160" placeholder="请输入联系邮箱" />
           <text class="apply-label">作品简介</text>
           <textarea v-model="introduction" class="form-area apply-area" maxlength="1000" placeholder="介绍一下你的作品（选填）" />
           <text v-if="error" class="error-copy mb-10">{{ error }}</text>

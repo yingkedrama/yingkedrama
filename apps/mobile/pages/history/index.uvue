@@ -27,6 +27,9 @@
             <view class="history-card-content">
               <text class="list-title mb-8" :max-lines="1">{{ d.title }}</text>
               <text class="muted-label">看到第 {{ d.episodeNo }} 集 · {{ clock(d.positionMs) }}</text>
+              <view v-if="(d.durationMs ?? 0) > 0" class="history-progress" role="progressbar" :aria-valuenow="watched(d)">
+                <view class="history-progress-fill" :style="{ width: watched(d) + '%' }" />
+              </view>
               <view class="history-resume"><text class="history-resume-text">继续观看</text></view>
             </view>
           </view>
@@ -59,6 +62,9 @@ async function load() {
   }
 }
 const back = () => uni.navigateBack();
+function watched(item: HistoryItem) {
+  return Math.max(0, Math.min(100, Math.round(item.positionMs * 100 / Math.max(1, item.durationMs ?? 0))));
+}
 function day(value: string) {
   const date = new Date(value);
   const now = new Date();
@@ -73,6 +79,8 @@ onShow(load);
 .history-card { flex-direction: row; min-height: 154px; background-color: #fff; border-radius: 15px; border: 1px solid #efdeea; padding: 10px; margin-bottom: 4px; }
 .history-cover { width: 85px; height: 132px; flex-shrink: 0; margin-right: 12px; border-radius: 10px; }
 .history-card-content { flex: 1; min-width: 0; padding: 5px 8px 0 0; }
+.history-progress { height: 3px; border-radius: 2px; background-color: #f9e4ef; margin: 10px 10px 8px 0; overflow: hidden; }
+.history-progress-fill { height: 3px; border-radius: 2px; background-color: #f550a5; }
 .history-resume { align-self: flex-end; align-items: center; justify-content: center; min-width: 104px; min-height: 31px; margin-top: auto; border: 1px solid #efdeea; border-radius: 16px; background-color: #fff5d7; }
 .history-resume-text { color: #201420; font-family: HulaHoopUIBold; font-size: 13px; }
 </style>

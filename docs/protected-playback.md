@@ -10,7 +10,7 @@ API、后台、创作者 Functions、Nginx 网关、媒体 Worker 和支付 Work
 
 ## 设备证明与会话
 
-`0025_verified_devices.sql` 增加设备和账号外键、设备槽位、断言计数和移除状态。设备挑战有效 120 秒，只消费一次。新增绑定和换绑都需要发送到账号最早验证过的联系方式的一次性验证码。复制登录令牌或新增第二个联系方式无法直接绑定设备。服务端验证设备证明后在账号事务内分配最多两个槽位，第三台绑定时同时移除一个旧设备。每 30 天最多一次移除或更换。同一个已绑定安装重登时使用本机密钥签名复用槽位；卸载重装、迁移或恢复后密钥丢失时按新安装处理。只接受旧版身份凭证的会话仍可浏览和管理账号，试点付费播放要求设备绑定会话。
+`0025_verified_devices.sql` 增加设备和账号外键、设备槽位、断言计数和移除状态。设备挑战有效 120 秒，只消费一次。设备新增绑定和换绑需要已绑定邮箱的一次性验证码以及设备密钥证明。服务端验证设备证明后在账号事务内分配最多两个槽位，第三台绑定时同时移除一个旧设备。每 30 天最多一次移除或更换。同一个已绑定安装重登时使用本机密钥签名复用槽位；卸载重装、迁移或恢复后密钥丢失时按新安装处理。只接受旧版身份凭证的会话仍可浏览和管理账号，试点付费播放要求设备绑定会话。
 
 - Android 采用硬件 Keystore P-256，验证挑战、Google 信任根、证明链、最新有界缓存的吊销列表、已锁定的 Verified Boot、发行包签名与最低版本。直装 APK 使用 `APP_ANDROID_CERT_SHA256`，Play 可指定独立的 `DEVICE_ANDROID_PLAY_CERT_SHA256`。使用不受支持的系统、缺少受信任证明链或无法取得吊销状态时，设备证明失败。
 - iOS 采用生产 App Attest，校验 App ID、启动类别与服务器批准的 `CFBundleVersion`。每次付费操作验证断言、一次性挑战和递增计数。媒体请求使用同一安装的独立 Secure Enclave P-256 密钥，其公钥与初次 App Attest 挑战绑定。严格校验签名类别和构建号需要 iOS 27 起提供的 App Attest 扩展。试点前先用目标发行包确认这些字段与实际设备覆盖率，TestFlight 仅在隔离环境显式开启。参考 [Apple App Attest](https://developer.apple.com/documentation/devicecheck/validating-apps-that-connect-to-your-server) 和 [Android Key Attestation](https://developer.android.com/privacy-and-security/security-key-attestation)。

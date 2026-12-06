@@ -5,13 +5,14 @@ const verify: typeof argonVerify = (hash, password, options) =>
 import { query, transaction } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
 import { digest, rateLimit } from '@shortvideo/runtime';
-import { creatorWebToken, email, phone } from '@shortvideo/contracts';
+import { creatorWebToken } from '@shortvideo/contracts';
+import type { EmailChallenge } from '@shortvideo/contracts';
 import type { UserTokens } from '@shortvideo/contracts';
 import { hashPassword } from './auth';
 import { ApiError, requireRow } from '../errors';
 import { budget } from '@shortvideo/runtime/security';
 import * as repo from '../repositories/identity';
-import type { CodeDelivery, DeliveryReceipt } from '../adapters/delivery';
+import type { CodeDelivery } from '../adapters/delivery';
 import {
   consumeDeviceChallenge,
   lockDeviceAccount,
@@ -26,12 +27,11 @@ const dummy = hashPassword(randomBytes(32).toString('hex'));
 type ProofInput = { challengeId: string; code: string };
 interface Challenge {
   id: string;
-  kind: 'email' | 'phone';
+  kind: 'email';
   identifier: string;
   purpose: string;
   actor_id: string | null;
   code_hash: string;
-  delivery_receipt: DeliveryReceipt | null;
 }
 export interface Identity {
   userId: string;
@@ -95,39 +95,22 @@ async function limited(remote: string, name: string, max = 10) {
     throw new ApiError(429, 'AUTH_LIMIT', '操作过于频繁，请稍后重试');
 }
 export function identityService(delivery: CodeDelivery) {
-  async function consumeCode(
-    id: string,
-    code: string,
-    purpose: string,
-    actorId?: string,
-  ) {
-    const proof = await consume(id, code, purpose, actorId);
-    if (proof.delivery_receipt && delivery.approved) {
-      // Provider feedback must never invalidate a locally accepted code.
-      await delivery.approved(proof.delivery_receipt).catch(() => {});
-    }
-    return proof;
-  }
   async function deviceContact(userId: string) {
     const [contact] = await query<{
-      kind: 'email' | 'phone';
+      kind: 'email';
       identifier: string;
     }>(
-      'SELECT kind,identifier FROM user_identities WHERE user_id=$1 ORDER BY verified_at,id LIMIT 1',
+      "SELECT kind,identifier FROM user_identities WHERE user_id=$1 AND kind='email'",
       [userId],
     );
     if (!contact)
-      throw new ApiError(
-        403,
-        'DEVICE_CONTACT_REQUIRED',
-        '请先验证账号联系方式',
-      );
+      throw new ApiError(403, 'DEVICE_CONTACT_REQUIRED', '请先绑定并验证邮箱');
     return contact;
   }
   return {
     deviceContact,
     async verifyDeviceReplacement(actor: Identity, proof: ProofInput) {
-      const verified = await consumeCode(
+      const verified = await consume(
         proof.challengeId,
         proof.code,
         'replace_device',
@@ -141,59 +124,21 @@ export function identityService(delivery: CodeDelivery) {
         throw new ApiError(
           403,
           'DEVICE_CONTACT_REQUIRED',
-          '请验证账号最早绑定的联系方式',
+          '请验证账号绑定邮箱',
         );
       return verified;
     },
-    async challenge(
-      input: { kind: 'email' | 'phone'; identifier: string; purpose: string },
-      remote: string,
-      actor?: Identity,
-    ) {
-      const identifier = (input.kind === 'email' ? email : phone).parse(
-        input.identifier,
-      );
-      if (
-        (input.purpose === 'register' || input.purpose === 'reset') &&
-        input.kind !== 'email'
-      )
-        throw new ApiError(
-          400,
-          'INVALID_PURPOSE',
-          '邮箱用于注册或密码找回，手机号使用验证码登录',
-        );
-      if (input.purpose === 'login' && input.kind !== 'phone')
-        throw new ApiError(400, 'INVALID_PURPOSE', '邮箱请使用密码登录');
-      const changingPhone =
-        input.purpose === 'change_phone_old' ||
-        input.purpose === 'change_phone_new';
-      if (changingPhone && input.kind !== 'phone')
-        throw new ApiError(400, 'INVALID_PURPOSE', '请使用手机号验证');
-      if (
-        changingPhone ||
-        ['bind', 'close', 'replace_device'].includes(input.purpose)
-      )
+    async challenge(input: EmailChallenge, remote: string, actor?: Identity) {
+      const { identifier, purpose } = input;
+      if (purpose !== 'register' && purpose !== 'reset')
         registered(requireRow(actor));
-      if (
-        ['close', 'change_phone_old', 'replace_device'].includes(input.purpose)
-      ) {
-        const [own] = await query(
-          'SELECT id FROM user_identities WHERE user_id=$1 AND kind=$2 AND identifier=$3',
-          [actor?.userId, input.kind, identifier],
-        );
-        const contact =
-          input.purpose === 'replace_device' && actor
-            ? await deviceContact(actor.userId)
-            : null;
-        if (
-          !own ||
-          (contact &&
-            (contact.kind !== input.kind || contact.identifier !== identifier))
-        )
+      if (purpose === 'close' || purpose === 'replace_device') {
+        const contact = await deviceContact(requireRow(actor).userId);
+        if (contact.identifier !== identifier)
           throw new ApiError(
             400,
             'INVALID_IDENTITY',
-            '请使用当前账号绑定的邮箱或手机号',
+            '请使用当前账号绑定的邮箱',
           );
       }
       await limited(remote, identifier, 8);
@@ -212,10 +157,10 @@ export function identityService(delivery: CodeDelivery) {
       );
       const id = requireRow(row).id;
       try {
-        const receipt = await delivery.send(input.kind, identifier, code);
+        await delivery.send('email', identifier, code);
         await query(
-          "UPDATE identity_challenges SET state='ready',delivery_receipt=$2 WHERE id=$1",
-          [id, receipt ?? null],
+          "UPDATE identity_challenges SET state='ready' WHERE id=$1",
+          [id],
         );
       } catch {
         await query(
@@ -238,11 +183,7 @@ export function identityService(delivery: CodeDelivery) {
       deviceLabel: string;
       guestToken?: string | undefined;
     }) {
-      const proof = await consumeCode(
-        input.challengeId,
-        input.code,
-        'register',
-      );
+      const proof = await consume(input.challengeId, input.code, 'register');
       const hash = await hashPassword(input.password);
       return transaction(async (db) => {
         const [u] = await query<{ id: string }>(
@@ -319,55 +260,12 @@ export function identityService(delivery: CodeDelivery) {
         );
       });
     },
-    async phoneLogin(
-      input: {
-        challengeId: string;
-        code: string;
-        deviceLabel: string;
-        guestToken?: string | undefined;
-      },
-      mode: 'app' | 'creator_web' = 'app',
-    ) {
-      const proof = await consumeCode(input.challengeId, input.code, 'login');
-      return transaction(async (db) => {
-        await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
-          'phone:' + proof.identifier,
-        ]);
-        let [u] = await query<{ id: string; status: string }>(
-          'SELECT u.id,u.status FROM users u JOIN user_identities i ON i.user_id=u.id WHERE i.kind=$1 AND i.identifier=$2 FOR UPDATE OF u',
-          [proof.kind, proof.identifier],
-          db,
-        );
-        if (!u && mode === 'creator_web')
-          throw new ApiError(
-            403,
-            'CREATOR_REQUIRED',
-            '请先在 App 注册并联系运营开通创作者身份',
-          );
-        if (!u) {
-          const [newUser] = await query<{ id: string; status: string }>(
-            `INSERT INTO users(display_name,account_kind) VALUES('故事收藏家','registered') RETURNING id,status`,
-            [],
-            db,
-          );
-          u = requireRow(newUser);
-          await db.query(
-            "INSERT INTO user_identities(user_id,kind,identifier) VALUES($1,'phone',$2)",
-            [u.id, proof.identifier],
-          );
-        }
-        if (u.status !== 'active')
-          throw new ApiError(403, 'ACCOUNT_DISABLED', '账号当前不可用');
-        await repo.mergeGuest(db, u.id, input.guestToken);
-        return session(db, u.id, input.deviceLabel, mode);
-      });
-    },
     async reset(input: {
       challengeId: string;
       code: string;
       password: string;
     }) {
-      const proof = await consumeCode(input.challengeId, input.code, 'reset');
+      const proof = await consume(input.challengeId, input.code, 'reset');
       const hash = await hashPassword(input.password);
       await transaction(async (db) => {
         const [u] = await query<{ id: string }>(
@@ -389,98 +287,19 @@ export function identityService(delivery: CodeDelivery) {
       return { ok: true };
     },
     async bind(actor: Identity, input: { challengeId: string; code: string }) {
-      const proof = await consumeCode(
+      const proof = await consume(
         input.challengeId,
         input.code,
         'bind',
         actor.userId,
       );
       await transaction(async (db) => {
-        if (proof.kind === 'phone')
-          await db.query(
-            'SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
-            ['phone:' + proof.identifier],
-          );
         await lockUser(db, actor.userId);
         await db.query(
           'INSERT INTO user_identities(user_id,kind,identifier) VALUES($1,$2,$3)',
           [actor.userId, proof.kind, proof.identifier],
         );
       });
-      return { ok: true };
-    },
-    async changePhone(
-      actor: Identity,
-      input: { current: ProofInput; replacement: ProofInput },
-    ) {
-      const result = await transaction(async (db) => {
-        // Lock both proofs in a stable order. Wrong attempts commit without consuming the valid proof.
-        await db.query(
-          'SELECT id FROM identity_challenges WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE',
-          [[input.current.challengeId, input.replacement.challengeId]],
-        );
-        const current = await verifyChallenge(
-          db,
-          input.current,
-          'change_phone_old',
-          actor.userId,
-        );
-        if (!current) return 'invalid_current';
-        const replacement = await verifyChallenge(
-          db,
-          input.replacement,
-          'change_phone_new',
-          actor.userId,
-        );
-        if (!replacement) return 'invalid_replacement';
-        if (current.identifier === replacement.identifier) return 'same';
-        for (const identifier of [
-          current.identifier,
-          replacement.identifier,
-        ].sort())
-          await db.query(
-            'SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
-            ['phone:' + identifier],
-          );
-        await lockUser(db, actor.userId);
-        const [owner] = await query(
-          "SELECT id FROM user_identities WHERE kind='phone' AND identifier=$1",
-          [replacement.identifier],
-          db,
-        );
-        if (owner) return 'taken';
-        const updated = await db.query(
-          "UPDATE user_identities SET identifier=$3,verified_at=now() WHERE user_id=$1 AND kind='phone' AND identifier=$2",
-          [actor.userId, current.identifier, replacement.identifier],
-        );
-        if (!updated.rowCount) return 'changed';
-        await db.query(
-          "UPDATE identity_challenges SET state='used' WHERE id=ANY($1::uuid[])",
-          [[current.id, replacement.id]],
-        );
-        await db.query(
-          'UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL',
-          [actor.userId],
-        );
-        return 'ok';
-      });
-      if (result === 'invalid_current')
-        throw new ApiError(
-          400,
-          'PHONE_CHANGE_OLD_CODE_INVALID',
-          '原手机号验证码无效、过期或已使用',
-        );
-      if (result === 'invalid_replacement') throw invalid();
-      if (result !== 'ok')
-        throw new ApiError(
-          409,
-          'PHONE_CHANGE_CONFLICT',
-          result === 'taken'
-            ? '该手机号已绑定其他账号'
-            : result === 'same'
-              ? '请填写不同的新手机号'
-              : '当前绑定已变更，请重新验证',
-        );
       return { ok: true };
     },
     async changePassword(
@@ -517,7 +336,7 @@ export function identityService(delivery: CodeDelivery) {
       return { ok: true };
     },
     async close(actor: Identity, input: { challengeId: string; code: string }) {
-      await consumeCode(input.challengeId, input.code, 'close', actor.userId);
+      await consume(input.challengeId, input.code, 'close', actor.userId);
       await transaction(async (db) => {
         await lockUser(db, actor.userId);
         const [pending] = await query(
@@ -539,6 +358,12 @@ export function identityService(delivery: CodeDelivery) {
           [actor.userId],
         );
         await db.query('DELETE FROM favorites WHERE user_id=$1', [
+          actor.userId,
+        ]);
+        await db.query('DELETE FROM daily_checkins WHERE user_id=$1', [
+          actor.userId,
+        ]);
+        await db.query('DELETE FROM rainbow_circle_balances WHERE user_id=$1', [
           actor.userId,
         ]);
         await db.query('DELETE FROM watch_progress WHERE user_id=$1', [
@@ -596,7 +421,7 @@ async function verifyChallenge(
   actorId?: string,
 ): Promise<Challenge | null> {
   const [row] = await query<Challenge>(
-    "SELECT id,kind,identifier,purpose,actor_id,code_hash,delivery_receipt FROM identity_challenges WHERE id=$1 AND purpose=$2 AND actor_id IS NOT DISTINCT FROM $3::uuid AND state='ready' AND attempts<5 AND expires_at>now() FOR UPDATE",
+    "SELECT id,kind,identifier,purpose,actor_id,code_hash FROM identity_challenges WHERE id=$1 AND kind='email' AND purpose=$2 AND actor_id IS NOT DISTINCT FROM $3::uuid AND state='ready' AND attempts<5 AND expires_at>now() FOR UPDATE",
     [input.challengeId, purpose, actorId ?? null],
     db,
   );

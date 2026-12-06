@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomInt, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { pool, query, transaction } from '@shortvideo/database';
 import {
   closeRuntime,
@@ -167,26 +167,28 @@ test('creator onboarding, upload attribution and private work metrics', async ()
       first.user.id,
     );
 
-    const phone = '+1555' + randomInt(1000000, 10000000);
-    await query(
-      "INSERT INTO user_identities(user_id,kind,identifier) VALUES($1,'phone',$2)",
-      [first.user.id, phone],
-    );
-    const { challengeId } = await json<{ challengeId: string }>(
-      await call(web + 'challenge', 'POST', { phone }),
-    );
-    const phoneSession = await json<CreatorWebLogin>(
-      await call(web + 'phone', 'POST', {
-        challengeId,
-        code: codes.get(phone),
-      }),
-    );
-    assert.equal(phoneSession.creator.id, first.user.id);
-    await json(
-      await call(web + 'logout', 'POST', {}, phoneSession.accessToken),
+    assert.equal(
+      (await call(web + 'challenge', 'POST', { phone: '+12025550196' })).status,
+      410,
     );
     assert.equal(
-      (await call(works, 'GET', undefined, phoneSession.accessToken)).status,
+      (
+        await call(web + 'phone', 'POST', {
+          challengeId: randomUUID(),
+          code: '123456',
+        })
+      ).status,
+      410,
+    );
+    const secondWebSession = await json<CreatorWebLogin>(
+      await call(web + 'login', 'POST', credentials),
+    );
+    await json(
+      await call(web + 'logout', 'POST', {}, secondWebSession.accessToken),
+    );
+    assert.equal(
+      (await call(works, 'GET', undefined, secondWebSession.accessToken))
+        .status,
       401,
     );
     assert.equal(

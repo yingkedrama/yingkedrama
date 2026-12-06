@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomInt, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { query, pool, transaction } from '@shortvideo/database';
 import { closeRuntime, connectRuntime, env } from '@shortvideo/runtime';
 import { Hono } from 'hono';
@@ -27,12 +27,10 @@ test('admin channels route account verification and keep provider secrets privat
   const authPath = '/api/v1/auth';
   const accountSid = 'AC' + 'a'.repeat(32);
   const serviceSid = 'VA' + 'b'.repeat(32);
-  const verificationSid = 'VE' + 'c'.repeat(32);
   const secret = 're_fixture_hidden_key';
   const twilioSecret = 'fixture_hidden_twilio_token';
   const email = randomUUID() + '@example.test';
   const testEmail = 'test-' + email;
-  const phone = '+86138' + randomInt(10000000, 100000000);
   const users: string[] = [];
   const requestIds: string[] = [];
   const requests: {
@@ -65,16 +63,6 @@ test('admin channels route account verification and keep provider secrets privat
         );
         return Response.json({ id: randomUUID() });
       }
-      if (
-        url ===
-        'https://verify.twilio.com/v2/Services/' + serviceSid + '/Verifications'
-      )
-        return Response.json({ sid: verificationSid, status: 'pending' });
-      if (url.endsWith('/' + verificationSid))
-        return Response.json(
-          { error: 'fixture feedback service unavailable' },
-          { status: 503 },
-        );
       assert.fail('Unexpected external request');
     },
   );
@@ -273,7 +261,7 @@ test('admin channels route account verification and keep provider secrets privat
           secret: twilioSecret,
         })
       ).status,
-      200,
+      410,
     );
     assert.equal(
       (
@@ -282,44 +270,9 @@ test('admin channels route account verification and keep provider secrets privat
           recipient: '+12025550123',
         })
       ).status,
-      400,
+      410,
     );
-    const sms = await request(
-      authPath + '/challenges',
-      'POST',
-      { kind: 'phone', identifier: phone, purpose: 'login' },
-      false,
-    );
-    assert.equal(sms.status, 200);
-    const code = new URLSearchParams(requests.at(-1)?.body).get('CustomCode');
-    assert.match(code ?? '', /^\d{6}$/);
-    const smsChallenge = (await sms.json()) as { challengeId: string };
-    const invalid = code === '000000' ? '000001' : '000000';
-    assert.equal(
-      (
-        await request(
-          authPath + '/phone',
-          'POST',
-          { challengeId: smsChallenge.challengeId, code: invalid },
-          false,
-        )
-      ).status,
-      400,
-    );
-    assert.equal(requests.length, 3);
-    const loggedIn = await request(
-      authPath + '/phone',
-      'POST',
-      { challengeId: smsChallenge.challengeId, code },
-      false,
-    );
-    assert.equal(loggedIn.status, 200);
-    users.push(((await loggedIn.json()) as UserTokens).user.id);
-    assert.equal(
-      new URLSearchParams(requests.at(-1)?.body).get('Status'),
-      'approved',
-    );
-    assert.equal(send.mock.callCount(), 4);
+    assert.equal(send.mock.callCount(), 2);
 
     const settings = await request(adminPath);
     assert.equal(settings.status, 200);
@@ -328,7 +281,7 @@ test('admin channels route account verification and keep provider secrets privat
       'SELECT changes FROM admin_audit_logs WHERE request_id=ANY($1::text[])',
       [requestIds],
     );
-    assert.equal(audit.length, 4);
+    assert.equal(audit.length, 3);
     assert.doesNotMatch(
       JSON.stringify([await settings.json(), audit]),
       /fixture_hidden/,
@@ -341,7 +294,7 @@ test('admin channels route account verification and keep provider secrets privat
         await db.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [users]);
         await db.query(
           'DELETE FROM identity_challenges WHERE identifier=ANY($1::text[])',
-          [[email, testEmail, 'disabled-' + email, phone]],
+          [[email, testEmail, 'disabled-' + email]],
         );
         await db.query(
           'DELETE FROM admin_audit_logs WHERE request_id=ANY($1::text[])',

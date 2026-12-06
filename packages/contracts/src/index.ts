@@ -1,3 +1,4 @@
+export * from './hulahoop';
 export * from './community';
 export * from './money';
 export * from './product-quotes';
@@ -58,6 +59,8 @@ export const dramaInput = z
     categoryId: uuid.nullable().default(null),
     coverAssetId: uuid.nullable().default(null),
     creatorUserId: uuid.nullable().optional(),
+    cpName: z.string().trim().min(1).max(80).nullable().optional(),
+    cpCoverAssetId: uuid.nullable().optional(),
   })
   .strict();
 export const dramaSeriesStatus = z.enum(['ongoing', 'completed']);
@@ -252,6 +255,8 @@ export interface Drama {
   updatedAt: string;
 }
 export interface AdminDrama extends Drama {
+  cpName?: string | null;
+  cpCoverAssetId?: string | null;
   creatorUserId: string | null;
   creatorName: string | null;
   creatorBindingLocked: boolean;

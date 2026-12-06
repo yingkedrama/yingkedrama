@@ -1,8 +1,6 @@
 import { z } from 'zod';
-import { phone } from './commerce';
 
 export const creatorWebToken = /^ykcw\.[a-f0-9]{64}$/;
-export const creatorWebPhone = z.object({ phone }).strict();
 
 export const creatorSearch = z.string().trim().min(1).max(254);
 export const creatorStatusInput = z.object({ enabled: z.boolean() }).strict();

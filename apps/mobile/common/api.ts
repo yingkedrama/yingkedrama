@@ -1,5 +1,5 @@
 import { credentials } from './credentials';
-import { developmentBuild, productionApiBase } from './build-config';
+import { developmentBuild, productionApiBase, webBuild } from './build-config';
 import {
   attestDevice,
   knownDevice,
@@ -32,6 +32,10 @@ import type {
   FanSubject,
   FeedItem,
   PurchasedItem,
+  SeriesFilter,
+  CheckinState,
+  RankingKind,
+  RankingItem,
   SupportMessage,
   SupportTicket,
 } from './types';
@@ -114,7 +118,6 @@ export interface AccountProfile {
   displayName: string;
   kind: 'registered' | 'guest';
   email: string | null;
-  phone: string | null;
   hasPassword: boolean;
   creatorEnabled?: boolean;
 }
@@ -362,6 +365,12 @@ async function startPlayback(episodeId: string, deviceRequired = false) {
         throw error;
     }
   }
+  if (webBuild)
+    throw new NetworkError(
+      403,
+      '此分集需要在呼拉圈 App 中播放',
+      'NATIVE_PLAYBACK_REQUIRED',
+    );
   const current = accountSession();
   if (!current) throw new NetworkError(401, '请先登录', 'ACCOUNT_REQUIRED');
   const deviceId = current.verifiedDeviceId;
@@ -471,11 +480,11 @@ export const account = {
           payload,
         );
   },
-  closeChallenge: (kind: 'email' | 'phone', identifier: string) =>
+  closeChallenge: (identifier: string) =>
     accountRequest<{ challengeId: string; expiresIn: number }>(
       '/auth/challenges',
       'POST',
-      { kind, identifier, purpose: 'close' },
+      { kind: 'email', identifier, purpose: 'close' },
     ),
   login: (email: string, password: string) =>
     acceptLogin('login', { email, password }),
@@ -600,7 +609,10 @@ export const service = {
       null,
     ),
   detail: (id: string) => request<Detail>('/dramas/' + id, 'GET', null),
-  library: () => personal<LibraryItem[]>('/library'),
+  library: (series: SeriesFilter = 'all') =>
+    personal<LibraryItem[]>(
+      '/library' + (series === 'all' ? '' : '?series=' + series),
+    ),
   history: () => personal<HistoryItem[]>('/history'),
   favorite: (id: string, favorite: boolean) =>
     personal('/favorites/' + id, 'PUT', { favorite }),
@@ -724,9 +736,19 @@ export const community = {
     ),
   feed: (cursor = '') =>
     browse<CursorPage<FeedItem>>('/recommendations', cursor),
-  purchased: (cursor = '') =>
+  rankings: (kind: RankingKind) =>
+    request<RankingItem[]>(communityBase + '/rankings/' + kind, 'GET', null),
+  checkin: (claim = false) =>
+    accountRequest<CheckinState>(
+      communityBase + '/checkin',
+      claim ? 'POST' : 'GET',
+    ),
+  purchased: (cursor = '', series: SeriesFilter = 'all') =>
     accountRequest<CursorPage<PurchasedItem>>(
-      withCursor(communityBase + '/purchased', cursor),
+      communityBase +
+        '/purchased?series=' +
+        series +
+        (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''),
     ),
   groups: (kind: FanKind, cursor = '') =>
     browse<CursorPage<FanSubject>>('/groups/' + kind, cursor),

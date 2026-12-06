@@ -8,6 +8,7 @@ export class ApiError extends Error {
       | 405
       | 408
       | 409
+      | 410
       | 413
       | 429
       | 502

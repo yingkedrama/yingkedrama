@@ -1,6 +1,10 @@
 import { query } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
-import type { FanKind, DiscussionPost } from '@shortvideo/contracts';
+import type {
+  FanKind,
+  DiscussionPost,
+  SeriesFilter,
+} from '@shortvideo/contracts';
 
 export interface Group {
   kind: FanKind;
@@ -45,13 +49,19 @@ export function feed(cursor: string | null) {
   );
 }
 
-export function purchased(userId: string, cursor: string | null) {
+export function purchased(
+  userId: string,
+  cursor: string | null,
+  series: SeriesFilter = 'all',
+) {
   return query<
     Cover & {
       id: string;
       title: string;
       wholeDrama: boolean;
       episodeCount: number;
+      seriesStatus: 'ongoing' | 'completed';
+      categoryName: string | null;
       episodeId: string | null;
       positionMs: number;
     }
@@ -61,15 +71,18 @@ export function purchased(userId: string, cursor: string | null) {
          array_agg(DISTINCT p.episode_id) FILTER(WHERE p.episode_id IS NOT NULL) AS episodes
        FROM entitlement_grants g JOIN commerce_products p ON p.id=g.product_id
        JOIN payment_transactions t ON t.id=g.transaction_id
+       JOIN dramas series_drama ON series_drama.id=p.drama_id
        WHERE g.user_id=$1 AND g.revoked_at IS NULL AND NOT t.refunded
        AND ($2::uuid IS NULL OR p.drama_id<$2)
+       AND ($3='all' OR series_drama.series_status=$3)
        GROUP BY p.drama_id ORDER BY p.drama_id DESC LIMIT 21
      )
-     SELECT d.id,d.title,${cover},owned.whole AS "wholeDrama",
+     SELECT d.id,d.title,${cover},d.series_status AS "seriesStatus",c.name AS "categoryName",owned.whole AS "wholeDrama",
        COALESCE(cardinality(owned.episodes),0) AS "episodeCount",
        candidate.id AS "episodeId",
        CASE WHEN wp.episode_id=candidate.id THEN wp.position_ms::float8 ELSE 0 END AS "positionMs"
      FROM owned JOIN dramas d ON d.id=owned.drama_id
+     LEFT JOIN categories c ON c.id=d.category_id
      LEFT JOIN operation_assets a ON a.id=d.cover_asset_id
      LEFT JOIN watch_progress wp ON wp.user_id=$1 AND wp.drama_id=d.id
      LEFT JOIN LATERAL (
@@ -79,7 +92,7 @@ export function purchased(userId: string, cursor: string | null) {
        ORDER BY (e.id=wp.episode_id) DESC NULLS LAST,e.episode_no LIMIT 1
      ) candidate ON true
      ORDER BY d.id DESC`,
-    [userId, cursor],
+    [userId, cursor, series],
   );
 }
 

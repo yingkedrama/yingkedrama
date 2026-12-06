@@ -161,7 +161,7 @@ function open(entry: InboxItem) {
 
 <style>
 .inbox-page {
-  background-image: linear-gradient(to bottom, #fee5f3, #fbf6f9, #fffbfd);
+  background-image: linear-gradient(to bottom, #fcecf5, #fffcfe);
 }
 .inbox-header {
   padding: 4px 28px 0;
@@ -186,7 +186,7 @@ function open(entry: InboxItem) {
   padding: 12px;
   min-height: 76px;
   margin-bottom: 10px;
-  background-color: #fffdfd;
+  background-color: #ffffff;
 }
 .inbox-glyph {
   width: 43px;
@@ -198,16 +198,16 @@ function open(entry: InboxItem) {
   justify-content: center;
 }
 .inbox-glyph-comment {
-  background-color: #f1e8fb;
+  background-color: #efe7fa;
 }
 .inbox-glyph-like {
-  background-color: #fae3ee;
+  background-color: #fae4ef;
 }
 .inbox-glyph-follow {
-  background-color: #e3f3ed;
+  background-color: #e3f2ec;
 }
 .inbox-glyph-notice {
-  background-color: #fff0c8;
+  background-color: #fff0c5;
 }
 .inbox-initial {
   color: #3b7865;
@@ -233,7 +233,7 @@ function open(entry: InboxItem) {
   margin-left: 8px;
 }
 .inbox-unread {
-  background-color: #d51b69;
+  background-color: #d92373;
   width: 6px;
   height: 6px;
   border-radius: 3px;

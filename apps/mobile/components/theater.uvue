@@ -99,10 +99,10 @@ void load();
 
 <style>
 @import '../common/theme.css';
-.theater-content { padding-top: 16px; }
+.theater-content { padding-top: 10px; }
 .theater-filters { margin-bottom: 14px; }
 .theater-filters__row { flex-direction: row; }
-.theater-filter { min-width: 64px; min-height: 36px; margin-right: 8px; padding: 4px 11px; border-radius: 20px; background-color: #f1eff3; justify-content: center; align-items: center; }
+.theater-filter { min-width: 64px; min-height: 36px; margin-right: 8px; padding: 4px 11px; border-radius: 3px; background-color: #f1eff3; justify-content: center; align-items: center; }
 .theater-filter-active { background-image: linear-gradient(to bottom right, #ffb4db, #f54fa4); }
 .theater-filter-label { color: #695b69; font-size: 13px; }
 .theater-filter-label-active { color: #fff; font-family: HulaHoopUIBold; }

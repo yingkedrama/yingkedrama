@@ -420,6 +420,8 @@ export function DramaForm({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const [coverId, setCoverId] = useState(drama?.coverAssetId ?? '');
+  const [cpName, setCpName] = useState(drama?.cpName ?? '');
+  const [cpCover, setCpCover] = useState(drama?.cpCoverAssetId ?? '');
   const [uploadedCover, setUploadedCover] = useState<{
     id: string;
     name: string;
@@ -465,6 +467,8 @@ export function DramaForm({
             categoryId: categoryId || null,
             coverAssetId: coverId || null,
             creatorUserId: creator?.id ?? null,
+            cpName: cpName.trim() || null,
+            cpCoverAssetId: cpName.trim() && cpCover ? cpCover : null,
             ...(drama ? { rowVersion: drama.rowVersion } : {}),
           };
           const payload = JSON.stringify(body);
@@ -529,6 +533,34 @@ export function DramaForm({
             ))}
           </select>
         </Field>
+        <Field label="CP 榜名称" hint="每部剧配置一个条目，留空时退出 CP 榜。">
+          <input
+            maxLength={80}
+            value={cpName}
+            onChange={(event) => setCpName(event.target.value)}
+          />
+        </Field>
+        {cpName.trim() && (
+          <Field label="CP 榜封面">
+            <select
+              value={cpCover}
+              onChange={(event) => setCpCover(event.target.value)}
+            >
+              <option value="">沿用剧目封面</option>
+              {cpCover &&
+                !assets.data?.some(
+                  (asset) => asset.id === cpCover && asset.status === 'ready',
+                ) && <option value={cpCover}>当前 CP 封面</option>}
+              {assets.data
+                ?.filter((asset) => asset.status === 'ready')
+                .map((asset) => (
+                  <option key={asset.id} value={asset.id}>
+                    {asset.name}
+                  </option>
+                ))}
+            </select>
+          </Field>
+        )}
         <Field label="封面素材" hint="可以先保存草稿，发布前须设置封面。">
           <select value={coverId} onChange={(e) => setCoverId(e.target.value)}>
             <option value="">暂不选择</option>

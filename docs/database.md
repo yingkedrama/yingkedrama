@@ -30,6 +30,8 @@
 
 [0029_creator_product_quotes.sql](../packages/database/migrations/0029_creator_product_quotes.sql) 新增 `creator_product_quotes`，保留申请人、分集归属、动作、提交时的商品版本及观看规则、审核结果和驳回原因。部分唯一索引限制同一创作者和商品的一条待审申请。审核与商品、价格、观看规则和审计同事务提交。部署时先迁移并刷新 API 角色表权限，媒体及支付进程无需访问申请表。
 
+[0030_hulahoop_engagement.sql](../packages/database/migrations/0030_hulahoop_engagement.sql) 新增每日签到、彩虹圈余额及剧目 CP 榜配置。签到以账号和北京时间业务日期唯一，领取时锁账号并在同一事务更新记录与余额。榜单索引按最近 30 天播放开始事件及可见评论查询。新增表仅授权 API，旧迁移与奖励以外的订单账务数据继续独立维护。
+
 ## 建模规则
 
 - 主键 UUID，默认 `gen_random_uuid()`；时间 `timestamptz`，数据库连接统一 UTC。

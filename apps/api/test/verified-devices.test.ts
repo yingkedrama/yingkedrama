@@ -212,7 +212,7 @@ test('Android certificate proof and concurrent account device enrollment', async
   const firstContact = 'device-' + userId + '@example.test';
   await query(
     `INSERT INTO user_identities(user_id,kind,identifier,verified_at)
-     VALUES($1,'email',$2,now()-interval '1 day'),($1,'phone','+12025550196',now())`,
+     VALUES($1,'email',$2,now()),($1,'phone','+12025550196',now()-interval '1 day')`,
     [userId, firstContact],
   );
   let code = '';
@@ -224,7 +224,11 @@ test('Android certificate proof and concurrent account device enrollment', async
   });
   await assert.rejects(
     identities.challenge(
-      { kind: 'phone', identifier: '+12025550196', purpose: 'replace_device' },
+      {
+        kind: 'email',
+        identifier: 'other-' + firstContact,
+        purpose: 'replace_device',
+      },
       userId,
       owner,
     ),

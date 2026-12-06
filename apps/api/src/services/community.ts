@@ -6,6 +6,7 @@ import type {
   DiscussionInput,
   DiscussionPost,
   FanKind,
+  SeriesFilter,
 } from '@shortvideo/contracts';
 import * as repo from '../repositories/community';
 import type { Cover, Group } from '../repositories/community';
@@ -43,8 +44,14 @@ export async function feed(cursor: string | null) {
   return { items: await Promise.all(items.map(withCover)), nextCursor };
 }
 
-export async function purchased(user: string, cursor: string | null) {
-  const { items, nextCursor } = page(await repo.purchased(user, cursor));
+export async function purchased(
+  user: string,
+  cursor: string | null,
+  series: SeriesFilter = 'all',
+) {
+  const { items, nextCursor } = page(
+    await repo.purchased(user, cursor, series),
+  );
   return { items: await Promise.all(items.map(withCover)), nextCursor };
 }
 

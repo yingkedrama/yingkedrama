@@ -1,0 +1,81 @@
+import { query } from '@shortvideo/database';
+import type { Db } from '@shortvideo/database';
+import type { RankingItem, RankingKind } from '@shortvideo/contracts';
+import type { Cover } from './community';
+
+export async function checkinDate(db: Db) {
+  const [day] = await query<{ day: string }>(
+    "SELECT (clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date::text AS day",
+    [],
+    db,
+  );
+  return day;
+}
+
+export async function checkinSnapshot(db: Db, userId: string, day: string) {
+  const [row] = await query<{
+    balance: number;
+    cycleDay: number | null;
+    claimedToday: boolean;
+  }>(
+    `SELECT COALESCE(b.balance,0) AS balance, recent.cycle_day AS "cycleDay",
+      COALESCE(recent.reward_date=$2::date,false) AS "claimedToday"
+      FROM (SELECT $1::uuid AS user_id) account
+      LEFT JOIN rainbow_circle_balances b USING (user_id)
+      LEFT JOIN LATERAL (
+        SELECT cycle_day,reward_date FROM daily_checkins c
+        WHERE c.user_id=account.user_id AND c.reward_date BETWEEN $2::date-1 AND $2::date
+        ORDER BY c.reward_date DESC LIMIT 1
+      ) recent ON TRUE`,
+    [userId, day],
+    db,
+  );
+  return row;
+}
+
+export async function addCheckin(
+  db: Db,
+  userId: string,
+  day: string,
+  cycleDay: number,
+  reward: number,
+) {
+  await db.query(
+    'INSERT INTO daily_checkins(user_id,reward_date,cycle_day,reward) VALUES ($1,$2,$3,$4)',
+    [userId, day, cycleDay, reward],
+  );
+  await db.query(
+    `INSERT INTO rainbow_circle_balances(user_id,balance) VALUES($1,$2)
+      ON CONFLICT(user_id) DO UPDATE SET balance=rainbow_circle_balances.balance+excluded.balance`,
+    [userId, reward],
+  );
+}
+
+const rankingActivity = {
+  popular: `SELECT p.drama_id,count(DISTINCT p.playback_session_id)::float8 AS score
+     FROM playback_events p JOIN episodes e ON e.id=p.episode_id AND e.status='published'
+     WHERE p.event_type='start' AND p.received_at>=now()-INTERVAL '30 days'
+     GROUP BY p.drama_id`,
+  new: 'SELECT NULL::uuid AS drama_id,0::float8 AS score WHERE FALSE',
+  cp: `SELECT e.drama_id,count(*)::float8 AS score
+     FROM discussion_posts p JOIN episodes e ON e.id=p.episode_id AND e.status='published'
+     JOIN dramas d ON d.id=e.drama_id AND d.cp_name IS NOT NULL AND d.status='published'
+     WHERE p.hidden_at IS NULL AND p.created_at>=now()-INTERVAL '30 days' GROUP BY e.drama_id`,
+} satisfies Record<RankingKind, string>;
+
+export function ranking(kind: RankingKind) {
+  return query<Omit<RankingItem, 'coverUrl'> & Cover>(
+    `WITH activity AS (${rankingActivity[kind]})
+     SELECT d.id,CASE WHEN $1='cp' THEN d.cp_name ELSE d.title END AS title,
+       d.title AS "dramaTitle",c.name AS "categoryName",d.series_status AS "seriesStatus",
+       (SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND e.status='published') AS "publishedCount",
+       COALESCE(r.score,0) AS score,a.id AS "assetId",a.bucket,a.object_key AS "objectKey"
+     FROM dramas d
+     JOIN operation_assets a ON a.id=CASE WHEN $1='cp' THEN COALESCE(d.cp_cover_asset_id,d.cover_asset_id) ELSE d.cover_asset_id END
+     LEFT JOIN categories c ON c.id=d.category_id
+     LEFT JOIN activity r ON r.drama_id=d.id
+     WHERE d.status='published' AND a.status='ready' AND ($1<>'cp' OR d.cp_name IS NOT NULL)
+     ORDER BY score DESC,d.published_at DESC,d.id DESC LIMIT 20`,
+    [kind],
+  );
+}

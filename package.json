@@ -36,6 +36,7 @@
     "dev:payments": "pnpm --filter @shortvideo/api worker:payments",
     "image:build": "node scripts/infra.mjs image-build",
     "mobile:configure": "node scripts/mobile-configure.mjs",
+    "mobile:web": "node scripts/mobile-web.mjs",
     "infra:security": "node scripts/infra.mjs security",
     "test:images": "node --test scripts/image-context.test.mjs",
     "infra:services:check": "node scripts/infra.mjs services-check",

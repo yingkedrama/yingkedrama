@@ -29,7 +29,7 @@ export interface StoreClient {
     provider: string,
     reference: string,
     intentId?: string,
-  ): Promise<{ status: string }>;
+  ): Promise<{ status: string; amountMinor?: number; currency?: string }>;
   intent(
     skuId: string,
     key: string,
@@ -124,6 +124,7 @@ export function createStoreController(
       throw new Error('购买结果尚未确认，请稍后恢复购买');
     if (provider === 'app_store')
       await native({ op: 'finish', reference: receipt.reference });
+    return order;
   }
   return {
     provider: () => bridge.provider(),
@@ -147,7 +148,7 @@ export function createStoreController(
         });
         if (!result.purchase || result.purchase.sku !== intent.sku)
           throw new Error('商店未返回有效购买');
-        await verify(
+        return verify(
           result.purchase,
           intent.provider,
           user,

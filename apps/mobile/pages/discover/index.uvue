@@ -1,30 +1,35 @@
 <template>
   <view class="page discover">
     <view class="safe-top" />
-    <view class="discover__header row">
-      <text class="title">呼拉圈</text>
-      <view class="tap-icon" role="button" aria-label="搜索短剧" @click="search">
+    <view class="discover__header">
+      <text class="discover__title">{{ tab === 'theater' ? '剧场' : '发现' }}</text>
+      <view class="discover__header-tab" role="button" @click="recommend">
+        <text class="discover__header-label">{{ tab === 'theater' ? '发现' : '推荐' }}</text>
+      </view>
+      <view class="discover__header-tab" role="button" @click="tab === 'theater' ? recommend() : theater()">
+        <text class="discover__header-label">{{ tab === 'theater' ? '推荐' : '剧场' }}</text>
+      </view>
+      <view class="discover__header-spacer" />
+      <view v-if="tab !== 'theater'" class="discover__header-sign" role="button" @click="openCheckin">
+        <text class="discover__header-sign-text">签到</text>
+      </view>
+      <view class="discover__search-entry" role="button" aria-label="搜索短剧" @click="search">
         <image class="discover__search" src="/static/glyphs/design-search.png" />
-      </view>
-    </view>
-    <view class="discover__segments">
-      <view class="discover__segment" role="button" @click="recommend">
-        <text :class="['segment-text', tab === 'recommend' ? 'segment-active-text' : '']">推荐</text>
-        <view v-if="tab === 'recommend'" class="discover__underline" />
-      </view>
-      <view class="discover__segment" role="button" @click="theater">
-        <text :class="['segment-text', tab === 'theater' ? 'segment-active-text' : '']">剧场</text>
-        <view v-if="tab === 'theater'" class="discover__underline" />
+        <text v-if="tab !== 'theater'" class="discover__header-label">搜索</text>
       </view>
     </view>
     <scroll-view v-show="tab === 'recommend'" class="page-scroll" direction="vertical">
       <view class="discover__content" @touchstart="startSwipe" @touchend="endSwipe" @touchcancel="cancelSwipe">
+        <!-- #ifdef WEB -->
+        <HomeScreenInstall entry="discover" />
+        <!-- #endif -->
         <Feedback :loading="loading" :error="error" :empty="!loading && !error && dramas.length === 0" @retry="load" />
-        <template v-if="!loading && !error && highlights.length">
+        <template v-if="!loading && !error">
+          <template v-if="highlights.length">
           <view class="discover__featured" :style="{ height: heroHeight + 'px' }">
             <view class="discover__featured-back" :style="{ height: heroHeight + 'px' }" />
             <swiper class="discover__swiper" :style="{ height: heroHeight + 'px' }" @touchstart.stop="cancelSwipe" @touchend.stop="cancelSwipe"
-              :autoplay="highlights.length > 1" :circular="highlights.length > 1" :indicator-dots="highlights.length > 1" :interval="5000">
+              :autoplay="highlights.length > 1 && !checkinOpen" :circular="highlights.length > 1" :current="heroIndex" :interval="5000" @change="changeHero">
               <swiper-item v-for="hero in highlights" :key="hero.id">
                 <view class="discover__hero" :style="{ height: heroHeight + 'px' }" @click="openDrama(hero.targetDramaId)">
                   <image class="discover__hero-image" :src="hero.imageUrl || ''" mode="aspectFill" />
@@ -48,16 +53,21 @@
               </swiper-item>
             </swiper>
           </view>
-          <view class="row discover__section">
-            <view>
-              <text class="section-title">{{ slotTitle }}</text>
-              <image class="discover__section-rule" src="/static/brand/featured-underline.png" mode="scaleToFill" />
-            </view>
-            <text class="section-link" @click="theater">更多 ›</text>
+          <view class="discover__dots">
+            <view v-for="(hero, index) in highlights" :key="hero.id" :class="['discover__dot', heroIndex === index ? 'discover__dot-active' : '']" />
+          </view>
+          </template>
+          <view class="discover__shortcuts">
+            <view class="discover__shortcut" role="button" @click="theater"><text class="discover__shortcut-label">全部剧集</text></view>
+            <view class="discover__shortcut discover__shortcut-middle" role="button" @click="openRankings"><text class="discover__shortcut-label">热门榜单</text></view>
+            <view class="discover__shortcut discover__shortcut-sign" role="button" @click="openCheckin"><text class="discover__header-sign-text">签到有礼</text></view>
+          </view>
+          <view v-if="featured.length" class="row discover__section">
+            <text class="section-title">{{ slotTitle }}</text>
           </view>
           <view class="poster-grid">
             <view v-for="(drama, index) in featured" :key="drama.id" :class="['poster-grid-item', index % 3 === 2 ? 'poster-grid-last' : '']">
-              <PosterCard :drama="drama" :tone="index % 3" @open="openDrama(drama.id)" />
+              <PosterCard :drama="drama" :tone="index % 3" show-status @open="openDrama(drama.id)" />
             </view>
           </view>
           <text class="text-button discover__feed-link" role="button" @click="openFeed">沉浸推荐 ›</text>
@@ -67,11 +77,16 @@
     <view v-if="theaterReady" v-show="tab === 'theater'" class="page-scroll"><Theater /></view>
     <AppTabBar active="discover" />
     <SupportBubble />
+    <CheckinSheet v-if="checkinOpen" @close="checkinOpen = false" />
   </view>
 </template>
 <script setup lang="ts">
 import { ref, computed } from 'vue';
-import { onShow, onResize } from '@dcloudio/uni-app';
+import { onBackPress, onShow, onResize } from '@dcloudio/uni-app';
+// #ifdef WEB
+import HomeScreenInstall from '../../web/home-screen-install.vue';
+// #endif
+import CheckinSheet from '../../components/checkin-sheet.uvue';
 import Theater from '../../components/theater.uvue';
 import { discoverTheaterKey } from '../../common/discover-navigation';
 import AppTabBar from '../../components/app-tab-bar.uvue';
@@ -80,9 +95,24 @@ import { discoverySwipe } from '../../common/gesture';
 import type { Point } from '../../common/gesture';
 import Feedback from '../../components/feedback.uvue';
 import PosterCard from '../../components/poster-card.uvue';
-import { service, message, openDrama, openPlayer } from '../../common/api';
+import { service, message, openDrama, openPlayer, accountSession, openLogin } from '../../common/api';
 import { dramaProgress } from '../../common/drama';
 import type { Drama, Banner, Slot } from '../../common/types';
+const checkinOpen = ref(false);
+onBackPress(() => {
+  if (!checkinOpen.value) return false;
+  checkinOpen.value = false;
+  return true;
+});
+const heroIndex = ref(0);
+function changeHero(event: { detail: { current: number } }) {
+  heroIndex.value = event.detail.current;
+}
+const openRankings = () => uni.navigateTo({ url: '/pages/rankings/index' });
+function openCheckin() {
+  if (!accountSession()) { openLogin(); return; }
+  checkinOpen.value = true;
+}
 const loading = ref(true),
   error = ref(''),
   dramas = ref<Drama[]>([]),
@@ -90,7 +120,7 @@ const loading = ref(true),
   slots = ref<Slot[]>([]);
 let request = 0;
 function featuredHeight() {
-  return Math.max(220, Math.min(320, uni.getWindowInfo().windowWidth - 73));
+  return Math.max(220, Math.min(298, uni.getWindowInfo().windowWidth - 73));
 }
 const heroHeight = ref(featuredHeight());
 onResize(() => { heroHeight.value = featuredHeight(); });
@@ -129,6 +159,7 @@ async function load() {
     if (n !== request) return;
     dramas.value = home.dramas;
     heroes.value = home.banners;
+    heroIndex.value = 0;
     slots.value = home.slots;
   } catch (e) {
     if (n === request) error.value = message(e);
@@ -169,41 +200,27 @@ onShow(() => {
 .discover {
   background-image: linear-gradient(to bottom, #fdf0f7, #ffffff);
 }
-.discover__header {
-  padding: 0 14px 0 20px;
-  min-height: 48px;
-}
-.discover__search {
-  width: 24px;
-  height: 24px;
-}
-.discover__segments {
-  flex-direction: row;
-  padding-left: 11px;
-  min-height: 39px;
-}
-.discover__segment {
-  width: 48px;
-  min-height: 39px;
-  justify-content: center;
-  align-items: center;
-  margin-right: 13px;
-}
-.discover__underline {
-  position: absolute;
-  bottom: 0;
-  width: 28px;
-  height: 3px;
-  border-radius: 3px;
-  background-color: #f54fa4;
-}
-.discover__content {
-  padding: 25px 20px 14px;
-}
+.discover__header { flex-direction: row; align-items: center; padding: 0 16px 0 20px; min-height: 51px; }
+.discover__title { margin-right: 9px; color: #b41860; font-size: 27px; font-family: HulaHoopUIBold; line-height: 36px; }
+.discover__header-tab { min-width: 35px; min-height: 44px; align-items: center; justify-content: center; }
+.discover__header-label { font-size: 12px; color: #695b69; }
+.discover__header-spacer { flex: 1; }
+.discover__header-sign { min-height: 44px; padding: 0 5px; justify-content: center; }
+.discover__header-sign-text { padding: 4px 9px; border-radius: 12px; background-color: #fae5f0; font-size: 12px; font-family: HulaHoopUIBold; color: #bd155f; }
+.discover__search-entry { flex-direction: row; min-height: 44px; align-items: center; padding: 0 9px; border-radius: 20px; background-color: #ffffff; }
+.discover__search { width: 19px; height: 19px; margin-right: 3px; }
+.discover__content { padding: 10px 20px 14px; }
+.discover__dots { flex-direction: row; min-height: 31px; align-items: center; justify-content: center; }
+.discover__dot { margin: 0 5px; width: 6px; height: 6px; border-radius: 3px; background-color: #efd3e2; }
+.discover__dot-active { width: 20px; background-color: #df2d82; }
+.discover__shortcuts { flex-direction: row; }
+.discover__shortcut { flex: 1; min-height: 42px; align-items: center; justify-content: center; border-radius: 16px; background-color: #ffffff; }
+.discover__shortcut-middle { margin: 0 8px; }
+.discover__shortcut-sign { background-color: #fae5f0; }
+.discover__shortcut-label { font-size: 12px; color: #695b69; }
 .discover__featured {
   position: relative;
   overflow: visible;
-  margin-bottom: 20px;
   height: 320px;
 }
 .discover__featured-back {
@@ -320,12 +337,6 @@ onShow(() => {
   font-size: 14px;
   font-family: HulaHoopUIBold;
 }
-.discover__section {
-  min-height: 46px;
-}
+.discover__section { min-height: 43px; }
 .discover__feed-link { margin-top: 15px; }
-.discover__section-rule {
-  width: 36px;
-  height: 7px;
-}
 </style>

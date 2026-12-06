@@ -487,8 +487,11 @@ export function admin(gateways: GatewaySource) {
       .strict()
       .parse(await c.req.json());
     await transaction(async (db) => {
+      await db.query('SELECT id FROM operation_assets WHERE id=$1 FOR UPDATE', [
+        assetId,
+      ]);
       const [a] = await query(
-        `UPDATE operation_assets a SET status='archived',row_version=row_version+1,updated_at=now() WHERE id=$1 AND row_version=$2 AND NOT EXISTS(SELECT 1 FROM dramas WHERE cover_asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM banners WHERE image_asset_id=a.id) RETURNING id`,
+        `UPDATE operation_assets a SET status='archived',row_version=row_version+1,updated_at=now() WHERE id=$1 AND row_version=$2 AND NOT EXISTS(SELECT 1 FROM dramas WHERE cover_asset_id=a.id OR cp_cover_asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM banners WHERE image_asset_id=a.id) RETURNING id`,
         [assetId, input.rowVersion],
         db,
       );

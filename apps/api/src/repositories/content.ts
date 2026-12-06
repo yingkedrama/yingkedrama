@@ -105,7 +105,7 @@ const creatorBindingLocked = `(d.creator_user_id IS NOT NULL AND (d.published_at
 )))`;
 export async function adminDramaById(id: string) {
   const [row] = await query<DramaRow & AdminDrama>(
-    `SELECT ${dramaColumns},d.creator_user_id AS "creatorUserId",
+    `SELECT ${dramaColumns},d.cp_name AS "cpName",d.cp_cover_asset_id AS "cpCoverAssetId",d.creator_user_id AS "creatorUserId",
        CASE WHEN u.id IS NOT NULL THEN COALESCE(u.display_name,'故事收藏家') END AS "creatorName",
        ${creatorBindingLocked} AS "creatorBindingLocked"
      FROM dramas d LEFT JOIN categories c ON c.id=d.category_id
@@ -119,8 +119,10 @@ export async function lockDramaBinding(db: Db, id: string, version: string) {
   const [row] = await query<{
     creatorUserId: string | null;
     categoryId: string | null;
+    cpName: string | null;
+    cpCoverAssetId: string | null;
   }>(
-    'SELECT creator_user_id AS "creatorUserId",category_id AS "categoryId" FROM dramas WHERE id=$1 AND row_version=$2 FOR UPDATE',
+    'SELECT cp_name AS "cpName",cp_cover_asset_id AS "cpCoverAssetId",creator_user_id AS "creatorUserId",category_id AS "categoryId" FROM dramas WHERE id=$1 AND row_version=$2 FOR UPDATE',
     [id, version],
     db,
   );
@@ -258,7 +260,7 @@ export async function episodes(
 }
 export const assets = () =>
   query<AssetRow>(
-    `SELECT a.id,a.name,a.bucket,a.object_key AS "objectKey",a.mime_type AS "mimeType",a.size_bytes::text AS "sizeBytes",a.width,a.height,a.status,a.row_version::text AS "rowVersion",(to_jsonb(a.created_at)#>>'{}') AS "createdAt",((SELECT count(*) FROM dramas WHERE cover_asset_id=a.id)+(SELECT count(*) FROM banners WHERE image_asset_id=a.id))::int AS "referenceCount" FROM operation_assets a ORDER BY a.id DESC LIMIT 100`,
+    `SELECT a.id,a.name,a.bucket,a.object_key AS "objectKey",a.mime_type AS "mimeType",a.size_bytes::text AS "sizeBytes",a.width,a.height,a.status,a.row_version::text AS "rowVersion",(to_jsonb(a.created_at)#>>'{}') AS "createdAt",((SELECT count(*) FROM dramas WHERE cover_asset_id=a.id OR cp_cover_asset_id=a.id)+(SELECT count(*) FROM banners WHERE image_asset_id=a.id))::int AS "referenceCount" FROM operation_assets a ORDER BY a.id DESC LIMIT 100`,
   );
 export const banners = async (db?: Db) =>
   query<BannerRow>(

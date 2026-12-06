@@ -13,18 +13,19 @@
         mode="aspectFill"
       /><view v-else class="poster__missing"
         ><text class="poster__missing-text">呼拉圈</text></view
-      ><text v-if="drama.publishedCount > 0" :class="['poster__count', tone === 1 ? 'poster__count-yellow' : tone === 2 ? 'poster__count-lilac' : '']"
-        >{{ drama.publishedCount }} 集</text
+      ><text v-if="badge || drama.publishedCount > 0" :class="['poster__count', tone === 1 ? 'poster__count-yellow' : tone === 2 ? 'poster__count-lilac' : '']"
+        >{{ badge || drama.publishedCount + ' 集' }}</text
       ></view
     ><text class="poster__title poster__text-space" :max-lines="1">{{ drama.title }}</text
-    ><text class="poster__category">{{
-      drama.categoryName || '精选短剧'
-    }}</text></view
-  >
+    ><view class="poster__meta">
+      <text class="poster__category" :max-lines="1">{{ drama.categoryName || '精选短剧' }}</text>
+      <text v-if="showStatus && drama.seriesStatus" class="poster__status">{{ drama.seriesStatus === 'completed' ? '已完结' : '连载中' }}</text>
+    </view>
+  </view>
 </template>
 <script setup lang="ts">
 import type { Drama } from '../common/types';
-defineProps<{ drama: Drama; tone?: number; tall?: boolean }>();
+defineProps<{ drama: Drama; tone?: number; tall?: boolean; badge?: string; showStatus?: boolean }>();
 defineEmits(['open']);
 </script>
 <style>
@@ -78,11 +79,14 @@ defineEmits(['open']);
   font-family: HulaHoopUIBold;
 }
 .poster__text-space { margin-bottom: 5px; }
+.poster__meta { flex-direction: row; align-items: center; }
 .poster__category {
+  flex: 1; min-width: 0;
   color: #675864;
   font-size: 11px;
   font-family: HulaHoopUIRegular;
 }
+.poster__status { margin-left: 3px; padding: 1px 4px; border-radius: 8px; background-color: #fae6f0; color: #3d293a; font-size: 10px; flex-shrink: 0; }
 .poster__missing {
   height: 100%;
   align-items: center;

@@ -17,22 +17,23 @@ import { ref } from 'vue';
 import { onPageShow } from '@dcloudio/uni-app';
 
 type Tab = { id: string; label: string; icon: string; selectedIcon: string };
-const props = defineProps<{ active: string }>();
+const props = defineProps<{ active: string; nested?: boolean }>();
 const tabs: Tab[] = [
   { id: 'discover', label: '发现', icon: '/static/glyphs/tab-discover.png', selectedIcon: '/static/glyphs/tab-discover-active.png' },
   { id: 'library', label: '追剧', icon: '/static/glyphs/tab-follow.png', selectedIcon: '/static/glyphs/tab-follow-active.png' },
   { id: 'community', label: '社区', icon: '/static/glyphs/tab-chat.png', selectedIcon: '/static/glyphs/tab-chat-active.png' },
   { id: 'profile', label: '我的', icon: '/static/glyphs/tab-profile.png', selectedIcon: '/static/glyphs/tab-profile-active.png' },
 ];
-const ready = ref(false);
+const ready = ref(props.nested === true);
 onPageShow(() => {
+  if (props.nested) return;
   uni.hideTabBar({
     animation: false,
     success: () => { ready.value = true; },
   });
 });
 function open(tab: Tab) {
-  if (tab.id !== props.active) uni.switchTab({ url: '/pages/' + tab.id + '/index' });
+  if (props.nested || tab.id !== props.active) uni.switchTab({ url: '/pages/' + tab.id + '/index' });
 }
 </script>
 

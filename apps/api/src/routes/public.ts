@@ -4,7 +4,12 @@ import { z } from 'zod';
 import { query, transaction } from '@shortvideo/database';
 import { env, redis, digest, rateLimit } from '@shortvideo/runtime';
 import { PublicCache, BusyError } from '@shortvideo/runtime/cache';
-import { pageQuery, playbackEventBatch, uuid } from '@shortvideo/contracts';
+import {
+  pageQuery,
+  playbackEventBatch,
+  seriesFilter,
+  uuid,
+} from '@shortvideo/contracts';
 import type { Playback } from '@shortvideo/contracts';
 import * as repo from '../repositories/content';
 import { signDrama, signBanner } from '../services/content';
@@ -241,14 +246,15 @@ publicApi.use('/me/*', async (c, next) => {
   await next();
 });
 publicApi.get('/me/library', async (c) => {
+  const series = seriesFilter.parse(c.req.query('series') ?? 'all');
   const rows = await query<{
     drama_id: string;
     episode_id: string | null;
     position_ms: string | null;
     updated_at: string | null;
   }>(
-    `SELECT f.drama_id,w.episode_id,w.position_ms::text,w.updated_at::text FROM favorites f LEFT JOIN watch_progress w ON w.user_id=f.user_id AND w.drama_id=f.drama_id JOIN dramas d ON d.id=f.drama_id WHERE f.user_id=$1 AND d.status='published' ORDER BY f.created_at DESC,f.drama_id LIMIT 100`,
-    [c.get('userId')],
+    `SELECT f.drama_id,w.episode_id,w.position_ms::text,w.updated_at::text FROM favorites f LEFT JOIN watch_progress w ON w.user_id=f.user_id AND w.drama_id=f.drama_id JOIN dramas d ON d.id=f.drama_id WHERE f.user_id=$1 AND d.status='published' AND ($2='all' OR d.series_status=$2) ORDER BY f.created_at DESC,f.drama_id LIMIT 100`,
+    [c.get('userId'), series],
   );
   const catalog = await query<{
     id: string;
@@ -259,8 +265,10 @@ publicApi.get('/me/library', async (c) => {
     coverKey: string | null;
     coverHasCardImage: boolean | null;
     coverHasDisplayImage: boolean | null;
+    seriesStatus: 'ongoing' | 'completed';
+    publishedCount: number;
   }>(
-    `SELECT d.id,d.title,c.name AS "categoryName",d.cover_asset_id AS "coverAssetId",a.bucket AS "coverBucket",a.object_key AS "coverKey",a.has_card_image AS "coverHasCardImage",a.has_display_image AS "coverHasDisplayImage" FROM dramas d LEFT JOIN categories c ON c.id=d.category_id LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE d.id=ANY($1::uuid[])`,
+    `SELECT d.id,d.title,d.series_status AS "seriesStatus",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND e.status='published') AS "publishedCount",c.name AS "categoryName",d.cover_asset_id AS "coverAssetId",a.bucket AS "coverBucket",a.object_key AS "coverKey",a.has_card_image AS "coverHasCardImage",a.has_display_image AS "coverHasDisplayImage" FROM dramas d LEFT JOIN categories c ON c.id=d.category_id LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE d.id=ANY($1::uuid[])`,
     [rows.map((r) => r.drama_id)],
   );
   const items = await Promise.all(
@@ -270,6 +278,8 @@ publicApi.get('/me/library', async (c) => {
         id: d.id,
         title: d.title,
         categoryName: d.categoryName,
+        seriesStatus: d.seriesStatus,
+        publishedCount: d.publishedCount,
         coverUrl:
           d.coverAssetId && d.coverBucket && d.coverKey
             ? await assetUrl(
@@ -318,6 +328,7 @@ publicApi.get('/me/history', async (c) => {
     episodeId: string;
     episodeNo: number;
     positionMs: number;
+    durationMs: number | null;
     updatedAt: string;
     coverAssetId: string | null;
     bucket: string | null;
@@ -325,7 +336,7 @@ publicApi.get('/me/history', async (c) => {
     hasCardImage: boolean | null;
     hasDisplayImage: boolean | null;
   }>(
-    `SELECT d.id,d.title,e.id AS "episodeId",e.episode_no AS "episodeNo",w.position_ms::float8 AS "positionMs",(to_jsonb(w.updated_at)#>>'{}') AS "updatedAt",d.cover_asset_id AS "coverAssetId",a.bucket,a.object_key AS "objectKey",a.has_card_image AS "hasCardImage",a.has_display_image AS "hasDisplayImage" FROM watch_progress w JOIN dramas d ON d.id=w.drama_id JOIN episodes e ON e.id=w.episode_id LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE w.user_id=$1 AND d.status='published' ORDER BY w.updated_at DESC,d.id LIMIT 100`,
+    `SELECT d.id,d.title,e.id AS "episodeId",e.episode_no AS "episodeNo",w.position_ms::float8 AS "positionMs",m.duration_ms::float8 AS "durationMs",(to_jsonb(w.updated_at)#>>'{}') AS "updatedAt",d.cover_asset_id AS "coverAssetId",a.bucket,a.object_key AS "objectKey",a.has_card_image AS "hasCardImage",a.has_display_image AS "hasDisplayImage" FROM watch_progress w JOIN dramas d ON d.id=w.drama_id JOIN episodes e ON e.id=w.episode_id LEFT JOIN media_outputs m ON m.media_version_id=e.active_media_version_id AND m.format='hls' LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE w.user_id=$1 AND d.status='published' ORDER BY w.updated_at DESC,d.id LIMIT 100`,
     [c.get('userId')],
   );
   return c.json(

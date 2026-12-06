@@ -13,7 +13,8 @@
         </view>
         <view class="page-content detail__content">
           <text class="detail__badge">编辑精选</text>
-          <text class="detail__summary-title">{{ detail.drama.summary || '精彩故事，即刻开启。' }}</text>
+          <text class="detail__summary-title">{{ introTitle }}</text>
+          <text v-if="introTail" class="detail__summary-body">{{ introTail }}</text>
           <text v-if="actionError" class="error-copy">{{ actionError }}</text>
           <view class="row detail__episodes-heading" role="button" aria-label="全部选集" @click="viewEpisodes">
             <text class="section-title">选集</text>
@@ -22,12 +23,17 @@
           <view class="episode-grid">
             <view v-for="(episode, index) in detail.episodes.slice(0, 5)" :key="episode.id"
               :class="['episode', 'episode-cell', index === 4 ? 'episode-cell-last' : '', index === 0 ? 'episode-selected' : '']"
-              role="button" :aria-label="'播放第' + episode.episodeNo + '集'" @click="play(episode.id)">
+              role="button" :aria-label="'播放第' + episode.episodeNo + '集'" @click="selectEpisode(episode)">
               <text class="episode-text">{{ episode.episodeNo < 10 ? '0' : '' }}{{ episode.episodeNo }}</text>
-              <text v-if="episode.accessPolicy === 'paid' && !whole && !owned.includes(episode.id)" class="detail__lock">锁</text>
+              <text v-if="episode.accessPolicy === 'paid' && !whole && !owned.includes(episode.id)" class="detail__lock">需解锁</text>
             </view>
           </view>
           <text class="muted-label">连播开启时，播完自动进入下一集</text>
+          <view v-if="wholePrice && !whole" class="detail__offer" role="button" @click="purchase()">
+            <text class="detail__offer-name">购买整剧</text>
+            <text class="detail__offer-copy">解锁全部分集</text>
+            <text class="detail__offer-price">{{ wholePrice }} ›</text>
+          </view>
         </view>
       </template>
     </scroll-view>
@@ -40,14 +46,13 @@
         <button class="secondary-button detail__favorite" :disabled="favoriteBusy" @click="toggleFavorite">{{ favorite ? '已追剧' : '+　追剧' }}</button>
         <button class="primary-button detail__play" :disabled="detail.episodes.length === 0" @click="play('')">开始观看{{ detail.episodes[0] ? ' · 第 ' + detail.episodes[0].episodeNo + ' 集' : '' }}</button>
       </view>
-      <text v-if="detail.episodes.some((episode) => episode.accessPolicy === 'paid')" class="detail__purchase" role="button" @click="purchase">购买单集 / 整剧</text>
       <view class="detail__safe" />
     </view>
     <SupportBubble />
   </view>
 </template>
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import SupportBubble from '../../components/support-bubble.uvue';
 import Feedback from '../../components/feedback.uvue';
@@ -59,7 +64,8 @@ import {
   shop,
   accountSession,
 } from '../../common/api';
-import type { Detail } from '../../common/types';
+import { formatPurchaseAmount } from '../../common/money';
+import type { Detail, Episode } from '../../common/types';
 const viewEpisodes = () => uni.navigateTo({ url: '/pages/episodes/index?id=' + (detail.value?.drama.id ?? '') });
 const whole = ref(false),
   owned = ref<string[]>([]);
@@ -76,6 +82,10 @@ async function load() {
   error.value = '';
   try {
     detail.value = await service.detail(id.value);
+    void shop.products(id.value).then((products) => {
+      const price = products.find((item) => item.kind === 'drama')?.prices[0];
+      wholePrice.value = price ? formatPurchaseAmount(price.amountMinor, price.currency) : '';
+    }).catch(() => { wholePrice.value = ''; });
     await ownership();
   } catch (e) {
     error.value = message(e);
@@ -95,8 +105,12 @@ async function toggleFavorite() {
     favoriteBusy.value = false;
   }
 }
-const purchase = () =>
-  uni.navigateTo({ url: '/pages/purchase/index?dramaId=' + id.value });
+const purchase = (episodeId = '') =>
+  uni.navigateTo({ url: '/pages/purchase/index?dramaId=' + id.value + (episodeId ? '&episodeId=' + episodeId : '&kind=drama') });
+function selectEpisode(episode: Episode) {
+  if (episode.accessPolicy === 'paid' && !whole.value && !owned.value.includes(episode.id)) purchase(episode.id);
+  else play(episode.id);
+}
 async function ownership() {
   whole.value = false;
   owned.value = [];
@@ -140,6 +154,10 @@ onShow(() => {
 .detail__actions { flex-direction: row; margin-top: 6px; }
 .detail__favorite { width: 30%; border-radius: 26px; margin-right: 12px; border: 1px solid #efdeea; line-height: 46px; }
 .detail__play { flex: 1; border-radius: 25px; }
-.detail__purchase { padding: 5px 0; text-align: center; color: #ac2065; font-size: 12px; }
+.detail__summary-body { color: #695b69; line-height: 20px; font-size: 13px; margin-bottom: 7px; }
+.detail__offer { flex-direction: row; align-items: center; margin-top: 11px; padding: 8px 12px; min-height: 44px; border-radius: 14px; background-color: #fbe1ee; }
+.detail__offer-name { color: #a81459; font-family: HulaHoopUIBold; font-size: 13px; }
+.detail__offer-copy { flex: 1; font-size: 11px; color: #695b69; margin-left: 9px; }
+.detail__offer-price { color: #a81459; font-family: HulaHoopUIBold; font-size: 13px; }
 .detail__safe { min-height: 15px; height: env(safe-area-inset-bottom); }
 </style>

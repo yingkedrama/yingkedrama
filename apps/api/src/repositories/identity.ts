@@ -8,7 +8,7 @@ export async function profile(
 ): Promise<UserProfile | undefined> {
   return (
     await query<UserProfile>(
-      `SELECT u.id,COALESCE(u.display_name,'故事收藏家') AS "displayName",u.account_kind AS kind,u.password_hash IS NOT NULL AS "hasPassword",u.creator_enabled AS "creatorEnabled",(SELECT identifier FROM user_identities WHERE user_id=u.id AND kind='email') AS email,(SELECT identifier FROM user_identities WHERE user_id=u.id AND kind='phone') AS phone FROM users u WHERE u.id=$1 AND u.status='active'`,
+      `SELECT u.id,COALESCE(u.display_name,'故事收藏家') AS "displayName",u.account_kind AS kind,u.password_hash IS NOT NULL AS "hasPassword",u.creator_enabled AS "creatorEnabled",(SELECT identifier FROM user_identities WHERE user_id=u.id AND kind='email') AS email FROM users u WHERE u.id=$1 AND u.status='active'`,
       [id],
       db,
     )

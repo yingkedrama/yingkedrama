@@ -2,10 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import {
-  creatorWebPhone,
   creatorWebToken,
   creatorWorksQuery,
-  proofInput,
   userLoginInput,
   creatorDramaQuery,
   creatorProductQuoteQuery,
@@ -69,8 +67,6 @@ export async function portal(request: NextRequest, action: string) {
   const studio = studioRoutes.some((pattern) => pattern.test(route));
   switch (route) {
     case 'POST login':
-    case 'POST challenge':
-    case 'POST phone':
     case 'POST logout':
     case 'GET session':
     case 'GET overview':
@@ -102,7 +98,7 @@ export async function portal(request: NextRequest, action: string) {
     )
       return failure(403, 'ORIGIN_INVALID', '请求来源不受信任');
 
-    const publicAction = ['login', 'challenge', 'phone'].includes(action);
+    const publicAction = action === 'login';
     const credential = request.cookies.get(cookieName(secure))?.value ?? '';
     if (!publicAction && !creatorWebToken.test(credential)) {
       if (action === 'logout')
@@ -189,13 +185,7 @@ export async function portal(request: NextRequest, action: string) {
     let body: string | undefined;
     if (publicAction) {
       const bytes = await limitedBody(request, 4096, 5000);
-      const schema =
-        action === 'login'
-          ? loginInput
-          : action === 'phone'
-            ? proofInput
-            : creatorWebPhone;
-      const parsed = schema.safeParse(
+      const parsed = loginInput.safeParse(
         JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
       );
       if (!parsed.success) return invalid();
@@ -225,7 +215,7 @@ export async function portal(request: NextRequest, action: string) {
       signal: AbortSignal.timeout(15000),
       ...(body === undefined ? {} : { body }),
     });
-    if (result.ok && (action === 'login' || action === 'phone')) {
+    if (result.ok && action === 'login') {
       const data = (await result.json()) as CreatorWebLogin;
       const seconds = Math.floor(
         (Date.parse(data.expiresAt) - Date.now()) / 1000,

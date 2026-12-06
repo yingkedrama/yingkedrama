@@ -17,12 +17,6 @@ export type VerificationChannelRecord = {
   rowVersion: string;
 };
 
-export function listVerificationChannels() {
-  return query<VerificationChannelRecord>(
-    'SELECT ' + columns + ' FROM verification_channels ORDER BY channel',
-  );
-}
-
 export async function findVerificationChannel(
   channel: VerificationChannel,
   db?: Db,

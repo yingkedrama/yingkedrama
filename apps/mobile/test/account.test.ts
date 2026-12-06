@@ -44,7 +44,6 @@ const session = (n: string): AccountSession => ({
     displayName: '用户',
     kind: 'registered',
     email: 'user@example.test',
-    phone: null,
     hasPassword: true,
   },
 });

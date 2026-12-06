@@ -5,10 +5,8 @@ import { rateLimit, digest } from '@shortvideo/runtime';
 import { ApiError } from '../errors';
 import {
   challengeInput,
-  phoneChangeInput,
   registerInput,
   userLoginInput,
-  phoneLoginInput,
   proofInput,
   password,
   uuid,
@@ -44,7 +42,7 @@ export function identityRoutes(delivery: CodeDelivery) {
   });
   api.post('/challenges', async (c) => {
     const input = challengeInput.parse(await c.req.json());
-    const actor = !['register', 'reset', 'login'].includes(input.purpose)
+    const actor = !['register', 'reset'].includes(input.purpose)
       ? registered(await identify(c.req.header('authorization')))
       : undefined;
     return c.json(await service.challenge(input, c.get('remote'), actor));
@@ -65,9 +63,10 @@ export function identityRoutes(delivery: CodeDelivery) {
       ),
     ),
   );
-  api.post('/phone', async (c) =>
-    c.json(await service.phoneLogin(phoneLoginInput.parse(await c.req.json()))),
-  );
+  for (const path of ['/phone', '/phone-change'])
+    api.post(path, () => {
+      throw new ApiError(410, 'PHONE_AUTH_REMOVED', '请使用邮箱登录和验证');
+    });
   api.post('/refresh', async (c) => {
     const v = z
       .object({
@@ -161,14 +160,6 @@ export function identityRoutes(delivery: CodeDelivery) {
       await service.bind(
         c.get('identity'),
         proofInput.parse(await c.req.json()),
-      ),
-    ),
-  );
-  api.post('/phone-change', async (c) =>
-    c.json(
-      await service.changePhone(
-        c.get('identity'),
-        phoneChangeInput.parse(await c.req.json()),
       ),
     ),
   );

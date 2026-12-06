@@ -1,10 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { verificationProviders } from '@shortvideo/contracts';
 import type {
-  VerificationChannel,
-  VerificationProvider,
   VerificationSettings,
   VerificationSettingsItem,
 } from '@shortvideo/contracts';
@@ -12,45 +9,6 @@ import { api, errorText, useResource } from '../../lib/client';
 import { Badge, Button, Notice, PageHeader, State } from '../ui';
 
 const path = '/verification-settings';
-const channelNames: Record<VerificationChannel, string> = {
-  email: '邮箱',
-  'china-sms': '中国大陆短信（+86）',
-  'international-sms': '其他区号短信',
-};
-const providers = {
-  resend: {
-    name: 'Resend',
-    fields: { from: '发件邮箱' },
-    secret: 'Resend API Key',
-    hint: '发件地址需属于 Resend 已验证的域名。',
-  },
-  aliyun: {
-    name: '阿里云短信',
-    fields: {
-      accessKeyId: 'AccessKey ID',
-      signName: '短信签名',
-      templateCode: '短信模板编码',
-    },
-    secret: 'AccessKey Secret',
-    hint: '使用已审核的签名和包含 code 变量的模板。发送 API 需要中国内地出口 IP。',
-  },
-  'twilio-messaging': {
-    name: 'Twilio Messaging',
-    fields: {
-      accountSid: 'Account SID',
-      sender: '发件号码或 Messaging Service SID',
-    },
-    secret: 'Auth Token',
-    hint: '需要在 Twilio 开通目标国家或地区的短信投递。',
-  },
-  'twilio-verify': {
-    name: 'Twilio Verify',
-    fields: { accountSid: 'Account SID', serviceSid: 'Verify Service SID' },
-    secret: 'Auth Token',
-    hint: '在 Verify Service 启用 Custom Verification Code，并开通目标地区。中国大陆号码需实际测试收信。',
-  },
-};
-
 function ChannelEditor({
   saved,
   encryptionReady,
@@ -62,8 +20,7 @@ function ChannelEditor({
   onSaved: (channel: VerificationSettingsItem) => void;
   onReload: () => void;
 }) {
-  const [provider, setProvider] = useState(saved.provider);
-  const [fields, setFields] = useState(saved.fields);
+  const [from, setFrom] = useState(saved.fields.from ?? '');
   const [enabled, setEnabled] = useState(saved.enabled);
   const [secret, setSecret] = useState('');
   const [recipient, setRecipient] = useState('');
@@ -72,13 +29,8 @@ function ChannelEditor({
     error: boolean;
     text: string;
   } | null>(null);
-  const details = providers[provider];
-  const endpoint = path + '/' + saved.channel;
-  const keptSecret =
-    saved.hasSecret &&
-    provider === saved.provider &&
-    fields.accountSid === saved.fields.accountSid &&
-    fields.accessKeyId === saved.fields.accessKeyId;
+  const endpoint = path + '/email';
+  const keptSecret = saved.hasSecret;
 
   async function save() {
     setBusy('save');
@@ -88,16 +40,14 @@ function ChannelEditor({
         method: 'PUT',
         body: {
           rowVersion: saved.rowVersion,
-          provider,
+          provider: 'resend',
           enabled,
-          fields: Object.fromEntries(
-            Object.entries(fields).filter(([, value]) => value.trim()),
-          ),
+          fields: from.trim() ? { from } : {},
           ...(secret.trim() ? { secret } : {}),
         },
       });
       setSecret('');
-      setFields(result.fields);
+      setFrom(result.fields.from ?? '');
       onSaved(result);
       setFeedback({
         error: false,
@@ -120,7 +70,7 @@ function ChannelEditor({
       });
       setFeedback({
         error: false,
-        text: '服务商已接受测试请求，请检查手机或邮箱是否实际收到。',
+        text: '服务商已接受测试请求，请检查测试邮箱是否实际收到。',
       });
     } catch (error) {
       setFeedback({ error: true, text: errorText(error) });
@@ -130,12 +80,9 @@ function ChannelEditor({
   }
 
   return (
-    <section
-      className="panel form-stack"
-      aria-label={channelNames[saved.channel]}
-    >
+    <section className="panel form-stack" aria-label="邮箱">
       <div className="row">
-        <h2>{channelNames[saved.channel]}</h2>
+        <h2>邮箱 · Resend</h2>
         <Badge
           status={saved.enabled ? 'enabled' : 'disabled'}
           label={
@@ -162,43 +109,18 @@ function ChannelEditor({
       >
         <fieldset className="form-stack" disabled={busy !== null}>
           <label>
-            服务商
-            <select
-              value={provider}
-              onChange={(event) => {
-                const selected = event.target.value as VerificationProvider;
-                setProvider(selected);
-                setFields(selected === saved.provider ? saved.fields : {});
-                setSecret('');
-                setEnabled(false);
-              }}
-            >
-              {verificationProviders[saved.channel].map((item) => (
-                <option key={item} value={item}>
-                  {providers[item].name}
-                </option>
-              ))}
-            </select>
+            发件邮箱
+            <input
+              type="email"
+              value={from}
+              onChange={(event) => setFrom(event.target.value)}
+              maxLength={254}
+              required={enabled}
+            />
           </label>
-          <p className="muted">{details.hint}</p>
-          <div className="form-row">
-            {Object.entries(details.fields).map(([key, label]) => (
-              <label key={key}>
-                {label}
-                <input
-                  type={key === 'from' ? 'email' : 'text'}
-                  value={fields[key] ?? ''}
-                  onChange={(event) =>
-                    setFields({ ...fields, [key]: event.target.value })
-                  }
-                  maxLength={254}
-                  required={enabled}
-                />
-              </label>
-            ))}
-          </div>
+          <p className="muted">发件地址需属于 Resend 已验证的域名。</p>
           <label>
-            {details.secret}
+            Resend API Key
             <input
               type="password"
               autoComplete="new-password"
@@ -254,11 +176,9 @@ function ChannelEditor({
           className="form-row"
         >
           <label>
-            {saved.channel === 'email'
-              ? '测试收件邮箱'
-              : '测试手机号（含区号）'}
+            测试收件邮箱
             <input
-              type={saved.channel === 'email' ? 'email' : 'tel'}
+              type="email"
               required
               value={recipient}
               onChange={(event) => setRecipient(event.target.value)}
@@ -278,55 +198,27 @@ function ChannelEditor({
 
 export function VerificationSettingsPage() {
   const resource = useResource<VerificationSettings>(path);
-  const [current, setCurrent] = useState<VerificationChannel>('email');
-  const [updated, setUpdated] = useState<
-    Partial<Record<VerificationChannel, VerificationSettingsItem>>
-  >({});
+  const [updated, setUpdated] = useState<VerificationSettingsItem | null>(null);
   const [editorVersion, setEditorVersion] = useState(0);
   const loaded = resource.data?.channels.find(
-    (channel) => channel.channel === current,
+    (channel) => channel.channel === 'email',
   );
-  const selected = updated[current] ?? loaded;
+  const selected = updated ?? loaded;
   const reload = () => {
-    setUpdated({});
+    setUpdated(null);
     setEditorVersion((version) => version + 1);
     resource.reload();
   };
   return (
     <>
-      <PageHeader
-        title="验证码渠道"
-        subtitle="配置邮箱和手机验证码的投递服务。"
-      />
+      <PageHeader title="验证码渠道" subtitle="配置邮箱验证码的投递服务。" />
       <State loading={resource.loading} error={resource.error} retry={reload}>
-        <div
-          className="payment-channel-tabs"
-          role="group"
-          aria-label="验证码渠道选择"
-        >
-          {resource.data?.channels.map(({ channel }) => (
-            <Button
-              key={channel}
-              type="button"
-              variant={current === channel ? 'primary' : 'secondary'}
-              aria-pressed={current === channel}
-              onClick={() => setCurrent(channel)}
-            >
-              {channelNames[channel]}
-            </Button>
-          ))}
-        </div>
         {selected && resource.data && (
           <ChannelEditor
-            key={current + ':' + editorVersion + ':' + loaded?.rowVersion}
+            key={editorVersion + ':' + loaded?.rowVersion}
             saved={selected}
             encryptionReady={resource.data.encryptionReady}
-            onSaved={(channel) =>
-              setUpdated((previous) => ({
-                ...previous,
-                [channel.channel]: channel,
-              }))
-            }
+            onSaved={setUpdated}
             onReload={reload}
           />
         )}

@@ -30,7 +30,11 @@ export type Slot = { id: string; title: string; dramaIds: string[] };
 export type Home = { dramas: Drama[]; banners: Banner[]; slots: Slot[] };
 export type DramaPage = { items: Drama[]; nextCursor: string | null };
 export type Detail = { drama: Drama; episodes: Episode[] };
+export type SeriesStatus = 'ongoing' | 'completed';
+export type SeriesFilter = 'all' | SeriesStatus;
 export type LibraryItem = {
+  seriesStatus?: SeriesStatus;
+  publishedCount?: number;
   id: string;
   title: string;
   coverUrl: string | null;
@@ -39,6 +43,7 @@ export type LibraryItem = {
   categoryName: string | null;
 };
 export type HistoryItem = {
+  durationMs?: number | null;
   id: string;
   title: string;
   coverUrl: string | null;
@@ -88,6 +93,8 @@ export type FeedItem = {
   episodeNo: number;
 };
 export type PurchasedItem = {
+  seriesStatus?: SeriesStatus;
+  categoryName?: string | null;
   id: string;
   title: string;
   coverUrl: string | null;
@@ -186,4 +193,24 @@ export type PublicCreator = {
     publishedCount: number;
   }[];
   nextCursor: string | null;
+};
+
+export type RankingKind = 'popular' | 'new' | 'cp';
+export type RankingItem = {
+  id: string;
+  title: string;
+  dramaTitle: string;
+  coverUrl: string | null;
+  categoryName: string | null;
+  seriesStatus: SeriesStatus;
+  publishedCount: number;
+  score: number;
+};
+export type CheckinState = {
+  rewardDate: string;
+  claimedToday: boolean;
+  cycleDay: number;
+  reward: number;
+  rewardSchedule: number[];
+  balance: number;
 };

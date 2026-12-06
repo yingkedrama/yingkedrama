@@ -35,3 +35,9 @@ export function formatPrice(amount: number, currency: string) {
   const digits = currencyDigits(currency);
   return currency + ' ' + (amount / 10 ** digits).toFixed(digits);
 }
+
+export function formatPurchaseAmount(amount: number, currency: string) {
+  return currency === 'CNY'
+    ? '¥' + (amount / 100).toFixed(2)
+    : formatPrice(amount, currency);
+}

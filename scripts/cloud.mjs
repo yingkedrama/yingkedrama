@@ -7,12 +7,18 @@ const root = await realpath(fileURLToPath(new URL('../', import.meta.url)));
 const args = process.argv.slice(3).filter((arg) => arg !== '--');
 const service = args[0] === '--service' ? args[1] : undefined;
 if (
-  !['api', 'admin', 'creator', 'media-worker', 'payments', 'gateway'].includes(
-    service,
-  )
+  ![
+    'api',
+    'admin',
+    'creator',
+    'media-worker',
+    'payments',
+    'gateway',
+    'web',
+  ].includes(service)
 )
   throw new Error(
-    'Expected --service api|admin|creator|media-worker|payments|gateway',
+    'Expected --service api|admin|creator|media-worker|payments|gateway|web',
   );
 let position = 2;
 let directory = join(root, '.local/cloud', service);
@@ -39,8 +45,10 @@ if (args[position] === '--context') {
       ? config.framework === (service === 'api' ? 'hono' : 'nextjs')
       : service === 'gateway'
         ? config.services?.gateway
-        : ['media-worker', 'payments'].includes(service) &&
-          config.daemons?.[service])
+        : service === 'web'
+          ? config.framework === null && config.outputDirectory === 'public'
+          : ['media-worker', 'payments'].includes(service) &&
+            config.daemons?.[service])
   )
     throw new Error('Wrong deployment context');
 }

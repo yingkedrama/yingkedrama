@@ -1,10 +1,16 @@
 import { z } from 'zod';
+import { email } from './commerce';
 
 export const fanKind = z.enum(['drama', 'creator']);
 export const contentId = z.uuid();
 export const communityPage = z
   .object({ cursor: contentId.optional() })
   .strict();
+export const seriesFilter = z.enum(['all', 'ongoing', 'completed']);
+export const purchasePage = communityPage.extend({
+  series: seriesFilter.optional(),
+});
+export type SeriesFilter = z.infer<typeof seriesFilter>;
 export const messageSequence = z.string().regex(/^(0|[1-9]\d{0,17})$/);
 export const groupMessagePage = z
   .object({
@@ -35,18 +41,7 @@ export const creatorApplicationInput = z
   .object({
     clientId: contentId,
     displayName: z.string().trim().min(1).max(60),
-    contact: z
-      .string()
-      .trim()
-      .max(160)
-      .refine(
-        (input) =>
-          z.email().safeParse(input).success ||
-          (/^\+?[\d ()-]{7,25}$/.test(input) &&
-            /\d{7,15}/.test(input.replace(/\D/g, '')) &&
-            input.replace(/\D/g, '').length <= 15),
-        '请输入有效的邮箱或手机号',
-      ),
+    contact: z.string().trim().max(160).pipe(email),
     introduction: z.string().trim().max(1000).default(''),
   })
   .strict();

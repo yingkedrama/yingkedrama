@@ -129,69 +129,56 @@ test('registered identities, session security and purchase lifecycle', async (t)
     version = '';
   try {
     await t.test(
-      'phone replacement requires current and new codes and revokes all sessions',
+      'retired phone endpoints reject old proof and email-only bind rejects it too',
       async () => {
-        const owner = await register('change-phone-owner');
-        const otherAccount = await register('change-phone-other');
-        const ownerActor = await identify('Bearer ' + owner.accessToken);
-        const otherActor = await identify('Bearer ' + otherAccount.accessToken);
-        const suffix = Date.now().toString().slice(-8);
-        const oldNumber = '+1202' + suffix;
-        const newNumber = '+1203' + suffix;
-        await query(
-          "INSERT INTO user_identities (user_id,kind,identifier) VALUES($1,'phone',$2)",
-          [owner.user.id, oldNumber],
+        const owner = await register('retired-phone');
+        const proofCode = '123456';
+        const oldNumber =
+          '+1555' + String(Math.floor(1000000 + Math.random() * 8999999));
+        const [proof] = await query<{ id: string }>(
+          "INSERT INTO identity_challenges(kind,identifier,purpose,actor_id,code_hash,state) VALUES('phone',$1,'bind',$2,$3,'ready') RETURNING id",
+          [oldNumber, owner.user.id, digest(oldNumber + ':bind:' + proofCode)],
         );
-        const oldProof = await identity.challenge(
-          { kind: 'phone', identifier: oldNumber, purpose: 'change_phone_old' },
-          prefix,
-          ownerActor,
-        );
-        const newProof = await identity.challenge(
-          { kind: 'phone', identifier: newNumber, purpose: 'change_phone_new' },
-          prefix,
-          ownerActor,
-        );
-        const current = {
-          challengeId: oldProof.challengeId,
-          code: codes.get(oldNumber) ?? '',
-        };
-        const replacement = {
-          challengeId: newProof.challengeId,
-          code: codes.get(newNumber) ?? '',
-        };
-        const wrong = (value: string) =>
-          value === '123456' ? '000000' : '123456';
-        await assert.rejects(
-          identity.changePhone(otherActor, { current, replacement }),
-          { code: 'PHONE_CHANGE_OLD_CODE_INVALID' },
-        );
-        await assert.rejects(
-          identity.changePhone(ownerActor, {
-            current,
-            replacement: { ...replacement, code: wrong(replacement.code) },
-          }),
-          { code: 'INVALID_CODE' },
-        );
-        const competing = await Promise.allSettled([
-          identity.changePhone(ownerActor, { current, replacement }),
-          identity.changePhone(ownerActor, { current, replacement }),
-        ]);
+        assert.ok(proof);
+        const app = createApp({ delivery, gateways: { stripe: gateway } });
+        const call = (path: string, body: object) =>
+          app.request('/api/v1/auth' + path, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: 'Bearer ' + owner.accessToken,
+            },
+            body: JSON.stringify(body),
+          });
+        for (const path of ['/phone', '/phone-change']) {
+          assert.equal(
+            (await call(path, { challengeId: proof.id, code: proofCode }))
+              .status,
+            410,
+          );
+        }
         assert.equal(
-          competing.filter((result) => result.status === 'fulfilled').length,
-          1,
+          (
+            await call('/challenges', {
+              kind: 'phone',
+              identifier: oldNumber,
+              purpose: 'bind',
+            })
+          ).status,
+          400,
         );
+        assert.equal(
+          (await call('/bind', { challengeId: proof.id, code: proofCode }))
+            .status,
+          400,
+        );
+        assert.equal(codes.has(oldNumber), false);
         assert.deepEqual(
-          await query(
-            "SELECT identifier FROM user_identities WHERE user_id=$1 AND kind='phone'",
-            [owner.user.id],
-          ),
-          [{ identifier: newNumber }],
+          await query('SELECT kind FROM user_identities WHERE user_id=$1', [
+            owner.user.id,
+          ]),
+          [{ kind: 'email' }],
         );
-        await assert.rejects(identify('Bearer ' + owner.accessToken), {
-          code: 'SESSION_EXPIRED',
-        });
-        await assert.rejects(refresh(owner.refreshToken), { status: 401 });
       },
     );
     await t.test(
@@ -243,7 +230,7 @@ test('registered identities, session security and purchase lifecycle', async (t)
       },
     );
     await t.test(
-      'OTP attempt limit persists on failures, reset revokes all sessions, verified phone login creates a recoverable identity',
+      'OTP attempt limit persists on failures and email reset revokes all sessions',
       async () => {
         const name = 'brute-' + prefix + '@example.test';
         const challenge = await identity.challenge(
@@ -271,19 +258,6 @@ test('registered identities, session security and purchase lifecycle', async (t)
             deviceLabel: 'test',
           }),
         );
-        const phone =
-          '+1555' + String(Math.floor(1000000 + Math.random() * 8999999));
-        const p = await identity.challenge(
-          { kind: 'phone', identifier: phone, purpose: 'login' },
-          'phone',
-        );
-        const person = await identity.phoneLogin({
-          challengeId: p.challengeId,
-          code: codes.get(phone) ?? '',
-          deviceLabel: 'phone',
-        });
-        users.push(person.user.id);
-        assert.equal(person.user.phone, phone);
         await redis.del(
           key('rate:user:send:' + digest(first.user.email ?? '')),
         );

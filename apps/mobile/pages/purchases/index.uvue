@@ -49,7 +49,7 @@
               >
             </view>
             <text class="list-title">{{
-              formatPrice(o.amountMinor, o.currency)
+              formatPurchaseAmount(o.amountMinor, o.currency)
             }}</text>
             <image
               class="bills-arrow"
@@ -105,13 +105,13 @@
 <script setup lang="ts">
 import SupportBubble from '../../components/support-bubble.uvue';
 import { ref } from 'vue';
+import { formatPurchaseAmount } from '../../common/money';
 import { nativeStore } from '../../common/store';
 import { onShow } from '@dcloudio/uni-app';
 import { shop, accountSession, message } from '../../common/api';
 import type { ShopOrder } from '../../common/api';
 import {
   launchCheckout,
-  formatPrice,
   purchaseStatus,
   paymentLabels,
 } from '../../common/payment';
