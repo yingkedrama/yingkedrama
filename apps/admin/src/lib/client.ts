@@ -23,6 +23,7 @@ export class RequestError extends Error {
     public status: number,
     public code: string,
     message: string,
+    public retryAfter = 0,
   ) {
     super(message);
   }
@@ -62,6 +63,7 @@ export async function api<T>(
       response.status,
       result.error.code,
       result.error.message,
+      Number(response.headers.get('Retry-After')),
     );
   }
   return response.json() as Promise<T>;
@@ -265,12 +267,43 @@ export function createFileUpload(
     return assetId;
   }
 
+  async function uploadWithRecovery(onProgress: (n: number) => void) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await upload(onProgress);
+      } catch (error) {
+        const transfer =
+          error instanceof UploadTransferError || error instanceof RequestError;
+        const transient =
+          error instanceof TypeError ||
+          (transfer &&
+            (error.status === 0 ||
+              error.status === 408 ||
+              error.status === 429 ||
+              error.status >= 500));
+        if (!ticket?.directFile || !transient || attempt >= 2) throw error;
+        const retryAfter = transfer ? error.retryAfter : 0;
+        const seconds =
+          transfer && error.status === 429
+            ? Number.isFinite(retryAfter) && retryAfter > 0
+              ? Math.min(60, retryAfter)
+              : 60
+            : attempt + 1;
+        await new Promise<void>((resolve) =>
+          setTimeout(resolve, seconds * 1000),
+        );
+        // Re-enter with the same session and idempotency keys. A lost PUT
+        // response is reconciled by the server before another full-file PUT.
+      }
+    }
+  }
+
   return (onProgress: (n: number) => void) => {
     if (assetId) {
       onProgress(100);
       return Promise.resolve(assetId);
     }
-    return (inFlight ??= upload(onProgress)
+    return (inFlight ??= uploadWithRecovery(onProgress)
       .catch((error: unknown) => {
         if (
           (kind === 'image' || ticket?.fileGrant) &&

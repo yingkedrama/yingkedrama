@@ -48,7 +48,13 @@ export function UploadProgress({ progress }: { progress: number }) {
   return (
     <div className="upload-progress" aria-live="polite">
       <progress aria-label="上传进度" max={100} value={progress} />
-      <p>{progress < 95 ? `上传中 ${progress}%` : '上传完成，正在提交处理…'}</p>
+      <p>
+        {progress < 94
+          ? `上传中 ${progress}%`
+          : progress < 95
+            ? '正在等待存储确认…'
+            : '上传完成，正在提交处理…'}
+      </p>
     </div>
   );
 }

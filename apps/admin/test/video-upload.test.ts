@@ -328,7 +328,7 @@ test('one Blob capability uploads chunks in parallel and retains parts across ne
   ]);
 });
 
-test('whole-file authorization retries its original session and sends a single complete file per attempt', async (t) => {
+test('whole-file interruption automatically checks storage and retries its original session', async (t) => {
   const urls: string[] = [];
   const putSizes: number[] = [];
   const keys: (string | null)[] = [];
@@ -386,14 +386,220 @@ test('whole-file authorization retries its original session and sends a single c
     new File([new Uint8Array(13)], 'episode.mp4'),
     'video',
   );
-  await assert.rejects(
-    upload(() => {}),
-    /网络中断/,
-  );
   assert.equal(await upload(() => {}), 'whole-asset');
   assert.deepEqual(putSizes, [13, 13]);
   assert.equal(urls.length, 4);
   assert.equal(urls.filter((p) => p.endsWith('/complete')).length, 2);
   assert.equal(keys.length, 2);
   assert.equal(keys[0], keys[1]);
+});
+
+test('lost whole-file response waits for authoritative confirmation without sending the video again', async (t) => {
+  let puts = 0;
+  let creates = 0;
+  let completions = 0;
+  const progress: number[] = [];
+  t.mock.method(globalThis, 'fetch', async (path: string) => {
+    if (path.endsWith('/complete')) {
+      completions++;
+      return completions === 1
+        ? Response.json(
+            { error: { code: 'BUSY', message: '服务忙' } },
+            { status: 503 },
+          )
+        : Response.json({ assetId: 'confirmed' });
+    }
+    creates++;
+    return Response.json({
+      id: 'whole',
+      method: 'PUT',
+      url: 'https://storage.example/whole',
+      chunkBytes: 13,
+      partCount: 1,
+      directFile: true,
+    });
+  });
+  class FixtureXhr {
+    upload = {};
+    onerror = () => {};
+    open() {}
+    setRequestHeader() {}
+    send() {
+      puts++;
+      this.onerror();
+    }
+  }
+  const original = globalThis.XMLHttpRequest;
+  globalThis.XMLHttpRequest = FixtureXhr as unknown as typeof XMLHttpRequest;
+  t.after(() => {
+    globalThis.XMLHttpRequest = original;
+  });
+  const upload = createFileUpload(
+    new File([new Uint8Array(13)], 'episode.mp4'),
+    'video',
+  );
+  assert.equal(await upload((value) => progress.push(value)), 'confirmed');
+  assert.equal(await upload(() => {}), 'confirmed');
+  assert.equal(puts, 1);
+  assert.equal(creates, 1);
+  assert.equal(completions, 2);
+  assert.equal(progress.at(-1), 100);
+});
+
+test('whole-file completion retries a transient API failure with the same key and no second PUT', async (t) => {
+  let puts = 0;
+  const completionKeys: (string | null)[] = [];
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (path: string, options?: RequestInit) => {
+      if (path.endsWith('/complete')) {
+        completionKeys.push(
+          new Headers(options?.headers).get('idempotency-key'),
+        );
+        return completionKeys.length === 1
+          ? Response.json(
+              { error: { code: 'BUSY', message: '服务忙' } },
+              { status: 503 },
+            )
+          : Response.json({ assetId: 'confirmed' });
+      }
+      return Response.json({
+        id: 'whole',
+        method: 'PUT',
+        url: 'https://storage.example/whole',
+        chunkBytes: 13,
+        partCount: 1,
+        directFile: true,
+      });
+    },
+  );
+  class FixtureXhr {
+    upload = {};
+    status = 200;
+    onload = () => {};
+    open() {}
+    setRequestHeader() {}
+    send() {
+      puts++;
+      this.onload();
+    }
+  }
+  const original = globalThis.XMLHttpRequest;
+  globalThis.XMLHttpRequest = FixtureXhr as unknown as typeof XMLHttpRequest;
+  t.after(() => {
+    globalThis.XMLHttpRequest = original;
+  });
+  const upload = createFileUpload(
+    new File([new Uint8Array(13)], 'episode.mp4'),
+    'video',
+  );
+  assert.equal(await upload(() => {}), 'confirmed');
+  assert.equal(puts, 1);
+  assert.equal(completionKeys.length, 2);
+  assert.ok(completionKeys[0]);
+  assert.equal(completionKeys[0], completionKeys[1]);
+});
+
+test('whole-file recovery is bounded and manual retry still reconciles the same session', async (t) => {
+  let puts = 0;
+  let stored = false;
+  const createKeys: (string | null)[] = [];
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (path: string, options?: RequestInit) => {
+      if (path.endsWith('/complete')) {
+        assert.equal(puts >= 1, true);
+        return stored
+          ? Response.json({ assetId: 'confirmed' })
+          : Response.json(
+              { error: { code: 'INCOMPLETE_UPLOAD', message: '未完成' } },
+              { status: 409 },
+            );
+      }
+      createKeys.push(new Headers(options?.headers).get('idempotency-key'));
+      return Response.json({
+        id: 'whole',
+        method: 'PUT',
+        url: 'https://storage.example/whole',
+        chunkBytes: 13,
+        partCount: 1,
+        directFile: true,
+      });
+    },
+  );
+  class FixtureXhr {
+    upload = {};
+    onerror = () => {};
+    open() {}
+    setRequestHeader() {}
+    send() {
+      puts++;
+      this.onerror();
+    }
+  }
+  const original = globalThis.XMLHttpRequest;
+  globalThis.XMLHttpRequest = FixtureXhr as unknown as typeof XMLHttpRequest;
+  t.after(() => {
+    globalThis.XMLHttpRequest = original;
+  });
+  const upload = createFileUpload(
+    new File([new Uint8Array(13)], 'episode.mp4'),
+    'video',
+  );
+  await assert.rejects(
+    upload(() => {}),
+    /网络中断/,
+  );
+  assert.equal(puts, 3);
+  assert.equal(createKeys.length, 3);
+  assert.ok(createKeys[0]);
+  assert.equal(new Set(createKeys).size, 1);
+  stored = true;
+  assert.equal(await upload(() => {}), 'confirmed');
+  assert.equal(puts, 3);
+});
+
+test('whole-file recovery does not retry a storage permission denial', async (t) => {
+  let puts = 0;
+  t.mock.method(globalThis, 'fetch', async (path: string) => {
+    assert.equal(path.endsWith('/complete'), false);
+    return Response.json({
+      id: 'whole',
+      method: 'PUT',
+      url: 'https://storage.example/whole',
+      chunkBytes: 13,
+      partCount: 1,
+      directFile: true,
+    });
+  });
+  class FixtureXhr {
+    upload = {};
+    status = 403;
+    onload = () => {};
+    open() {}
+    setRequestHeader() {}
+    getResponseHeader() {
+      return null;
+    }
+    send() {
+      puts++;
+      this.onload();
+    }
+  }
+  const original = globalThis.XMLHttpRequest;
+  globalThis.XMLHttpRequest = FixtureXhr as unknown as typeof XMLHttpRequest;
+  t.after(() => {
+    globalThis.XMLHttpRequest = original;
+  });
+  const upload = createFileUpload(
+    new File([new Uint8Array(13)], 'episode.mp4'),
+    'video',
+  );
+  await assert.rejects(
+    upload(() => {}),
+    /上传凭证/,
+  );
+  assert.equal(puts, 1);
 });
