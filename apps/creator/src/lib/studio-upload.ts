@@ -1,5 +1,9 @@
 import type { BlobMultipartGrant, UploadTicket } from '@shortvideo/contracts';
-import { blobMultipartQuery, hashUploadPart } from '@shortvideo/contracts';
+import {
+  blobMultipartQuery,
+  hashUploadPart,
+  wholeFileRetryDelay,
+} from '@shortvideo/contracts';
 import { createBlobMultipartTransfer } from '@shortvideo/contracts/blob-multipart-upload';
 import { PortalError, request } from './client';
 
@@ -36,11 +40,18 @@ function send(
       if (xhr.status >= 200 && xhr.status < 300)
         resolve(readEtag ? (xhr.getResponseHeader('etag') ?? '') : '');
       else if (xhr.status === 429)
-        reject(new PortalError('上传过于频繁，请稍后重试', 429));
+        reject(
+          new PortalError(
+            '上传过于频繁，请稍后重试',
+            429,
+            undefined,
+            Number(xhr.getResponseHeader('Retry-After')) || undefined,
+          ),
+        );
       else reject(new PortalError('文件传输失败，请重试', xhr.status));
     };
-    xhr.onerror = () => reject(new Error('连接上传服务失败，请重试'));
-    xhr.ontimeout = () => reject(new Error('文件传输超时，请重试'));
+    xhr.onerror = () => reject(new PortalError('连接上传服务失败，请重试', 0));
+    xhr.ontimeout = () => reject(new PortalError('文件传输超时，请重试', 408));
     xhr.onabort = () => reject(signal.reason);
     xhr.onloadend = () => signal.removeEventListener('abort', abort);
     signal.addEventListener('abort', abort, { once: true });
@@ -112,8 +123,8 @@ export function prepareUpload(
   const kind = episodeId ? 'video' : 'image';
   const mime = validateUploadFile(file, kind);
   const base = dramaPath + '/uploads';
-  const key = crypto.randomUUID();
-  const completionKey = crypto.randomUUID();
+  let key = crypto.randomUUID();
+  let completionKey = crypto.randomUUID();
   const input = {
     kind,
     name: file.name,
@@ -131,22 +142,25 @@ export function prepareUpload(
     | { partNumber: number; sha256: string }
   )[] = [];
 
-  return async (
+  async function upload(
     progress: (value: number) => void,
     signal: AbortSignal,
     onWait?: (seconds: number) => void,
-  ) => {
+  ) {
     const withRetry = <T>(work: () => Promise<T>) =>
-      retryRateLimit(work, signal, onWait);
+      ticket?.directFile ? work() : retryRateLimit(work, signal, onWait);
     const getTicket = () =>
-      withRetry(() =>
-        request<UploadTicket>(
+      withRetry(async () => {
+        const next = await request<UploadTicket>(
           base + (kind === 'video' ? '?' + blobMultipartQuery : ''),
           input,
           signal,
           { key },
-        ),
-      );
+        );
+        if (!next?.id)
+          throw new PortalError('暂时无法确认上传凭证，请重试', 503);
+        return next;
+      });
     if (
       !ticket ||
       (ticket.method === 'PUT' && !ticket.directFile && !transferredFile)
@@ -155,17 +169,21 @@ export function prepareUpload(
       useDirect = ticket.partChecksum === 'sha256' || !!ticket.directParts;
     }
     const path = base + '/' + ticket.id;
-    const submit = () =>
-      withRetry(() =>
+    const submit = async () => {
+      progress(95);
+      const result = await withRetry(() =>
         request<{ assetId: string }>(path + '/complete', { parts }, signal, {
           key: completionKey,
         }),
       );
+      if (!result?.assetId)
+        throw new PortalError('暂时无法确认原片上传结果，请重试', 503);
+      progress(100);
+      return result.assetId;
+    };
     if (ticket.directFile && wholeFileAttempted && !transferredFile) {
       try {
-        const { assetId } = await submit();
-        progress(100);
-        return assetId;
+        return await submit();
       } catch (error) {
         if (
           !(error instanceof PortalError) ||
@@ -178,11 +196,13 @@ export function prepareUpload(
     if (ticket.method === 'PUT' && !transferredFile) {
       if (ticket.url) {
         wholeFileAttempted = !!ticket.directFile;
+        const transferLimit = wholeFileAttempted ? 94 : 95;
+        if (wholeFileAttempted) progress(0);
         await send(
           ticket.url,
           file,
           mime,
-          (fraction) => progress(Math.round(fraction * 95)),
+          (fraction) => progress(Math.round(fraction * transferLimit)),
           signal,
           false,
           !ticket.directFile,
@@ -273,9 +293,43 @@ export function prepareUpload(
         );
       }
     }
-    progress(95);
-    const { assetId } = await submit();
-    progress(100);
-    return assetId;
+    return submit();
+  }
+
+  return async (
+    progress: (value: number) => void,
+    signal: AbortSignal,
+    onWait?: (seconds: number) => void,
+  ) => {
+    for (let attempt = 0; ; attempt++) {
+      signal.throwIfAborted();
+      try {
+        return await upload(progress, signal, onWait);
+      } catch (error) {
+        signal.throwIfAborted();
+        if (!ticket?.directFile || !(error instanceof PortalError)) throw error;
+        if (
+          error.code === 'UPLOAD_EXPIRED' ||
+          error.code === 'UPLOAD_RESTART_REQUIRED'
+        ) {
+          ticket = undefined;
+          key = crypto.randomUUID();
+          completionKey = crypto.randomUUID();
+          transferredFile = false;
+          wholeFileAttempted = false;
+          throw error;
+        }
+        const seconds = wholeFileRetryDelay(
+          attempt,
+          error.status,
+          error.retryAfter,
+        );
+        if (seconds === undefined) throw error;
+        const rateLimited = error.status === 429;
+        if (rateLimited) onWait?.(seconds);
+        await wait(seconds * 1000, signal);
+        if (rateLimited) onWait?.(0);
+      }
+    }
   };
 }

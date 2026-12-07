@@ -461,12 +461,26 @@ function episodeStatus(episode: StudioEpisode) {
   return episode.status === 'offline' ? '已下架' : '待上传';
 }
 
-function UploadProgress({ label, value }: { label: string; value: number }) {
+function UploadProgress({
+  label,
+  value,
+  waiting = 0,
+}: {
+  label: string;
+  value: number;
+  waiting?: number;
+}) {
   return (
     <div className="studio-progress">
       <progress max={100} value={value} aria-label={label} />
       <span role="status">
-        {value < 95 ? value + '%' : value < 100 ? '正在核验…' : '上传完成'}
+        {waiting > 0
+          ? `上传限流，约 ${waiting} 秒后继续`
+          : value < 95
+            ? value + '%'
+            : value < 100
+              ? '正在核验…'
+              : '上传完成'}
       </span>
     </div>
   );
@@ -486,6 +500,7 @@ function EpisodeUpload({
   const [file, setFile] = useState('');
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
+  const [waiting, setWaiting] = useState(0);
   const [error, setError] = useState('');
   const transfer = useRef<ReturnType<typeof prepareUpload> | null>(null);
   const operation = useRef<AbortController | null>(null);
@@ -506,13 +521,13 @@ function EpisodeUpload({
   }
 
   async function upload() {
-    if (!transfer.current) return;
+    if (!transfer.current || operation.current) return;
     setError('');
     setBusy(true);
     const controller = new AbortController();
     operation.current = controller;
     try {
-      await transfer.current(setProgress, controller.signal);
+      await transfer.current(setProgress, controller.signal, setWaiting);
       if (!controller.signal.aborted) {
         setFile('');
         transfer.current = null;
@@ -521,7 +536,11 @@ function EpisodeUpload({
     } catch (failure) {
       if (!controller.signal.aborted) setError(studioError(failure, onExit));
     } finally {
-      if (!controller.signal.aborted) setBusy(false);
+      operation.current = null;
+      if (!controller.signal.aborted) {
+        setBusy(false);
+        setWaiting(0);
+      }
     }
   }
 
@@ -552,10 +571,11 @@ function EpisodeUpload({
         )}
       </div>
       {file && <p className="muted studio-filename">{file}</p>}
-      {progress !== null && (
+      {(progress !== null || waiting > 0) && (
         <UploadProgress
           label={'第 ' + episode.episodeNo + ' 集上传'}
-          value={progress}
+          value={progress ?? 0}
+          waiting={waiting}
         />
       )}
       <ErrorNotice error={error} />

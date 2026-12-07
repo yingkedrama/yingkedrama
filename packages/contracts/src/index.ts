@@ -183,6 +183,19 @@ export const uploadInput = z
   });
 export const maxUploadPartBatch = 6;
 export const blobMultipartQuery = 'direct=1&checksum=sha256&blobMultipart=1';
+export function wholeFileRetryDelay(
+  attempt: number,
+  status: number,
+  retryAfter = 0,
+) {
+  if (attempt >= 2 || (status < 500 && ![0, 408, 429].includes(status)))
+    return undefined;
+  if (status === 429)
+    return Number.isFinite(retryAfter) && retryAfter > 0
+      ? Math.min(60, retryAfter)
+      : 60;
+  return attempt + 1;
+}
 export const uploadPartBatch = z
   .object({
     partNumbers: z

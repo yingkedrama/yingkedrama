@@ -4,6 +4,7 @@ import {
   blobMultipartQuery,
   hashUploadPart,
   maxUploadPartBatch,
+  wholeFileRetryDelay,
 } from '@shortvideo/contracts';
 import { createBlobMultipartTransfer } from '@shortvideo/contracts/blob-multipart-upload';
 import type {
@@ -272,23 +273,14 @@ export function createFileUpload(
       try {
         return await upload(onProgress);
       } catch (error) {
-        const transfer =
-          error instanceof UploadTransferError || error instanceof RequestError;
-        const transient =
-          error instanceof TypeError ||
-          (transfer &&
-            (error.status === 0 ||
-              error.status === 408 ||
-              error.status === 429 ||
-              error.status >= 500));
-        if (!ticket?.directFile || !transient || attempt >= 2) throw error;
-        const retryAfter = transfer ? error.retryAfter : 0;
+        if (!ticket?.directFile) throw error;
         const seconds =
-          transfer && error.status === 429
-            ? Number.isFinite(retryAfter) && retryAfter > 0
-              ? Math.min(60, retryAfter)
-              : 60
-            : attempt + 1;
+          error instanceof UploadTransferError || error instanceof RequestError
+            ? wholeFileRetryDelay(attempt, error.status, error.retryAfter)
+            : error instanceof TypeError
+              ? wholeFileRetryDelay(attempt, 0)
+              : undefined;
+        if (seconds === undefined) throw error;
         await new Promise<void>((resolve) =>
           setTimeout(resolve, seconds * 1000),
         );
