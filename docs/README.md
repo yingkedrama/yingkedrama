@@ -8,7 +8,7 @@
 | [呼拉圈 App 与社区验收](hulahoop.md)                | Figma 逐页对照、字体与布局、社区、创作者及账号安全               |
 | [呼拉圈 App 逐页验收](hulahoop-page-acceptance.md)  | 12 月 6 日设计附件、整屏截图、页面验收项与彩虹圈改名             |
 | [GitHub 与 Vercel 部署](vercel-deployment.md)       | App 网页版、自有域名、新加坡计算服务、数据区域与大陆拨测         |
-| [香港入口代理](edge-proxy.md)                       | 野草云入口、Vercel 回源、域名连接池隔离、真实 IP、续期与回滚     |
+| [香港入口代理](edge-proxy.md)                       | 野草云入口、域名连接池隔离、真实 IP、续期回滚与外站连接检查      |
 | [独立个人代理与 Clash](personal-vpn.md)             | 新加坡个人代理、私有配置、隔离验收与现有连接保护                 |
 | [新加坡数据服务迁移](cloud-data-migration.md)       | 数据库、私有对象、Redis 备份恢复、停写切换与免费边界             |
 | [安全部署与镜像](security-deployment.md)            | 加密视频、可信入口、支付恢复、密钥、镜像和切换                   |
@@ -30,7 +30,7 @@
 | [产品界面设计](design.md)                           | Figma、后台与 App 视图、视觉规范与设计源稿                       |
 | [开发实现与验证](implementation.md)                 | 分集管理与批量删除、播放统计、连载状态与接口                     |
 | [App 运行与验收](mobile.md)                         | 0.1.9 账号社区更新包、签名校验与真机验收                         |
-| [应用更新](app-updates.md)                          | APK 发布校验、私有缓存、安装授权、锁屏下载与续传                 |
+| [应用更新](app-updates.md)                          | APK 发布校验、香港鉴权缓存、安装授权、锁屏下载与续传             |
 | [新加坡单区与付费播放试点](protected-playback.md)   | 设备绑定、播放租约、带宽预算和验收门槛                           |
 
 AI 开发统一遵循 [AGENT.md](../AGENT.md)。

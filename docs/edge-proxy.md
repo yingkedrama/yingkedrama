@@ -18,7 +18,23 @@
 
 入口每 IP、每域名 20 请求/秒，突发 40；每 IP 并发 32，超限返回 429 与 `Retry-After: 1`。支付通知有独立请求预算；应用层业务限额继续保留。普通请求正文 512 KiB，上传路径 20 MiB，API 与媒体网关仍各自校验路由及上传权限。拒绝异常路径编码与多 Range。
 
-入口不共享缓存响应，不缓冲视频/SSE 响应到磁盘，保留 Range 与原始支付通知字节。Vercel 媒体网关原有的鉴权、私有分片及 APK 缓存继续生效；缓存命中也不能绕过撤销检查。关闭请求访问日志，只记录 crit 级代理错误，避免在新入口记录媒体凭证或支付参数。
+普通响应不共享缓存，视频/SSE 不缓冲到磁盘，保留 Range 与原始支付通知字节。Vercel 媒体网关原有的鉴权、私有分片及 APK 缓存继续生效。香港仅对 APK 设置独立私有缓存，所有命中仍先检查下载凭证与发布状态，不能绕过撤回。关闭请求访问日志，只记录 crit 级代理错误，避免在新入口记录媒体凭证或支付参数。
+
+### APK 下载缓存与诊断
+
+[缓存声明](../infra/edge/apk-cache.conf)和[下载路由](../infra/edge/apk-locations.conf)只匹配 `media.hulaquan.tv/app-downloads/...`。每次请求由内部 `/_edge_apk_auth` 通过独立 API 连接池访问 `/internal/assets/authorize`，设置固定 Host、TLS SNI、原始 URI、真实客户端 IP 和既有网关身份。该内部入口不能直接从公网调用，鉴权结果不缓存；401/403 拒绝，其他鉴权错误返回 503。
+
+鉴权成功后以 API 的 `apk:v1:<releaseId>:<sha256>` 缓存字节，凭证、到期时间和存储签名不进入缓存键。缺少或异常身份时绕过缓存。缓存目录为 `/var/cache/nginx/hulaquan-apk`，归 `www-data`、0700，最多 128 MiB，有效期 1 天、7 天未访问清理。冷请求只回源固定 Vercel 媒体项目，清除 Range、条件请求及用户 Cookie/Authorization，填充一个完整表示；命中后在香港直接返回完整包或正确的单 Range。外部响应仍为 `private, no-store`，隐藏内部身份、源站与 Cookie；`X-Edge-Download-Cache` 仅显示 HIT/MISS/BYPASS，不包含私有信息。
+
+这可消除热 APK 的香港至 Vercel 大文件传输和实例缓存丢失影响，不能消除客户端到香港入口本身的线路拥堵。App 的 SHA-256、证书、包名校验、前台下载服务和断点续传均继续生效，已安装支持更新的 App 不需要先安装新包才能使用网关修复。
+
+`probe-downloads` 从公开检查更新接口取得当前 APK 的短期凭证，在香港主机分别对固定 Vercel 媒体 origin 和本机 HTTPS 入口各读两次 1 MiB Range；源站对照带既有受限网关身份，凭证及身份不输出，报告仅保留状态、耗时、字节数及选定缓存头，保存于 `.local/edge/apk-download-connectivity.json`。`test-download-cache` 在香港运行隔离的回环 Nginx 与合成 APK/鉴权服务，验证缓存填充、续传、HEAD、凭证更新、撤回、过期、越权、鉴权故障及内部响应头隐藏；不修改线上数据库或系统 Nginx 服务。
+
+诊断的客户端 Range 载荷合计 4 MiB；冷缓存还可能触发各层完整 APK 填充，不能以 4 MiB 估算总回源流量。发布新版本后可以执行该命令验证并预热，但第一个 Range 返回时完整填充可能仍在继续，下一请求会受缓存锁保护等待完成。
+
+2026-12-07 已在香港业务主机通过隔离缓存行为测试和系统 Nginx 语法检查后平滑上线。热缓存对照中，香港至固定 Vercel origin 的 1 MiB 请求分别约 1.14、1.34 秒；香港本地 HIT 分别约 0.16、0.14 秒，均包含逐次 API 鉴权。本机绕过本地代理、固定使用现有 DNS IPv4 地址下载完整 `0.1.13` / `113` APK：29,229,536 字节约 5.06 秒，约 5.77 MB/s，完整 SHA-256 匹配。线上续传字节、HEAD、伪造签名 403、附加查询 403、多 Range 400、公开内部鉴权 404，以及主页/创作者别名交替请求、后台、App、API 与媒体健康检查通过。生产当前版本没有为测试而撤回，缓存后撤回由隔离合成用例验证。
+
+本机另有一次连接超时和一次 1 MiB 热缓存传输约 5.72 秒，仍存在接入链路波动；短样本不能代表大陆所有运营商或真机全天表现。报告为 `.local/edge/apk-cache-test.json`、`.local/edge/apk-download-before-cache.json`、`.local/edge/apk-download-connectivity.json` 与 `.local/cloud/app-download-cache-after.json`。本轮没有发布新 APK、修改客户端签名校验或重启 Clash。
 
 ## 配置、证书与运维
 
@@ -29,9 +45,16 @@
 ```bash
 pnpm infra:edge --action apply
 pnpm infra:edge --action check
+pnpm infra:edge --action probe-services
+pnpm infra:edge --action probe-downloads
+pnpm infra:edge --action test-download-cache
 ```
 
-命令只上传五个配置/脚本及独立秘密文件，保留更新前配置，语法检查失败时恢复，不上传工作区或应用源码。它不负责创建 SSH 身份、安装系统、首次证书申请或修改 DNS。
+`apply` 只上传八个固定配置/脚本及独立秘密文件，保留更新前配置，语法检查失败时恢复；通过后平滑重载 Nginx，不重启 Clash 或系统。它不上传工作区/应用源码，不负责创建 SSH 身份、安装系统、首次证书申请或修改 DNS。
+
+`probe-services` 是独立的只读检查：通过已有 SSH 会话在香港主机运行系统自带 Python/curl，对 Claude 网页/API、TikTok 和 Netflix 执行固定、有限的匿名 HTTPS 请求，分别检查 IPv4、IPv6 和两轮响应。请求忽略 HTTP 代理环境变量并保留 TLS 证书校验；不登录账号、不使用 API Key、不执行网页 JavaScript、不播放视频，也不修改 DNS、路由、Nginx 或防火墙。报告核对 IPv4 出口与目标主机一致，并记录状态、标题、有限正文提示和耗时，不保存 Cookie 或完整页面。
+
+检查同时对照系统 DNS 与固定 Cloudflare DoH 的解析结果；对 Claude 额外使用单请求 `--resolve` 对照访问，避免把 DNS 转发节点的响应当作主机原生出口能力。单个请求最长 20 秒、正文最多 2 MiB、并发最多 3，临时响应文件自动清理。报告保存到忽略目录 `.local/edge/service-connectivity.json`。首页返回 200 或未带凭证的 API 返回 401，都不等于已通过登录、地区资格、影片授权或播放器验收。
 
 主机 `hulaquan-origin-refresh.timer` 每约 10 分钟比较五个固定 Vercel origin 的 DNS；有变化才通过语法检查并重载，解析失败保留已有配置。`certbot.timer` 负责续期。这些是基础设施定时器，不是聊天提醒。主机只有一个，故障时没有自动备用入口；需要按流量和实测容量扩容，不能把高峰值 200Mbps 当作持续保证。
 
@@ -50,3 +73,13 @@ pnpm infra:edge --action check
 为别名增加独立的 `edge_creator_alias` 连接池后，通过 `pnpm infra:edge --action apply` 完成配置备份、语法检查与热重载。保留业务 Host、SNI、证书校验、身份、限流及每域名连接复用。线上交替访问 60 次，主域名 30 次均为 200，别名 30 次均为预期的 307；另四个页面脚本/样式均为 200，会话匿名访问为 401，公开内部入口为 404，后台、API 和 App 网页入口均为 200。全部响应经过香港入口，未再出现 421。仓库 `pnpm check` 通过；本轮未执行创作者账号登录、上传或真机验收。
 
 不含凭证的请求结果保存在 `.local/edge/creator-421-regression-20261207.json`。恢复历史配置时仍须保留两个域名的连接池隔离，不能恢复导致本次故障的共享 upstream。
+
+### 2026-12-07 外站连通性检查
+
+北京时间约 12:55，从主机 `C202612070034099` 检查；IPv4 出口为 `38.207.177.63`，IPv6 出口为 `2001:df1:7880:100::39a`。系统 DNS 对 Claude 两个域名返回额外节点，与公共 DoH 解析不同，不能将默认解析结果视为该香港 IP 的原生访问资格。
+
+- Claude：默认解析下，网页为 403 Cloudflare JavaScript/Cookie 验证页；匿名 API 为 401，提示缺少 `x-api-key`。单请求指定公共解析地址后，网页跳转至 `claude.com/app-unavailable-in-region`，API 返回 403 `Request not allowed`；IPv4/IPv6 结果一致。未提交真实 API Key或登录账号。
+- TikTok：IPv4 两轮均返回 200，但正文只是 `Please wait...` 脚本启动页，没有实际视频页面验收；IPv6 查询未取得该域名 AAAA 地址，强制 IPv6 请求连接失败，不能据此声称主机全部 IPv6 故障。
+- Netflix：首页、登录页在两个地址族中均返回 200，跳转至香港区 `/hk-en/`；本轮未使用会员账号，不证明可播放非原创影片或完整片库。
+
+结果是有限匿名连接验收，不是三个平台的完整可用性承诺；本轮没有更改线上 DNS 或入口代理配置。复测使用上述 `probe-services` 命令，报告每次覆盖，并以 `checked_at` 标识采样时间。
