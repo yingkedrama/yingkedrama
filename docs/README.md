@@ -9,6 +9,7 @@
 | [呼拉圈 App 逐页验收](hulahoop-page-acceptance.md)  | 12 月 6 日设计附件、整屏截图、页面验收项与彩虹圈改名             |
 | [GitHub 与 Vercel 部署](vercel-deployment.md)       | App 网页版、自有域名、新加坡计算服务、数据区域与大陆拨测         |
 | [香港入口代理](edge-proxy.md)                       | 野草云入口、Vercel 回源、域名连接池隔离、真实 IP、续期与回滚     |
+| [独立个人代理与 Clash](personal-vpn.md)             | 新加坡个人代理、私有配置、隔离验收与现有连接保护                 |
 | [新加坡数据服务迁移](cloud-data-migration.md)       | 数据库、私有对象、Redis 备份恢复、停写切换与免费边界             |
 | [安全部署与镜像](security-deployment.md)            | 加密视频、可信入口、支付恢复、密钥、镜像和切换                   |
 | [安全验收记录](security-report.md)                  | 本轮实测、发布阻断与安全边界                                     |

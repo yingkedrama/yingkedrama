@@ -47,6 +47,7 @@
     "infra:vercel": "node scripts/infra.mjs vercel-prepare",
     "infra:cloud": "node scripts/infra.mjs cloud",
     "infra:edge": "node scripts/infra.mjs edge-proxy",
+    "infra:vpn": "node scripts/infra.mjs personal-vpn",
     "infra:cloud-db": "node scripts/infra.mjs cloud-database",
     "infra:cloud-storage": "node scripts/infra.mjs cloud-storage",
     "infra:cloud-cover-images": "node scripts/infra.mjs cloud-cover-images",
