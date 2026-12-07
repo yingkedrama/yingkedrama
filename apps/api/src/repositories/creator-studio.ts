@@ -28,7 +28,7 @@ export async function creatorEpisodeInDrama(
   dramaId: string,
 ) {
   const [row] = await query(
-    'SELECT id FROM episodes WHERE id=$1 AND drama_id=$2 FOR NO KEY UPDATE',
+    'SELECT id FROM episodes WHERE id=$1 AND drama_id=$2 AND deleted_at IS NULL FOR NO KEY UPDATE',
     [episodeId, dramaId],
     db,
   );

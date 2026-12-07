@@ -26,7 +26,7 @@ export const order = async (id: string, db?: Db, lock = false) =>
   )[0];
 export function products(dramaId?: string, db?: Db, forDramaWorkspace = false) {
   return query<Product>(
-    `SELECT p.id,p.kind,p.drama_id AS "dramaId",p.episode_id AS "episodeId",d.title||CASE WHEN e.id IS NULL THEN ' · 整剧' ELSE ' · 第 '||e.episode_no||' 集' END AS title,p.status,p.row_version::text AS "rowVersion",COALESCE((SELECT json_agg(json_build_object('id',r.id,'amountMinor',r.amount_minor,'currency',r.currency) ORDER BY r.currency) FROM product_prices r WHERE r.product_id=p.id AND r.active),'[]') AS prices FROM commerce_products p JOIN dramas d ON d.id=p.drama_id LEFT JOIN episodes e ON e.id=p.episode_id ${dramaId ? 'WHERE p.drama_id=$1' : ''} ORDER BY ${forDramaWorkspace ? 'e.episode_no NULLS FIRST, p.id DESC LIMIT 501' : 'p.id DESC LIMIT 100'}`,
+    `SELECT p.id,p.kind,p.drama_id AS "dramaId",p.episode_id AS "episodeId",d.title||CASE WHEN e.id IS NULL THEN ' · 整剧' ELSE ' · 第 '||e.episode_no||' 集' END AS title,p.status,p.row_version::text AS "rowVersion",COALESCE((SELECT json_agg(json_build_object('id',r.id,'amountMinor',r.amount_minor,'currency',r.currency) ORDER BY r.currency) FROM product_prices r WHERE r.product_id=p.id AND r.active),'[]') AS prices FROM commerce_products p JOIN dramas d ON d.id=p.drama_id LEFT JOIN episodes e ON e.id=p.episode_id WHERE e.deleted_at IS NULL ${dramaId ? 'AND p.drama_id=$1' : ''} ORDER BY ${forDramaWorkspace ? 'e.episode_no NULLS FIRST, p.id DESC LIMIT 501' : 'p.id DESC LIMIT 100'}`,
     dramaId ? [dramaId] : [],
     db,
   );
@@ -117,7 +117,7 @@ export async function episodeAccess(
 ) {
   const [row] = await query<{ dramaId: string; policy: 'paid' | 'free' }>(
     `SELECT drama_id AS "dramaId",access_policy AS policy FROM episodes
-     WHERE id=$1 AND ($2::uuid IS NULL OR drama_id=$2)
+     WHERE id=$1 AND deleted_at IS NULL AND ($2::uuid IS NULL OR drama_id=$2)
      ${lock === 'write' ? 'FOR NO KEY UPDATE' : 'FOR KEY SHARE'}`,
     [episodeId, dramaId ?? null],
     db,
@@ -131,7 +131,7 @@ export async function updateEpisodeAccess(
   policy: 'paid' | 'free',
 ) {
   const [row] = await query<{ dramaId: string }>(
-    'UPDATE episodes SET access_policy=$2,row_version=row_version+1,updated_at=now() WHERE id=$1 RETURNING drama_id AS "dramaId"',
+    'UPDATE episodes SET access_policy=$2,row_version=row_version+1,updated_at=now() WHERE id=$1 AND deleted_at IS NULL RETURNING drama_id AS "dramaId"',
     [id, policy],
     db,
   );

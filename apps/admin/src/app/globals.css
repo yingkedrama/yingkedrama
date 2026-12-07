@@ -862,6 +862,16 @@ progress::-webkit-progress-value {
   padding: 0;
   list-style: none;
 }
+.episode-delete-row {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.episode-delete-row > span:first-of-type {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .episode-editor-row {
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr) auto;

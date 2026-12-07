@@ -17,6 +17,7 @@ import {
   episodeInput,
   episodeBatchInput,
   episodeEditInput,
+  episodeDeleteInput,
   uploadInput,
   uploadPartBatch,
   completedParts,
@@ -336,6 +337,20 @@ export function admin(gateways: GatewaySource) {
         episodeEditInput.parse(await c.req.json()),
       ),
     ),
+  );
+  admin.delete(
+    '/dramas/:id/episodes/batch',
+    permit('content:write'),
+    async (c) =>
+      c.json(
+        await content.deleteEpisodeBatch(
+          c.get('session').actor,
+          c.get('requestId'),
+          id(c.req.param('id')).toLowerCase(),
+          id(c.req.header('idempotency-key') ?? ''),
+          episodeDeleteInput.parse(await c.req.json()),
+        ),
+      ),
   );
   admin.post('/episodes/:id/publish', permit('content:publish'), async (c) => {
     const input = z

@@ -7,10 +7,14 @@ import {
   maxEpisodeBatch,
   maxEpisodeNo,
 } from '@shortvideo/contracts';
-import type { CreatedEpisode, Episode } from '@shortvideo/contracts';
+import type {
+  CreatedEpisode,
+  DeletedEpisodeBatch,
+  Episode,
+} from '@shortvideo/contracts';
 import { api, createFileUpload, errorText, RequestError } from '../lib/client';
 import { UploadProgress } from './episode-media';
-import { Button, Icon, Modal, Notice } from './ui';
+import { Badge, Button, Icon, Modal, Notice } from './ui';
 
 type EpisodeDraft = { id: string; title: string; file?: File };
 type FileDraft = EpisodeDraft & { file: File };
@@ -611,6 +615,164 @@ export function EditEpisodeDialog({
           <Button type="submit" disabled={busy || !changed}>
             {busy ? '保存中…' : '保存修改'}
           </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+export function DeleteEpisodeDialog({
+  dramaId,
+  episodes,
+  canPublish,
+  onClose,
+  onBusyChange,
+  onRefresh,
+  onFinish,
+}: {
+  dramaId: string;
+  episodes: Episode[];
+  canPublish: boolean;
+  onClose: () => void;
+  onBusyChange: (busy: boolean) => void;
+  onRefresh: () => void;
+  onFinish: (text: string) => void;
+}) {
+  const [original] = useState(episodes);
+  const [selected, setSelected] = useState(new Set<string>());
+  const [busy, setBusy] = useState(false);
+  const [stale, setStale] = useState(false);
+  const [error, setError] = useState('');
+  const requestKey = useRef<string | null>(null);
+  const selectable = original.filter(
+    (episode) => canPublish || episode.status !== 'published',
+  );
+  const allSelected =
+    selectable.length > 0 && selected.size === selectable.length;
+  const removesPublished = original.some(
+    (episode) => selected.has(episode.id) && episode.status === 'published',
+  );
+  const select = (ids: Set<string>) => {
+    requestKey.current = null;
+    setError('');
+    setSelected(ids);
+  };
+
+  return (
+    <Modal title="批量删除分集" onClose={onClose} wide>
+      <form
+        className="form-stack"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (busy || stale || !selected.size) return;
+          setBusy(true);
+          onBusyChange(true);
+          setError('');
+          try {
+            requestKey.current ??= crypto.randomUUID();
+            const result = await api<DeletedEpisodeBatch>(
+              '/dramas/' + dramaId + '/episodes/batch',
+              {
+                method: 'DELETE',
+                key: requestKey.current,
+                body: {
+                  episodes: original
+                    .filter(({ id }) => selected.has(id))
+                    .map(({ id, rowVersion }) => ({ id, rowVersion })),
+                },
+              },
+            );
+            onFinish(
+              `已删除 ${result.deletedCount} 集，剩余分集已按原顺序重新编号。${result.dramaOffline ? '剧目已下架。' : ''}`,
+            );
+          } catch (failure) {
+            setError(errorText(failure));
+            setStale(failure instanceof RequestError && failure.status === 409);
+          } finally {
+            setBusy(false);
+            onBusyChange(false);
+          }
+        }}
+      >
+        <p className="muted">
+          勾选要删除的分集。剩余分集将按原顺序从第 1 集连续编号。
+        </p>
+        {removesPublished && (
+          <Notice>
+            已发布的分集删除后将停止播放。删除最后一集已发布分集会下架剧目。
+          </Notice>
+        )}
+        {error && <Notice error>{error}</Notice>}
+        <fieldset
+          className="episode-editor-fields"
+          disabled={busy || stale}
+          aria-label="选择要删除的分集"
+        >
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={allSelected}
+              onChange={() =>
+                select(
+                  new Set(allSelected ? [] : selectable.map(({ id }) => id)),
+                )
+              }
+            />
+            全选可删除分集
+          </label>
+          <ul className="episode-editor-list episode-order-list">
+            {original.map((episode) => (
+              <li key={episode.id}>
+                <label className="checkbox-row episode-delete-row">
+                  <input
+                    type="checkbox"
+                    disabled={episode.status === 'published' && !canPublish}
+                    checked={selected.has(episode.id)}
+                    onChange={(event) => {
+                      const next = new Set(selected);
+                      if (event.target.checked) next.add(episode.id);
+                      else next.delete(episode.id);
+                      select(next);
+                    }}
+                  />
+                  <span>
+                    第 {episode.episodeNo} 集 · {episode.title}
+                  </span>
+                  <Badge status={episode.status} />
+                </label>
+              </li>
+            ))}
+          </ul>
+          {selectable.length !== original.length && (
+            <p className="muted">删除已发布分集需要发布权限。</p>
+          )}
+        </fieldset>
+        <div className="modal-actions">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={busy}
+            onClick={onClose}
+          >
+            取消
+          </Button>
+          {stale ? (
+            <Button type="button" onClick={onRefresh}>
+              刷新分集列表
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              variant="danger"
+              disabled={busy || !selected.size}
+            >
+              {busy
+                ? '删除中…'
+                : selected.size
+                  ? `确认删除 ${selected.size} 集`
+                  : '确认删除'}
+            </Button>
+          )}
         </div>
       </form>
     </Modal>

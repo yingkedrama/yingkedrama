@@ -7,7 +7,13 @@ import {
 import type { Db } from '@shortvideo/database';
 import { key, redis, storage } from '@shortvideo/runtime';
 import { advanceCacheRevision } from '@shortvideo/runtime/cache';
-import type { Actor, Drama, Asset, Banner } from '@shortvideo/contracts';
+import type {
+  Actor,
+  Drama,
+  Asset,
+  Banner,
+  DeletedEpisodeBatch,
+} from '@shortvideo/contracts';
 import type { z } from 'zod';
 import {
   dramaInput,
@@ -15,6 +21,7 @@ import {
   episodeInput,
   episodeBatchInput,
   episodeEditInput,
+  episodeDeleteInput,
   maxDramaEpisodes,
   maxEpisodeNo,
   bannerInput,
@@ -407,6 +414,94 @@ export async function editEpisodeList(
     ).catch(() => {});
   return { updatedCount };
 }
+export async function deleteEpisodeBatch(
+  actor: Actor,
+  requestId: string,
+  dramaId: string,
+  requestKey: string,
+  input: z.infer<typeof episodeDeleteInput>,
+): Promise<DeletedEpisodeBatch> {
+  const { result, dramaRevision, episodeRevision, homeRevision } =
+    await transaction((db) =>
+      idempotent(
+        db,
+        actor.id,
+        'episode.delete:' + dramaId,
+        requestKey,
+        input,
+        async () => {
+          await repo.lockEpisodeList(db, dramaId);
+          const ids = input.episodes.map((episode) => episode.id.toLowerCase());
+          const current = await repo.lockEpisodesForDeletion(db, dramaId, ids);
+          const versions = new Map(
+            current.map((episode) => [episode.id, episode.rowVersion]),
+          );
+          if (
+            input.episodes.some(
+              (episode) =>
+                versions.get(episode.id.toLowerCase()) !== episode.rowVersion,
+            )
+          )
+            throw conflict();
+          const removedPublished = current.some(
+            (episode) => episode.status === 'published',
+          );
+          if (
+            removedPublished &&
+            !actor.permissions.includes('content:publish')
+          )
+            throw new ApiError(403, 'FORBIDDEN', '删除已发布分集需要发布权限');
+
+          await repo.archiveEpisodes(db, ids);
+          const renumbered = await repo.compactEpisodeNumbers(db, dramaId);
+          const drama = requireRow(
+            await repo.refreshDramaAfterEpisodeDeletion(
+              db,
+              dramaId,
+              removedPublished,
+            ),
+          );
+          const episodeRevision = await changed(db, 'episodes', dramaId);
+          const homeRevision = await changed(db, 'home', 'default');
+          await enqueueCacheInvalidation(
+            db,
+            'drama',
+            dramaId,
+            drama.rowVersion,
+          );
+          await audit(
+            db,
+            actor,
+            requestId,
+            'episode.delete',
+            'drama',
+            dramaId,
+            {
+              deleted: current.map(({ id, episodeNo }) => ({ id, episodeNo })),
+              renumbered,
+              dramaOffline: drama.dramaOffline,
+            },
+          );
+          return {
+            result: {
+              deletedCount: current.length,
+              dramaOffline: drama.dramaOffline,
+            },
+            dramaRevision: drama.rowVersion,
+            episodeRevision,
+            homeRevision,
+          };
+        },
+      ),
+    );
+  await Promise.allSettled([
+    advanceCacheRevision(redis, key('drama:' + dramaId), dramaRevision),
+    advanceCacheRevision(redis, key('episodes:' + dramaId), episodeRevision),
+    advanceCacheRevision(redis, key('home:default'), homeRevision),
+  ]);
+  invalidateCatalog('home');
+  return result;
+}
 export async function publishEpisode(
   actor: Actor,
   requestId: string,
@@ -437,7 +532,7 @@ export async function publishEpisode(
             pending_media_asset_id: string | null;
             media_asset_id: string | null;
           }>(
-            'SELECT drama_id,row_version::text,pending_media_asset_id,media_asset_id FROM episodes WHERE id=$1 FOR UPDATE',
+            'SELECT drama_id,row_version::text,pending_media_asset_id,media_asset_id FROM episodes WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',
             [id],
             db,
           )

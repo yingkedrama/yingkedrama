@@ -86,7 +86,7 @@ export async function quote(
 
 export async function episodePolicies(db: Db, dramaId: string) {
   const rows = await query<{ id: string; policy: 'paid' | 'free' }>(
-    'SELECT id,access_policy AS policy FROM episodes WHERE drama_id=$1 ORDER BY episode_no LIMIT $2',
+    'SELECT id,access_policy AS policy FROM episodes WHERE drama_id=$1 AND deleted_at IS NULL ORDER BY episode_no LIMIT $2',
     [dramaId, maxDramaEpisodes],
     db,
   );

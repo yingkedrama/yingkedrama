@@ -307,7 +307,7 @@ export async function processTask(taskId: string) {
         [task.media_version_id],
       );
       await db.query(
-        `UPDATE episodes SET status=CASE WHEN status='draft' THEN 'review' ELSE status END,row_version=row_version+1,updated_at=now() WHERE pending_media_asset_id=$1`,
+        `UPDATE episodes SET status=CASE WHEN status='draft' THEN 'review' ELSE status END,row_version=row_version+1,updated_at=now() WHERE pending_media_asset_id=$1 AND deleted_at IS NULL`,
         [task.media_asset_id],
       );
     });

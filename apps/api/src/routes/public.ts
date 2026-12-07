@@ -253,7 +253,7 @@ publicApi.get('/me/library', async (c) => {
     position_ms: string | null;
     updated_at: string | null;
   }>(
-    `SELECT f.drama_id,w.episode_id,w.position_ms::text,w.updated_at::text FROM favorites f LEFT JOIN watch_progress w ON w.user_id=f.user_id AND w.drama_id=f.drama_id JOIN dramas d ON d.id=f.drama_id WHERE f.user_id=$1 AND d.status='published' AND ($2='all' OR d.series_status=$2) ORDER BY f.created_at DESC,f.drama_id LIMIT 100`,
+    `SELECT f.drama_id,w.episode_id,w.position_ms::text,w.updated_at::text FROM favorites f LEFT JOIN watch_progress w ON w.user_id=f.user_id AND w.drama_id=f.drama_id AND EXISTS(SELECT 1 FROM episodes e WHERE e.id=w.episode_id AND e.deleted_at IS NULL) JOIN dramas d ON d.id=f.drama_id WHERE f.user_id=$1 AND d.status='published' AND ($2='all' OR d.series_status=$2) ORDER BY f.created_at DESC,f.drama_id LIMIT 100`,
     [c.get('userId'), series],
   );
   const catalog = await query<{
@@ -336,7 +336,7 @@ publicApi.get('/me/history', async (c) => {
     hasCardImage: boolean | null;
     hasDisplayImage: boolean | null;
   }>(
-    `SELECT d.id,d.title,e.id AS "episodeId",e.episode_no AS "episodeNo",w.position_ms::float8 AS "positionMs",m.duration_ms::float8 AS "durationMs",(to_jsonb(w.updated_at)#>>'{}') AS "updatedAt",d.cover_asset_id AS "coverAssetId",a.bucket,a.object_key AS "objectKey",a.has_card_image AS "hasCardImage",a.has_display_image AS "hasDisplayImage" FROM watch_progress w JOIN dramas d ON d.id=w.drama_id JOIN episodes e ON e.id=w.episode_id LEFT JOIN media_outputs m ON m.media_version_id=e.active_media_version_id AND m.format='hls' LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE w.user_id=$1 AND d.status='published' ORDER BY w.updated_at DESC,d.id LIMIT 100`,
+    `SELECT d.id,d.title,e.id AS "episodeId",e.episode_no AS "episodeNo",w.position_ms::float8 AS "positionMs",m.duration_ms::float8 AS "durationMs",(to_jsonb(w.updated_at)#>>'{}') AS "updatedAt",d.cover_asset_id AS "coverAssetId",a.bucket,a.object_key AS "objectKey",a.has_card_image AS "hasCardImage",a.has_display_image AS "hasDisplayImage" FROM watch_progress w JOIN dramas d ON d.id=w.drama_id JOIN episodes e ON e.id=w.episode_id LEFT JOIN media_outputs m ON m.media_version_id=e.active_media_version_id AND m.format='hls' LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE w.user_id=$1 AND e.deleted_at IS NULL AND d.status='published' ORDER BY w.updated_at DESC,d.id LIMIT 100`,
     [c.get('userId')],
   );
   return c.json(
@@ -435,7 +435,7 @@ publicApi.put('/me/progress', async (c) => {
     .strict()
     .parse(await c.req.json());
   const [row] = await query(
-    `INSERT INTO watch_progress(user_id,drama_id,episode_id,position_ms,playback_session_id,event_sequence,session_started_at) SELECT $1,e.drama_id,e.id,LEAST($3,o.duration_ms),s.id,$4,s.created_at FROM playback_sessions s JOIN episodes e ON e.id=s.episode_id JOIN media_outputs o ON o.media_version_id=e.active_media_version_id AND o.format='hls' WHERE s.id=$2 AND s.user_id=$1 AND s.expires_at>now() AND s.revoked_at IS NULL ON CONFLICT(user_id,drama_id) DO UPDATE SET episode_id=EXCLUDED.episode_id,position_ms=EXCLUDED.position_ms,playback_session_id=EXCLUDED.playback_session_id,event_sequence=EXCLUDED.event_sequence,session_started_at=EXCLUDED.session_started_at,updated_at=now() WHERE (watch_progress.playback_session_id=EXCLUDED.playback_session_id AND watch_progress.event_sequence<EXCLUDED.event_sequence) OR watch_progress.session_started_at<EXCLUDED.session_started_at RETURNING user_id`,
+    `INSERT INTO watch_progress(user_id,drama_id,episode_id,position_ms,playback_session_id,event_sequence,session_started_at) SELECT $1,e.drama_id,e.id,LEAST($3,o.duration_ms),s.id,$4,s.created_at FROM playback_sessions s JOIN episodes e ON e.id=s.episode_id JOIN media_outputs o ON o.media_version_id=e.active_media_version_id AND o.format='hls' WHERE s.id=$2 AND s.user_id=$1 AND e.deleted_at IS NULL AND s.expires_at>now() AND s.revoked_at IS NULL ON CONFLICT(user_id,drama_id) DO UPDATE SET episode_id=EXCLUDED.episode_id,position_ms=EXCLUDED.position_ms,playback_session_id=EXCLUDED.playback_session_id,event_sequence=EXCLUDED.event_sequence,session_started_at=EXCLUDED.session_started_at,updated_at=now() WHERE (watch_progress.playback_session_id=EXCLUDED.playback_session_id AND watch_progress.event_sequence<EXCLUDED.event_sequence) OR watch_progress.session_started_at<EXCLUDED.session_started_at RETURNING user_id`,
     [c.get('userId'), v.playbackSessionId, v.positionMs, v.eventSequence],
   );
   return c.json({ accepted: Boolean(row) });

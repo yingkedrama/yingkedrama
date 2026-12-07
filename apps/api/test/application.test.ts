@@ -22,6 +22,7 @@ import type {
   AdminCategory,
   Category,
   CreatedEpisode,
+  DeletedEpisodeBatch,
   Session,
   Drama,
   Episode,
@@ -916,6 +917,97 @@ test('application authorization, transactions, upload verification and publicati
       },
     );
     await t.test(
+      'batch deletion is atomic, preserves identities and compacts remaining episode numbers',
+      async () => {
+        const dramaPath = '/admin/api/v1/dramas/' + ids.drama;
+        const list = () =>
+          call('/admin/api/v1/episodes?dramaId=' + ids.drama).then(
+            ok<Episode[]>,
+          );
+        const [first, second, third, published] = await list();
+        assert.ok(first && second && third && published);
+        await ok(
+          await call(dramaPath + '/episodes', 'POST', {
+            episodeNo: 9,
+            title: 'After gap',
+          }),
+          201,
+        );
+        const before = await list();
+        const revisions = (...episodes: Episode[]) =>
+          episodes.map(({ id, rowVersion }) => ({ id, rowVersion }));
+        const remove = (episodes: ReturnType<typeof revisions>, options = {}) =>
+          call(dramaPath + '/episodes/batch', 'DELETE', { episodes }, options);
+        assert.equal((await remove(revisions(first, first))).status, 400);
+        assert.equal(
+          (
+            await remove([
+              ...revisions(first),
+              { id: randomUUID(), rowVersion: '1' },
+            ])
+          ).status,
+          409,
+        );
+        assert.equal(
+          (
+            await remove([
+              ...revisions(first),
+              { id: third.id, rowVersion: '999' },
+            ])
+          ).status,
+          409,
+        );
+        assert.deepEqual(await list(), before);
+
+        const idempotency = randomUUID();
+        const selected = revisions(first, third);
+        const [deleted, appended] = await Promise.all([
+          remove(selected, { idempotency }),
+          call(dramaPath + '/episodes/batch', 'POST', {
+            titles: ['Concurrent append'],
+          }),
+        ]);
+        assert.deepEqual(await ok<DeletedEpisodeBatch>(deleted), {
+          deletedCount: 2,
+          dramaOffline: false,
+        });
+        await ok(appended, 201);
+        assert.deepEqual(await ok(await remove(selected, { idempotency })), {
+          deletedCount: 2,
+          dramaOffline: false,
+        });
+        assert.equal(
+          (await remove(revisions(second), { idempotency })).status,
+          409,
+        );
+        const remaining = await list();
+        assert.deepEqual(
+          remaining.map((e) => [e.title, e.episodeNo]),
+          [
+            [second.title, 1],
+            [published.title, 2],
+            ['After gap', 3],
+            ['Concurrent append', 4],
+          ],
+        );
+        assert.equal(remaining[0]?.id, second.id);
+        assert.notEqual(remaining[0]?.rowVersion, second.rowVersion);
+        assert.equal(remaining[1]?.id, published.id);
+        assert.equal(
+          remaining[1]?.activeMediaVersionId,
+          published.activeMediaVersionId,
+        );
+        const publicDetail = await ok<{ drama: Drama; episodes: Episode[] }>(
+          await call('/api/v1/dramas/' + ids.drama),
+        );
+        assert.equal(publicDetail.drama.episodeCount, remaining.length);
+        assert.deepEqual(
+          publicDetail.episodes.map(({ id, episodeNo }) => [id, episodeNo]),
+          [[published.id, 2]],
+        );
+      },
+    );
+    await t.test(
       'progress ignores old sequence and older sessions; offline state blocks new authorization',
       async (t) => {
         const device = await ok<{ token: string; userId: string }>(
@@ -1101,6 +1193,110 @@ test('application authorization, transactions, upload verification and publicati
             .status,
           404,
         );
+      },
+    );
+    await t.test(
+      'deleting the last published episode requires publish permission and takes the drama offline',
+      async () => {
+        const dramaId = randomUUID();
+        const episodeId = randomUUID();
+        const adminPath = '/admin/api/v1/dramas/' + dramaId;
+        const publicPath = '/api/v1/dramas/' + dramaId;
+        const username = 'editor_' + randomUUID().slice(0, 16);
+        const password = randomUUID();
+        const editor = await ok<{ id: string }>(
+          await call('/admin/api/v1/operators', 'POST', {
+            username,
+            password,
+            permissions: ['content:write'],
+          }),
+          201,
+        );
+        try {
+          await query(
+            `INSERT INTO dramas(id,title,status,published_at,cover_asset_id)
+          SELECT $1,'Delete fixture','published',now(),cover_asset_id FROM dramas WHERE id=$2`,
+            [dramaId, ids.drama],
+          );
+          await query(
+            `INSERT INTO episodes(id,drama_id,episode_no,title,status,published_at,media_asset_id,active_media_version_id)
+          SELECT $1,$2,3,'Final episode','published',now(),media_asset_id,active_media_version_id FROM episodes WHERE id=$3`,
+            [episodeId, dramaId, ids.episode],
+          );
+          const body = { episodes: [{ id: episodeId, rowVersion: '1' }] };
+          const editorSession = await login(username, password);
+          await ok(await call(publicPath));
+          assert.equal(
+            (
+              await call(
+                adminPath + '/episodes/batch',
+                'DELETE',
+                body,
+                editorSession,
+              )
+            ).status,
+            403,
+          );
+          const guest = await ok<{ token: string; userId: string }>(
+            await call('/api/v1/devices', 'POST', {}),
+            201,
+          );
+          try {
+            const auth = { token: guest.token };
+            const playback = await ok<Playback>(
+              await call('/api/v1/me/playback/' + episodeId, 'POST', {}, auth),
+            );
+            assert.deepEqual(
+              await ok(
+                await call(adminPath + '/episodes/batch', 'DELETE', body),
+              ),
+              { deletedCount: 1, dramaOffline: true },
+            );
+            assert.deepEqual(
+              await ok(await call('/admin/api/v1/episodes?dramaId=' + dramaId)),
+              [],
+            );
+            assert.equal((await call(publicPath)).status, 404);
+            assert.equal(
+              (await call('/api/v1/me/playback/' + episodeId, 'POST', {}, auth))
+                .status,
+              404,
+            );
+            assert.equal(
+              (await call(new URL(playback.url).pathname)).status,
+              401,
+            );
+            const [archived] = await query<{
+              status: string;
+              version: string | null;
+            }>(
+              'SELECT status,active_media_version_id AS version FROM episodes WHERE id=$1 AND deleted_at IS NOT NULL',
+              [episodeId],
+            );
+            assert.equal(archived?.status, 'offline');
+            assert.ok(archived.version);
+            await ok(
+              await call(adminPath + '/episodes/batch', 'POST', {
+                titles: ['New draft'],
+              }),
+              201,
+            );
+            const [draft] = await ok<Episode[]>(
+              await call('/admin/api/v1/episodes?dramaId=' + dramaId),
+            );
+            assert.equal(draft?.episodeNo, 1);
+          } finally {
+            await query('DELETE FROM users WHERE id=$1', [guest.userId]);
+          }
+        } finally {
+          await query(
+            'DELETE FROM admin_audit_logs WHERE admin_user_id=$1 OR resource_id=ANY($2::text[])',
+            [editor.id, [editor.id, dramaId]],
+          );
+          await query('DELETE FROM admin_users WHERE id=$1', [editor.id]);
+          await query('DELETE FROM episodes WHERE drama_id=$1', [dramaId]);
+          await query('DELETE FROM dramas WHERE id=$1', [dramaId]);
+        }
       },
     );
     await t.test('logout removes the server session', async () => {

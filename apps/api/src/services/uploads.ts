@@ -671,10 +671,13 @@ export async function complete(
             'INSERT INTO transcode_jobs(media_version_id) VALUES($1)',
             [versionId],
           );
-          await db.query(
-            `UPDATE episodes SET pending_media_asset_id=$2,row_version=row_version+1,updated_at=now() WHERE id=$1`,
+          const [episode] = await query(
+            `UPDATE episodes SET pending_media_asset_id=$2,row_version=row_version+1,updated_at=now()
+             WHERE id=$1 AND deleted_at IS NULL RETURNING id`,
             [u.episode_id, assetId],
+            db,
           );
+          requireRow(episode, '分集不存在');
         }
         await audit(db, actor, requestId, 'upload.complete', 'upload', id, {
           assetId,

@@ -22,7 +22,7 @@ interface WorkCover {
 }
 
 const presentationColumns = `c.name AS "categoryName",
-  (SELECT count(*)::int FROM episodes e WHERE e.drama_id=w.id) AS "episodeCount",
+  (SELECT count(*)::int FROM episodes e WHERE e.drama_id=w.id AND e.deleted_at IS NULL) AS "episodeCount",
   CASE WHEN a.id IS NOT NULL THEN json_build_object('id',a.id,'bucket',a.bucket,
     'key',a.object_key,'display',a.has_display_image IS TRUE) END AS cover`;
 const presentationJoins = `LEFT JOIN categories c ON c.id=w.category_id

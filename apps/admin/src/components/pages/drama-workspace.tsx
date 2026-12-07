@@ -17,7 +17,11 @@ import {
   useResource,
 } from '../../lib/client';
 import { can } from '../admin-app';
-import { AddEpisodeDialog, EditEpisodeDialog } from '../episode-dialogs';
+import {
+  AddEpisodeDialog,
+  DeleteEpisodeDialog,
+  EditEpisodeDialog,
+} from '../episode-dialogs';
 import {
   EpisodeReview,
   EpisodeUploadForm,
@@ -37,7 +41,7 @@ import {
 import { DramaForm } from './content';
 
 type WorkspaceDialog =
-  | { type: 'edit' | 'add' | 'offline' | 'edit-episodes' }
+  | { type: 'edit' | 'add' | 'offline' | 'edit-episodes' | 'delete-episodes' }
   | {
       type: 'series-status';
       drama: Pick<AdminDrama, 'id' | 'rowVersion' | 'seriesStatus'>;
@@ -252,6 +256,18 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
                       编辑名称与顺序
                     </Button>
                   ) : null}
+                  {canEdit &&
+                    episodeList?.some(
+                      (episode) => canPublish || episode.status !== 'published',
+                    ) && (
+                      <Button
+                        variant="danger"
+                        disabled={Boolean(episodes.error)}
+                        onClick={() => open({ type: 'delete-episodes' })}
+                      >
+                        批量删除分集
+                      </Button>
+                    )}
                   {canEdit && canUpload && (
                     <Button
                       icon="plus"
@@ -514,6 +530,23 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
           onClose={close}
           onBusyChange={setBusy}
           onFinish={completed}
+        />
+      )}
+      {dialog?.type === 'delete-episodes' && episodeList && (
+        <DeleteEpisodeDialog
+          dramaId={id}
+          episodes={episodeList}
+          canPublish={canPublish}
+          onClose={close}
+          onBusyChange={setBusy}
+          onRefresh={() => {
+            close();
+            refreshContent();
+          }}
+          onFinish={(message) => {
+            products.reload();
+            completed(message);
+          }}
         />
       )}
       {dialog?.type === 'upload' && selectedEpisode && (

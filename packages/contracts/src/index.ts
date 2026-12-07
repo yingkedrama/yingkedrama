@@ -101,19 +101,31 @@ export const creatorEpisodeInput = episodeInput.pick({ title: true });
 export const episodeBatchInput = z
   .object({ titles: z.array(episodeTitle).min(1).max(maxEpisodeBatch) })
   .strict();
+const episodeRevision = z.object({ id: uuid, rowVersion });
+const uniqueEpisodes = (rows: { id: string }[]) =>
+  new Set(rows.map((row) => row.id.toLowerCase())).size === rows.length;
 export const episodeEditInput = z
   .object({
     episodes: z
-      .array(z.object({ id: uuid, rowVersion, title: episodeTitle }).strict())
+      .array(episodeRevision.extend({ title: episodeTitle }).strict())
       .min(1)
       .max(maxDramaEpisodes)
-      .refine(
-        (rows) =>
-          new Set(rows.map((row) => row.id.toLowerCase())).size === rows.length,
-        '分集不能重复',
-      ),
+      .refine(uniqueEpisodes, '分集不能重复'),
   })
   .strict();
+export const episodeDeleteInput = z
+  .object({
+    episodes: z
+      .array(episodeRevision.strict())
+      .min(1)
+      .max(maxDramaEpisodes)
+      .refine(uniqueEpisodes, '分集不能重复'),
+  })
+  .strict();
+export type DeletedEpisodeBatch = {
+  deletedCount: number;
+  dramaOffline: boolean;
+};
 export type CreatedEpisode = { id: string; episodeNo: number };
 export type CreatedEpisodeBatch = { episodes: CreatedEpisode[] };
 export const loginInput = z
