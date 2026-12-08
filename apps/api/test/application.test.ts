@@ -10,6 +10,7 @@ import sharp from 'sharp';
 import { readFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createApp } from '../src/app';
 import { initializeAuth } from '../src/services/auth';
+import { authorizeMedia } from '../src/services/media';
 import { displayImageKey } from '../src/services/asset-images';
 import {
   connectRuntime,
@@ -1019,6 +1020,25 @@ test('application authorization, transactions, upload verification and publicati
         const a = await ok<Playback & { playbackSessionId: string }>(
           await call('/api/v1/me/playback/' + ids.episode, 'POST', {}, auth),
         );
+        const url = new URL(a.url);
+        const lowPath = url.pathname.replace(/index\.m3u8$/, '480p.m3u8');
+        assert.equal((await call(lowPath)).status, 404);
+        const lowPlaylist =
+          '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:10000\n#EXT-X-KEY:METHOD=AES-128,URI="key"\n#EXTINF:4,\nseg10000.ts\n#EXT-X-ENDLIST';
+        await query(
+          'UPDATE media_hls SET low_playlist=$2,low_segment_count=1 WHERE media_version_id=$1',
+          [a.versionId, lowPlaylist],
+        );
+        const response = await call(lowPath);
+        assert.equal(response.status, 200);
+        assert.equal(await response.text(), lowPlaylist);
+        const ticket = url.pathname.split('/')[2] ?? '';
+        const lowSegment = await authorizeMedia(ticket, 'seg10000.ts');
+        assert.equal(lowSegment.versionId, a.versionId);
+        await assert.rejects(authorizeMedia(ticket, 'seg10001.ts'), {
+          status: 404,
+        });
+
         assert.equal(
           (
             await ok<{ accepted: boolean }>(
@@ -1057,6 +1077,9 @@ test('application authorization, transactions, upload verification and publicati
         const b = await ok<Playback & { playbackSessionId: string }>(
           await call('/api/v1/me/playback/' + ids.episode, 'POST', {}, auth),
         );
+        assert.deepEqual(b.qualities, ['720p', '480p']);
+        assert.equal((await call(lowPath)).status, 401);
+
         await t.test(
           'playback events survive a rapid switch and feed the admin report once',
           async () => {
