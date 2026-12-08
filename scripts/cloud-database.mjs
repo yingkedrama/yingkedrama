@@ -2,11 +2,14 @@ import { readFile, writeFile, chmod, readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { randomBytes, createHash } from 'node:crypto';
 import { parseEnv } from 'node:util';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 // This checkout's managed database only. Never load the local Docker environment.
 const destination = process.argv[3] === '--destination';
-if (process.argv[3] && !destination)
-  throw new Error('Expected no arguments or --destination');
+const migrate = process.argv[3] === '--migrate';
+if (process.argv.length > 4 || (process.argv[3] && !destination && !migrate))
+  throw new Error('Expected no arguments, --destination or --migrate');
 const folder = new URL(
   destination
     ? '../.local/data-migration/destination/api/'
@@ -24,15 +27,39 @@ const ownerUrl = new URL(
 );
 if (
   !ownerUrl.hostname.endsWith('.neon.tech') ||
-  (destination &&
+  ((destination || migrate) &&
     !ownerUrl.hostname.endsWith('.ap-southeast-1.aws.neon.tech')) ||
   ownerUrl.username !== values.MIGRATION_PGUSER ||
   ownerUrl.hostname !== values.MIGRATION_PGHOST_UNPOOLED ||
+  decodeURIComponent(ownerUrl.pathname.slice(1)) !==
+    values.MIGRATION_PGDATABASE ||
   ownerUrl.searchParams.get('sslmode') !== 'verify-full'
 )
   throw new Error(
     'Managed migration target does not match the provisioned resource',
   );
+if (migrate) {
+  const result = spawnSync(
+    process.execPath,
+    [
+      fileURLToPath(
+        new URL('../packages/database/scripts/migrate.mjs', import.meta.url),
+      ),
+    ],
+    {
+      env: {
+        ...process.env,
+        DATABASE_URL: ownerUrl.href,
+        DATABASE_URL_FILE: '',
+        DB_MIGRATION_TARGET: 'external',
+      },
+      stdio: 'inherit',
+    },
+  );
+  if (result.error || result.status !== 0)
+    throw new Error('Managed database migration did not complete');
+  process.exit(0);
+}
 const record = new URL('database-identities.json', folder);
 let identities;
 try {
