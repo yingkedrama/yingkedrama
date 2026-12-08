@@ -127,25 +127,22 @@ test('maintenance rejects untrusted requests and retries failed aborts without l
   }
 });
 
-test('storage maintenance authenticates before changing CORS and accepts only the configured administrator origin', async (t) => {
+test('storage maintenance authenticates before applying server-configured CORS and ignores request overrides', async (t) => {
   await connectRuntime();
   const previous = process.env.CRON_SECRET;
   process.env.CRON_SECRET = randomUUID() + randomUUID();
   const counter = key('rate:maintenance:storage');
-  const calls: string[] = [];
   const configure = t.mock.method(
     storage,
     'configureUploadCors',
-    async (origin: string) => {
-      calls.push(origin);
-    },
+    async () => {},
   );
   try {
     await redis.del(counter);
     const app = createApp();
     const target = '/internal/maintenance/storage/cors';
     assert.equal((await app.request(target, { method: 'POST' })).status, 403);
-    assert.deepEqual(calls, []);
+    assert.equal(configure.mock.callCount(), 0);
     const headers = { authorization: 'Bearer ' + process.env.CRON_SECRET };
     assert.equal(
       (
@@ -160,7 +157,8 @@ test('storage maintenance authenticates before changing CORS and accepts only th
       ).status,
       200,
     );
-    assert.deepEqual(calls, [process.env.ADMIN_ORIGIN]);
+    assert.equal(configure.mock.callCount(), 1);
+    assert.deepEqual(configure.mock.calls[0]?.arguments, []);
     assert.equal(
       (await app.request(target, { method: 'POST', headers })).status,
       429,
