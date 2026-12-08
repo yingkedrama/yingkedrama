@@ -34,7 +34,7 @@ export const permissionLabels: Record<Permission, string> = {
   'finance:reconcile': '执行财务核对与失败重试',
   'media:upload': '上传原片与查看处理状态',
   'content:write': '创建、编辑剧目与分集，管理题材',
-  'content:publish': '验收、发布与下架内容',
+  'content:publish': '验收、打回、发布与上下架内容',
   'banner:write': '管理首页轮播',
   'asset:write': '上传与管理运营图片',
   'recommendation:write': '管理推荐位',
@@ -103,6 +103,18 @@ export const episodeInput = z
   })
   .strict();
 export const creatorEpisodeInput = episodeInput.pick({ title: true });
+export const episodeReturnInput = z
+  .object({
+    rowVersion,
+    versionId: uuid.transform((value) => value.toLowerCase()),
+    reason: z.string().trim().min(1).max(1000),
+  })
+  .strict();
+export const dramaAvailabilityInput = z.object({ rowVersion }).strict();
+export interface ReturnedEpisode {
+  id: string;
+  dramaOffline: boolean;
+}
 const episodeRevision = z.object({ id: uuid, rowVersion });
 const episodeUploadEntry = episodeInput.extend({
   target: episodeRevision
@@ -347,6 +359,7 @@ export interface Episode {
   jobStatus: string | null;
   progress: number;
   errorSummary: string | null;
+  rejectionReason?: string | null;
   durationMs: number | null;
   accessPolicy: 'free' | 'paid';
 }
@@ -362,6 +375,7 @@ export interface CreatorDramaDetail {
     | 'versionStatus'
     | 'jobStatus'
     | 'progress'
+    | 'rejectionReason'
   > & { pendingReview: boolean; hasMedia: boolean })[];
 }
 export interface Asset {

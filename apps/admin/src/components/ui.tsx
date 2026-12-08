@@ -52,6 +52,7 @@ const statuses: Record<string, [string, string]> = {
   running: ['处理中', 'info'],
   succeeded: ['处理完成', 'success'],
   failed: ['处理失败', 'danger'],
+  revoked: ['已打回', 'danger'],
   active: ['正常', 'success'],
   disabled: ['已禁用', 'neutral'],
   enabled: ['已启用', 'success'],

@@ -50,7 +50,7 @@ interface PlaybackSource {
   width: number;
   height: number;
 }
-async function source(db: Db, id: string) {
+async function source(db: Db, id: string, sessionId: string | null = null) {
   const [source] = await query<PlaybackSource>(
     `SELECT d.id AS "dramaId",e.access_policy AS "accessPolicy",v.id AS "versionId",
        o.bucket,o.object_key AS "objectKey",o.duration_ms::float8 AS "durationMs",
@@ -60,8 +60,13 @@ async function source(db: Db, id: string) {
      JOIN media_versions v ON v.id=e.active_media_version_id AND v.status='ready'
      JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls'
      JOIN media_hls h ON h.media_version_id=v.id
-     WHERE e.id=$1 AND e.status='published' FOR SHARE OF e,d,v`,
-    [id],
+     WHERE e.id=$1 AND e.status='published' AND (
+       $2::uuid IS NULL OR EXISTS (
+         SELECT FROM playback_sessions s WHERE s.id=$2 AND s.episode_id=e.id
+         AND (d.playback_revoked_at IS NULL OR s.created_at>d.playback_revoked_at)
+       )
+     ) FOR SHARE OF e,d,v`,
+    [id, sessionId],
     db,
   );
   if (
@@ -174,8 +179,8 @@ export async function protectedPlayback(
       const lease = requireRow(
         (
           await query<{ expiresAt: Date }>(
-            `INSERT INTO playback_sessions(id,user_id,episode_id,identity_ref,media_version_id,expires_at,absolute_expires_at,verified_device_id)
-       VALUES($1,$2,$3,$4,$5,now()+interval '60 seconds',clock_timestamp()+interval '2 hours',$6)
+            `INSERT INTO playback_sessions(id,user_id,episode_id,identity_ref,media_version_id,expires_at,absolute_expires_at,verified_device_id,created_at)
+       VALUES($1,$2,$3,$4,$5,now()+interval '60 seconds',clock_timestamp()+interval '2 hours',$6,clock_timestamp())
        RETURNING expires_at AS "expiresAt"`,
             [
               sessionId,
@@ -250,7 +255,7 @@ export async function renewProtectedPlayback(
       );
       if (!session)
         throw new ApiError(401, 'MEDIA_UNAUTHORIZED', '播放会话已结束');
-      const media = await source(db, session.episode_id);
+      const media = await source(db, session.episode_id, sessionId);
       if (media.versionId !== session.media_version_id)
         throw new ApiError(
           401,
@@ -292,6 +297,7 @@ export async function revalidateProtectedPlayback(
        AND a.access_expires_at>now() AND a.expires_at>now()
      JOIN episodes e ON e.id=s.episode_id AND e.active_media_version_id=s.media_version_id AND e.status='published'
      JOIN dramas d ON d.id=e.drama_id AND d.status='published'
+       AND (d.playback_revoked_at IS NULL OR s.created_at>d.playback_revoked_at)
      JOIN media_versions v ON v.id=s.media_version_id AND v.status='ready'
      WHERE s.id=$1 AND s.media_version_id=$2 AND s.revoked_at IS NULL AND s.expires_at>now()
        AND ($3='all' OR $3=d.id::text) AND e.access_policy='paid'

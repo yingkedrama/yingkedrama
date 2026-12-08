@@ -94,6 +94,7 @@ export async function dramaDetail(
         activeMediaVersionId,
         candidateVersionId,
         mediaAssetId,
+        rejectionReason,
       }) => ({
         id,
         episodeNo,
@@ -103,12 +104,14 @@ export async function dramaDetail(
         versionStatus,
         jobStatus,
         progress,
+        rejectionReason: rejectionReason ?? null,
         hasMedia: Boolean(
           mediaAssetId || activeMediaVersionId || candidateVersionId,
         ),
         pendingReview:
           versionStatus === 'ready' &&
-          candidateVersionId !== activeMediaVersionId,
+          (candidateVersionId !== activeMediaVersionId ||
+            status !== 'published'),
       }),
     ),
   };

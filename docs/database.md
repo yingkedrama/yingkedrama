@@ -38,6 +38,8 @@
 
 [0035_hls_quality.sql](../packages/database/migrations/0035_hls_quality.sql) 为既有 `media_hls` 添加可空的 480p 播放列表和分片数。两个字段同时存在或同时为空，旧单档版本不需回写。Worker 成功上传两档后在同一事务保存列表并将成片置为就绪，沿用现有角色权限。
 
+[0036_media_review_returns.sql](../packages/database/migrations/0036_media_review_returns.sql) 为媒体版本保存打回原因，数据库要求带原因的版本状态为 `revoked`。剧目记录最近一次下架的播放授权截止时间，重新上架后数据库鉴权继续拒绝更早的租约。字段可空，兼容已有媒体和剧目，沿用现有表权限。见[验收与发布](media-pipeline.md#验收与发布)。
+
 ## 建模规则
 
 - 主键 UUID，默认 `gen_random_uuid()`；时间 `timestamptz`，数据库连接统一 UTC。

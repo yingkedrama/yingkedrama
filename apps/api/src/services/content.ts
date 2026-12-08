@@ -14,6 +14,7 @@ import type {
   Banner,
   DeletedEpisodeBatch,
   EpisodeUploadTarget,
+  ReturnedEpisode,
 } from '@shortvideo/contracts';
 import type { z } from 'zod';
 import {
@@ -23,6 +24,7 @@ import {
   episodeBatchInput,
   episodeEditInput,
   episodeDeleteInput,
+  episodeReturnInput,
   maxDramaEpisodes,
   maxEpisodeNo,
   bannerInput,
@@ -573,11 +575,38 @@ export async function deleteEpisodeBatch(
   invalidateCatalog('home');
   return result;
 }
+async function publicationRevisions(
+  db: Db,
+  dramaId: string,
+  rowVersion: string,
+) {
+  await enqueueCacheInvalidation(db, 'drama', dramaId, rowVersion);
+  return {
+    dramaId,
+    dramaRevision: rowVersion,
+    episodeRevision: await changed(db, 'episodes', dramaId),
+    homeRevision: await changed(db, 'home', 'default'),
+  };
+}
+
+async function refreshPublicationCache(
+  revisions: Awaited<ReturnType<typeof publicationRevisions>>,
+) {
+  const { dramaId, dramaRevision, episodeRevision, homeRevision } = revisions;
+  invalidateCatalog('home');
+  invalidateCpRanking();
+  await Promise.allSettled([
+    advanceCacheRevision(redis, key('drama:' + dramaId), dramaRevision),
+    advanceCacheRevision(redis, key('episodes:' + dramaId), episodeRevision),
+    advanceCacheRevision(redis, key('home:default'), homeRevision),
+  ]);
+}
+
 export async function publishEpisode(
   actor: Actor,
   requestId: string,
   id: string,
-  key: string,
+  requestKey: string,
   input: {
     rowVersion: string;
     versionId: string;
@@ -593,80 +622,178 @@ export async function publishEpisode(
   );
   if (!output) throw new ApiError(409, 'MEDIA_NOT_READY', '成片尚未就绪');
   await storage.head(output.bucket, output.object_key);
-  return transaction((db) =>
-    idempotent(db, actor.id, 'episode.publish:' + id, key, input, async () => {
-      const e = requireRow(
-        (
-          await query<{
-            drama_id: string;
-            row_version: string;
-            pending_media_asset_id: string | null;
-            media_asset_id: string | null;
-          }>(
-            'SELECT drama_id,row_version::text,pending_media_asset_id,media_asset_id FROM episodes WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',
-            [id],
+  const { revisions } = await transaction((db) =>
+    idempotent(
+      db,
+      actor.id,
+      'episode.publish:' + id,
+      requestKey,
+      input,
+      async () => {
+        const episode = requireRow(await repo.lockEpisodeForReview(db, id));
+        if (episode.rowVersion !== input.rowVersion) throw conflict();
+        if (
+          episode.candidateVersionId !== input.versionId ||
+          (episode.status === 'published' &&
+            episode.activeVersionId === input.versionId)
+        )
+          throw new ApiError(
+            409,
+            'REVIEW_VERSION_CHANGED',
+            '请选择当前待验收版本',
+          );
+        const drama = requireRow(
+          await repo.lockDramaForPublication(db, episode.dramaId),
+        );
+        const version = await repo.readyPublicationVersion(db, input.versionId);
+        if (!version)
+          throw new ApiError(409, 'MEDIA_NOT_READY', '成片尚未就绪');
+        if (!drama.coverAssetId)
+          throw new ApiError(409, 'COVER_REQUIRED', '请先为剧目设置封面');
+        await verifyAssets(db, drama.coverAssetId);
+        await repo.setEpisodePublished(
+          db,
+          id,
+          version.assetId,
+          input.versionId,
+        );
+        const updated = requireRow(
+          await repo.setDramaPublication(
             db,
-          )
-        )[0],
-      );
-      if (e.row_version !== input.rowVersion) throw conflict();
-      const v = requireRow(
-        (
-          await query<{ media_asset_id: string }>(
-            `SELECT v.media_asset_id FROM media_versions v JOIN media_outputs o ON o.media_version_id=v.id JOIN media_hls h ON h.media_version_id=v.id WHERE v.id=$1 AND v.status='ready' AND v.media_asset_id=$2 AND o.format='hls' FOR SHARE OF v`,
-            [input.versionId, e.pending_media_asset_id ?? e.media_asset_id],
+            episode.dramaId,
+            drama.status === 'offline' ? 'offline' : 'published',
+          ),
+        );
+        await audit(db, actor, requestId, 'episode.publish', 'episode', id, {
+          versionId: input.versionId,
+          note: input.note,
+        });
+        return {
+          id,
+          revisions: await publicationRevisions(
             db,
-          )
-        )[0],
-        '请选择当前待验收版本',
-      );
-      const d = requireRow(
-        (
-          await query<{ cover_asset_id: string | null }>(
-            'SELECT cover_asset_id FROM dramas WHERE id=$1 FOR UPDATE',
-            [e.drama_id],
-            db,
-          )
-        )[0],
-      );
-      if (!d.cover_asset_id)
-        throw new ApiError(409, 'COVER_REQUIRED', '请先为剧目设置封面');
-      await verifyAssets(db, d.cover_asset_id);
-      await db.query(
-        `UPDATE episodes SET media_asset_id=$2,active_media_version_id=$3,pending_media_asset_id=NULL,status='published',published_at=now(),row_version=row_version+1,updated_at=now() WHERE id=$1`,
-        [id, v.media_asset_id, input.versionId],
-      );
-      await db.query(
-        `UPDATE dramas SET status='published',published_at=COALESCE(published_at,now()),row_version=row_version+1,updated_at=now() WHERE id=$1`,
-        [e.drama_id],
-      );
-      await changed(db, 'home', 'default');
-      await changed(db, 'episodes', e.drama_id);
-      await audit(db, actor, requestId, 'episode.publish', 'episode', id, {
-        versionId: input.versionId,
-        note: input.note,
-      });
-      return { id };
-    }),
+            episode.dramaId,
+            updated.rowVersion,
+          ),
+        };
+      },
+    ),
   );
+  // Older idempotency records contain only the episode ID.
+  if (revisions) await refreshPublicationCache(revisions);
+  return { id };
 }
-export async function offlineDrama(
+
+export async function returnEpisode(
+  actor: Actor,
+  requestId: string,
+  id: string,
+  requestKey: string,
+  input: z.infer<typeof episodeReturnInput>,
+): Promise<ReturnedEpisode> {
+  const { result, revisions } = await transaction((db) =>
+    idempotent(
+      db,
+      actor.id,
+      'episode.return:' + id,
+      requestKey,
+      input,
+      async () => {
+        const episode = requireRow(await repo.lockEpisodeForReview(db, id));
+        if (episode.rowVersion !== input.rowVersion) throw conflict();
+        const active = episode.activeVersionId === input.versionId;
+        if (!active && episode.candidateVersionId !== input.versionId)
+          throw new ApiError(
+            409,
+            'REVIEW_VERSION_CHANGED',
+            '视频版本已变化，请刷新后重试',
+          );
+        const drama = requireRow(
+          await repo.lockDramaForPublication(db, episode.dramaId),
+        );
+        if (
+          !(await repo.revokeReviewVersion(db, input.versionId, input.reason))
+        )
+          throw new ApiError(
+            409,
+            'MEDIA_NOT_READY',
+            '只有已处理完成的成片可以打回',
+          );
+        await repo.recordEpisodeReturn(db, id, active);
+        const dramaOffline =
+          active &&
+          drama.status === 'published' &&
+          !(await repo.hasPublishedEpisode(db, episode.dramaId));
+        const updated = requireRow(
+          await repo.setDramaPublication(
+            db,
+            episode.dramaId,
+            dramaOffline ? 'offline' : drama.status,
+          ),
+        );
+        await audit(db, actor, requestId, 'episode.return', 'episode', id, {
+          versionId: input.versionId,
+          reason: input.reason,
+          active,
+          dramaOffline,
+        });
+        return {
+          result: { id, dramaOffline },
+          revisions: await publicationRevisions(
+            db,
+            episode.dramaId,
+            updated.rowVersion,
+          ),
+        };
+      },
+    ),
+  );
+  await refreshPublicationCache(revisions);
+  return result;
+}
+
+export async function changeDramaAvailability(
   actor: Actor,
   requestId: string,
   id: string,
   rowVersion: string,
+  status: 'offline' | 'published',
 ) {
-  return transaction(async (db) => {
-    const [d] = await query<{ id: string }>(
-      `UPDATE dramas SET status='offline',row_version=row_version+1,updated_at=now() WHERE id=$1 AND row_version=$2 RETURNING id`,
-      [id, rowVersion],
+  const revisions = await transaction(async (db) => {
+    const drama = requireRow(await repo.lockDramaForPublication(db, id));
+    if (drama.rowVersion !== rowVersion) throw conflict();
+    if (status === 'offline' && drama.status !== 'published')
+      throw new ApiError(409, 'DRAMA_NOT_PUBLISHED', '该剧目当前未上架');
+    if (status === 'published') {
+      if (drama.status !== 'offline')
+        throw new ApiError(
+          409,
+          'DRAMA_NOT_OFFLINE',
+          '只有已下架剧目可以重新上架',
+        );
+      if (!drama.coverAssetId)
+        throw new ApiError(409, 'COVER_REQUIRED', '请先为剧目设置封面');
+      await verifyAssets(db, drama.coverAssetId);
+      if (!(await repo.hasPublishedEpisode(db, id)))
+        throw new ApiError(
+          409,
+          'NO_PUBLISHED_EPISODES',
+          '请先完成至少一集的验收发布',
+        );
+    }
+    const updated = requireRow(await repo.setDramaPublication(db, id, status));
+    await audit(
       db,
+      actor,
+      requestId,
+      status === 'offline' ? 'drama.offline' : 'drama.restore',
+      'drama',
+      id,
     );
-    if (!d) throw conflict();
-    await changed(db, 'home', 'default');
-    await audit(db, actor, requestId, 'drama.offline', 'drama', id);
-    return d;
+    return publicationRevisions(db, id, updated.rowVersion);
   });
+  await refreshPublicationCache(revisions);
+  return { id };
 }
 export async function saveBanner(
   actor: Actor,

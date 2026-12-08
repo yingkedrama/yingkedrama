@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { Episode } from '@shortvideo/contracts';
+import type { Episode, ReturnedEpisode } from '@shortvideo/contracts';
 import { api, createFileUpload, errorText } from '../lib/client';
 import { HlsPreview } from './hls-preview';
 import { Button, Field, Icon, Notice } from './ui';
@@ -145,17 +145,105 @@ const reviewChecks = [
   '集号、剧名与内容对应正确',
 ];
 
+export function EpisodeReturnForm({
+  episode,
+  versionId,
+  onCancel,
+  onReturned,
+  onBusyChange,
+}: {
+  episode: Episode;
+  versionId: string;
+  onCancel: () => void;
+  onReturned: (result: ReturnedEpisode) => void;
+  onBusyChange?: (busy: boolean) => void;
+}) {
+  const [rowVersion] = useState(episode.rowVersion);
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const attempt = useRef<{ reason: string; key: string } | null>(null);
+  const active = episode.activeMediaVersionId === versionId;
+  return (
+    <form
+      className="form-stack"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        const text = reason.trim();
+        if (busy || !text) return;
+        if (attempt.current?.reason !== text)
+          attempt.current = { reason: text, key: crypto.randomUUID() };
+        setBusy(true);
+        onBusyChange?.(true);
+        setError('');
+        try {
+          onReturned(
+            await api<ReturnedEpisode>('/episodes/' + episode.id + '/return', {
+              method: 'POST',
+              key: attempt.current.key,
+              body: { rowVersion, versionId, reason: text },
+            }),
+          );
+        } catch (failure) {
+          setError(errorText(failure));
+        } finally {
+          setBusy(false);
+          onBusyChange?.(false);
+        }
+      }}
+    >
+      <p>
+        {active
+          ? '打回当前已发布成片后，本集将停止播放。如果这是最后一集已发布内容，剧目也会下架。'
+          : episode.activeMediaVersionId
+            ? '打回待验收版本后，观众仍可播放当前已发布成片。'
+            : '打回后，创作者可以根据原因修改并重新上传。'}
+      </p>
+      <Field label="打回原因（创作者可见）">
+        <textarea
+          rows={3}
+          value={reason}
+          maxLength={1000}
+          required
+          disabled={busy}
+          onChange={(event) => setReason(event.target.value)}
+        />
+      </Field>
+      {error && <Notice error>{error}</Notice>}
+      <div className="modal-actions">
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={busy}
+          onClick={onCancel}
+        >
+          取消
+        </Button>
+        <Button
+          type="submit"
+          variant="danger"
+          disabled={busy || !reason.trim()}
+        >
+          {busy ? '提交中…' : '确认打回'}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 export function EpisodeReview({
   episode,
   versionId,
   hasCover,
   onPublished,
+  onReturned,
   onBusyChange,
 }: {
   episode: Episode;
   versionId: string;
   hasCover?: boolean;
   onPublished: () => void;
+  onReturned: (result: ReturnedEpisode) => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
   const [preview, setPreview] = useState('');
@@ -165,7 +253,8 @@ export function EpisodeReview({
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [published, setPublished] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [returning, setReturning] = useState(false);
   const attempt = useRef<{ payload: string; key: string } | null>(null);
   const currentVersion =
     episode.candidateVersionId === versionId && needsReview(episode);
@@ -214,108 +303,135 @@ export function EpisodeReview({
           </div>
         )}
       </div>
-      <form
-        className="review-checks"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          if (
-            busy ||
-            published ||
-            !currentVersion ||
-            hasCover === false ||
-            !checks.every(Boolean) ||
-            !preview ||
-            previewError
-          )
-            return;
-          const body = {
-            rowVersion: episode.rowVersion,
-            versionId,
-            checks,
-            note,
-          };
-          const payload = JSON.stringify(body);
-          if (attempt.current?.payload !== payload)
-            attempt.current = { payload, key: crypto.randomUUID() };
-          setBusy(true);
-          onBusyChange?.(true);
-          setError('');
-          try {
-            await api('/episodes/' + episode.id + '/publish', {
-              method: 'POST',
-              key: attempt.current.key,
-              body,
-            });
-            setPublished(true);
-            onPublished();
-          } catch (publishError) {
-            setError(errorText(publishError));
-          } finally {
-            setBusy(false);
-            onBusyChange?.(false);
-          }
-        }}
-      >
-        <h3>上线前检查</h3>
-        <p className="muted">请完整预览本集，确认画面、声音、字幕和集号。</p>
-        {reviewChecks.map((label, index) => (
-          <label className="checkbox-row" key={label}>
-            <input
-              type="checkbox"
-              checked={checks[index] ?? false}
-              disabled={busy}
-              onChange={(event) =>
-                setChecks((values) =>
-                  values.map((value, i) =>
-                    i === index ? event.target.checked : value,
-                  ),
-                )
-              }
-            />
-            {label}
-          </label>
-        ))}
-        <Field label="验收备注（选填）">
-          <textarea
-            rows={2}
-            value={note}
-            disabled={busy}
-            onChange={(event) => setNote(event.target.value)}
-            maxLength={1000}
-          />
-        </Field>
-        {error && <Notice error>{error}</Notice>}
-        {!currentVersion && (
-          <Notice error>待验收版本已变化，请重新打开验收。</Notice>
-        )}
-        {hasCover === false && (
-          <Notice error>请先在剧目资料中设置封面。</Notice>
-        )}
-        <p>
-          当前观看规则 ·{' '}
-          {episode.accessPolicy === 'paid' ? '付费观看' : '免费观看'}
-        </p>
-        <p className="muted">
-          {episode.activeMediaVersionId
-            ? '发布后，新的播放请求将使用本次验收的成片。'
-            : '发布后，观众即可按本集的观看规则播放。'}
-        </p>
-        <Button
-          type="submit"
-          icon="check"
-          disabled={
-            busy ||
-            published ||
-            !currentVersion ||
-            hasCover === false ||
-            !checks.every(Boolean) ||
-            !preview ||
-            !!previewError
-          }
+      {returning ? (
+        <EpisodeReturnForm
+          episode={episode}
+          versionId={versionId}
+          onCancel={() => setReturning(false)}
+          onReturned={(result) => {
+            setSubmitted(true);
+            setReturning(false);
+            onReturned(result);
+          }}
+          onBusyChange={(value) => {
+            setBusy(value);
+            onBusyChange?.(value);
+          }}
+        />
+      ) : (
+        <form
+          className="review-checks"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            if (
+              busy ||
+              submitted ||
+              !currentVersion ||
+              hasCover === false ||
+              !checks.every(Boolean) ||
+              !preview ||
+              previewError
+            )
+              return;
+            const body = {
+              rowVersion: episode.rowVersion,
+              versionId,
+              checks,
+              note,
+            };
+            const payload = JSON.stringify(body);
+            if (attempt.current?.payload !== payload)
+              attempt.current = { payload, key: crypto.randomUUID() };
+            setBusy(true);
+            onBusyChange?.(true);
+            setError('');
+            try {
+              await api('/episodes/' + episode.id + '/publish', {
+                method: 'POST',
+                key: attempt.current.key,
+                body,
+              });
+              setSubmitted(true);
+              onPublished();
+            } catch (publishError) {
+              setError(errorText(publishError));
+            } finally {
+              setBusy(false);
+              onBusyChange?.(false);
+            }
+          }}
         >
-          {busy ? '发布中…' : '确认发布本集'}
-        </Button>
-      </form>
+          <h3>上线前检查</h3>
+          <p className="muted">请完整预览本集，确认画面、声音、字幕和集号。</p>
+          {reviewChecks.map((label, index) => (
+            <label className="checkbox-row" key={label}>
+              <input
+                type="checkbox"
+                checked={checks[index] ?? false}
+                disabled={busy}
+                onChange={(event) =>
+                  setChecks((values) =>
+                    values.map((value, i) =>
+                      i === index ? event.target.checked : value,
+                    ),
+                  )
+                }
+              />
+              {label}
+            </label>
+          ))}
+          <Field label="验收备注（选填）">
+            <textarea
+              rows={2}
+              value={note}
+              disabled={busy}
+              onChange={(event) => setNote(event.target.value)}
+              maxLength={1000}
+            />
+          </Field>
+          {error && <Notice error>{error}</Notice>}
+          {!currentVersion && (
+            <Notice error>待验收版本已变化，请重新打开验收。</Notice>
+          )}
+          {hasCover === false && (
+            <Notice error>请先在剧目资料中设置封面。</Notice>
+          )}
+          <p>
+            当前观看规则 ·{' '}
+            {episode.accessPolicy === 'paid' ? '付费观看' : '免费观看'}
+          </p>
+          <p className="muted">
+            {episode.activeMediaVersionId
+              ? '发布后，新的播放请求将使用本次验收的成片。'
+              : '发布后，观众即可按本集的观看规则播放。'}
+          </p>
+          <div className="modal-actions">
+            <Button
+              type="button"
+              variant="danger"
+              disabled={busy || submitted || !currentVersion}
+              onClick={() => setReturning(true)}
+            >
+              打回视频
+            </Button>
+            <Button
+              type="submit"
+              icon="check"
+              disabled={
+                busy ||
+                submitted ||
+                !currentVersion ||
+                hasCover === false ||
+                !checks.every(Boolean) ||
+                !preview ||
+                !!previewError
+              }
+            >
+              {busy ? '发布中…' : '确认发布本集'}
+            </Button>
+          </div>
+        </form>
+      )}
     </div>
   );
 }

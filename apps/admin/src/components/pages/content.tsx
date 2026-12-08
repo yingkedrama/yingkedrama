@@ -31,6 +31,7 @@ import {
   State,
 } from '../ui';
 import { can, dramaPermissions } from '../admin-app';
+import { DramaAvailabilityDialog } from '../drama-availability-dialog';
 
 export function Dashboard({ session }: { session: Session }) {
   const stats = useResource<Overview>('/overview', 15000);
@@ -227,6 +228,8 @@ export function Dashboard({ session }: { session: Session }) {
 }
 export function Dramas({ session }: { session: Session }) {
   const router = useRouter();
+  const [availability, setAvailability] = useState<Drama | null>(null);
+  const [message, setMessage] = useState('');
   const [q, setQ] = useState(''),
     [search, setSearch] = useState(''),
     [status, setStatus] = useState(''),
@@ -272,6 +275,7 @@ export function Dramas({ session }: { session: Session }) {
           </Button>
         )}
       </PageHeader>
+      {message && <Notice>{message}</Notice>}
       <div className="panel">
         <form
           className="filters"
@@ -366,7 +370,22 @@ export function Dramas({ session }: { session: Session }) {
                     </td>
                     <td className="muted">{dateText(d.updatedAt)}</td>
                     <td>
-                      <Link href={'/dramas/' + d.id}>打开剧目</Link>
+                      <div className="actions">
+                        <Link href={'/dramas/' + d.id}>打开剧目</Link>
+                        {can(session, 'content:publish') &&
+                          d.status === 'published' && (
+                            <Button
+                              variant="danger"
+                              disabled={Boolean(list.error)}
+                              onClick={() => {
+                                setMessage('');
+                                setAvailability(d);
+                              }}
+                            >
+                              下架
+                            </Button>
+                          )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -391,6 +410,19 @@ export function Dramas({ session }: { session: Session }) {
           </Button>
         </div>
       </div>
+      {availability && (
+        <DramaAvailabilityDialog
+          drama={availability}
+          onClose={() => setAvailability(null)}
+          onConflict={list.reload}
+          onSaved={(text) => {
+            setAvailability(null);
+            setMessage(text);
+            setCursor('');
+            list.reload();
+          }}
+        />
+      )}
       {creating && can(session, 'content:write') && (
         <DramaForm
           canUploadCover={can(session, 'asset:write')}

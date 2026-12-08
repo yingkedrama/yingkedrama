@@ -449,6 +449,16 @@ test('application authorization, transactions, upload verification and publicati
           ).status,
           403,
         );
+        for (const path of [
+          '/episodes/' + ids.episode + '/return',
+          '/dramas/' + ids.drama + '/offline',
+          '/dramas/' + ids.drama + '/restore',
+        ])
+          assert.equal(
+            (await call('/admin/api/v1' + path, 'POST', {}, operatorSession))
+              .status,
+            403,
+          );
         assert.equal(
           (
             await call(
@@ -1246,6 +1256,34 @@ test('application authorization, transactions, upload verification and publicati
             .status,
           404,
         );
+        assert.equal((await call(new URL(b.url).pathname)).status, 401);
+        assert.equal((await call('/api/v1/dramas/' + ids.drama)).status, 404);
+        const offline = await ok<Drama>(
+          await call('/admin/api/v1/dramas/' + ids.drama),
+        );
+        assert.equal(offline.status, 'offline');
+        assert.equal(
+          (
+            await call(
+              '/admin/api/v1/dramas/' + ids.drama + '/restore',
+              'POST',
+              {
+                rowVersion: d.rowVersion,
+              },
+            )
+          ).status,
+          409,
+        );
+        await ok(
+          await call('/admin/api/v1/dramas/' + ids.drama + '/restore', 'POST', {
+            rowVersion: offline.rowVersion,
+          }),
+        );
+        assert.equal((await call(new URL(b.url).pathname)).status, 401);
+        const restored = await ok<Playback>(
+          await call('/api/v1/me/playback/' + ids.episode, 'POST', {}, auth),
+        );
+        assert.equal((await call(new URL(restored.url).pathname)).status, 200);
       },
     );
     await t.test(
@@ -1349,6 +1387,243 @@ test('application authorization, transactions, upload verification and publicati
           await query('DELETE FROM admin_users WHERE id=$1', [editor.id]);
           await query('DELETE FROM episodes WHERE drama_id=$1', [dramaId]);
           await query('DELETE FROM dramas WHERE id=$1', [dramaId]);
+        }
+      },
+    );
+    await t.test(
+      'returns only the exact candidate or active version and automatically hides an empty drama',
+      async () => {
+        const episodes = () =>
+          call('/admin/api/v1/episodes?dramaId=' + ids.drama).then(
+            ok<Episode[]>,
+          );
+        const active = (await episodes()).find(({ id }) => id === ids.episode);
+        assert.ok(active?.activeMediaVersionId && active.mediaAssetId);
+        const activeId = active.activeMediaVersionId;
+        const path = '/admin/api/v1/episodes/' + active.id;
+        const guest = await ok<{ token: string; userId: string }>(
+          await call('/api/v1/devices', 'POST', {}),
+          201,
+        );
+        const auth = { token: guest.token };
+        async function readyVersion(assetId: string, versionNo: number) {
+          const id = randomUUID();
+          const objectKey = 'test/' + prefix + '/' + id + '/index.m3u8';
+          const [manifest] = await query<{ playlist: string }>(
+            'SELECT playlist FROM media_hls WHERE media_version_id=$1',
+            [activeId],
+          );
+          assert.ok(manifest);
+          await query(
+            `INSERT INTO media_versions(id,media_asset_id,version_no,template_version,status)
+             VALUES($1,$2,$3,'test','ready')`,
+            [id, assetId, versionNo],
+          );
+          await query(
+            'INSERT INTO media_hls(media_version_id,wrapped_key,playlist,segment_count) VALUES($1,$2,$3,1)',
+            [
+              id,
+              JSON.stringify(wrapMediaKey(randomBytes(16), id)),
+              manifest.playlist,
+            ],
+          );
+          await query(
+            `INSERT INTO media_outputs(media_version_id,profile,format,bucket,object_key,size_bytes,duration_ms,width,height,video_codec)
+             SELECT $1,profile,format,bucket,$3,size_bytes,duration_ms,width,height,video_codec
+             FROM media_outputs WHERE media_version_id=$2 AND format='hls'`,
+            [id, activeId, objectKey],
+          );
+          await storage.put(
+            env.S3_BUCKET_MEDIA,
+            objectKey,
+            Buffer.from(manifest.playlist),
+            'application/vnd.apple.mpegurl',
+          );
+          return id;
+        }
+        try {
+          const playback = await ok<Playback>(
+            await call('/api/v1/me/playback/' + active.id, 'POST', {}, auth),
+          );
+          const versionId = await readyVersion(active.mediaAssetId, 2);
+          const candidatePreview = await ok<{ url: string }>(
+            await call('/admin/api/v1/versions/' + versionId + '/preview'),
+          );
+          assert.equal(
+            (await call(new URL(candidatePreview.url).pathname)).status,
+            200,
+          );
+          const body = {
+            rowVersion: active.rowVersion,
+            versionId,
+            reason: '字幕需要重做',
+          };
+          assert.equal(
+            (await call(path + '/return', 'POST', { ...body, reason: ' ' }))
+              .status,
+            400,
+          );
+          assert.equal(
+            (
+              await call(path + '/return', 'POST', {
+                ...body,
+                versionId: randomUUID(),
+              })
+            ).status,
+            409,
+          );
+          const idempotency = randomUUID();
+          const result = { id: active.id, dramaOffline: false };
+          assert.deepEqual(
+            await ok(
+              await call(path + '/return', 'POST', body, { idempotency }),
+            ),
+            result,
+          );
+          assert.deepEqual(
+            await ok(
+              await call(path + '/return', 'POST', body, { idempotency }),
+            ),
+            result,
+          );
+          assert.equal(
+            (await call(new URL(playback.url).pathname)).status,
+            200,
+          );
+          assert.equal(
+            (await call(new URL(candidatePreview.url).pathname)).status,
+            401,
+          );
+          const returned = (await episodes()).find(
+            ({ id }) => id === active.id,
+          );
+          assert.equal(returned?.versionStatus, 'revoked');
+          assert.equal(returned.rejectionReason, body.reason);
+          assert.equal(returned.activeMediaVersionId, activeId);
+          assert.equal(returned.status, 'published');
+          const publishRejected = await call(path + '/publish', 'POST', {
+            rowVersion: returned.rowVersion,
+            versionId,
+            checks: [true, true, true, true],
+            note: '',
+          });
+          assert.equal(publishRejected.status, 409);
+          assert.equal(
+            (await publishRejected.json()).error.code,
+            'MEDIA_NOT_READY',
+          );
+
+          assert.equal(
+            (
+              await call(path + '/return', 'POST', {
+                ...body,
+                versionId: activeId,
+              })
+            ).status,
+            409,
+          );
+          assert.deepEqual(
+            await ok(
+              await call(path + '/return', 'POST', {
+                rowVersion: returned.rowVersion,
+                versionId: activeId,
+                reason: '画面需要重做',
+              }),
+            ),
+            { id: active.id, dramaOffline: true },
+          );
+          assert.equal(
+            (await call(new URL(playback.url).pathname)).status,
+            401,
+          );
+          assert.equal((await call('/api/v1/dramas/' + ids.drama)).status, 404);
+          const drama = await ok<Drama>(
+            await call('/admin/api/v1/dramas/' + ids.drama),
+          );
+          assert.equal(drama.status, 'offline');
+          assert.equal(
+            (
+              await call(
+                '/admin/api/v1/dramas/' + ids.drama + '/restore',
+                'POST',
+                {
+                  rowVersion: drama.rowVersion,
+                },
+              )
+            ).status,
+            409,
+          );
+          const audit = await query<{ reason: string }>(
+            `SELECT changes->>'reason' AS reason FROM admin_audit_logs
+           WHERE resource_id=$1 AND action='episode.return' ORDER BY created_at`,
+            [active.id],
+          );
+          assert.deepEqual(
+            audit.map(({ reason }) => reason),
+            [body.reason, '画面需要重做'],
+          );
+
+          const [replacementUpload] = await query<{ id: string }>(
+            `INSERT INTO upload_sessions(kind,bucket,object_key,expected_bytes,actual_bytes,status,created_by_actor,expires_at)
+             VALUES('video',$1,$2,1,1,'verified',$3,now()+interval '1 hour') RETURNING id`,
+            [
+              env.S3_BUCKET_ORIGINALS,
+              'test/' + prefix + '/replacement-original',
+              prefix,
+            ],
+          );
+          assert.ok(replacementUpload);
+          ids.uploads.push(replacementUpload.id);
+          const [replacementAsset] = await query<{ id: string }>(
+            'INSERT INTO media_assets(upload_session_id) VALUES($1) RETURNING id',
+            [replacementUpload.id],
+          );
+          assert.ok(replacementAsset);
+          const replacementId = await readyVersion(replacementAsset.id, 1);
+          await query(
+            'UPDATE episodes SET pending_media_asset_id=$2,row_version=row_version+1 WHERE id=$1',
+            [active.id, replacementAsset.id],
+          );
+          const replacement = (await episodes()).find(
+            ({ id }) => id === active.id,
+          );
+          assert.ok(replacement);
+          await ok(
+            await call(path + '/publish', 'POST', {
+              rowVersion: replacement.rowVersion,
+              versionId: replacementId,
+              checks: [true, true, true, true],
+              note: '',
+            }),
+          );
+          const stillOffline = await ok<Drama>(
+            await call('/admin/api/v1/dramas/' + ids.drama),
+          );
+          assert.equal(stillOffline.status, 'offline');
+          assert.equal(
+            (await call('/api/v1/me/playback/' + active.id, 'POST', {}, auth))
+              .status,
+            404,
+          );
+          await ok(
+            await call(
+              '/admin/api/v1/dramas/' + ids.drama + '/restore',
+              'POST',
+              {
+                rowVersion: stillOffline.rowVersion,
+              },
+            ),
+          );
+          const replay = await ok<Playback>(
+            await call('/api/v1/me/playback/' + active.id, 'POST', {}, auth),
+          );
+          assert.equal(replay.versionId, replacementId);
+          assert.equal(
+            (await call(new URL(playback.url).pathname)).status,
+            401,
+          );
+        } finally {
+          await query('DELETE FROM users WHERE id=$1', [guest.userId]);
         }
       },
     );

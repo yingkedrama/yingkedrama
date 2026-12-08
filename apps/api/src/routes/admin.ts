@@ -14,10 +14,12 @@ import {
   operatorUpdate,
   dramaInput,
   dramaSeriesStatusInput,
+  dramaAvailabilityInput,
   episodeInput,
   episodeBatchInput,
   episodeEditInput,
   episodeDeleteInput,
+  episodeReturnInput,
   uploadInput,
   uploadPartBatch,
   completedParts,
@@ -255,16 +257,24 @@ export function admin(gateways: GatewaySource) {
     ),
   );
   admin.post('/dramas/:id/offline', permit('content:publish'), async (c) => {
-    const input = z
-      .object({ rowVersion })
-      .strict()
-      .parse(await c.req.json());
     return c.json(
-      await content.offlineDrama(
+      await content.changeDramaAvailability(
         c.get('session').actor,
         c.get('requestId'),
         id(c.req.param('id')),
-        input.rowVersion,
+        dramaAvailabilityInput.parse(await c.req.json()).rowVersion,
+        'offline',
+      ),
+    );
+  });
+  admin.post('/dramas/:id/restore', permit('content:publish'), async (c) => {
+    return c.json(
+      await content.changeDramaAvailability(
+        c.get('session').actor,
+        c.get('requestId'),
+        id(c.req.param('id')),
+        dramaAvailabilityInput.parse(await c.req.json()).rowVersion,
+        'published',
       ),
     );
   });
@@ -367,7 +377,7 @@ export function admin(gateways: GatewaySource) {
     const input = z
       .object({
         rowVersion,
-        versionId: uuid,
+        versionId: uuid.transform((value) => value.toLowerCase()),
         checks: z.array(z.boolean()).length(4),
         note: z.string().max(1000),
       })
@@ -383,6 +393,17 @@ export function admin(gateways: GatewaySource) {
       ),
     );
   });
+  admin.post('/episodes/:id/return', permit('content:publish'), async (c) =>
+    c.json(
+      await content.returnEpisode(
+        c.get('session').actor,
+        c.get('requestId'),
+        id(c.req.param('id')).toLowerCase(),
+        id(c.req.header('idempotency-key') ?? ''),
+        episodeReturnInput.parse(await c.req.json()),
+      ),
+    ),
+  );
   admin.post('/jobs/:id/retry', permit('media:upload'), async (c) => {
     const jobId = id(c.req.param('id'));
     await transaction(async (db) => {

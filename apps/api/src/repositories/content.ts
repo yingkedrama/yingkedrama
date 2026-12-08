@@ -325,6 +325,108 @@ export function compactEpisodeNumbers(db: Db, dramaId: string) {
     db,
   );
 }
+export async function lockEpisodeForReview(db: Db, id: string) {
+  const [episode] = await query<{
+    dramaId: string;
+    rowVersion: string;
+    status: Episode['status'];
+    activeVersionId: string | null;
+    candidateVersionId: string | null;
+  }>(
+    `SELECT e.drama_id AS "dramaId",e.row_version::text AS "rowVersion",e.status,
+       e.active_media_version_id AS "activeVersionId",(
+         SELECT v.id FROM media_versions v
+         WHERE v.media_asset_id=COALESCE(e.pending_media_asset_id,e.media_asset_id)
+         ORDER BY v.version_no DESC LIMIT 1
+       ) AS "candidateVersionId"
+     FROM episodes e WHERE e.id=$1 AND e.deleted_at IS NULL FOR UPDATE OF e`,
+    [id],
+    db,
+  );
+  return episode;
+}
+export async function lockDramaForPublication(db: Db, id: string) {
+  const [drama] = await query<{
+    coverAssetId: string | null;
+    status: Drama['status'];
+    rowVersion: string;
+  }>(
+    `SELECT cover_asset_id AS "coverAssetId",status,row_version::text AS "rowVersion"
+     FROM dramas WHERE id=$1 FOR NO KEY UPDATE`,
+    [id],
+    db,
+  );
+  return drama;
+}
+export async function readyPublicationVersion(db: Db, id: string) {
+  const [version] = await query<{ assetId: string }>(
+    `SELECT v.media_asset_id AS "assetId" FROM media_versions v
+     JOIN media_hls h ON h.media_version_id=v.id
+     WHERE v.id=$1 AND v.status='ready' AND EXISTS (
+       SELECT FROM media_outputs o WHERE o.media_version_id=v.id AND o.format='hls'
+     ) FOR SHARE OF v`,
+    [id],
+    db,
+  );
+  return version;
+}
+export function setEpisodePublished(
+  db: Db,
+  id: string,
+  assetId: string,
+  versionId: string,
+) {
+  return db.query(
+    `UPDATE episodes SET media_asset_id=$2,active_media_version_id=$3,pending_media_asset_id=NULL,
+       status='published',published_at=now(),row_version=row_version+1,updated_at=now() WHERE id=$1`,
+    [id, assetId, versionId],
+  );
+}
+export async function revokeReviewVersion(db: Db, id: string, reason: string) {
+  const [version] = await query<{ id: string }>(
+    `UPDATE media_versions SET status='revoked',rejection_reason=$2,updated_at=now()
+     WHERE id=$1 AND status='ready' RETURNING id`,
+    [id, reason],
+    db,
+  );
+  return version;
+}
+export function recordEpisodeReturn(db: Db, id: string, active: boolean) {
+  return db.query(
+    `UPDATE episodes SET
+       status=CASE WHEN $2 THEN 'offline' WHEN status='review' THEN 'draft' ELSE status END,
+       active_media_version_id=CASE WHEN $2 THEN NULL ELSE active_media_version_id END,
+       row_version=row_version+1,updated_at=now() WHERE id=$1`,
+    [id, active],
+  );
+}
+export async function setDramaPublication(
+  db: Db,
+  id: string,
+  status: Drama['status'],
+) {
+  const [drama] = await query<{ id: string; rowVersion: string }>(
+    `UPDATE dramas SET status=$2,row_version=row_version+1,updated_at=now(),
+       published_at=CASE WHEN $2='published' THEN COALESCE(published_at,now()) ELSE published_at END,
+       playback_revoked_at=CASE
+         WHEN $2='offline' AND status<>'offline' THEN clock_timestamp()
+         WHEN $2='published' AND status='offline' THEN COALESCE(playback_revoked_at,clock_timestamp())
+         ELSE playback_revoked_at END
+     WHERE id=$1 RETURNING id,row_version::text AS "rowVersion"`,
+    [id, status],
+    db,
+  );
+  return drama;
+}
+export async function hasPublishedEpisode(db: Db, dramaId: string) {
+  const [episode] = await query(
+    `SELECT 1 FROM episodes e JOIN media_versions v ON v.id=e.active_media_version_id
+     WHERE e.drama_id=$1 AND e.status='published' AND e.deleted_at IS NULL AND v.status='ready' LIMIT 1`,
+    [dramaId],
+    db,
+  );
+  return Boolean(episode);
+}
 export async function refreshDramaAfterEpisodeDeletion(
   db: Db,
   dramaId: string,
@@ -339,7 +441,11 @@ export async function refreshDramaAfterEpisodeDeletion(
     `UPDATE dramas d SET row_version=row_version+1,updated_at=now(),status=CASE
        WHEN $2 AND d.status='published' AND NOT EXISTS (
          SELECT FROM episodes e WHERE e.drama_id=d.id AND e.status='published'
-       ) THEN 'offline' ELSE d.status END
+       ) THEN 'offline' ELSE d.status END,
+       playback_revoked_at=CASE
+         WHEN $2 AND d.status='published' AND NOT EXISTS (
+           SELECT FROM episodes e WHERE e.drama_id=d.id AND e.status='published'
+         ) THEN clock_timestamp() ELSE d.playback_revoked_at END
      WHERE d.id=$1 RETURNING status,row_version::text AS "rowVersion"`,
     [dramaId, removedPublished],
     db,
@@ -357,8 +463,15 @@ export async function episodes(
   published = false,
   db?: Db,
 ) {
+  const rejectionReason = published
+    ? 'NULL::text'
+    : `COALESCE(v.rejection_reason, CASE WHEN e.status='offline' AND e.active_media_version_id IS NULL THEN (
+         SELECT mv.rejection_reason FROM media_versions mv
+         WHERE mv.media_asset_id=e.media_asset_id AND mv.rejection_reason IS NOT NULL
+         ORDER BY mv.version_no DESC LIMIT 1
+       ) END)`;
   return query<Episode>(
-    `SELECT e.id,e.drama_id AS "dramaId",d.title AS "dramaTitle",e.episode_no AS "episodeNo",e.access_policy AS "accessPolicy",e.title,e.status,e.row_version::text AS "rowVersion",e.media_asset_id AS "mediaAssetId",e.active_media_version_id AS "activeMediaVersionId",v.id AS "candidateVersionId",v.status AS "versionStatus",j.id AS "jobId",j.status AS "jobStatus",COALESCE(j.progress,0)::int AS progress,j.error_summary AS "errorSummary",m.duration_ms::float8 AS "durationMs" FROM episodes e JOIN dramas d ON d.id=e.drama_id LEFT JOIN LATERAL (SELECT * FROM media_versions mv WHERE ${published ? 'mv.id=e.active_media_version_id' : 'mv.media_asset_id=COALESCE(e.pending_media_asset_id,e.media_asset_id)'} ORDER BY version_no DESC LIMIT 1) v ON true LEFT JOIN transcode_jobs j ON j.media_version_id=v.id LEFT JOIN media_assets m ON m.id=v.media_asset_id WHERE ($1::uuid IS NULL OR e.drama_id=$1) AND e.deleted_at IS NULL ${published ? "AND e.status='published' AND d.status='published'" : ''} ORDER BY e.drama_id,e.episode_no LIMIT $2`,
+    `SELECT e.id,e.drama_id AS "dramaId",d.title AS "dramaTitle",e.episode_no AS "episodeNo",e.access_policy AS "accessPolicy",e.title,e.status,e.row_version::text AS "rowVersion",e.media_asset_id AS "mediaAssetId",e.active_media_version_id AS "activeMediaVersionId",v.id AS "candidateVersionId",v.status AS "versionStatus",j.id AS "jobId",j.status AS "jobStatus",COALESCE(j.progress,0)::int AS progress,j.error_summary AS "errorSummary",${rejectionReason} AS "rejectionReason",m.duration_ms::float8 AS "durationMs" FROM episodes e JOIN dramas d ON d.id=e.drama_id LEFT JOIN LATERAL (SELECT * FROM media_versions mv WHERE ${published ? 'mv.id=e.active_media_version_id' : 'mv.media_asset_id=COALESCE(e.pending_media_asset_id,e.media_asset_id)'} ORDER BY version_no DESC LIMIT 1) v ON true LEFT JOIN transcode_jobs j ON j.media_version_id=v.id LEFT JOIN media_assets m ON m.id=v.media_asset_id WHERE ($1::uuid IS NULL OR e.drama_id=$1) AND e.deleted_at IS NULL ${published ? "AND e.status='published' AND d.status='published'" : ''} ORDER BY e.drama_id,e.episode_no LIMIT $2`,
     [dramaId, maxDramaEpisodes],
     db,
   );

@@ -529,6 +529,7 @@ function DramaSettings({
 }
 
 function episodeStatus(episode: StudioEpisode) {
+  if (episode.versionStatus === 'revoked') return '已打回';
   if (
     episode.jobStatus === 'failed' ||
     episode.jobStatus === 'cancelled' ||
@@ -821,6 +822,11 @@ function Episodes({
                 >
                   {episodeStatus(episode)}
                 </span>
+                {episode.rejectionReason && (
+                  <p className="muted studio-episode-name">
+                    打回原因：{episode.rejectionReason}
+                  </p>
+                )}
               </div>
               <EpisodeUpload
                 episode={episode}

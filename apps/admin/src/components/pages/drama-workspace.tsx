@@ -24,6 +24,7 @@ import {
 } from '../episode-dialogs';
 import {
   EpisodeReview,
+  EpisodeReturnForm,
   EpisodeUploadForm,
   needsReview,
 } from '../episode-media';
@@ -39,15 +40,18 @@ import {
   State,
 } from '../ui';
 import { DramaForm } from './content';
+import { DramaAvailabilityDialog } from '../drama-availability-dialog';
 
 type WorkspaceDialog =
-  | { type: 'edit' | 'add' | 'offline' | 'edit-episodes' | 'delete-episodes' }
+  | { type: 'edit' | 'add' | 'edit-episodes' | 'delete-episodes' }
+  | { type: 'availability'; drama: AdminDrama }
   | {
       type: 'series-status';
       drama: Pick<AdminDrama, 'id' | 'rowVersion' | 'seriesStatus'>;
     }
   | { type: 'upload'; episodeId: string }
   | { type: 'review'; episodeId: string; versionId: string }
+  | { type: 'return'; episode: Episode; versionId: string }
   | { type: 'price'; episodeId: string | null };
 
 export function DramaEditor({ id, session }: { id: string; session: Session }) {
@@ -142,11 +146,23 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
             编辑资料
           </Button>
         )}
-        {canPublish && dramaData?.status === 'published' && (
-          <Button variant="danger" onClick={() => open({ type: 'offline' })}>
-            下架剧目
-          </Button>
-        )}
+        {canPublish &&
+          dramaData &&
+          (dramaData.status === 'published' ||
+            dramaData.status === 'offline') && (
+            <Button
+              variant={
+                dramaData.status === 'published' ? 'danger' : 'secondary'
+              }
+              disabled={
+                Boolean(drama.error) ||
+                (dramaData.status === 'offline' && !dramaData.publishedCount)
+              }
+              onClick={() => open({ type: 'availability', drama: dramaData })}
+            >
+              {dramaData.status === 'published' ? '下架剧目' : '重新上架'}
+            </Button>
+          )}
       </PageHeader>
       {feedback && (
         <Notice error={Boolean(feedback.error)}>{feedback.text}</Notice>
@@ -350,7 +366,9 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
                               <Badge status={episode.status} />
                             </td>
                             <td>
-                              {review && episode.status !== 'review' ? (
+                              {episode.versionStatus === 'revoked' ? (
+                                <Badge status="revoked" />
+                              ) : review && episode.status !== 'review' ? (
                                 <Badge status="review" />
                               ) : (
                                 <Badge
@@ -377,6 +395,11 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
                                   max={100}
                                   value={episode.progress}
                                 />
+                              )}
+                              {episode.rejectionReason && (
+                                <p className="muted">
+                                  打回原因：{episode.rejectionReason}
+                                </p>
                               )}
                               {episode.errorSummary && (
                                 <small className="error-text">
@@ -467,6 +490,24 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
                                       定价与观看规则
                                     </Button>
                                   )}
+                                  {canPublish &&
+                                    episode.activeMediaVersionId && (
+                                      <Button
+                                        variant="danger"
+                                        disabled={Boolean(episodes.error)}
+                                        onClick={() => {
+                                          if (episode.activeMediaVersionId)
+                                            open({
+                                              type: 'return',
+                                              episode,
+                                              versionId:
+                                                episode.activeMediaVersionId,
+                                            });
+                                        }}
+                                      >
+                                        打回已发布成片
+                                      </Button>
+                                    )}
                                   {canPublish && review && versionId && (
                                     <Button
                                       variant="secondary"
@@ -583,7 +624,14 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
             hasCover={Boolean(dramaData?.coverAssetId)}
             onBusyChange={setBusy}
             onPublished={() =>
-              completed(`第 ${selectedEpisode.episodeNo} 集已发布。`)
+              completed(
+                dramaData?.status === 'offline'
+                  ? `第 ${selectedEpisode.episodeNo} 集已通过验收，可在剧目详情重新上架。`
+                  : `第 ${selectedEpisode.episodeNo} 集已发布。`,
+              )
+            }
+            onReturned={() =>
+              completed(`第 ${selectedEpisode.episodeNo} 集待验收版本已打回。`)
             }
           />
         </Modal>
@@ -601,11 +649,30 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
             onClose={() => setDialog(null)}
           />
         )}
-      {dialog?.type === 'offline' && dramaData && (
-        <OfflineDialog
-          drama={dramaData}
-          onClose={() => setDialog(null)}
-          onOffline={() => completed('剧目已下架。')}
+      {dialog?.type === 'return' && (
+        <Modal
+          title={`打回已发布成片 · 第 ${dialog.episode.episodeNo} 集`}
+          onClose={close}
+        >
+          <EpisodeReturnForm
+            episode={dialog.episode}
+            versionId={dialog.versionId}
+            onCancel={close}
+            onBusyChange={setBusy}
+            onReturned={({ dramaOffline }) =>
+              completed(
+                `第 ${dialog.episode.episodeNo} 集已打回。${dramaOffline ? '剧目已下架。' : ''}`,
+              )
+            }
+          />
+        </Modal>
+      )}
+      {dialog?.type === 'availability' && (
+        <DramaAvailabilityDialog
+          drama={dialog.drama}
+          onClose={close}
+          onConflict={refreshContent}
+          onSaved={completed}
         />
       )}
     </>
@@ -842,58 +909,6 @@ function SeriesStatusDialog({
           </Button>
         </div>
       </form>
-    </Modal>
-  );
-}
-
-function OfflineDialog({
-  drama,
-  onClose,
-  onOffline,
-}: {
-  drama: AdminDrama;
-  onClose: () => void;
-  onOffline: () => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  return (
-    <Modal
-      title="确认下架剧目"
-      onClose={() => {
-        if (!busy) onClose();
-      }}
-    >
-      <div className="form-stack">
-        <p>下架《{drama.title}》将立即停止新的播放授权。</p>
-        {error && <Notice error>{error}</Notice>}
-        <div className="modal-actions">
-          <Button variant="secondary" disabled={busy} onClick={onClose}>
-            取消
-          </Button>
-          <Button
-            variant="danger"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              setError('');
-              try {
-                await api('/dramas/' + drama.id + '/offline', {
-                  method: 'POST',
-                  body: { rowVersion: drama.rowVersion },
-                });
-                onOffline();
-              } catch (offlineError) {
-                setError(errorText(offlineError));
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            确认下架
-          </Button>
-        </div>
-      </div>
     </Modal>
   );
 }

@@ -327,7 +327,13 @@ export function Review() {
                 onBusyChange={setBusy}
                 onPublished={() => {
                   setMessage(
-                    `《${current.dramaTitle}》第 ${current.episodeNo} 集已发布`,
+                    `《${current.dramaTitle}》第 ${current.episodeNo} 集已通过验收`,
+                  );
+                  episodes.reload();
+                }}
+                onReturned={() => {
+                  setMessage(
+                    `《${current.dramaTitle}》第 ${current.episodeNo} 集待验收版本已打回`,
                   );
                   episodes.reload();
                 }}
