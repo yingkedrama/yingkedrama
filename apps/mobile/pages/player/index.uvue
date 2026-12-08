@@ -7,7 +7,7 @@
     <!-- #ifndef WEB -->
     <video v-for="active in activeVideos" :key="videoId" :id="videoId" class="player__video"
       :src="active.url" :autoplay="autoplay" :controls="false" :loop="feedMode"
-      :show-fullscreen-btn="false" :initial-time="startSeconds" :object-fit="feedMode && !landscape ? 'cover' : 'contain'"
+      :show-fullscreen-btn="false" :initial-time="startSeconds" :object-fit="nativeVideoFit"
       :show-center-play-btn="false" @timeupdate="active.revision === sourceRevision && onTimeUpdate(active.generation, $event)"
       @loadedmetadata="loadedSource(active.revision)"
       @play="active.revision === sourceRevision && onPlay(active.generation)" @pause="active.revision === sourceRevision && onPause(active.generation)"
@@ -239,6 +239,13 @@ watch([playback, error, sourceRevision], ([active, failure, revision], _previous
 watch(landscape, () => webVideo?.fit(webFit()));
 // #endif
 // #ifndef WEB
+const nativeVideoFit = computed(() => {
+  const width = playback.value?.authorization.videoWidth ?? 0;
+  const height = playback.value?.authorization.videoHeight ?? 0;
+  return feedMode.value && !landscape.value && width > 0 && height > width
+    ? 'cover'
+    : 'contain';
+});
 const videoId = computed(() => 'yingke-video-' + (playback.value?.generation ?? 0) + '-' + sourceRevision.value);
 const activeVideos = computed(() => {
   const active = playback.value;

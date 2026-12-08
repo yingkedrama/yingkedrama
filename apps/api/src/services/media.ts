@@ -132,6 +132,8 @@ export async function createPlayback(
       return {
         versionId: media.versionId,
         durationMs: media.durationMs,
+        videoWidth: media.width,
+        videoHeight: media.height,
         positionMs: position,
         qualities: playbackQualities(media.width, media.height, media.hasLow),
       };

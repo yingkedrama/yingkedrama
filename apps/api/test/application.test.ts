@@ -1049,6 +1049,7 @@ test('application authorization, transactions, upload verification and publicati
         const a = await ok<Playback & { playbackSessionId: string }>(
           await call('/api/v1/me/playback/' + ids.episode, 'POST', {}, auth),
         );
+        assert.deepEqual([a.videoWidth, a.videoHeight], [240, 426]);
         const url = new URL(a.url);
         const lowPath = url.pathname.replace(/index\.m3u8$/, '480p.m3u8');
         assert.equal((await call(lowPath)).status, 404);

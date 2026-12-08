@@ -201,6 +201,8 @@ export async function protectedPlayback(
         episodeId,
         versionId: media.versionId,
         durationMs: media.durationMs,
+        videoWidth: media.width,
+        videoHeight: media.height,
         qualities: playbackQualities(
           media.width,
           media.height,

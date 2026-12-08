@@ -29,7 +29,7 @@
 | [基础设施手册](infrastructure.md)                     | Docker 隔离、MinIO、PostgreSQL、Redis 与运维                      |
 | [产品界面设计](design.md)                             | Figma、后台与 App 视图、视觉规范与设计源稿                        |
 | [开发实现与验证](implementation.md)                   | 分集管理与批量删除、播放统计、连载状态与接口                      |
-| [App 运行与验收](mobile.md)                           | 0.1.9 账号社区更新包、签名校验与真机验收                          |
+| [App 运行与验收](mobile.md)                           | 云打包、签名校验、推荐流画面比例与真机验收                        |
 | [应用更新](app-updates.md)                            | APK 发布校验、香港鉴权缓存、安装授权、锁屏下载与续传              |
 | [APK 下载链路与性能排查](apk-download-performance.md) | Cloudflare 免费备用分发、精确代理放行、下载对照与回滚             |
 | [新加坡单区与付费播放试点](protected-playback.md)     | 设备绑定、播放租约、带宽预算和验收门槛                            |

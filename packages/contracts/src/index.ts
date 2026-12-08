@@ -408,6 +408,8 @@ export interface Recommendation {
 export type PlaybackQuality = '480p' | '720p';
 export interface Playback {
   qualities?: PlaybackQuality[];
+  videoWidth?: number;
+  videoHeight?: number;
   mediaLease?: string;
   protocol: 'hls';
   renewAfterSeconds: number;

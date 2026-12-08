@@ -55,6 +55,8 @@ export type HistoryItem = {
 export type PlaybackQuality = '480p' | '720p';
 export type Playback = {
   qualities?: PlaybackQuality[];
+  videoWidth?: number;
+  videoHeight?: number;
   mediaLease?: string;
   protocol: 'hls';
   renewAfterSeconds: number;

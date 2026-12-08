@@ -484,7 +484,7 @@ test('registered identities, session security and purchase lifecycle', async (t)
         try {
           await query(
             `INSERT INTO media_outputs(media_version_id,profile,format,bucket,object_key,size_bytes,duration_ms,width,height,video_codec)
-          VALUES($1,'test','hls',$2,$3,16,4000,360,640,'h264')`,
+          VALUES($1,'test','hls',$2,$3,16,4000,640,360,'h264')`,
             [
               version,
               process.env.S3_BUCKET_MEDIA,
@@ -622,6 +622,7 @@ test('registered identities, session security and purchase lifecycle', async (t)
             activeDevice = deviceIds[winner];
           assert.ok(activeIdentity && inactiveIdentity && activeDevice);
           const lease = active.value;
+          assert.deepEqual([lease.videoWidth, lease.videoHeight], [640, 360]);
           assert.equal(lease.renewAfterSeconds, 45);
           assert.ok(Date.parse(lease.expiresAt) - Date.now() <= 60_000);
           assert.match(lease.url, /\/media\/v2\//);
