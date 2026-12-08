@@ -1254,6 +1254,15 @@ td {
 .studio-batch fieldset {
   gap: 12px;
 }
+.studio label.studio-batch-confirm {
+  display: flex;
+  align-items: center;
+}
+.studio-batch-confirm input {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
 .studio-dropzone {
   padding: 15px;
   border: 1px dashed var(--accent);

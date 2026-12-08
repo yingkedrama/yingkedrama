@@ -27,6 +27,7 @@ import type {
   Session,
   Drama,
   Episode,
+  EpisodeUploadBatch,
   Page,
   UploadTicket,
   Playback,
@@ -876,6 +877,34 @@ test('application authorization, transactions, upload verification and publicati
         const [published, ...drafts] = before;
         assert.ok(published);
         assert.equal(published.id, ids.episode);
+        const matching = {
+          episodeNo: published.episodeNo,
+          title: 'Ignore attempted rename',
+          target: { id: published.id, rowVersion: published.rowVersion },
+        };
+        const match = (replaceMedia: boolean) =>
+          call(endpoint + '/batch', 'POST', {
+            entries: [
+              {
+                ...matching,
+                target: {
+                  ...matching.target,
+                  ...(replaceMedia ? { replaceMedia: true } : {}),
+                },
+              },
+            ],
+          });
+        assert.equal((await match(false)).status, 409);
+        assert.deepEqual(await ok<EpisodeUploadBatch>(await match(true), 201), {
+          episodes: [
+            {
+              id: published.id,
+              episodeNo: 1,
+              rowVersion: published.rowVersion,
+            },
+          ],
+        });
+        assert.deepEqual(await list(), before);
         const reordered = [...drafts, published].map((e) => ({
           id: e.id,
           rowVersion: e.rowVersion,

@@ -278,7 +278,7 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
                       }
                       onClick={() => open({ type: 'add' })}
                     >
-                      添加分集
+                      批量上传
                     </Button>
                   )}
                 </div>
@@ -513,9 +513,10 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
           onSaved={() => completed('连载状态已保存。')}
         />
       )}
-      {dialog?.type === 'add' && (
+      {dialog?.type === 'add' && dramaData && (
         <AddEpisodeDialog
           dramaId={id}
+          dramaTitle={dramaData.title}
           episodes={episodeList ?? []}
           onClose={close}
           onBusyChange={setBusy}

@@ -27,7 +27,7 @@ import { audit } from '../repositories/auth';
 import type { CreatorActor } from '../repositories/auth';
 import { episodeCreator } from '../repositories/content';
 import { idempotent } from './idempotency';
-import { ApiError, requireRow } from '../errors';
+import { ApiError, conflict, requireRow } from '../errors';
 import { saveCardImage, saveDisplayImage } from './asset-images';
 import { creatorKey, requireCreatorUpload } from './creator-studio';
 import { issueFileGrant, revokeFileGrant } from './upload-file-grants';
@@ -487,6 +487,12 @@ export async function complete(
   input: z.infer<typeof completedParts>,
 ) {
   const u = await owned(actor, id);
+  if (input.episodeRowVersion && !u.episode_id)
+    throw new ApiError(
+      400,
+      'INVALID_EPISODE_VERSION',
+      '只有视频上传可以指定分集版本',
+    );
   const wholeBlob =
     u.transport === 'blob-put' || u.transport === 'blob-multipart';
   let manifest: string[] | null = u.source_etags;
@@ -683,10 +689,11 @@ export async function complete(
           );
           const [episode] = await query(
             `UPDATE episodes SET pending_media_asset_id=$2,row_version=row_version+1,updated_at=now()
-             WHERE id=$1 AND deleted_at IS NULL RETURNING id`,
-            [u.episode_id, assetId],
+             WHERE id=$1 AND deleted_at IS NULL AND ($3::bigint IS NULL OR row_version=$3) RETURNING id`,
+            [u.episode_id, assetId, input.episodeRowVersion ?? null],
             db,
           );
+          if (!episode && input.episodeRowVersion) throw conflict();
           requireRow(episode, '分集不存在');
         }
         await audit(db, actor, requestId, 'upload.complete', 'upload', id, {

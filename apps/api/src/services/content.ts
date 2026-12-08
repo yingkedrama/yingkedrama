@@ -13,6 +13,7 @@ import type {
   Asset,
   Banner,
   DeletedEpisodeBatch,
+  EpisodeUploadTarget,
 } from '@shortvideo/contracts';
 import type { z } from 'zod';
 import {
@@ -331,9 +332,7 @@ export async function createEpisode(
       async () => {
         await repo.lockEpisodeList(db, dramaId);
         requireRow(await repo.episodeListBounds(db, dramaId));
-        const [row] = await repo.insertEpisodes(db, dramaId, input.episodeNo, [
-          input.title,
-        ]);
+        const [row] = await repo.insertEpisodes(db, dramaId, [input]);
         const { id } = requireRow(row);
         await audit(db, actor, requestId, 'episode.create', 'episode', id);
         return { id };
@@ -358,7 +357,69 @@ export async function appendEpisodes(
       'EPISODE_LIMIT',
       '本剧剩余可追加的集数不足，请减少本批分集数',
     );
-  return repo.insertEpisodes(db, dramaId, lastEpisodeNo + 1, titles);
+  const episodes = await repo.insertEpisodes(
+    db,
+    dramaId,
+    titles.map((title, index) => ({
+      episodeNo: lastEpisodeNo + 1 + index,
+      title,
+    })),
+  );
+  return episodes.map(({ id, episodeNo }) => ({ id, episodeNo }));
+}
+
+// The caller holds the drama's episode-list lock for validation and insertion.
+export async function resolveEpisodeBatch(
+  db: Db,
+  dramaId: string,
+  input: z.infer<typeof episodeBatchInput>,
+) {
+  if ('titles' in input) return appendEpisodes(db, dramaId, input.titles);
+  const { count } = requireRow(await repo.episodeListBounds(db, dramaId));
+  const additions = input.entries.filter(({ target }) => target === null);
+  if (additions.length && count + additions.length > maxDramaEpisodes)
+    throw new ApiError(
+      409,
+      'EPISODE_LIMIT',
+      '剩余可新建的分集数不足，请减少本批新建分集数',
+    );
+
+  const current = await repo.episodesForUpload(
+    db,
+    dramaId,
+    input.entries.map(({ episodeNo }) => episodeNo),
+  );
+  const byNumber = new Map(
+    current.map((episode) => [episode.episodeNo, episode]),
+  );
+  const resolved = new Map<number, EpisodeUploadTarget>();
+  for (const { episodeNo, target } of input.entries) {
+    const currentEpisode = byNumber.get(episodeNo);
+    if (!target) {
+      if (currentEpisode) throw conflict();
+      continue;
+    }
+    if (
+      !currentEpisode ||
+      currentEpisode.id !== target.id.toLowerCase() ||
+      currentEpisode.rowVersion !== target.rowVersion
+    )
+      throw conflict();
+    if (currentEpisode.hasMedia && !target.replaceMedia)
+      throw new ApiError(
+        409,
+        'EPISODE_HAS_MEDIA',
+        '请确认已有视频的分集将提交新版',
+      );
+    const { id, rowVersion } = currentEpisode;
+    resolved.set(episodeNo, { id, episodeNo, rowVersion });
+  }
+  if (additions.length)
+    for (const episode of await repo.insertEpisodes(db, dramaId, additions))
+      resolved.set(episode.episodeNo, episode);
+  return input.entries.map(({ episodeNo }) =>
+    requireRow(resolved.get(episodeNo)),
+  );
 }
 
 export async function createEpisodeBatch(
@@ -377,7 +438,7 @@ export async function createEpisodeBatch(
       input,
       async () => {
         await repo.lockEpisodeList(db, dramaId);
-        const episodes = await appendEpisodes(db, dramaId, input.titles);
+        const episodes = await resolveEpisodeBatch(db, dramaId, input);
         await audit(db, actor, requestId, 'episode.batch', 'drama', dramaId, {
           episodes,
         });

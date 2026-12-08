@@ -4,6 +4,7 @@ import {
   blobMultipartQuery,
   hashUploadPart,
   maxUploadPartBatch,
+  videoFilename,
   wholeFileRetryDelay,
 } from '@shortvideo/contracts';
 import { createBlobMultipartTransfer } from '@shortvideo/contracts/blob-multipart-upload';
@@ -149,6 +150,7 @@ export function createFileUpload(
   file: File,
   kind: 'image' | 'video',
   episodeId?: string,
+  episodeRowVersion?: string,
 ) {
   let ticket: UploadTicket | undefined;
   let createKey = crypto.randomUUID();
@@ -165,11 +167,7 @@ export function createFileUpload(
     if (!file.size) throw new Error('文件为空，请重新选择。');
     const mimeType =
       kind === 'video'
-        ? /\.mov$/i.test(file.name)
-          ? 'video/quicktime'
-          : /\.mp4$/i.test(file.name)
-            ? 'video/mp4'
-            : file.type || 'video/mp4'
+        ? (videoFilename(file.name)?.mimeType ?? (file.type || 'video/mp4'))
         : file.type || 'image/jpeg';
     const getTicket = () =>
       api<UploadTicket>(
@@ -194,6 +192,7 @@ export function createFileUpload(
         method: 'POST',
         key: completeKey,
         body: {
+          episodeRowVersion,
           parts: [...parts]
             .sort(([a], [b]) => a - b)
             .map(([partNumber, checksum]) =>

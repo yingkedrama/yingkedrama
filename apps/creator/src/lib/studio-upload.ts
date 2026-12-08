@@ -3,6 +3,7 @@ import {
   blobMultipartQuery,
   hashUploadPart,
   maxCreatorVideoBytes,
+  videoFilename,
   wholeFileRetryDelay,
 } from '@shortvideo/contracts';
 import { createBlobMultipartTransfer } from '@shortvideo/contracts/blob-multipart-upload';
@@ -13,8 +14,6 @@ const types = {
   jpeg: 'image/jpeg',
   png: 'image/png',
   webp: 'image/webp',
-  mp4: 'video/mp4',
-  mov: 'video/quicktime',
 };
 
 function send(
@@ -95,8 +94,11 @@ function wait(ms: number, signal: AbortSignal) {
 
 export function validateUploadFile(file: File, kind: 'video' | 'image') {
   const ext = (file.name.split('.').pop() ?? '').toLowerCase();
-  const mime = types[ext as keyof typeof types];
-  if (!mime?.startsWith(kind + '/'))
+  const mime =
+    kind === 'video'
+      ? videoFilename(file.name)?.mimeType
+      : types[ext as keyof typeof types];
+  if (!mime)
     throw new Error(
       kind === 'video'
         ? '请选择 MP4 或 MOV 视频'
@@ -122,6 +124,7 @@ export function prepareUpload(
   dramaPath: string,
   file: File,
   episodeId?: string,
+  episodeRowVersion?: string,
 ) {
   const kind = episodeId ? 'video' : 'image';
   const mime = validateUploadFile(file, kind);
@@ -176,9 +179,14 @@ export function prepareUpload(
     const submit = async () => {
       progress(95, false);
       const result = await withRetry(() =>
-        request<{ assetId: string }>(path + '/complete', { parts }, signal, {
-          key: completionKey,
-        }),
+        request<{ assetId: string }>(
+          path + '/complete',
+          { parts, episodeRowVersion },
+          signal,
+          {
+            key: completionKey,
+          },
+        ),
       );
       if (!result?.assetId)
         throw new PortalError('暂时无法确认上传结果，请重试', 503);

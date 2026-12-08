@@ -19,7 +19,12 @@ import type { CreatorActor } from '../repositories/auth';
 import * as studio from '../repositories/creator-studio';
 import * as content from '../repositories/content';
 import { activeCreator } from '../repositories/creators';
-import { appendEpisodes, signDrama, signDramaEditor } from './content';
+import {
+  appendEpisodes,
+  resolveEpisodeBatch,
+  signDrama,
+  signDramaEditor,
+} from './content';
 import { idempotent } from './idempotency';
 import { invalidateCatalog } from './catalog-snapshot';
 import { invalidateCpRanking } from './hulahoop';
@@ -81,20 +86,26 @@ export async function dramaDetail(
         id,
         episodeNo,
         title,
+        rowVersion,
         status,
         versionStatus,
         jobStatus,
         progress,
         activeMediaVersionId,
         candidateVersionId,
+        mediaAssetId,
       }) => ({
         id,
         episodeNo,
         title,
+        rowVersion,
         status,
         versionStatus,
         jobStatus,
         progress,
+        hasMedia: Boolean(
+          mediaAssetId || activeMediaVersionId || candidateVersionId,
+        ),
         pendingReview:
           versionStatus === 'ready' &&
           candidateVersionId !== activeMediaVersionId,
@@ -264,7 +275,7 @@ export async function appendEpisodeBatch(
       key,
       input,
       async () => {
-        const episodes = await appendEpisodes(db, dramaId, input.titles);
+        const episodes = await resolveEpisodeBatch(db, dramaId, input);
         await audit(db, actor, requestId, 'episode.batch', 'drama', dramaId, {
           episodes,
         });

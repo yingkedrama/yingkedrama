@@ -3,14 +3,22 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import {
-  maxDramaEpisodes,
+  episodeReplacementKey,
+  episodeUploadEntries,
+  episodeUploadFilenameHint,
+  episodeUploadLabel,
+  matchesEpisodeUploadBatch,
   maxEpisodeBatch,
-  maxEpisodeNo,
+  planEpisodeUploads,
+  videoFilename,
 } from '@shortvideo/contracts';
 import type {
-  CreatedEpisode,
   DeletedEpisodeBatch,
   Episode,
+  EpisodeUploadBatch,
+  EpisodeUploadEntry,
+  EpisodeUploadMatch,
+  EpisodeUploadTarget,
 } from '@shortvideo/contracts';
 import { api, createFileUpload, errorText, RequestError } from '../lib/client';
 import { UploadProgress } from './episode-media';
@@ -19,15 +27,13 @@ import { Badge, Button, Icon, Modal, Notice } from './ui';
 type EpisodeDraft = { id: string; title: string; file?: File };
 type FileDraft = EpisodeDraft & { file: File };
 type UploadRow = {
-  episode: CreatedEpisode;
+  episode: EpisodeUploadTarget;
   draft: FileDraft;
   upload: ReturnType<typeof createFileUpload>;
   submitted: boolean;
   error: string;
+  stale: boolean;
 };
-
-const byFilename = new Intl.Collator('zh-CN', { numeric: true });
-const videoTypes = 'video/mp4,video/quicktime,.mp4,.mov';
 
 function dropIndex(list: HTMLOListElement, from: number, y: number) {
   let low = 0;
@@ -57,11 +63,13 @@ function listHit(list: HTMLOListElement, x: number, y: number) {
 function EpisodeOrderFields<T extends EpisodeDraft>({
   rows,
   numbers,
+  matches,
   onChange,
   removable,
 }: {
   rows: T[];
   numbers?: number[];
+  matches?: EpisodeUploadMatch[];
   onChange: (rows: T[]) => void;
   removable?: boolean;
 }) {
@@ -83,8 +91,10 @@ function EpisodeOrderFields<T extends EpisodeDraft>({
     };
   }, []);
 
-  const labelAt = (index: number) =>
-    numbers ? `第 ${numbers[index]} 集` : `顺序 ${index + 1}`;
+  const labelAt = (index: number) => {
+    const episodeNo = numbers?.[index] ?? matches?.[index]?.episodeNo;
+    return episodeNo ? `第 ${episodeNo} 集` : `顺序 ${index + 1}`;
+  };
 
   function move(from: number, to: number, handle: HTMLButtonElement) {
     const row = rows[from];
@@ -93,7 +103,9 @@ function EpisodeOrderFields<T extends EpisodeDraft>({
     next.splice(from, 1);
     next.splice(to, 0, row);
     onChange(next);
-    setAnnouncement(`${row.title}已移至${labelAt(to)}`);
+    setAnnouncement(
+      `${row.file?.name ?? row.title}已移至${numbers ? labelAt(to) : `列表第 ${to + 1} 项`}`,
+    );
     requestAnimationFrame(() => handle.focus());
   }
 
@@ -150,6 +162,7 @@ function EpisodeOrderFields<T extends EpisodeDraft>({
       >
         {rows.map((row, index) => {
           const label = labelAt(index);
+          const match = matches?.[index];
           const dropSide =
             drag?.to === index && drag.from !== index
               ? drag.from > index
@@ -167,7 +180,7 @@ function EpisodeOrderFields<T extends EpisodeDraft>({
                 type="button"
                 variant="secondary"
                 className="episode-drag-handle"
-                aria-label={label + '排序'}
+                aria-label={(row.file?.name ?? label) + '排序'}
                 aria-keyshortcuts="ArrowUp ArrowDown"
                 title="拖动或按上下方向键排序"
                 disabled={rows.length < 2}
@@ -222,7 +235,8 @@ function EpisodeOrderFields<T extends EpisodeDraft>({
                 <input
                   aria-label={label + '标题'}
                   placeholder="分集标题"
-                  value={row.title}
+                  value={match?.existing?.title ?? row.title}
+                  disabled={Boolean(match?.existing)}
                   maxLength={150}
                   required
                   onChange={(event) =>
@@ -236,12 +250,17 @@ function EpisodeOrderFields<T extends EpisodeDraft>({
                   }
                 />
                 {row.file && <small className="muted">{row.file.name}</small>}
+                {match && (
+                  <small className={match.issue ? 'error-text' : 'muted'}>
+                    {episodeUploadLabel(match)}
+                  </small>
+                )}
               </div>
               {removable && (
                 <Button
                   type="button"
                   variant="ghost"
-                  aria-label={label + '移除'}
+                  aria-label={(row.file?.name ?? label) + '移除'}
                   onClick={() =>
                     onChange(rows.filter((entry) => entry.id !== row.id))
                   }
@@ -262,6 +281,7 @@ function EpisodeOrderFields<T extends EpisodeDraft>({
 
 export function AddEpisodeDialog({
   dramaId,
+  dramaTitle,
   episodes,
   onClose,
   onBusyChange,
@@ -269,6 +289,7 @@ export function AddEpisodeDialog({
   onFinish,
 }: {
   dramaId: string;
+  dramaTitle: string;
   episodes: Episode[];
   onClose: () => void;
   onBusyChange: (busy: boolean) => void;
@@ -276,6 +297,8 @@ export function AddEpisodeDialog({
   onFinish: (text: string) => void;
 }) {
   const [files, setFiles] = useState<FileDraft[]>([]);
+  const [mode, setMode] = useState<'filename' | 'order'>('filename');
+  const [approved, setApproved] = useState('');
   const [uploads, setUploads] = useState<UploadRow[] | null>(null);
   const [active, setActive] = useState<{ id: string; progress: number } | null>(
     null,
@@ -284,34 +307,43 @@ export function AddEpisodeDialog({
   const [confirmingBatch, setConfirmingBatch] = useState(false);
   const [error, setError] = useState('');
   const [fileError, setFileError] = useState('');
-  const attempt = useRef<{ payload: string; key: string } | null>(null);
-  const lastEpisodeNo = Math.max(0, ...episodes.map((e) => e.episodeNo));
-  const capacity = Math.max(
-    0,
-    Math.min(
-      maxEpisodeBatch,
-      maxDramaEpisodes - episodes.length,
-      maxEpisodeNo - lastEpisodeNo,
-    ),
+  const attempt = useRef<{ key: string; entries: EpisodeUploadEntry[] } | null>(
+    null,
+  );
+  const plan = planEpisodeUploads(
+    files.map(({ file }) => file.name),
+    dramaTitle,
+    episodes.map((episode) => ({
+      ...episode,
+      hasMedia: Boolean(
+        episode.mediaAssetId ||
+          episode.candidateVersionId ||
+          episode.activeMediaVersionId,
+      ),
+    })),
+    mode,
+  );
+  const approval = episodeReplacementKey(
+    plan.matches,
+    files.map(({ id }) => id),
+  );
+  const confirmReplacement = approved === approval;
+  const planBlocked = Boolean(
+    plan.error ||
+      plan.matches.some(({ issue }) => issue) ||
+      (plan.needsConfirmation && !confirmReplacement),
   );
   const submittedCount = uploads?.filter((row) => row.submitted).length ?? 0;
   const endpoint = '/dramas/' + dramaId + '/episodes/batch';
-  const keyFor = (body: unknown) => {
-    const payload = JSON.stringify(body);
-    if (attempt.current?.payload !== payload)
-      attempt.current = { payload, key: crypto.randomUUID() };
-    return attempt.current.key;
-  };
 
   function addFiles(selected: File[]) {
     if (!selected.length || busy || confirmingBatch) return;
     const accepted: FileDraft[] = [];
     const rejected: string[] = [];
-    for (const file of selected.sort((a, b) =>
-      byFilename.compare(a.name, b.name),
-    )) {
+    for (const file of selected) {
+      const video = videoFilename(file.name);
       if (
-        !/\.(mp4|mov)$/i.test(file.name) ||
+        !video ||
         file.name.length > 200 ||
         !file.size ||
         file.size > 2_147_483_648
@@ -321,13 +353,11 @@ export function AddEpisodeDialog({
       }
       accepted.push({
         id: crypto.randomUUID(),
-        title: (
-          file.name.replace(/\.(mp4|mov)$/i, '').trim() || file.name
-        ).slice(0, 150),
+        title: (video.stem || file.name).slice(0, 150),
         file,
       });
     }
-    const available = Math.max(0, capacity - files.length);
+    const available = maxEpisodeBatch - files.length;
     setFiles([...files, ...accepted.slice(0, available)]);
     const messages = [];
     if (rejected.length)
@@ -336,44 +366,54 @@ export function AddEpisodeDialog({
       );
     if (accepted.length > available)
       messages.push(
-        `本批最多可添加 ${capacity} 个文件，已跳过超出的 ${accepted.length - available} 个文件。`,
+        `本批最多可添加 ${maxEpisodeBatch} 个文件，已跳过超出的 ${accepted.length - available} 个文件。`,
       );
     setFileError(messages.join(' '));
   }
 
   async function uploadRemaining(rows: UploadRow[]) {
-    let failures = 0;
+    let failures = rows.filter((row) => row.stale).length;
     for (const row of rows) {
-      if (row.submitted) continue;
+      if (row.submitted || row.stale) continue;
       const id = row.episode.id;
       setActive({ id, progress: 0 });
       let uploadError = '';
+      let stale = false;
       try {
         await row.upload((progress) => setActive({ id, progress }));
       } catch (failure) {
         failures++;
-        uploadError = errorText(failure);
+        stale =
+          failure instanceof RequestError &&
+          failure.code === 'VERSION_CONFLICT';
+        uploadError = stale
+          ? '分集已更新，请关闭窗口，刷新后重新匹配。'
+          : errorText(failure);
       }
       setUploads(
         (current) =>
           current?.map((entry) =>
             entry.episode.id === id
-              ? { ...entry, submitted: !uploadError, error: uploadError }
+              ? { ...entry, submitted: !uploadError, error: uploadError, stale }
               : entry,
           ) ?? null,
       );
     }
-    if (!failures) onFinish(`已添加 ${rows.length} 集，原片均已提交处理。`);
+    if (!failures) onFinish(`${rows.length} 集原片均已提交处理。`);
     else onRefresh();
   }
 
   return (
-    <Modal title="添加分集" onClose={onClose} wide={Boolean(files.length)}>
+    <Modal title="批量上传视频" onClose={onClose} wide={Boolean(files.length)}>
       <form
         className="form-stack"
         onSubmit={async (event) => {
           event.preventDefault();
-          if (busy || (!uploads && !files.length)) return;
+          if (
+            busy ||
+            (!uploads && (!files.length || (!confirmingBatch && planBlocked)))
+          )
+            return;
           setBusy(true);
           onBusyChange(true);
           setError('');
@@ -381,35 +421,56 @@ export function AddEpisodeDialog({
             if (uploads) {
               await uploadRemaining(uploads);
             } else {
-              const body = { titles: files.map((row) => row.title.trim()) };
-              if (body.titles.some((title) => !title))
-                throw new Error('请填写每集的标题。');
-              let result: { episodes: CreatedEpisode[] };
+              attempt.current ??= {
+                key: crypto.randomUUID(),
+                entries: episodeUploadEntries(
+                  plan.matches,
+                  files.map(({ title }) => title),
+                  confirmReplacement,
+                ),
+              };
+              const pending = attempt.current;
+              let result: EpisodeUploadBatch;
               try {
                 result = await api(endpoint, {
                   method: 'POST',
-                  key: keyFor(body),
-                  body,
+                  key: pending.key,
+                  body: { entries: pending.entries },
                 });
               } catch (failure) {
                 if (!(failure instanceof RequestError) || failure.status >= 500)
                   setConfirmingBatch(true);
-                else if (failure.status !== 429) setConfirmingBatch(false);
+                else if (failure.status !== 429 || !confirmingBatch) {
+                  attempt.current = null;
+                  setConfirmingBatch(false);
+                  if (failure.status === 409) onRefresh();
+                }
                 throw failure;
               }
-              setConfirmingBatch(false);
+              if (!matchesEpisodeUploadBatch(result, pending.entries)) {
+                setConfirmingBatch(true);
+                throw new Error('分集匹配结果不完整，请重试确认本批分集。');
+              }
               const rows = files.map((draft, index): UploadRow => {
                 const episode = result.episodes[index];
-                if (!episode)
-                  throw new Error('分集创建结果不完整，请刷新列表。');
+                const entry = pending.entries[index];
+                if (!episode || !entry)
+                  throw new Error('分集与文件数量不一致。');
                 return {
                   episode,
-                  draft,
-                  upload: createFileUpload(draft.file, 'video', episode.id),
+                  draft: { ...draft, title: entry.title },
+                  upload: createFileUpload(
+                    draft.file,
+                    'video',
+                    episode.id,
+                    episode.rowVersion,
+                  ),
                   submitted: false,
                   error: '',
+                  stale: false,
                 };
               });
+              setConfirmingBatch(false);
               setUploads(rows);
               onRefresh();
               await uploadRemaining(rows);
@@ -427,7 +488,7 @@ export function AddEpisodeDialog({
         {uploads ? (
           <>
             <p aria-live="polite">
-              已创建 {uploads.length} 集 · {submittedCount} 个原片已提交处理
+              已确认 {uploads.length} 集 · {submittedCount} 个原片已提交处理
             </p>
             <ol className="episode-editor-list">
               {uploads.map(
@@ -457,42 +518,67 @@ export function AddEpisodeDialog({
             className="episode-editor-fields"
             disabled={busy || confirmingBatch}
           >
-            {capacity > 0 ? (
-              <label
-                className="dropzone episode-batch-picker"
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  addFiles(Array.from(event.dataTransfer.files));
+            <label
+              className="dropzone episode-batch-picker"
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={(event) => {
+                event.preventDefault();
+                addFiles(Array.from(event.dataTransfer.files));
+              }}
+            >
+              <Icon name="cloud-upload" size={28} />
+              <b>{files.length ? '继续添加原片' : '选择或拖入视频原片'}</b>
+              <p>MP4 / MOV · 单个最大 2 GB · 每批最多 {maxEpisodeBatch} 个</p>
+              <input
+                type="file"
+                aria-label="选择视频原片"
+                multiple
+                disabled={files.length >= maxEpisodeBatch}
+                onChange={(event) => {
+                  addFiles(Array.from(event.target.files ?? []));
+                  event.target.value = '';
                 }}
-              >
-                <Icon name="cloud-upload" size={28} />
-                <b>{files.length ? '继续添加原片' : '选择或拖入视频原片'}</b>
-                <p>MP4 / MOV · 单个最大 2 GB · 每批最多 {capacity} 个</p>
-                <input
-                  type="file"
-                  aria-label="选择视频原片"
-                  accept={videoTypes}
-                  multiple
-                  disabled={files.length >= capacity}
-                  onChange={(event) => {
-                    addFiles(Array.from(event.target.files ?? []));
-                    event.target.value = '';
-                  }}
-                />
-              </label>
-            ) : (
-              <Notice>本剧已达到可追加的分集上限。</Notice>
-            )}
+              />
+            </label>
+            <p className="muted">{episodeUploadFilenameHint}</p>
             {fileError && <Notice error>{fileError}</Notice>}
             {files.length > 0 && (
               <>
+                <label>
+                  分集方式
+                  <select
+                    value={mode}
+                    onChange={(event) => {
+                      setMode(
+                        event.target.value === 'order' ? 'order' : 'filename',
+                      );
+                      setApproved('');
+                    }}
+                  >
+                    <option value="filename">按文件名匹配</option>
+                    <option value="order">按上传顺序追加</option>
+                  </select>
+                </label>
                 <p className="muted">
                   已选 {files.length}{' '}
-                  个文件。可修改标题，拖动手柄调整顺序，集号按列表接续。
+                  个视频，将按列表逐集上传。可拖动手柄排序。自动匹配有冲突时，可移除文件或切换到按上传顺序追加。
                 </p>
+                {plan.error && <Notice error>{plan.error}</Notice>}
+                {plan.needsConfirmation && (
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={confirmReplacement}
+                      onChange={(event) =>
+                        setApproved(event.target.checked ? approval : '')
+                      }
+                    />
+                    确认给已有视频的分集提交新版，审核通过后替换。
+                  </label>
+                )}
                 <EpisodeOrderFields
                   rows={files}
+                  matches={plan.matches}
                   onChange={setFiles}
                   removable
                 />
@@ -501,7 +587,7 @@ export function AddEpisodeDialog({
           </fieldset>
         )}
         {confirmingBatch && (
-          <Notice>暂时无法确认本批是否已创建，重试时会继续同一批分集。</Notice>
+          <Notice>暂时无法确认分集匹配结果，重试时会继续同一批分集。</Notice>
         )}
         <div className="modal-actions">
           <Button
@@ -512,19 +598,29 @@ export function AddEpisodeDialog({
           >
             {uploads ? '返回分集列表' : '取消'}
           </Button>
-          <Button type="submit" disabled={busy || (!uploads && !files.length)}>
-            {uploads
-              ? busy
-                ? '上传中…'
-                : '重试失败项'
-              : busy
-                ? '创建中…'
-                : confirmingBatch
-                  ? '重试本批'
-                  : files.length
-                    ? `添加并上传 ${files.length} 集`
-                    : '添加并上传'}
-          </Button>
+          {(!uploads ||
+            uploads.some((row) => !row.submitted && !row.stale)) && (
+            <Button
+              type="submit"
+              disabled={
+                busy ||
+                (!uploads &&
+                  (!files.length || (!confirmingBatch && planBlocked)))
+              }
+            >
+              {uploads
+                ? busy
+                  ? '上传中…'
+                  : '重试失败项'
+                : busy
+                  ? '正在确认分集…'
+                  : confirmingBatch
+                    ? '重试本批'
+                    : files.length
+                      ? `上传 ${files.length} 集`
+                      : '开始上传'}
+            </Button>
+          )}
         </div>
       </form>
     </Modal>

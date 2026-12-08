@@ -16,6 +16,7 @@ import type {
   Analytics,
   PlaybackEvent,
   CreatedEpisode,
+  EpisodeUploadTarget,
 } from '@shortvideo/contracts';
 
 export interface DramaRow extends Drama {
@@ -226,27 +227,44 @@ export async function episodeListBounds(db: Db, dramaId: string) {
 export function insertEpisodes(
   db: Db,
   dramaId: string,
-  firstEpisodeNo: number,
-  titles: string[],
+  episodes: { episodeNo: number; title: string }[],
 ) {
-  return query<CreatedEpisode>(
+  return query<EpisodeUploadTarget>(
     `WITH created AS (
        INSERT INTO episodes(drama_id,episode_no,title)
-       SELECT $1,$2::int + ord::int - 1,title
-       FROM unnest($3::text[]) WITH ORDINALITY AS v(title,ord)
-       RETURNING id,episode_no
+       SELECT $1,episode_no,title
+       FROM unnest($2::int[],$3::text[]) AS v(episode_no,title)
+       RETURNING id,episode_no,row_version
      )
-     SELECT id,episode_no AS "episodeNo" FROM created ORDER BY episode_no`,
-    [dramaId, firstEpisodeNo, titles],
+     SELECT id,episode_no AS "episodeNo",row_version::text AS "rowVersion" FROM created ORDER BY episode_no`,
+    [
+      dramaId,
+      episodes.map(({ episodeNo }) => episodeNo),
+      episodes.map(({ title }) => title),
+    ],
     db,
   );
 }
 export function episodesForEdit(db: Db, dramaId: string) {
-  return query<CreatedEpisode & { rowVersion: string }>(
+  return query<EpisodeUploadTarget>(
     `SELECT id,episode_no AS "episodeNo",row_version::text AS "rowVersion"
      FROM episodes WHERE drama_id=$1 AND deleted_at IS NULL
      ORDER BY episode_no LIMIT $2 FOR UPDATE`,
     [dramaId, maxDramaEpisodes + 1],
+    db,
+  );
+}
+export function episodesForUpload(
+  db: Db,
+  dramaId: string,
+  episodeNos: number[],
+) {
+  return query<EpisodeUploadTarget & { hasMedia: boolean }>(
+    `SELECT id,episode_no AS "episodeNo",row_version::text AS "rowVersion",
+       (media_asset_id IS NOT NULL OR pending_media_asset_id IS NOT NULL OR active_media_version_id IS NOT NULL) AS "hasMedia"
+     FROM episodes WHERE drama_id=$1 AND deleted_at IS NULL AND episode_no=ANY($2::int[])
+     ORDER BY episode_no FOR UPDATE`,
+    [dramaId, episodeNos],
     db,
   );
 }

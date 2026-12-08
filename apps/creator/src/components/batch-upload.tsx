@@ -1,8 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type {
-  CreatedEpisode,
-  CreatedEpisodeBatch,
+  CreatorDramaDetail,
+  EpisodeUploadBatch,
+  EpisodeUploadEntry,
+  EpisodeUploadTarget,
+} from '@shortvideo/contracts';
+import {
+  episodeUploadEntries,
+  episodeReplacementKey,
+  episodeUploadFilenameHint,
+  episodeUploadLabel,
+  matchesEpisodeUploadBatch,
+  maxEpisodeBatch,
+  planEpisodeUploads,
+  videoFilename,
 } from '@shortvideo/contracts';
 import { message, PortalError, request } from '../lib/client';
 import { prepareUpload, validateUploadFile } from '../lib/studio-upload';
@@ -10,31 +22,34 @@ import { prepareUpload, validateUploadFile } from '../lib/studio-upload';
 type Draft = { id: string; file: File; title: string };
 type Upload = {
   draft: Draft;
-  episode: CreatedEpisode;
+  episode: EpisodeUploadTarget;
   transfer: ReturnType<typeof prepareUpload>;
   submitted: boolean;
   error: string;
+  stale: boolean;
 };
-
-const filenameOrder = new Intl.Collator('zh-CN', { numeric: true });
 
 export function BatchUpload({
   path,
-  capacity,
+  detail,
   onClose,
   onRefresh,
   onError,
 }: {
   path: string;
-  capacity: number;
+  detail: CreatorDramaDetail;
   onClose: () => void;
   onRefresh: () => void;
   onError: (failure: unknown) => string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const operation = useRef<AbortController | null>(null);
-  const attempt = useRef<{ key: string; titles: string[] } | null>(null);
+  const attempt = useRef<{ key: string; entries: EpisodeUploadEntry[] } | null>(
+    null,
+  );
   const [files, setFiles] = useState<Draft[]>([]);
+  const [mode, setMode] = useState<'filename' | 'order'>('filename');
+  const [approved, setApproved] = useState('');
   const [uploads, setUploads] = useState<Upload[] | null>(null);
   const [fileError, setFileError] = useState('');
   const [error, setError] = useState('');
@@ -46,6 +61,22 @@ export function BatchUpload({
     waiting: number;
     restarting: boolean;
   } | null>(null);
+  const plan = planEpisodeUploads(
+    files.map(({ file }) => file.name),
+    detail.drama.title,
+    detail.episodes,
+    mode,
+  );
+  const approval = episodeReplacementKey(
+    plan.matches,
+    files.map(({ id }) => id),
+  );
+  const confirmReplacement = approved === approval;
+  const planBlocked = Boolean(
+    plan.error ||
+      plan.matches.some(({ issue }) => issue) ||
+      (plan.needsConfirmation && !confirmReplacement),
+  );
 
   useEffect(() => {
     const modal = dialog.current;
@@ -60,23 +91,19 @@ export function BatchUpload({
     if (busy || confirming || uploads || !selected.length) return;
     const accepted: Draft[] = [];
     const rejected: string[] = [];
-    for (const file of selected.sort((a, b) =>
-      filenameOrder.compare(a.name, b.name),
-    )) {
+    for (const file of selected) {
       try {
         validateUploadFile(file, 'video');
         accepted.push({
           file,
           id: crypto.randomUUID(),
-          title: (
-            file.name.replace(/\.(mp4|mov)$/i, '').trim() || file.name
-          ).slice(0, 150),
+          title: (videoFilename(file.name)?.stem || file.name).slice(0, 150),
         });
       } catch (failure) {
         rejected.push(file.name + '：' + message(failure));
       }
     }
-    const remaining = Math.max(0, capacity - files.length);
+    const remaining = maxEpisodeBatch - files.length;
     setFiles([...files, ...accepted.slice(0, remaining)]);
     setFileError(
       [
@@ -115,18 +142,21 @@ export function BatchUpload({
     try {
       let rows = uploads;
       if (!rows) {
-        const titles = files.map((row) => row.title.trim());
-        if (!titles.length || titles.some((title) => !title))
-          throw new Error('请填写每集标题');
-        if (!attempt.current && titles.length > capacity)
-          throw new Error('剩余可追加集数已变化，请减少本批文件数');
-        attempt.current ??= { key: crypto.randomUUID(), titles };
+        if (!attempt.current && (!files.length || planBlocked)) return;
+        attempt.current ??= {
+          key: crypto.randomUUID(),
+          entries: episodeUploadEntries(
+            plan.matches,
+            files.map(({ title }) => title),
+            confirmReplacement,
+          ),
+        };
         const pending = attempt.current;
-        let result: CreatedEpisodeBatch;
+        let result: EpisodeUploadBatch;
         try {
-          result = await request<CreatedEpisodeBatch>(
+          result = await request<EpisodeUploadBatch>(
             path + '/episodes/batch',
-            { titles: pending.titles },
+            { entries: pending.entries },
             controller.signal,
             { key: pending.key },
           );
@@ -139,33 +169,42 @@ export function BatchUpload({
             else if (failure.status !== 429 || !confirming) {
               attempt.current = null;
               setConfirming(false);
+              if (failure.status === 409) onRefresh();
             }
           }
           throw failure;
         }
-        if (result?.episodes?.length !== files.length) {
+        if (!matchesEpisodeUploadBatch(result, pending.entries)) {
           setConfirming(true);
           throw new Error('分集创建结果不完整，请重试确认本批分集');
         }
         rows = result.episodes.map((episode, index) => {
           const draft = files[index];
-          if (!draft) throw new Error('分集与文件数量不一致');
+          const entry = pending.entries[index];
+          if (!draft || !entry) throw new Error('分集与文件数量不一致');
           return {
             episode,
-            draft,
-            transfer: prepareUpload(path, draft.file, episode.id),
+            draft: { ...draft, title: entry.title },
+            transfer: prepareUpload(
+              path,
+              draft.file,
+              episode.id,
+              episode.rowVersion,
+            ),
             submitted: false,
             error: '',
+            stale: false,
           };
         });
         setConfirming(false);
         setUploads(rows);
       }
       for (const row of rows) {
-        if (row.submitted || controller.signal.aborted) continue;
+        if (row.submitted || row.stale || controller.signal.aborted) continue;
         const id = row.episode.id;
         setActive({ id, progress: 0, waiting: 0, restarting: false });
         let uploadError = '';
+        let stale = false;
         let transfer = row.transfer;
         try {
           await transfer(
@@ -181,13 +220,22 @@ export function BatchUpload({
           if (controller.signal.aborted) break;
           uploadError = onError(failure);
           if (!uploadError) break;
+          stale =
+            failure instanceof PortalError &&
+            failure.code === 'VERSION_CONFLICT';
+          if (stale) uploadError = '分集已更新，请关闭窗口，刷新后重新匹配。';
           if (
             failure instanceof PortalError &&
             ['UPLOAD_EXPIRED', 'UPLOAD_RESTART_REQUIRED'].includes(
               failure.code ?? '',
             )
           )
-            transfer = prepareUpload(path, row.draft.file, id);
+            transfer = prepareUpload(
+              path,
+              row.draft.file,
+              id,
+              row.episode.rowVersion,
+            );
         }
         setUploads(
           (current) =>
@@ -198,6 +246,7 @@ export function BatchUpload({
                     submitted: !uploadError,
                     error: uploadError,
                     transfer,
+                    stale,
                   }
                 : entry,
             ) ?? null,
@@ -218,6 +267,7 @@ export function BatchUpload({
 
   const submitted = uploads?.filter((row) => row.submitted).length ?? 0;
   const finished = uploads !== null && submitted === uploads.length;
+  const canRetry = uploads?.some((row) => !row.submitted && !row.stale);
   return (
     <dialog
       ref={dialog}
@@ -305,20 +355,20 @@ export function BatchUpload({
               >
                 <strong>选择或拖入多个视频</strong>
                 <span>
-                  MP4 / MOV · 单集最大 900 MB · 本批最多 {capacity} 集
+                  MP4 / MOV · 单集最大 900 MB · 本批最多 {maxEpisodeBatch} 集
                 </span>
                 <input
                   type="file"
                   multiple
-                  accept=".mp4,.mov"
                   aria-label="选择多个视频原片"
-                  disabled={files.length >= capacity}
+                  disabled={files.length >= maxEpisodeBatch}
                   onChange={(event) => {
                     addFiles(Array.from(event.target.files ?? []));
                     event.target.value = '';
                   }}
                 />
               </label>
+              <p className="muted">{episodeUploadFilenameHint}</p>
               {fileError && (
                 <p className="notice" role="alert">
                   {fileError}
@@ -326,65 +376,115 @@ export function BatchUpload({
               )}
               {files.length > 0 && (
                 <>
+                  <label>
+                    分集方式
+                    <select
+                      value={mode}
+                      onChange={(event) => {
+                        setMode(
+                          event.target.value === 'order' ? 'order' : 'filename',
+                        );
+                        setApproved('');
+                      }}
+                    >
+                      <option value="filename">按文件名匹配</option>
+                      <option value="order">按上传顺序追加</option>
+                    </select>
+                  </label>
                   <p className="muted">
                     已选 {files.length}{' '}
-                    个视频。按列表逐集上传，可先修改标题或调整顺序。
+                    个视频，将按列表逐集上传。自动匹配有冲突时，可移除文件或切换到按上传顺序追加。
                   </p>
+                  {plan.error && (
+                    <p className="notice" role="alert">
+                      {plan.error}
+                    </p>
+                  )}
+                  {plan.needsConfirmation && (
+                    <label className="studio-batch-confirm">
+                      <input
+                        type="checkbox"
+                        checked={confirmReplacement}
+                        onChange={(event) =>
+                          setApproved(event.target.checked ? approval : '')
+                        }
+                      />
+                      确认给已有视频的分集提交新版，审核通过后替换。
+                    </label>
+                  )}
                   <ol className="studio-batch-list">
-                    {files.map((row, index) => (
-                      <li key={row.id}>
-                        <label>
-                          <input
-                            aria-label={`视频 ${index + 1} 的分集标题`}
-                            value={row.title}
-                            maxLength={150}
-                            required
-                            onChange={(event) =>
-                              setFiles(
-                                files.map((item) =>
-                                  item.id === row.id
-                                    ? { ...item, title: event.target.value }
-                                    : item,
-                                ),
-                              )
-                            }
-                          />
-                          <small>{row.file.name}</small>
-                        </label>
-                        <div className="studio-actions">
-                          <button
-                            type="button"
-                            className="secondary"
-                            aria-label={`上移 ${row.file.name}`}
-                            disabled={index === 0}
-                            onClick={() => move(index, -1)}
-                          >
-                            上移
-                          </button>
-                          <button
-                            type="button"
-                            className="secondary"
-                            aria-label={`下移 ${row.file.name}`}
-                            disabled={index === files.length - 1}
-                            onClick={() => move(index, 1)}
-                          >
-                            下移
-                          </button>
-                          <button
-                            type="button"
-                            className="secondary"
-                            aria-label={`移除 ${row.file.name}`}
-                            onClick={() =>
-                              setFiles(
-                                files.filter((item) => item.id !== row.id),
-                              )
-                            }
-                          >
-                            移除
-                          </button>
-                        </div>
-                      </li>
-                    ))}
+                    {files.map((row, index) => {
+                      const match = plan.matches[index];
+                      return (
+                        match && (
+                          <li key={row.id}>
+                            <label>
+                              <strong>
+                                {match.episodeNo
+                                  ? `第 ${match.episodeNo} 集`
+                                  : '待匹配'}
+                              </strong>
+                              <small
+                                className={
+                                  match.issue ? 'studio-upload-error' : 'muted'
+                                }
+                              >
+                                {episodeUploadLabel(match)}
+                              </small>
+                              <input
+                                aria-label={`视频 ${index + 1} 的分集标题`}
+                                value={match.existing?.title ?? row.title}
+                                disabled={Boolean(match.existing)}
+                                maxLength={150}
+                                required
+                                onChange={(event) =>
+                                  setFiles(
+                                    files.map((item) =>
+                                      item.id === row.id
+                                        ? { ...item, title: event.target.value }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                              />
+                              <small>{row.file.name}</small>
+                            </label>
+                            <div className="studio-actions">
+                              <button
+                                type="button"
+                                className="secondary"
+                                aria-label={`上移 ${row.file.name}`}
+                                disabled={index === 0}
+                                onClick={() => move(index, -1)}
+                              >
+                                上移
+                              </button>
+                              <button
+                                type="button"
+                                className="secondary"
+                                aria-label={`下移 ${row.file.name}`}
+                                disabled={index === files.length - 1}
+                                onClick={() => move(index, 1)}
+                              >
+                                下移
+                              </button>
+                              <button
+                                type="button"
+                                className="secondary"
+                                aria-label={`移除 ${row.file.name}`}
+                                onClick={() =>
+                                  setFiles(
+                                    files.filter((item) => item.id !== row.id),
+                                  )
+                                }
+                              >
+                                移除
+                              </button>
+                            </div>
+                          </li>
+                        )
+                      );
+                    })}
                   </ol>
                 </>
               )}
@@ -400,22 +500,25 @@ export function BatchUpload({
           >
             {uploads ? '返回分集列表' : '关闭'}
           </button>
-          {!finished && (
+          {!finished && (!uploads || canRetry) && (
             <button
               className="primary"
-              disabled={busy || (!uploads && !files.length)}
+              disabled={
+                busy ||
+                (!uploads && (!files.length || (!confirming && planBlocked)))
+              }
             >
               {busy
                 ? uploads
                   ? '逐集上传中…'
-                  : '正在创建…'
+                  : '正在确认分集…'
                 : uploads
                   ? '重试失败项'
                   : confirming
                     ? '重试本批'
                     : files.length
-                      ? `添加并上传 ${files.length} 集`
-                      : '添加并上传'}
+                      ? `上传 ${files.length} 集`
+                      : '开始上传'}
             </button>
           )}
         </footer>

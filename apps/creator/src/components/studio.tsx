@@ -754,7 +754,7 @@ function Episodes({
               uploadSlot.current = 'batch';
               setBatchOpen(true);
             }}
-            disabled={adding || busy || !capacity || !!uploadingEpisode}
+            disabled={adding || busy || !!uploadingEpisode}
           >
             批量上传
           </button>
@@ -766,7 +766,7 @@ function Episodes({
       {batchOpen && (
         <BatchUpload
           path={path}
-          capacity={capacity}
+          detail={detail}
           onClose={() => {
             uploadSlot.current = '';
             setBatchOpen(false);
@@ -794,7 +794,11 @@ function Episodes({
         </button>
       </form>
       <ErrorNotice error={error} />
-      {!capacity && <p className="muted">本剧已达到分集上限。</p>}
+      {!capacity && (
+        <p className="muted">
+          本剧已达到可追加的分集上限，仍可上传到已有分集。
+        </p>
+      )}
       {detail.episodes.length === 0 ? (
         <p className="muted">可批量上传视频并自动添加分集，也可先添加单集。</p>
       ) : (

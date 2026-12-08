@@ -2,7 +2,13 @@ export * from './hulahoop';
 export * from './community';
 export * from './money';
 export * from './product-quotes';
+export * from './episode-upload';
 import { z } from 'zod';
+import {
+  maxDramaEpisodes,
+  maxEpisodeBatch,
+  maxEpisodeNo,
+} from './episode-upload';
 
 export const permissions = [
   'media:upload',
@@ -88,9 +94,6 @@ export const categoryPageQuery = pageQuery.pick({
   cursor: true,
   limit: true,
 });
-export const maxDramaEpisodes = 500;
-export const maxEpisodeBatch = 50;
-export const maxEpisodeNo = 10000;
 const episodeTitle = z.string().trim().min(1).max(150);
 export const episodeInput = z
   .object({
@@ -99,10 +102,33 @@ export const episodeInput = z
   })
   .strict();
 export const creatorEpisodeInput = episodeInput.pick({ title: true });
-export const episodeBatchInput = z
-  .object({ titles: z.array(episodeTitle).min(1).max(maxEpisodeBatch) })
-  .strict();
 const episodeRevision = z.object({ id: uuid, rowVersion });
+const episodeUploadEntry = episodeInput.extend({
+  target: episodeRevision
+    .extend({ replaceMedia: z.literal(true).optional() })
+    .strict()
+    .nullable(),
+});
+export const episodeBatchInput = z.union([
+  z
+    .object({ titles: z.array(episodeTitle).min(1).max(maxEpisodeBatch) })
+    .strict(),
+  z
+    .object({
+      entries: z
+        .array(episodeUploadEntry)
+        .min(1)
+        .max(maxEpisodeBatch)
+        .refine(
+          (rows) =>
+            new Set(rows.map(({ episodeNo }) => episodeNo)).size ===
+            rows.length,
+          '同一批上传不能重复指定集号',
+        ),
+    })
+    .strict(),
+]);
+export type EpisodeUploadEntry = z.infer<typeof episodeUploadEntry>;
 const uniqueEpisodes = (rows: { id: string }[]) =>
   new Set(rows.map((row) => row.id.toLowerCase())).size === rows.length;
 export const episodeEditInput = z
@@ -129,6 +155,8 @@ export type DeletedEpisodeBatch = {
 };
 export type CreatedEpisode = { id: string; episodeNo: number };
 export type CreatedEpisodeBatch = { episodes: CreatedEpisode[] };
+export type EpisodeUploadTarget = CreatedEpisode & { rowVersion: string };
+export type EpisodeUploadBatch = { episodes: EpisodeUploadTarget[] };
 export const loginInput = z
   .object({
     username: z.string().min(1).max(64),
@@ -210,6 +238,7 @@ export const uploadPartBatch = z
 export const uploadPartSha256 = z.string().regex(/^[a-f0-9]{64}$/);
 export const completedParts = z
   .object({
+    episodeRowVersion: rowVersion.optional(),
     parts: z
       .array(
         z.union([
@@ -327,11 +356,12 @@ export interface CreatorDramaDetail {
     | 'id'
     | 'episodeNo'
     | 'title'
+    | 'rowVersion'
     | 'status'
     | 'versionStatus'
     | 'jobStatus'
     | 'progress'
-  > & { pendingReview: boolean })[];
+  > & { pendingReview: boolean; hasMedia: boolean })[];
 }
 export interface Asset {
   id: string;

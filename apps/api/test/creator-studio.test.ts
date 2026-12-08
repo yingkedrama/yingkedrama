@@ -12,12 +12,18 @@ import {
 import type {
   CreatorDramaDetail,
   CreatedEpisodeBatch,
+  EpisodeUploadBatch,
   Drama,
   Page,
   RankingItem,
   UploadTicket,
 } from '@shortvideo/contracts';
-import { maxCreatorVideoBytes } from '@shortvideo/contracts';
+import {
+  episodeUploadEntries,
+  maxCreatorVideoBytes,
+  planEpisodeUploads,
+  videoFilename,
+} from '@shortvideo/contracts';
 import { createApp } from '../src/app';
 import { authorizeUploadRelay } from '../src/services/upload-relay';
 
@@ -25,6 +31,72 @@ const image = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWOUAAAAASUVORK5CYII=',
   'base64',
 );
+
+test('batch file matching reserves named episodes and supports manual upload order', () => {
+  const drama = '后会吾妻';
+  const first = {
+    episodeNo: 1,
+    id: randomUUID(),
+    title: '第一集',
+    rowVersion: '3',
+    hasMedia: true,
+  };
+  const files = [
+    '原片.mov',
+    '后会吾妻 - E03.mp4',
+    'E01.mp4',
+    '后会吾妻-02-mp4',
+  ];
+  const matched = planEpisodeUploads(files, drama, [first], 'filename');
+  assert.deepEqual(
+    matched.matches.map((match) => match.episodeNo),
+    [4, 3, 1, 2],
+  );
+  assert.equal(matched.needsConfirmation, true);
+  assert.throws(
+    () => episodeUploadEntries(matched.matches, files, false),
+    /确认/,
+  );
+  assert.deepEqual(episodeUploadEntries(matched.matches, files, true)[2], {
+    episodeNo: 1,
+    title: '第一集',
+    target: { id: first.id, rowVersion: '3', replaceMedia: true },
+  });
+  const conflicting = planEpisodeUploads(
+    ['E01.mp4', '后会吾妻-01.mov', '其他剧-02-mp4', 'E00.mp4'],
+    drama,
+    [first],
+    'filename',
+  );
+  assert.deepEqual(
+    conflicting.matches.map(({ issue }) => issue),
+    [
+      '多个文件匹配第 1 集',
+      '多个文件匹配第 1 集',
+      '文件中的剧名与当前剧目不一致',
+      '集号必须大于 0',
+    ],
+  );
+  const reordered = [
+    files[3] ?? '',
+    files[0] ?? '',
+    files[2] ?? '',
+    files[1] ?? '',
+  ];
+  const fallback = planEpisodeUploads(reordered, drama, [first], 'order');
+  assert.deepEqual(
+    episodeUploadEntries(fallback.matches, reordered, false),
+    reordered.map((title, index) => ({
+      episodeNo: index + 2,
+      title,
+      target: null,
+    })),
+  );
+  assert.deepEqual(videoFilename('后会吾妻-02-MP4'), {
+    stem: '后会吾妻-02',
+    mimeType: 'video/mp4',
+  });
+});
 
 test('creator studio scopes drafts, covers and upload capabilities to the signed-in owner', async () => {
   await connectRuntime();
@@ -277,6 +349,68 @@ test('creator studio scopes drafts, covers and upload capabilities to the signed
       episodes.map(({ title }) => title),
       ['第一集', ...titles.titles],
     );
+    const first = episodes[0];
+    assert.ok(first);
+    const entries = episodeUploadEntries(
+      planEpisodeUploads(
+        ['更新后剧目-05-mp4', 'E01.mp4', '更新后剧目 - E04.mov'],
+        drama.title,
+        episodes,
+        'filename',
+      ).matches,
+      ['第五集', 'ignored existing title', '第四集'],
+      false,
+    );
+    assert.equal(
+      (await call(batchPath, 'POST', { entries }, otherToken)).status,
+      404,
+    );
+    assert.equal(
+      (await call(batchPath, 'POST', { entries: [entries[0], entries[0]] }))
+        .status,
+      400,
+    );
+    const staleEntries = entries.map((entry) =>
+      entry.target
+        ? { ...entry, target: { ...entry.target, rowVersion: '999' } }
+        : entry,
+    );
+    assert.equal(
+      (await call(batchPath, 'POST', { entries: staleEntries })).status,
+      409,
+    );
+    assert.equal(
+      (await json<CreatorDramaDetail>(call(path))).episodes.length,
+      3,
+    );
+    const matchKey = randomUUID();
+    const matched = await json<EpisodeUploadBatch>(
+      call(batchPath, 'POST', { entries }, ownerToken, matchKey),
+      201,
+    );
+    assert.deepEqual(
+      matched.episodes.map(({ episodeNo }) => episodeNo),
+      [5, 1, 4],
+    );
+    assert.deepEqual(matched.episodes[1], {
+      id: first.id,
+      episodeNo: 1,
+      rowVersion: first.rowVersion,
+    });
+    assert.deepEqual(
+      await json(
+        call(batchPath, 'POST', { entries }, ownerToken, matchKey),
+        201,
+      ),
+      matched,
+    );
+    assert.equal((await call(batchPath, 'POST', { entries })).status, 409);
+    assert.deepEqual(
+      (await json<CreatorDramaDetail>(call(path))).episodes.map(
+        ({ title }) => title,
+      ),
+      ['第一集', ...titles.titles, '第四集', '第五集'],
+    );
     const cpTicket = await json<UploadTicket>(
       call(path + '/uploads', 'POST', { ...upload, name: 'cp.png' }),
       201,
@@ -480,7 +614,39 @@ test('creator studio scopes drafts, covers and upload capabilities to the signed
       body: new Uint8Array(4),
     });
     assert.equal(directPut.status, 200);
-    assert.ok(directPut.headers.get('etag'));
+    const secondEtag = directPut.headers.get('etag');
+    assert.ok(secondEtag);
+    const { url: firstPartUrl } = await json<{ url: string }>(
+      call(`${path}/uploads/${videoTicket.id}/parts/1?direct=1`),
+    );
+    originalParts.push(`originals/${videoTicket.id}/source/parts/1`);
+    const firstPut = await fetch(firstPartUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: new Uint8Array(videoTicket.chunkBytes),
+    });
+    assert.equal(firstPut.status, 200);
+    const firstEtag = firstPut.headers.get('etag');
+    assert.ok(firstEtag);
+    const staleCompletion = await json<{ error: { code: string } }>(
+      call(`${path}/uploads/${videoTicket.id}/complete`, 'POST', {
+        episodeRowVersion: '999',
+        parts: [
+          { partNumber: 1, etag: firstEtag },
+          { partNumber: 2, etag: secondEtag },
+        ],
+      }),
+      409,
+    );
+    assert.equal(staleCompletion.error.code, 'VERSION_CONFLICT');
+    const [unchangedVideo] = await query<{
+      status: string;
+      asset: string | null;
+    }>(
+      'SELECT u.status,e.pending_media_asset_id AS asset FROM upload_sessions u JOIN episodes e ON e.id=u.episode_id WHERE u.id=$1',
+      [videoTicket.id],
+    );
+    assert.deepEqual(unchangedVideo, { status: 'uploading', asset: null });
     const fallback = await json<{ url: string }>(call(partPath));
     assert.equal(new URL(fallback.url).origin, 'https://uploads.example.test');
     const fallbackToken =
