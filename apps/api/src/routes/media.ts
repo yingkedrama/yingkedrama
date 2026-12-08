@@ -30,9 +30,12 @@ mediaRoutes.get('/:token/:file', async (c) =>
         '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1800000\nindex.m3u8\n',
       );
     }
-    if (file === 'index.m3u8') {
+    if (file === 'index.m3u8' || file === '480p.m3u8') {
+      const playlist =
+        file === 'index.m3u8' ? media.playlist : media.lowPlaylist;
+      if (!playlist) throw new ApiError(404, 'NOT_FOUND', '该清晰度暂不可用');
       c.header('Content-Type', contentType);
-      return c.body(mediaPlaylist(media));
+      return c.body(mediaPlaylist(playlist));
     }
     if (file === 'key') {
       await rateLimit('media:key:' + media.id, 30, 60);

@@ -254,7 +254,7 @@ private final class EncryptedMediaSession: NSObject, URLSessionTaskDelegate {
             send(connection, status: "403 Forbidden"); return
         }
         let file = String(first[1].dropFirst(secret.count))
-        guard file.range(of: "^(index\\.m3u8|key|seg[0-9]{5}\\.ts)$", options: .regularExpression) != nil else {
+        guard file.range(of: "^((?:index|480p)\\.m3u8|key|seg[0-9]{5}\\.ts)$", options: .regularExpression) != nil else {
             send(connection, status: "404 Not Found"); return
         }
         let range = lines.first { $0.lowercased().hasPrefix("range:") }?.dropFirst(6).trimmingCharacters(in: .whitespaces)
@@ -331,7 +331,7 @@ private final class EncryptedMediaSession: NSObject, URLSessionTaskDelegate {
             status = "206 Partial Content"
             extra = "Content-Range: bytes \(start)-\(end)/\(bytes.count)\r\n"
         }
-        let mime = file == "index.m3u8" ? "application/vnd.apple.mpegurl" : (file == "key" ? "application/octet-stream" : "video/mp2t")
+        let mime = file.hasSuffix(".m3u8") ? "application/vnd.apple.mpegurl" : (file == "key" ? "application/octet-stream" : "video/mp2t")
         send(connection, status: status, mime: mime, length: end - start + 1, extra: extra,
              data: head ? nil : bytes.subdata(in: start..<(end + 1)))
     }

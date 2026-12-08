@@ -2,37 +2,37 @@
 
 本目录描述已确定的架构与开发规范；实际完成范围、验证和限制以 [开发实现与验证](implementation.md) 为准。Android 云打包和 APK 核验已完成；真机运行、iOS 编译与商店发行仍待验收。
 
-| 文档                                                  | 内容                                                             |
-| ----------------------------------------------------- | ---------------------------------------------------------------- |
-| [项目开发、部署与支付运维手册](project-handbook.md)   | 全项目交接入口、七个云项目、发布回滚、支付配置、记账退款与排障   |
-| [呼拉圈 App 与社区验收](hulahoop.md)                  | 页面布局、CP 榜、播放互动计数、社区与账号安全                    |
-| [呼拉圈 App 逐页验收](hulahoop-page-acceptance.md)    | 12 月 6 日设计附件、整屏截图、页面验收项与彩虹圈改名             |
-| [GitHub 与 Vercel 部署](vercel-deployment.md)         | App 网页版、自有域名、新加坡计算服务、数据区域与大陆拨测         |
-| [香港入口代理](edge-proxy.md)                         | 野草云入口、域名连接池隔离、真实 IP、续期回滚与外站连接检查      |
-| [独立个人代理与 Clash](personal-vpn.md)               | 新加坡个人代理、私有配置、隔离验收与现有连接保护                 |
-| [新加坡数据服务迁移](cloud-data-migration.md)         | 数据库、私有对象、Redis 备份恢复、停写切换与免费边界             |
-| [安全部署与镜像](security-deployment.md)              | 加密视频、可信入口、支付恢复、密钥、镜像和切换                   |
-| [安全验收记录](security-report.md)                    | 本轮实测、发布阻断与安全边界                                     |
-| [系统架构](architecture.md)                           | 技术选型、组件关系、业务边界、部署与演进                         |
-| [数据库规范](database.md)                             | 关系模型、约束、事务、索引、迁移与连接预算                       |
-| [缓存与高并发](cache.md)                              | 防穿透、防击穿、防雪崩、失效与受控回源                           |
-| [媒体流水线](media-pipeline.md)                       | 私有存储、Blob 整文件与失败恢复、S3 直传、上传凭证、加密播放     |
-| [连续播放卡顿排查](video-playback-performance.md)     | 分片 Range 缓存、鉴权与回源耗时、连续播放验证                    |
-| [管理后台与权限](admin-security.md)                   | Next.js、环境变量管理员、运营账号、题材管理与资源控制            |
-| [单集与整剧购买](commerce.md)                         | 单集付费启用、价格、订单、权益、收银台回跳与退款                 |
-| [后台支付渠道管理](payment-settings.md)               | 微信、支付宝、Stripe、钱包与 ZPAY 的统一配置和历史版本           |
-| [商店内购与恢复](store-purchases.md)                  | StoreKit / Play Billing、SKU、核验与恢复边界                     |
-| [ZPAY 与后台配置](zpay.md)                            | 商户密钥、支付方式启用、收银台、查单与退款恢复                   |
-| [用户账号与登录](user-auth.md)                        | 邮箱登录、跨端头像、验证码渠道、会话、恢复与注销验收             |
-| [创作者平台与作品数据](creators.md)                   | 独立网页、剧目与连载、封面、分集批量上传与断线恢复、报价与统计页 |
-| [开发与 monorepo](development.md)                     | 工作区边界、接口约定、代码规范与实施顺序                         |
-| [基础设施手册](infrastructure.md)                     | Docker 隔离、MinIO、PostgreSQL、Redis 与运维                     |
-| [产品界面设计](design.md)                             | Figma、后台与 App 视图、视觉规范与设计源稿                       |
-| [开发实现与验证](implementation.md)                   | 分集管理与批量删除、播放统计、连载状态与接口                     |
-| [App 运行与验收](mobile.md)                           | 0.1.9 账号社区更新包、签名校验与真机验收                         |
-| [应用更新](app-updates.md)                            | APK 发布校验、香港鉴权缓存、安装授权、锁屏下载与续传             |
-| [APK 下载链路与性能排查](apk-download-performance.md) | Cloudflare 免费备用分发、精确代理放行、下载对照与回滚            |
-| [新加坡单区与付费播放试点](protected-playback.md)     | 设备绑定、播放租约、带宽预算和验收门槛                           |
+| 文档                                                  | 内容                                                              |
+| ----------------------------------------------------- | ----------------------------------------------------------------- |
+| [项目开发、部署与支付运维手册](project-handbook.md)   | 全项目交接入口、七个云项目、发布回滚、支付配置、记账退款与排障    |
+| [呼拉圈 App 与社区验收](hulahoop.md)                  | 页面布局、CP 榜、播放互动计数、社区与账号安全                     |
+| [呼拉圈 App 逐页验收](hulahoop-page-acceptance.md)    | 12 月 6 日设计附件、整屏截图、页面验收项与彩虹圈改名              |
+| [GitHub 与 Vercel 部署](vercel-deployment.md)         | App 网页版、自有域名、新加坡计算服务、数据区域与大陆拨测          |
+| [香港入口代理](edge-proxy.md)                         | 野草云入口、域名连接池隔离、真实 IP、续期回滚与外站连接检查       |
+| [独立个人代理与 Clash](personal-vpn.md)               | 新加坡个人代理、私有配置、隔离验收与现有连接保护                  |
+| [新加坡数据服务迁移](cloud-data-migration.md)         | 数据库、私有对象、Redis 备份恢复、停写切换与免费边界              |
+| [安全部署与镜像](security-deployment.md)              | 加密视频、可信入口、支付恢复、密钥、镜像和切换                    |
+| [安全验收记录](security-report.md)                    | 本轮实测、发布阻断与安全边界                                      |
+| [系统架构](architecture.md)                           | 技术选型、组件关系、业务边界、部署与演进                          |
+| [数据库规范](database.md)                             | 关系模型、约束、事务、索引、迁移与连接预算                        |
+| [缓存与高并发](cache.md)                              | 防穿透、防击穿、防雪崩、失效与受控回源                            |
+| [媒体流水线](media-pipeline.md)                       | 私有存储、Blob 整文件与失败恢复、S3 直传、加密播放与清晰度        |
+| [连续播放卡顿排查](video-playback-performance.md)     | 分片 Range 缓存、鉴权与回源耗时、连续播放验证                     |
+| [管理后台与权限](admin-security.md)                   | Next.js、环境变量管理员、运营账号、题材管理与资源控制             |
+| [单集与整剧购买](commerce.md)                         | 单集付费启用、价格、订单、权益、收银台回跳与退款                  |
+| [后台支付渠道管理](payment-settings.md)               | 微信、支付宝、Stripe、钱包与 ZPAY 的统一配置和历史版本            |
+| [商店内购与恢复](store-purchases.md)                  | StoreKit / Play Billing、SKU、核验与恢复边界                      |
+| [ZPAY 与后台配置](zpay.md)                            | 商户密钥、支付方式启用、收银台、查单与退款恢复                    |
+| [用户账号与登录](user-auth.md)                        | 邮箱登录、跨端头像、验证码渠道、会话、恢复与注销验收              |
+| [创作者平台与作品数据](creators.md)                   | 独立网页、剧目与连载、封面、CP 榜、逐集上传与断线恢复、报价与统计 |
+| [开发与 monorepo](development.md)                     | 工作区边界、接口约定、代码规范与实施顺序                          |
+| [基础设施手册](infrastructure.md)                     | Docker 隔离、MinIO、PostgreSQL、Redis 与运维                      |
+| [产品界面设计](design.md)                             | Figma、后台与 App 视图、视觉规范与设计源稿                        |
+| [开发实现与验证](implementation.md)                   | 分集管理与批量删除、播放统计、连载状态与接口                      |
+| [App 运行与验收](mobile.md)                           | 0.1.9 账号社区更新包、签名校验与真机验收                          |
+| [应用更新](app-updates.md)                            | APK 发布校验、香港鉴权缓存、安装授权、锁屏下载与续传              |
+| [APK 下载链路与性能排查](apk-download-performance.md) | Cloudflare 免费备用分发、精确代理放行、下载对照与回滚             |
+| [新加坡单区与付费播放试点](protected-playback.md)     | 设备绑定、播放租约、带宽预算和验收门槛                            |
 
 AI 开发统一遵循 [AGENT.md](../AGENT.md)。
 

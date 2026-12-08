@@ -27,7 +27,9 @@
           :aria-label="item.title" @click="openDrama(item.id)">
           <image v-if="item.coverUrl" class="ranking-cover" :src="item.coverUrl" mode="aspectFill" />
           <view v-else class="ranking-cover" />
-          <text :class="['ranking-number', index === 0 ? 'ranking-first' : index === 1 ? 'ranking-second' : index === 2 ? 'ranking-third' : '']">{{ index + 1 }}</text>
+          <view :class="['ranking-number', index === 0 ? 'ranking-first' : index === 1 ? 'ranking-second' : index === 2 ? 'ranking-third' : '']">
+            <text class="ranking-number-label">{{ index + 1 }}</text>
+          </view>
           <view class="ranking-copy">
             <text class="ranking-item-title" :max-lines="1">{{ item.title }}</text>
             <text class="ranking-item-detail" :max-lines="1">{{ detail(item) }}</text>
@@ -119,14 +121,15 @@ onUnload(() => { request++; });
 .ranking-tab-text { color: #f5e5ef; font-size: 12px; font-family: HulaHoopUIBold; }
 .ranking-tab-selected { color: #841044; }
 .ranking-content { padding: 16px 20px 4px; }
-.ranking-card { min-height: 88px; flex-direction: row; align-items: center; padding: 7px 12px 7px 18px; margin-bottom: 10px; border: 1px solid #f2dce8; border-radius: 14px; background-color: #ffffff; }
-.ranking-cover { width: 55px; height: 72px; border-radius: 8px; margin-right: 11px; background-color: #f6e0ee; }
-.ranking-number { position: absolute; top: 7px; left: 12px; min-width: 20px; text-align: center; font-family: HulaHoopUIBold; font-size: 12px; color: #3d2837; border-radius: 5px; background-color: #fff1f7; }
+.ranking-card { position: relative; min-height: 88px; flex-direction: row; align-items: center; padding: 8px 12px 8px 10px; margin-bottom: 10px; border: 1px solid #f2dce8; border-radius: 14px; background-color: #ffffff; }
+.ranking-cover { width: 57px; height: 70px; flex-shrink: 0; border-radius: 8px; margin-right: 12px; background-color: #f6e0ee; }
+.ranking-number { position: absolute; top: 4px; left: 6px; z-index: 1; width: 22px; height: 22px; align-items: center; justify-content: center; border-radius: 7px; background-color: #fff; }
+.ranking-number-label { font-family: HulaHoopUIBold; font-size: 13px; line-height: 18px; color: #251624; }
 .ranking-first { background-color: #fff0bb; }
 .ranking-second { background-color: #f0e7fb; }
 .ranking-third { background-color: #fae5f0; }
 .ranking-copy { flex: 1; min-width: 0; }
 .ranking-item-title { font-family: HulaHoopUIBold; font-size: 15px; color: #251624; }
-.ranking-item-detail { margin: 4px 0; font-size: 11px; color: #695b69; }
+.ranking-item-detail { margin: 5px 0; font-size: 12px; color: #695b69; }
 .ranking-score { font-family: HulaHoopUIBold; color: #bd155f; font-size: 12px; }
 </style>

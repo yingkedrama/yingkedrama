@@ -374,7 +374,9 @@ export interface Recommendation {
   rowVersion: string;
   dramaIds: string[];
 }
+export type PlaybackQuality = '480p' | '720p';
 export interface Playback {
+  qualities?: PlaybackQuality[];
   mediaLease?: string;
   protocol: 'hls';
   renewAfterSeconds: number;

@@ -391,6 +391,26 @@ try {
     assert.equal(response.status, 200);
     await cleanResponse(response);
   }
+  assert.equal((await fetch(origin + path + '480p.m3u8')).status, 404);
+  const lowPlaylist =
+    '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:10000\n#EXT-X-KEY:METHOD=AES-128,URI="key"\n#EXTINF:4,\nseg10000.ts\n#EXT-X-ENDLIST';
+  await query(
+    'UPDATE media_hls SET low_playlist=$2,low_segment_count=1 WHERE media_version_id=$1',
+    [ids.version, lowPlaylist],
+  );
+  const low = await fetch(origin + path + '480p.m3u8');
+  assert.equal(low.status, 200);
+  assert.equal(await low.text(), lowPlaylist);
+  await storage.put(
+    bucket,
+    objectPrefix + 'seg10000.ts',
+    segment,
+    'video/mp2t',
+  );
+  const lowSegment = await fetch(origin + path + 'seg10000.ts');
+  assert.equal(lowSegment.status, 200);
+  assert.deepEqual(Buffer.from(await lowSegment.arrayBuffer()), segment);
+  assert.equal((await fetch(origin + path + 'seg10001.ts')).status, 403);
   const keyResponse = await fetch(origin + path + 'key');
   assert.equal(keyResponse.status, 200);
   assert.deepEqual(Buffer.from(await keyResponse.arrayBuffer()), encryptionKey);
@@ -571,6 +591,7 @@ try {
   await storage.remove(bucket, 'assets/' + prefix);
   await query('DELETE FROM upload_sessions WHERE id=$1', [ids.relayUpload]);
   if (rateKey) await redis.del(rateKey);
+  await storage.remove(bucket, objectPrefix + 'seg10000.ts');
   await storage.remove(bucket, objectPrefix + 'seg00000.ts');
   await query('DELETE FROM playback_sessions WHERE user_id=ANY($1::uuid[])', [
     [ids.user, ids.otherUser],

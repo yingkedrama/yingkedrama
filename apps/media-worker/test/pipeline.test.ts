@@ -4,7 +4,7 @@ import { unwrapMediaKey } from '@shortvideo/runtime/media-crypto';
 import type { WrappedKey } from '@shortvideo/runtime/media-crypto';
 import { createDecipheriv } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { query, pool } from '@shortvideo/database';
@@ -186,6 +186,102 @@ test('real transcode, duplicate delivery, lease recovery and permanent damaged-f
         key.fill(0);
         await processTask(f.jobId);
         assert.equal((await job(f.jobId))?.attempts, 1);
+      },
+    );
+    await t.test(
+      '720p and 480p use distinct IVs and decode at different resolutions',
+      async () => {
+        const hd = join(dir, 'hd.mp4');
+        await command(env.FFMPEG_PATH, [
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-y',
+          '-f',
+          'lavfi',
+          '-i',
+          'testsrc2=size=1280x720:rate=24:duration=5',
+          '-c:v',
+          'libx264',
+          '-threads',
+          '1',
+          hd,
+        ]);
+        const f = await fixture(await readFile(hd));
+        await processTask(f.jobId);
+        assert.equal((await complete(f.jobId)).status, 'succeeded');
+        const [out] = await query<{
+          bucket: string;
+          object_key: string;
+          width: number;
+          height: number;
+        }>(
+          'SELECT bucket,object_key,width,height FROM media_outputs WHERE media_version_id=$1',
+          [f.versionId],
+        );
+        assert.ok(out);
+        assert.equal(out.width, 1280);
+        assert.equal(out.height, 720);
+        const [index] = await query<{
+          wrapped_key: WrappedKey;
+          playlist: string;
+          low_playlist: string;
+        }>(
+          'SELECT wrapped_key,playlist,low_playlist FROM media_hls WHERE media_version_id=$1',
+          [f.versionId],
+        );
+        assert.ok(index?.low_playlist);
+        const prefix = out.object_key.replace(/index\.m3u8$/, '');
+        const key = unwrapMediaKey(index.wrapped_key, f.versionId);
+        try {
+          for (const [file, list, start, height] of [
+            ['index.m3u8', index.playlist, 0, 720],
+            ['480p.m3u8', index.low_playlist, 10000, 480],
+          ] as const) {
+            objects.push({ bucket: out.bucket, key: prefix + file });
+            assert.match(list, new RegExp('#EXT-X-MEDIA-SEQUENCE:' + start));
+            const segments = list
+              .split('\n')
+              .filter((name) => /^seg\d{5}\.ts$/.test(name));
+            assert.ok(segments.length >= 2);
+            for (const [i, segment] of segments.entries()) {
+              const path = prefix + segment;
+              objects.push({ bucket: out.bucket, key: path });
+              const encrypted = await storage.get(out.bucket, path);
+              const bytes = await encrypted.Body?.transformToByteArray();
+              assert.ok(bytes);
+              const iv = Buffer.alloc(16);
+              iv.writeUInt32BE(start + i, 12);
+              const decoder = createDecipheriv('aes-128-cbc', key, iv);
+              const decoded = Buffer.concat([
+                decoder.update(bytes),
+                decoder.final(),
+              ]);
+              assert.equal(decoded[0], 0x47);
+              if (i === 0) {
+                const sample = join(dir, file + '.ts');
+                await writeFile(sample, decoded);
+                const actual = await command(env.FFPROBE_PATH, [
+                  '-v',
+                  'error',
+                  '-select_streams',
+                  'v:0',
+                  '-show_entries',
+                  'stream=height',
+                  '-of',
+                  'csv=p=0',
+                  sample,
+                ]);
+                assert.equal(
+                  actual.trim().split(/\s+/)[0]?.replace(/,$/, ''),
+                  String(height),
+                );
+              }
+            }
+          }
+        } finally {
+          key.fill(0);
+        }
       },
     );
     await t.test(

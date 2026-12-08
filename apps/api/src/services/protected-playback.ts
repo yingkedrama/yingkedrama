@@ -7,7 +7,7 @@ import type { WrappedKey } from '@shortvideo/runtime/media-crypto';
 import { ApiError, requireRow } from '../errors';
 import { playbackEntitlement } from './commerce';
 import type { Identity } from './identity';
-import { mediaOrigin } from './media';
+import { mediaOrigin, playbackQualities } from './media';
 import {
   consumeDeviceChallenge,
   deviceForSession,
@@ -46,12 +46,16 @@ interface PlaybackSource {
   playlist: string;
   wrappedKey: WrappedKey;
   segmentCount: number;
+  lowSegmentCount: number | null;
+  width: number;
+  height: number;
 }
 async function source(db: Db, id: string) {
   const [source] = await query<PlaybackSource>(
     `SELECT d.id AS "dramaId",e.access_policy AS "accessPolicy",v.id AS "versionId",
        o.bucket,o.object_key AS "objectKey",o.duration_ms::float8 AS "durationMs",
-       h.playlist,h.wrapped_key AS "wrappedKey",h.segment_count AS "segmentCount"
+       h.playlist,h.wrapped_key AS "wrappedKey",h.segment_count AS "segmentCount",
+       h.low_segment_count AS "lowSegmentCount",o.width,o.height
      FROM episodes e JOIN dramas d ON d.id=e.drama_id AND d.status='published'
      JOIN media_versions v ON v.id=e.active_media_version_id AND v.status='ready'
      JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls'
@@ -113,6 +117,9 @@ function tokens(
           exp: Math.floor(expiresAt.getTime() / 1000),
           prefix,
           count: value.segmentCount,
+          ...(value.lowSegmentCount === null
+            ? {}
+            : { lowCount: value.lowSegmentCount }),
           publicKey: device.mediaPublicKey,
           key: contentKey.toString('hex'),
         }),
@@ -194,6 +201,11 @@ export async function protectedPlayback(
         episodeId,
         versionId: media.versionId,
         durationMs: media.durationMs,
+        qualities: playbackQualities(
+          media.width,
+          media.height,
+          media.lowSegmentCount !== null,
+        ),
         positionMs: progress?.position ?? 0,
         expiresAt: lease.expiresAt.toISOString(),
         renewAfterSeconds: 45,

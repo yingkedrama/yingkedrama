@@ -4,7 +4,9 @@ import hashing from 'crypto';
 const uuid = '[a-f0-9-]{36}';
 const leaseId = new RegExp('^' + uuid + '$');
 const target = new RegExp(
-  '^/media/v2/(' + uuid + ')/(index\\.m3u8|key|seg([0-9]{5})\\.ts)$',
+  '^/media/v2/(' +
+    uuid +
+    ')/(index\\.m3u8|480p\\.m3u8|key|seg([0-9]{5})\\.ts)$',
 );
 const sourcePrefix = new RegExp(
   '^videos/' + uuid + '/(' + uuid + ')/' + uuid + '/$',
@@ -74,9 +76,21 @@ async function verifyLease(config, request, now, replay) {
     lease.count > 1000 ||
     !/^[a-f0-9]{32}$/.test(lease.key) ||
     !/^[A-Za-z0-9_-]{122}$/.test(lease.publicKey) ||
-    (match[3] !== undefined && Number(match[3]) >= lease.count)
+    (lease.lowCount !== undefined &&
+      (!Number.isInteger(lease.lowCount) ||
+        lease.lowCount < 1 ||
+        lease.lowCount > 1000))
   )
     throw new Error('Invalid lease scope');
+  const file = match[2];
+  const segment = match[3] === undefined ? -1 : Number(match[3]);
+  if (
+    (file === '480p.m3u8' && !lease.lowCount) ||
+    (segment >= 10000
+      ? segment - 10000 >= (lease.lowCount || 0)
+      : segment >= lease.count)
+  )
+    throw new Error('Invalid rendition scope');
   const publicKey = await crypto.subtle.importKey(
     'spki',
     Buffer.from(lease.publicKey, 'base64url'),
@@ -103,7 +117,7 @@ async function verifyLease(config, request, now, replay) {
   );
   if (!verified || !replay(digest(lease.publicKey + ':' + request.nonce)))
     throw new Error('Invalid or replayed media proof');
-  lease.file = match[2];
+  lease.file = file;
   return lease;
 }
 

@@ -1,15 +1,15 @@
 import { randomUUID, createHash, randomBytes } from 'node:crypto';
 import {
   mkdtemp,
+  mkdir,
   rm,
   stat,
   writeFile,
   readFile,
-  readdir,
 } from 'node:fs/promises';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { query, transaction } from '@shortvideo/database';
@@ -81,7 +81,7 @@ export async function processTask(taskId: string) {
   try {
     dir = await mkdtemp(join(tmpdir(), 'yingke-media-'));
     const input = join(dir, 'source'),
-      output = join(dir, '720p.mp4');
+      output = join(dir, 'main.mp4');
     let bytes = 0;
     const sha = createHash('sha256');
     async function* sourceBytes(sourceTask: NonNullable<typeof task>) {
@@ -211,53 +211,84 @@ export async function processTask(taskId: string) {
     await writeFile(keyFile, contentKey, { mode: 0o600 });
     contentKey.fill(0);
     await writeFile(keyInfo, 'key\n' + keyFile + '\n', { mode: 0o600 });
-    const playlistFile = join(dir, 'index.m3u8');
-    await command(
-      env.FFMPEG_PATH,
-      hlsArgs(output, playlistFile, keyInfo, join(dir, 'seg%05d.ts')),
-      1200000,
-      controller.signal,
-    );
-    const playlist = await readFile(playlistFile, 'utf8');
-    const segments = (await readdir(dir))
-      .filter((name) => /^seg\d{5}\.ts$/.test(name))
-      .sort();
-    if (
-      !segments.length ||
-      segments.length > 1000 ||
-      Buffer.byteLength(playlist) > 262144
-    )
-      throw new MediaError('INVALID_HLS', true, '分片输出无效');
     const prefix = `videos/${task.media_asset_id}/${task.media_version_id}/${attemptToken}`;
-    const objectKey = prefix + '/index.m3u8';
+    const main = await makeRendition(output, 'index.m3u8', 0);
+    const lowFolder = join(dir, '480p');
+    const lowOutput = join(lowFolder, '480p.mp4');
+    let low: Awaited<ReturnType<typeof makeRendition>> | null = null;
+    if (
+      Math.min(result.width, result.height) > 480 ||
+      Math.max(result.width, result.height) > 854
+    ) {
+      await mkdir(lowFolder);
+      await command(
+        env.FFMPEG_PATH,
+        transcodeArgs(input, lowOutput, 'economy'),
+        1200000,
+        controller.signal,
+      );
+      // Separate media sequences keep AES-CBC IVs distinct under the shared key.
+      low = await makeRendition(lowOutput, '480p.m3u8', 10000);
+    }
+    const objectKey = prefix + '/' + main.name;
     let totalBytes = 0;
+    let mainBytes = 0;
     await query(
       `UPDATE transcode_jobs SET progress=80 WHERE id=$1 AND attempt_token=$2`,
       [taskId, attemptToken],
     );
-    for (const name of segments) {
-      if (lost) throw new Error('Lease lost');
-      const path = join(dir, name),
-        size = (await stat(path)).size;
-      totalBytes += size;
-      if (totalBytes > 2_147_483_648)
-        throw new MediaError('OUTPUT_TOO_LARGE', true, '成片过大');
-      await storage.putStream(
+    for (const rendition of low ? [main, low] : [main]) {
+      for (const name of rendition.segments) {
+        if (lost) throw new Error('Lease lost');
+        const path = join(rendition.folder, name);
+        const size = (await stat(path)).size;
+        totalBytes += size;
+        if (rendition === main) mainBytes += size;
+        if (totalBytes > 2_147_483_648)
+          throw new MediaError('OUTPUT_TOO_LARGE', true, '成片过大');
+        await storage.putStream(
+          env.S3_BUCKET_MEDIA,
+          prefix + '/' + name,
+          createReadStream(path),
+          size,
+          'video/mp2t',
+        );
+        await storage.head(env.S3_BUCKET_MEDIA, prefix + '/' + name);
+      }
+      // Store only encrypted segments and relative playlists in S3.
+      await storage.put(
         env.S3_BUCKET_MEDIA,
-        prefix + '/' + name,
-        createReadStream(path),
-        size,
-        'video/mp2t',
+        prefix + '/' + rendition.name,
+        Buffer.from(rendition.playlist),
+        'application/vnd.apple.mpegurl',
       );
-      await storage.head(env.S3_BUCKET_MEDIA, prefix + '/' + name);
     }
-    // Only encrypted segments and a relative playlist are stored. Keys remain outside S3.
-    await storage.put(
-      env.S3_BUCKET_MEDIA,
-      objectKey,
-      Buffer.from(playlist),
-      'application/vnd.apple.mpegurl',
-    );
+
+    async function makeRendition(mp4: string, name: string, start: number) {
+      const folder = dirname(mp4);
+      const playlistFile = join(folder, name);
+      await command(
+        env.FFMPEG_PATH,
+        hlsArgs(mp4, playlistFile, keyInfo, join(folder, 'seg%05d.ts'), start),
+        1200000,
+        controller.signal,
+      );
+      const playlist = await readFile(playlistFile, 'utf8');
+      const segments = playlist
+        .split(/\r?\n/)
+        .filter((line) => line && !line.startsWith('#'));
+      if (
+        !segments.length ||
+        segments.length > 1000 ||
+        Buffer.byteLength(playlist) > 262144 ||
+        segments.some(
+          (file, index) =>
+            file !== `seg${String(start + index).padStart(5, '0')}.ts`,
+        )
+      )
+        throw new MediaError('INVALID_HLS', true, '分片输出无效');
+      return { folder, name, playlist, segments };
+    }
     await transaction(async (db) => {
       const [job] = await query(
         `UPDATE transcode_jobs SET status='succeeded',progress=100,locked_until=NULL,error_code=NULL,error_summary=NULL,updated_at=now() WHERE id=$1 AND attempt_token=$2 AND status='running' AND locked_until>now() RETURNING id`,
@@ -275,7 +306,7 @@ export async function processTask(taskId: string) {
           task.media_version_id,
           env.S3_BUCKET_MEDIA,
           objectKey,
-          totalBytes,
+          mainBytes,
           result.durationMs,
           result.width,
           result.height,
@@ -284,12 +315,18 @@ export async function processTask(taskId: string) {
         ],
       );
       await db.query(
-        'INSERT INTO media_hls(media_version_id,wrapped_key,playlist,segment_count) VALUES($1,$2,$3,$4) ON CONFLICT(media_version_id) DO UPDATE SET wrapped_key=EXCLUDED.wrapped_key,playlist=EXCLUDED.playlist,segment_count=EXCLUDED.segment_count',
+        `INSERT INTO media_hls(media_version_id,wrapped_key,playlist,segment_count,low_playlist,low_segment_count)
+         VALUES($1,$2,$3,$4,$5,$6)
+         ON CONFLICT(media_version_id) DO UPDATE SET wrapped_key=EXCLUDED.wrapped_key,
+           playlist=EXCLUDED.playlist,segment_count=EXCLUDED.segment_count,
+           low_playlist=EXCLUDED.low_playlist,low_segment_count=EXCLUDED.low_segment_count`,
         [
           task.media_version_id,
           JSON.stringify(wrappedKey),
-          playlist,
-          segments.length,
+          main.playlist,
+          main.segments.length,
+          low?.playlist ?? null,
+          low?.segments.length ?? null,
         ],
       );
       await db.query(

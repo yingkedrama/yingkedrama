@@ -5,13 +5,16 @@
     <view :id="webVideoId" class="player__video" />
     <!-- #endif -->
     <!-- #ifndef WEB -->
-    <video v-for="active in activeVideos" :key="active.generation" :id="videoId" class="player__video"
-      :src="active.authorization.url" :autoplay="autoplay" :controls="false" :loop="feedMode"
+    <video v-for="active in activeVideos" :key="videoId" :id="videoId" class="player__video"
+      :src="active.url" :autoplay="autoplay" :controls="false" :loop="feedMode"
       :show-fullscreen-btn="false" :initial-time="startSeconds" :object-fit="feedMode && !landscape ? 'cover' : 'contain'"
-      :show-center-play-btn="false" @timeupdate="onTimeUpdate(active.generation, $event)"
-      @play="onPlay(active.generation)" @pause="onPause(active.generation)"
-      @ended="onEnded(active.generation)" @error="onVideoError(active.generation)" />
+      :show-center-play-btn="false" @timeupdate="active.revision === sourceRevision && onTimeUpdate(active.generation, $event)"
+      @loadedmetadata="loadedSource(active.revision)"
+      @play="active.revision === sourceRevision && onPlay(active.generation)" @pause="active.revision === sourceRevision && onPause(active.generation)"
+      @ended="active.revision === sourceRevision && onEnded(active.generation)" @error="active.revision === sourceRevision && onVideoError(active.generation)" />
     <!-- #endif -->
+    <view :class="['player__top-fade', landscape ? 'player__top-fade-landscape' : '']" />
+    <view :class="['player__bottom-fade', feedMode ? 'player__bottom-fade-feed' : '', landscape ? 'player__bottom-fade-landscape' : '']" />
     <view :class="['player__top', feedMode ? 'player__top-feed' : '', landscape ? 'player__top-landscape' : '']">
       <view class="safe-top" />
       <view class="row">
@@ -43,11 +46,11 @@
       <text v-if="feedMode && feedItem && !landscape" class="player__summary mb-6">{{ feedItem.categoryName }} · 第 {{ feedItem.episodeNo }} 集</text>
       <text :class="['player__title', feedMode && !landscape ? 'player__title-feed' : '']" :max-lines="landscape ? 1 : 2">{{ feedItem?.title || detail?.drama.title }}{{ !feedMode && current ? ' · 第 ' + current.episodeNo + ' 集' : '' }}</text>
       <text v-if="!landscape" class="player__summary mb-6" :max-lines="2">{{ feedMode ? feedItem?.summary : '向上滑动，进入下一集' }}</text>
-      <view v-if="feedMode && !landscape" class="player__feed-rule" />
       <text v-if="feedMode && feedItem && !landscape" class="player__hint">上滑看下一条 · 下滑看上一条</text>
       <view v-if="playback && !error" class="player__position">
-        <view @touchstart.stop @touchend.stop @touchcancel.stop="cancelSeekPreview">
+        <view class="player__seek-area" @touchstart.stop="resetTouch" @touchend.stop @touchcancel.stop="cancelSeekPreview">
           <slider class="player__seek" :value="seekValue" :max="Math.max(1, durationMs)" :step="1" :disabled="durationMs <= 0"
+            aria-label="播放进度" background-color="#867c89" active-background-color="#f54fa4"
             track-class="player__seek-track" track-active-class="player__seek-fill" thumb-class="player__seek-handle"
             @changing="seekPreview" @change="seek" />
         </view>
@@ -56,7 +59,8 @@
             <image class="player__toggle-icon" :src="paused ? '/static/glyphs/play-light.png' : '/static/glyphs/pause-light.png'" />
             <text class="player__time">{{ clock(durationMs > 0 ? seekValue : positionMs) }} / {{ durationMs > 0 ? clock(durationMs) : '--:--' }}</text>
           </view>
-          <text class="player__quality" @click="quality">清晰度 · 自动</text>
+          <text v-if="qualities.length > 1" class="player__quality" role="button" @click="quality">清晰度 · {{ selectedQuality }}</text>
+          <text v-else-if="selectedQuality" class="player__quality">{{ selectedQuality }}</text>
         </view>
       </view>
       <text v-if="notice" class="player__notice">{{ notice }}</text>
@@ -113,7 +117,7 @@ import { playbackSwipe } from '../../common/gesture';
 import type { Point } from '../../common/gesture';
 import { PlaybackController } from '../../common/playback-controller';
 import type { ActivePlayback } from '../../common/playback-controller';
-import type { Detail, Episode, FeedItem } from '../../common/types';
+import type { Detail, Episode, FeedItem, PlaybackQuality } from '../../common/types';
 // #ifdef WEB
 import { watch } from 'vue';
 import { mountWebVideo } from '../../web/player-video';
@@ -174,6 +178,19 @@ let wasPlaying = false;
 let resumeOnShow = true;
 const paused = ref(true);
 const autoplay = ref(true);
+const sourceRevision = ref(0);
+const preferredQuality = ref<PlaybackQuality>('720p');
+const qualities = computed(() => playback.value?.authorization.qualities ?? []);
+const selectedQuality = computed(() =>
+  qualities.value.includes(preferredQuality.value) ? preferredQuality.value : qualities.value[0],
+);
+const playbackUrl = computed(() => {
+  const url = playback.value?.authorization.url ?? '';
+  return selectedQuality.value === '480p' && qualities.value.length > 1
+    ? url.replace(/index\.m3u8$/, '480p.m3u8')
+    : url;
+});
+let switching: { previous: PlaybackQuality; position: number; autoplay: boolean } | null = null;
 const startSeconds = ref(0);
 const durationMs = ref(0);
 const positionMs = ref(0);
@@ -194,23 +211,26 @@ const webVideoId = 'yingke-web-video-' + clientId();
 let webVideo: ReturnType<typeof mountWebVideo> | undefined;
 const context = () => webVideo;
 const webFit = () => feedMode.value && !landscape.value ? 'cover' : 'contain';
-watch([playback, error], ([active, failure], _previous, cleanup) => {
+watch([playback, error, sourceRevision], ([active, failure, revision], _previous, cleanup) => {
   if (!active || failure) return;
   const generation = active.generation;
   const video = mountWebVideo(webVideoId, {
-    url: active.authorization.url,
+    url: playbackUrl.value,
     autoplay: autoplay.value,
     loop: feedMode.value,
     fit: webFit(),
     start: startSeconds.value,
-    onTime: (position, duration) => updateVideoTime(generation, position, duration),
-    onPlay: () => onPlay(generation),
-    onPause: () => onPause(generation),
-    onAutoplayBlocked: () => {
-      if (matches(generation)) autoplayBlocked.value = true;
+    onReady: () => loadedSource(revision),
+    onTime: (position, duration) => {
+      if (revision === sourceRevision.value) updateVideoTime(generation, position, duration);
     },
-    onEnded: () => onEnded(generation),
-    onError: () => onVideoError(generation),
+    onPlay: () => { if (revision === sourceRevision.value) onPlay(generation); },
+    onPause: () => { if (revision === sourceRevision.value) onPause(generation); },
+    onAutoplayBlocked: () => {
+      if (revision === sourceRevision.value && matches(generation)) autoplayBlocked.value = true;
+    },
+    onEnded: () => { if (revision === sourceRevision.value) onEnded(generation); },
+    onError: () => { if (revision === sourceRevision.value) onVideoError(generation); },
   });
   if (!video) return;
   webVideo = video;
@@ -219,8 +239,13 @@ watch([playback, error], ([active, failure], _previous, cleanup) => {
 watch(landscape, () => webVideo?.fit(webFit()));
 // #endif
 // #ifndef WEB
-const videoId = computed(() => 'yingke-video-' + (playback.value?.generation ?? 0));
-const activeVideos = computed(() => playback.value && !error.value ? [playback.value] : []);
+const videoId = computed(() => 'yingke-video-' + (playback.value?.generation ?? 0) + '-' + sourceRevision.value);
+const activeVideos = computed(() => {
+  const active = playback.value;
+  return active && !error.value
+    ? [{ generation: active.generation, url: playbackUrl.value, revision: sourceRevision.value }]
+    : [];
+});
 const context = () => uni.createVideoContext(videoId.value);
 // #endif
 function togglePlayback() {
@@ -279,6 +304,7 @@ const purchase = () =>
   });
 async function choose(id: string, autoPlay = true) {
   const n = ++request;
+  switching = null;
   pause();
   sheet.value = false;
   wasPlaying = false;
@@ -432,7 +458,10 @@ function updateVideoTime(generation: number, currentTime: number, duration: numb
   if (!matches(generation)) return;
   if (Number.isFinite(duration) && duration > 0) durationMs.value = Math.round(duration * 1000);
   if (!Number.isFinite(currentTime) || currentTime < 0) return;
-  positionMs.value = Math.round(currentTime * 1000);
+  const position = Math.round(currentTime * 1000);
+  if (switching && position + 1200 < switching.position) return;
+  switching = null;
+  positionMs.value = position;
   controller.update(generation, positionMs.value);
   if (currentTime > 0) reportFirstFrame();
   if (Date.now() - lastSaved >= 30000) {
@@ -461,6 +490,13 @@ function onPause(generation: number) {
 }
 function onVideoError(generation: number) {
   if (!matches(generation)) return;
+  if (switching) {
+    const previous = switching;
+    switching = null;
+    replaceSource(previous.previous, previous.position, previous.autoplay);
+    notice.value = '清晰度切换失败，已恢复原清晰度';
+    return;
+  }
   report('error');
   error.value = '网络中断或播放链接已过期，请重试继续观看。';
   pause();
@@ -585,8 +621,36 @@ async function toggleLike() {
   } catch (e) { if (dramaId.value === id) notice.value = message(e); }
   finally { likeBusy.value = false; }
 }
+function loadedSource(revision: number) {
+  if (revision === sourceRevision.value && switching && !switching.autoplay)
+    switching = null;
+}
+function replaceSource(quality: PlaybackQuality, position: number, play: boolean) {
+  cancelSeekPreview();
+  startSeconds.value = position / 1000;
+  autoplay.value = play;
+  paused.value = true;
+  autoplayBlocked.value = false;
+  preferredQuality.value = quality;
+  sourceRevision.value++;
+}
 function quality() {
-  uni.showToast({ title: '当前提供加密 HLS 标准清晰度', icon: 'none' });
+  const active = playback.value;
+  const previous = selectedQuality.value;
+  if (!active || !previous || qualities.value.length < 2 || switching) return;
+  const choices = qualities.value;
+  uni.showActionSheet({
+    itemList: choices.map((value) => value === previous ? value + '（当前）' : value),
+    success: ({ tapIndex }) => {
+      const next = choices[tapIndex];
+      if (!next || next === previous || switching || !matches(active.generation)) return;
+      const position = positionMs.value;
+      const play = !paused.value;
+      switching = { previous, position, autoplay: play };
+      notice.value = '';
+      replaceSource(next, position, play);
+    },
+  });
 }
 async function toggleFavorite() {
   if (favoriteBusy.value) return;
@@ -654,10 +718,15 @@ onUnmounted(() => {
 });
 </script>
 <style>
-.player { flex: 1; background-color: #15131a; position: relative; }
+.player { flex: 1; background-color: #000; position: relative; }
 .player__video, .player__poster { position: absolute; width: 100%; height: 100%; top: 0; left: 0; }
+.player__top-fade { position: absolute; top: 0; left: 0; right: 0; height: 19%; background-image: linear-gradient(to bottom, rgba(0, 0, 0, .86), rgba(0, 0, 0, .43), rgba(0, 0, 0, 0)); }
+.player__top-fade-landscape { height: 31%; }
+.player__bottom-fade { position: absolute; bottom: 0; left: 0; right: 0; height: 34%; background-image: linear-gradient(to top, #000 12%, rgba(0, 0, 0, .91) 37%, rgba(0, 0, 0, .48) 68%, rgba(0, 0, 0, 0)); }
+.player__bottom-fade-feed { height: 39%; }
+.player__bottom-fade-landscape { height: 43%; }
 .player__top { margin-top: 6px; position: absolute; left: 0; right: 0; top: 0; padding: 0 12px 0 7px; z-index: 5; }
-.player__top-feed { margin-top: 0; padding: 0 16px 8px 20px; background-image: linear-gradient(to bottom, rgba(16, 11, 21, .85), transparent); z-index: 5; }
+.player__top-feed { margin-top: 0; padding: 0 16px 8px 20px; }
 .player__top-landscape { padding-left: calc(7px + env(safe-area-inset-left)); padding-right: calc(223px + env(safe-area-inset-right)); }
 .player__heading-box { flex: 1; }
 .player__feed-nav { min-height: 44px; flex-direction: row; align-items: center; }
@@ -665,7 +734,7 @@ onUnmounted(() => {
 .player__start { position: absolute; top: 44%; left: 25%; width: 50%; z-index: 4; }
 .player__heading { color: #fff; font-size: 16px; font-family: HulaHoopUIBold; line-height: 22px; }
 .player__heading-feed { color: #ff8bc3; font-size: 25px; line-height: 32px; font-family: HulaHoopUIBold; margin-right: 4px; }
-.player__bottom { position: absolute; left: 0; right: 0; bottom: 0; min-height: 166px; padding: 12px 20px 22px; padding-bottom: calc(22px + env(safe-area-inset-bottom)); background-image: linear-gradient(to top, #0b080d, rgba(15, 9, 18, 0.65)); }
+.player__bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 20px 22px; padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
 .player__bottom-feed { min-height: 0; padding-right: 78px; padding-top: 32px; }
 .player__bottom-landscape { min-height: 0; padding-top: 4px; padding-bottom: calc(4px + env(safe-area-inset-bottom)); padding-left: calc(20px + env(safe-area-inset-left)); padding-right: calc(20px + env(safe-area-inset-right)); }
 .player__title { color: #fff; font-size: 18px; font-family: HulaHoopUIBold; line-height: 31px; }
@@ -674,18 +743,25 @@ onUnmounted(() => {
 .player__actions { position: absolute; right: 13px; bottom: 19%; }
 .player__actions-landscape { flex-direction: row; top: 12px; bottom: auto; right: calc(13px + env(safe-area-inset-right)); }
 .player__episode-trigger { align-items: center; width: 50px; min-height: 76px; }
-.player__action-circle { width: 48px; height: 48px; border-radius: 24px; background-color: rgba(49, 18, 36, .83); align-items: center; justify-content: center; }
+.player__action-circle { width: 48px; height: 48px; border-radius: 24px; background-color: rgba(44, 17, 36, .63); align-items: center; justify-content: center; }
 .player__action-icon { width: 22px; height: 22px; }
 .player__episode-label, .player__selected-label { color: #fff; font-size: 11px; line-height: 16px; margin-top: 5px; text-align: center; }
 .player__selected-label { color: #ffb4db; }
-.player__feed-rule { margin: 16px 0 9px; border-top: 1px solid #413942; }
 .player__hint, .player__quality { color: #ffb4db; font-size: 11px; line-height: 18px; }
 .player__quality { color: #e4d8e0; padding: 8px 0 8px 12px; }
-.player__position { margin-top: 12px; }
-.player__seek { margin: 0; }
-.player__seek-track { background-color: #6d626b; height: 3px; }
-.player__seek-fill { background-color: #f54fa4; height: 3px; }
-.player__seek-handle { background-color: #f54fa4; width: 8px; height: 8px; border-radius: 4px; }
+.player__position { margin-top: 6px; }
+.player__seek-area { min-height: 28px; justify-content: center; }
+.player__seek { margin: 0; width: 100%; }
+.player__seek-track, .player__seek-fill { height: 3px; border-radius: 2px; }
+.player__seek-handle { background-color: #f54fa4; width: 8px; height: 8px; border-radius: 4px; box-shadow: none; }
+/* #ifdef WEB */
+.player__seek :deep(.uni-slider-track) { height: 3px; border-radius: 2px; }
+.player__seek :deep(.uni-slider-thumb-value) {
+  background-color: transparent !important;
+  background-image: radial-gradient(circle, #f54fa4 4px, transparent 4.5px);
+  box-shadow: none;
+}
+/* #endif */
 .player__play-toggle { flex-direction: row; min-height: 34px; align-items: center; }
 .player__toggle-icon { width: 19px; height: 19px; margin-right: 12px; }
 .player__time { color: #e4d8e0; font-size: 11px; font-family: HulaHoopUIRegular; }
