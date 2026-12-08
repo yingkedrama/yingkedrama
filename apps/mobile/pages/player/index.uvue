@@ -61,8 +61,14 @@
       <text v-if="notice" class="player__notice">{{ notice }}</text>
     </view>
     <view v-if="playback && !error" :class="['player__actions', landscape ? 'player__actions-landscape' : '']">
-      <view class="player__episode-trigger" role="button" aria-label="评论" @click="openComments"><view class="player__action-circle"><image class="player__action-icon" src="/static/glyphs/player-comment.png" /></view><text class="player__episode-label">评论</text></view>
-      <view class="player__episode-trigger" role="button" :aria-label="liked ? '取消喜欢' : '喜欢'" @click="toggleLike"><view class="player__action-circle"><image class="player__action-icon" :src="liked ? '/static/glyphs/player-heart-liked.png' : '/static/glyphs/player-heart.png'" /></view><text :class="liked ? 'player__selected-label' : 'player__episode-label'">{{ liked ? '已喜欢' : '喜欢' }}</text></view>
+      <view class="player__episode-trigger" role="button" :aria-label="commentCount === null ? '评论' : '评论 ' + commentCount" @click="openComments">
+        <view class="player__action-circle"><image class="player__action-icon" src="/static/glyphs/player-comment.png" /></view>
+        <text class="player__episode-label">{{ commentCount ?? '评论' }}</text>
+      </view>
+      <view class="player__episode-trigger" role="button" :aria-label="(liked ? '取消喜欢' : '喜欢') + (likeCount === null ? '' : ' ' + likeCount)" @click="toggleLike">
+        <view class="player__action-circle"><image class="player__action-icon" :src="liked ? '/static/glyphs/player-heart-liked.png' : '/static/glyphs/player-heart.png'" /></view>
+        <text :class="liked ? 'player__selected-label' : 'player__episode-label'">{{ likeCount ?? (liked ? '已喜欢' : '喜欢') }}</text>
+      </view>
       <view class="player__episode-trigger" role="button" :aria-label="favorite ? '取消追剧' : '追剧'" @click="toggleFavorite"><view class="player__action-circle"><image class="player__action-icon" src="/static/glyphs/player-follow.png" /></view><text :class="favorite ? 'player__selected-label' : 'player__episode-label'">{{ favorite ? '已追剧' : '追剧' }}</text></view>
       <view class="player__episode-trigger" role="button" aria-label="选集" @click="openSheet"><view class="player__action-circle"><image class="player__action-icon" src="/static/glyphs/player-episodes.png" /></view><text class="player__episode-label">选集</text></view>
     </view>
@@ -89,7 +95,7 @@
     <CommentSheet v-if="commentOpen && episodeId" :key="episodeId" :episode-id="episodeId"
       :episode-no="feedItem?.episodeNo || current?.episodeNo || 1"
       :title="feedItem?.title || detail?.drama.title || ''" :cover="feedItem?.coverUrl || detail?.drama.coverUrl || ''"
-      @close="closeComments" />
+      @count="updateCommentCount" @close="closeComments" />
     <SupportBubble player :disabled="commentOpen || sheet" @open="openSupport" @close="closeSupport" />
   </view>
 </template>
@@ -151,6 +157,12 @@ const commentOpen = ref(false);
 const supportOpen = ref(false);
 const liked = ref(false);
 const likeBusy = ref(false);
+const likeReady = ref(false);
+const likeCount = ref<number | null>(null);
+const commentCount = ref<number | null>(null);
+let discussionDrama = '', discussionEpisode = '';
+let discussionUser: string | undefined;
+let likeRevision = 0, commentRevision = 0, favoriteRevision = 0;
 const entitled = ref<string[] | null>(null);
 const episodes = computed(() => {
   const all = detail.value?.episodes ?? [];
@@ -370,20 +382,41 @@ async function showFeed(position: number) {
   await choose(item.episodeId);
 }
 async function refreshDiscussion(id: string, currentRequest: number) {
-  liked.value = false;
-  favorite.value = false;
   const drama = dramaId.value;
-  try {
-    if (accountSession()) {
-      const state = await community.comments(id);
-      if (currentRequest === request && episodeId.value === id && !unloaded && !hidden) {
-        liked.value = state.liked;
-        favorite.value = state.following;
-      }
-    } else {
-      const items = await service.library();
-      if (currentRequest === request && episodeId.value === id && !unloaded && !hidden)
+  const user = accountSession()?.user.id;
+  const changedDrama = discussionDrama !== drama;
+  if (changedDrama) {
+    discussionDrama = drama;
+    likeCount.value = null;
+  }
+  if (changedDrama || discussionUser !== user) {
+    discussionUser = user;
+    liked.value = false;
+    likeReady.value = false;
+    favorite.value = false;
+  }
+  if (discussionEpisode !== id) {
+    discussionEpisode = id;
+    commentCount.value = null;
+  }
+  const seenLikes = likeRevision, seenComments = commentRevision, seenFavorites = favoriteRevision;
+  const isCurrent = () => currentRequest === request && episodeId.value === id && !unloaded && !hidden && accountSession()?.user.id === user;
+  if (!user) {
+    void service.library().then((items) => {
+      if (isCurrent() && seenFavorites === favoriteRevision)
         favorite.value = items.some((item) => item.id === drama);
+    }).catch(() => {});
+  }
+  try {
+    const state = await community.comments(id);
+    if (isCurrent()) {
+      if (seenLikes === likeRevision) {
+        liked.value = state.liked;
+        likeCount.value = state.likeCount ?? null;
+        likeReady.value = user !== undefined;
+      }
+      if (seenComments === commentRevision) commentCount.value = state.commentCount ?? null;
+      if (user && seenFavorites === favoriteRevision) favorite.value = state.following;
     }
   } catch {}
 }
@@ -515,6 +548,11 @@ function openComments() {
   pauseForOverlay();
 }
 function closeComments() { commentOpen.value = false; resumeAfterOverlay(); }
+function updateCommentCount(id: string, count: number) {
+  if (unloaded || id !== episodeId.value) return;
+  commentRevision++;
+  commentCount.value = count;
+}
 function openSupport() { supportOpen.value = true; pauseForOverlay(); }
 function closeSupport() { supportOpen.value = false; resumeAfterOverlay(); }
 function leaveFeed(theater: boolean) {
@@ -527,15 +565,23 @@ function leaveFeed(theater: boolean) {
   uni.navigateBack({ fail: () => openDiscover(theater) });
 }
 async function toggleLike() {
-  if (!accountSession()) { openLogin(); return; }
+  const user = accountSession()?.user.id;
+  if (!user) { openLogin(); return; }
   if (likeBusy.value) return;
   const id = dramaId.value;
-  const state = !liked.value;
   likeBusy.value = true;
   try {
-    await community.like(id, state);
-    if (dramaId.value === id) liked.value = state;
-  } catch (e) { notice.value = message(e); }
+    const isCurrent = () => !unloaded && dramaId.value === id && accountSession()?.user.id === user;
+    const previous = likeReady.value ? liked.value : (await community.comments(episodeId.value)).liked;
+    if (!isCurrent()) return;
+    const result = await community.like(id, !previous);
+    if (isCurrent()) {
+      likeRevision++;
+      liked.value = result.liked;
+      likeCount.value = result.likeCount ?? null;
+      likeReady.value = true;
+    }
+  } catch (e) { if (dramaId.value === id) notice.value = message(e); }
   finally { likeBusy.value = false; }
 }
 function quality() {
@@ -548,7 +594,10 @@ async function toggleFavorite() {
     const id = dramaId.value;
     const state = !favorite.value;
     await service.favorite(id, state);
-    if (id === dramaId.value) favorite.value = state;
+    if (id === dramaId.value) {
+      favoriteRevision++;
+      favorite.value = state;
+    }
   } catch (e) {
     notice.value = message(e);
   } finally {
@@ -587,6 +636,7 @@ onShow(() => {
     hidden = false;
     const active = controller.show();
     if (active && playback.value?.generation === active.generation && !error.value) {
+      void refreshDiscussion(episodeId.value, request);
       if (resumeOnShow && !anySheet()) context()?.play();
       return;
     }

@@ -133,15 +133,19 @@ communityApi.get('/purchased', async (c) => {
     ),
   );
 });
-communityApi.get('/comments/:episodeId', async (c) =>
-  c.json(
-    await community.comments(
-      contentId.parse(c.req.param('episodeId')),
-      await optionalUser(c.req.header('authorization')),
-      cursorFrom(c.req.query()),
+communityApi.get('/comments/:episodeId', async (c) => {
+  const episode = contentId.parse(c.req.param('episodeId'));
+  const cursor = cursorFrom(c.req.query());
+  return c.json(
+    await budget('community:comments', 4, async () =>
+      community.comments(
+        episode,
+        await optionalUser(c.req.header('authorization')),
+        cursor,
+      ),
     ),
-  ),
-);
+  );
+});
 communityApi.post('/comments/:episodeId', async (c) =>
   c.json(
     await community.createPost(

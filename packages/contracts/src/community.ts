@@ -67,8 +67,26 @@ export interface DiscussionPost {
   body: string;
   sequence: string | null;
   liked?: boolean;
+  likeCount?: number;
   createdAt: string;
 }
+
+export interface LikeState {
+  liked: boolean;
+  likeCount: number;
+}
+
+export interface CommentPage extends LikeState {
+  dramaId: string;
+  creatorId: string | null;
+  creatorName: string | null;
+  following: boolean;
+  commentCount: number;
+  items: DiscussionPost[];
+  nextCursor: string | null;
+}
+
+export type CommentReceipt = DiscussionPost & { commentCount: number };
 
 export interface FanSubject {
   id: string;

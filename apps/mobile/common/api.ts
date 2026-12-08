@@ -25,6 +25,8 @@ import type {
   InboxCounts,
   PublicCreator,
   CommentPage,
+  CommentReceipt,
+  LikeState,
   CreatorApplication,
   CursorPage,
   DiscussionPost,
@@ -769,11 +771,9 @@ export const community = {
   creatorProfile: (id: string, cursor = '') =>
     browse<PublicCreator>('/creators/' + id, cursor),
   postLike: (id: string, enabled: boolean) =>
-    accountRequest<{ liked: boolean }>(
-      communityBase + '/posts/' + id + '/like',
-      'PUT',
-      { enabled },
-    ),
+    accountRequest<LikeState>(communityBase + '/posts/' + id + '/like', 'PUT', {
+      enabled,
+    }),
   feed: (cursor = '') =>
     browse<CursorPage<FeedItem>>('/recommendations', cursor),
   rankings: (kind: RankingKind) =>
@@ -803,13 +803,15 @@ export const community = {
   comments: (id: string, cursor = '') =>
     browse<CommentPage>('/comments/' + id, cursor),
   comment: (id: string, clientId: string, body: string, replyTo = '') =>
-    accountRequest<DiscussionPost>(communityBase + '/comments/' + id, 'POST', {
+    accountRequest<CommentReceipt>(communityBase + '/comments/' + id, 'POST', {
       clientId,
       body,
       ...(replyTo ? { replyTo } : {}),
     }),
   like: (id: string, enabled: boolean) =>
-    accountRequest(communityBase + '/likes/' + id, 'PUT', { enabled }),
+    accountRequest<LikeState>(communityBase + '/likes/' + id, 'PUT', {
+      enabled,
+    }),
   groupMessages: (kind: FanKind, id: string, before = '') =>
     browse<CursorPage<DiscussionPost>>(
       '/groups/' +

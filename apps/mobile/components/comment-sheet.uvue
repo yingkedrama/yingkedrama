@@ -1,17 +1,17 @@
 <template>
-  <view class="sheet-mask" @click.stop="emit('close')">
+  <view class="sheet-mask" @click.stop="close">
     <view
       class="sheet-panel"
       :style="{ height: sheetHeight + 'px' }"
       @click.stop
     >
       <view class="row">
-        <text class="section-title">评论</text>
+        <text class="section-title">{{ total === null ? '评论' : '评论 ' + total }}</text>
         <view
           class="sheet-close"
           role="button"
           aria-label="关闭评论"
-          @click="emit('close')"
+          @click="close"
           ><image class="icon" src="/static/glyphs/sheet-close.png"
         /></view>
       </view>
@@ -94,9 +94,9 @@
           :class="[
             'primary-button',
             'compose-button',
-            sending || !draft.trim() ? 'button-inactive' : '',
+            sending || loading || !draft.trim() ? 'button-inactive' : '',
           ]"
-          :disabled="sending || !draft.trim()"
+          :disabled="sending || loading || !draft.trim()"
           @click="send"
         >
           发送
@@ -137,7 +137,8 @@ const props = defineProps<{
   title: string;
   cover: string;
 }>();
-const emit = defineEmits(['close']);
+const emit = defineEmits(['close', 'count']);
+const total = ref<number | null>(null);
 const loading = ref(true);
 const sending = ref(false);
 const error = ref('');
@@ -150,7 +151,17 @@ const creatorId = ref('');
 const creatorName = ref('');
 let pending = '';
 let loadVersion = 0;
+let disposed = false;
+function close() {
+  if (!sending.value) emit('close');
+}
+function updateCount(count: number | undefined) {
+  if (count === undefined) return;
+  total.value = count;
+  emit('count', props.episodeId, count);
+}
 async function load(next = '') {
+  if (sending.value) return;
   const request = ++loadVersion;
   loading.value = true;
   error.value = '';
@@ -169,6 +180,7 @@ async function load(next = '') {
     dramaId.value = response.dramaId;
     creatorId.value = response.creatorId ?? '';
     creatorName.value = response.creatorName ?? '';
+    updateCount(response.commentCount);
   } catch (e) {
     if (request === loadVersion) error.value = message(e);
   } finally {
@@ -191,12 +203,13 @@ function cancelReply() {
   pending = '';
 }
 async function send() {
-  if (!accountSession()) {
+  const user = accountSession()?.user.id;
+  if (!user) {
     openLogin();
     return;
   }
   const body = draft.value.trim();
-  if (!body || sending.value) return;
+  if (!body || loading.value || sending.value) return;
   sending.value = true;
   const key = pending || clientId();
   pending = key;
@@ -207,8 +220,10 @@ async function send() {
       body,
       replyTarget.value?.id ?? '',
     );
-    if (!posts.value.some((item) => item.id === post.id))
-      posts.value = [post, ...posts.value];
+    if (disposed || accountSession()?.user.id !== user) return;
+    posts.value = [post, ...posts.value.filter((item) => item.id !== post.id)];
+    error.value = '';
+    updateCount(post.commentCount);
     if (key === pending) {
       draft.value = '';
       cancelReply();
@@ -222,6 +237,7 @@ async function send() {
 void load();
 onPageShow(() => void load());
 onUnmounted(() => {
+  disposed = true;
   loadVersion++;
 });
 </script>

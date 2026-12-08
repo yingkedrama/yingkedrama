@@ -50,6 +50,7 @@
 ## API、部署与权限
 
 - App 路由前缀为 `/api/v1/community`。公开读取 `/recommendations`、`/comments/:episodeId`、`/groups/:kind`、`/groups/:kind/:id` 及群消息。评论、喜欢、举报、群关注及入群由正式账号写入。群消息写入额外核验成员。剧集关注沿用 `favorites`；创作者关注独立记录。
+- 播放侧栏显示整个剧目的 `likeCount` 和当前分集的 `commentCount`。评论数包含同集可见回复，排除已隐藏评论和非正常账号的内容，与分页长度无关。`GET /comments/:episodeId` 返回两项总数和各条评论的点赞数。`POST /comments/:episodeId` 保留原评论字段并返回更新后的 `commentCount`。`PUT /likes/:dramaId` 与 `PUT /posts/:id/like` 返回 `{ liked, likeCount }`。计数读取 PostgreSQL，评论读取使用并发上限 4 及既有 IP 限流。旧客户端可忽略新增字段，发布时先更新 API，再更新 App 和用户网页版。
 - `/purchased` 只查当前账号的有效权益来源，合并同剧记录。下架剧保留条目，播放候选为空。App 从已购入口限制续播和切集范围，HLS 接口继续独立核验发布、可用媒体和付费权益。
 - `/creator-application` 读写本人申请；首次查询无申请时返回对象 `{ status: "not_submitted" }`，已有申请保持原对象结构，不返回裸 `null`。旧 App 按既有状态分支直接显示申请表，新客户端将空状态归一为 `null`，并兼容尚未更新的旧 API。此调整避免原生 JSON 解析的空值兼容问题；身份失效和服务故障仍按错误返回，不伪装成尚未申请。`/support` 和 `/support/:id` 读写本人工单和对话。新申请与发送用客户端提交 ID 重试。账号注销清除新功能保存的本人资料和发言。
 - 后台路由前缀为 `/admin/api/v1/community`。申请审批归 `users:write`，客服归 `support:write`，举报处理归 `community:moderate`。Hono 检查授权、来源和 CSRF。审批与身份开通同事务，运营写操作记录资源和动作，联系方式、发言和工单正文不写审计。
@@ -65,6 +66,8 @@
 - 部署时先应用 [0030 迁移](../packages/database/migrations/0030_hulahoop_engagement.sql) 并刷新 API 数据库角色权限，随后部署 API、后台和 App。截图及真机状态以[逐页验收文档](hulahoop-page-acceptance.md)为准。
 
 ## 验证记录
+
+播放交互验收覆盖点赞与取消点赞、发送评论、回复、评论点赞、同剧切集和刷新。接口测试同时检查重复提交、游客读取、分页和隐藏评论后的真实数值。
 
 2026-12-03 逐页复查发现，旧字体每种字重仅有 561 个码位，剧名和系统文案会在同一行落入不同字体。扩充两个字重后，浏览器核验「长夜微光」「好故事，随时入戏。」和通知正文均由对应的 App 字体完整绘制。已调整我的头像、创作者作品封面比例、社区消息卡片、观看记录、搜索结果、粉丝群按钮与验证码控件。逐页截图和差异记录保存在本机 `output/playwright/hulahoop-page-audit/`。
 

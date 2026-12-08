@@ -121,6 +121,7 @@ export type DiscussionPost = {
   body: string;
   sequence: string | null;
   liked?: boolean;
+  likeCount?: number;
   createdAt: string;
 };
 export type CommentPage = CursorPage<DiscussionPost> & {
@@ -129,7 +130,11 @@ export type CommentPage = CursorPage<DiscussionPost> & {
   creatorName: string | null;
   liked: boolean;
   following: boolean;
+  likeCount?: number;
+  commentCount?: number;
 };
+export type LikeState = { liked: boolean; likeCount?: number };
+export type CommentReceipt = DiscussionPost & { commentCount?: number };
 export type CreatorApplication = {
   id: string;
   displayName: string;
