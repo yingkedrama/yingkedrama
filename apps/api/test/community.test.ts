@@ -10,17 +10,15 @@ import { initializeAuth, login, logout } from '../src/services/auth';
 import { hash } from '@node-rs/argon2';
 import type {
   CheckinState,
+  CommentPage,
+  CommentReceipt,
   RankingItem,
   DiscussionPost,
   FanSubject,
   InboxItem,
+  LikeState,
   PublicCreator,
 } from '@shortvideo/contracts';
-type CommentPage = {
-  dramaId: string;
-  creatorId: string | null;
-  items: DiscussionPost[];
-};
 
 const app = createApp({ gateways: {} });
 const p = '/api/v1/community';
@@ -48,6 +46,7 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
       'applicant',
       'drama',
       'cover',
+      'cpCover',
       'upload',
       'media',
       'version',
@@ -119,8 +118,8 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
           );
       }
       await db.query(
-        "INSERT INTO operation_assets(id,source,bucket,object_key,mime_type,size_bytes,width,height,sha256,created_by_actor) VALUES($1,'generated','fixture-covers',$2,'image/png',100,100,100,repeat('a',64),'test')",
-        [ids.cover, prefix + '.png'],
+        "INSERT INTO operation_assets(id,source,bucket,object_key,mime_type,size_bytes,width,height,sha256,created_by_actor) VALUES($1,'generated','fixture-covers',$2,'image/png',100,100,100,repeat('a',64),'test'),($3,'generated','fixture-covers',$4,'image/png',100,100,100,repeat('a',64),'test')",
+        [ids.cover, prefix + '.png', ids.cpCover, prefix + '-cp.png'],
       );
       await db.query(
         "INSERT INTO dramas(id,title,summary,status,published_at,cover_asset_id,creator_user_id,creator_bound_at) VALUES($1,'测试剧集','剧情简介','published',now(),$2,$3,now())",
@@ -278,7 +277,7 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
           coverAssetId: ids.cover,
           rowVersion: dramaRow.rowVersion,
           cpName: '测试 CP',
-          cpCoverAssetId: null,
+          cpCoverAssetId: ids.cpCover,
         },
         undefined,
         true,
@@ -298,6 +297,29 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
     const ownCp = cp.find((item) => item.id === ids.drama);
     assert.equal(ownCp?.title, '测试 CP');
     assert.equal(ownCp?.score, 1);
+    assert.equal(
+      (await readRankRows('cp')).find((item) => item.id === ids.drama)?.assetId,
+      ids.cpCover,
+    );
+    const updatedRankingEditor = await json<{
+      cpCoverUrl: string;
+      cpCoverAssetId: string;
+      coverAssetId: string;
+    }>(
+      await request(
+        '/admin/api/v1/dramas/' + ids.drama,
+        'GET',
+        undefined,
+        undefined,
+        true,
+      ),
+    );
+    assert.equal(updatedRankingEditor.cpCoverAssetId, ids.cpCover);
+    assert.equal(updatedRankingEditor.coverAssetId, ids.cover);
+    assert.equal(
+      new URL(ownCp?.coverUrl ?? '').pathname,
+      new URL(updatedRankingEditor.cpCoverUrl).pathname,
+    );
     assert.equal(
       (await readRankRows('popular')).find((item) => item.id === ids.drama)
         ?.score,
@@ -388,19 +410,45 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
 
     const comment = p + '/comments/' + ids.free;
     const payload = post('分集评论测试');
-    const result = await json<DiscussionPost>(
+    const empty = await json<CommentPage>(await request(comment));
+    assert.equal(empty.commentCount, 0);
+    assert.equal(empty.likeCount, 0);
+    const dramaLike = p + '/likes/' + ids.drama;
+    async function setLike(path: string, enabled: boolean, token: string) {
+      return json<LikeState>(await request(path, 'PUT', { enabled }, token));
+    }
+    assert.deepEqual(await setLike(dramaLike, true, bearer), {
+      liked: true,
+      likeCount: 1,
+    });
+    assert.deepEqual(await setLike(dramaLike, true, bearer), {
+      liked: true,
+      likeCount: 1,
+    });
+    assert.deepEqual(await setLike(dramaLike, true, other), {
+      liked: true,
+      likeCount: 2,
+    });
+    const otherEpisode = await json<CommentPage>(
+      await request(p + '/comments/' + ids.paid),
+    );
+    assert.equal(otherEpisode.likeCount, 2);
+    assert.equal(otherEpisode.liked, false);
+    assert.deepEqual(await setLike(dramaLike, false, other), {
+      liked: false,
+      likeCount: 1,
+    });
+    const result = await json<CommentReceipt>(
       await request(comment, 'POST', payload, bearer),
       201,
     );
-    assert.equal(
-      (
-        await json<DiscussionPost>(
-          await request(comment, 'POST', payload, bearer),
-          201,
-        )
-      ).id,
-      result.id,
+    assert.equal(result.commentCount, 1);
+    const retry = await json<CommentReceipt>(
+      await request(comment, 'POST', payload, bearer),
+      201,
     );
+    assert.equal(retry.id, result.id);
+    assert.equal(retry.commentCount, 1);
     assert.equal(
       (
         await request(
@@ -416,6 +464,13 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
     assert.equal(preview.creatorId, ids.creator);
     assert.equal(preview.dramaId, ids.drama);
     assert.equal(preview.items[0]?.id, result.id);
+    assert.equal(preview.commentCount, 1);
+    assert.equal(preview.likeCount, 1);
+    const nextPage = await json<CommentPage>(
+      await request(comment + '?cursor=' + result.id),
+    );
+    assert.deepEqual(nextPage.items, []);
+    assert.equal(nextPage.commentCount, 1);
     assert.equal(
       (await request(comment, 'POST', post('游客不可写'))).status,
       401,
@@ -465,13 +520,19 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
       await inbox('like', bearer, '2026-99-99T00:00:00.123456Z_' + ids.first),
       400,
     );
-    await json(await request(postLike, 'PUT', { enabled: true }, other));
-    await json(await request(postLike, 'PUT', { enabled: true }, other));
-    assert.equal(
-      (await json<CommentPage>(await request(comment, 'GET', undefined, other)))
-        .items[0]?.liked,
-      true,
-    );
+    assert.deepEqual(await setLike(postLike, true, other), {
+      liked: true,
+      likeCount: 1,
+    });
+    assert.deepEqual(await setLike(postLike, true, other), {
+      liked: true,
+      likeCount: 1,
+    });
+    const likedPost = (
+      await json<CommentPage>(await request(comment, 'GET', undefined, other))
+    ).items[0];
+    assert.equal(likedPost?.liked, true);
+    assert.equal(likedPost?.likeCount, 1);
     assert.equal((await inboxItems('like', other)).length, 0);
     const [like] = await inboxItems('like', bearer);
     assert.equal(like?.unread, true);
@@ -486,17 +547,21 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
       ),
     );
     assert.equal((await inboxItems('like', bearer))[0]?.unread, false);
-    await json(await request(postLike, 'PUT', { enabled: false }, other));
+    assert.deepEqual(await setLike(postLike, false, other), {
+      liked: false,
+      likeCount: 0,
+    });
     assert.equal((await inboxItems('like', bearer)).length, 0);
     const reply = { ...post('回复评论测试'), replyTo: result.id };
     await json(
       await request(p + '/comments/' + ids.paid, 'POST', reply, other),
       404,
     );
-    const response = await json<DiscussionPost>(
+    const response = await json<CommentReceipt>(
       await request(comment, 'POST', reply, other),
       201,
     );
+    assert.equal(response.commentCount, 2);
     assert.equal(
       (
         await json<DiscussionPost>(
@@ -618,12 +683,12 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
     await json(
       await operations('/reports/' + report.id, 'PUT', { hide: true }),
     );
+    const moderated = await json<CommentPage>(await request(comment));
     assert.deepEqual(
-      (await json<CommentPage>(await request(comment))).items.map(
-        (item) => item.id,
-      ),
+      moderated.items.map((item) => item.id),
       [response.id],
     );
+    assert.equal(moderated.commentCount, 1);
     assert.equal((await inboxItems('comment', bearer)).length, 0);
     await json(await request(postLike, 'PUT', { enabled: true }, other), 404);
     // A native JSON response must remain an object even before the first
@@ -792,7 +857,10 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
         await db.query('DELETE FROM media_versions WHERE id=$1', [ids.version]);
         await db.query('DELETE FROM media_assets WHERE id=$1', [ids.media]);
         await db.query('DELETE FROM upload_sessions WHERE id=$1', [ids.upload]);
-        await db.query('DELETE FROM operation_assets WHERE id=$1', [ids.cover]);
+        await db.query(
+          'DELETE FROM operation_assets WHERE id=ANY($1::uuid[])',
+          [[ids.cover, ids.cpCover]],
+        );
         await db.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [
           fixtureUsers,
         ]);

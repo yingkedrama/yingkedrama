@@ -83,7 +83,12 @@ export const productInput = z
 export const orderInput = z
   .object({ productId: uuid, priceId: uuid, method: z.enum(methods) })
   .strict();
-export interface UserProfile {
+export const maxAvatarBytes = 3 * 1024 * 1024;
+export const maxAvatarBodyBytes = maxAvatarBytes + 16 * 1024;
+export interface AccountAvatar {
+  avatarId: string | null;
+}
+export interface UserProfile extends AccountAvatar {
   id: string;
   displayName: string;
   kind: 'guest' | 'registered';
@@ -119,6 +124,10 @@ export interface PurchaseOrder {
   createdAt: string;
   expiresAt: string;
   title: string;
+}
+export interface CustomerPurchaseOrder extends PurchaseOrder {
+  dramaId: string;
+  episodeId: string | null;
 }
 export interface Checkout {
   kind: 'redirect' | 'wechat_app' | 'alipay_app';

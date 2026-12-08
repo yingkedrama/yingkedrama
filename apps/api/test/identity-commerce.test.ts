@@ -785,6 +785,19 @@ test('registered identities, session security and purchase lifecycle', async (t)
           [first.user.id],
         );
         assert.ok(own);
+        const ownedResult = await call(
+          '/commerce/orders/' + own.id,
+          'GET',
+          undefined,
+          first.accessToken,
+        );
+        const ownedRecord = await repo.order(own.id);
+        assert.ok(ownedRecord);
+        assert.equal(ownedResult.status, 200);
+        const returned = await ownedResult.json();
+        assert.equal(returned.dramaId, ownedRecord.snapshot.dramaId);
+        assert.equal(returned.episodeId, ownedRecord.snapshot.episodeId);
+        assert.equal(returned.checkout, undefined);
         assert.equal(
           (
             await call(

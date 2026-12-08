@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import type { CreatorOption } from '@shortvideo/contracts';
+import type { CreatorWebProfile } from '@shortvideo/contracts';
 import { message, request } from '../lib/client';
 
 export function Brand() {
@@ -21,7 +21,7 @@ export function Login({
   onLogin,
   notice = '',
 }: {
-  onLogin: (creator: CreatorOption) => void;
+  onLogin: (creator: CreatorWebProfile) => void;
   notice?: string;
 }) {
   const [busy, setBusy] = useState(false);
@@ -35,7 +35,7 @@ export function Login({
     setError('');
     try {
       onLogin(
-        await request<CreatorOption>('login', {
+        await request<CreatorWebProfile>('login', {
           email: form.get('email'),
           password: form.get('password'),
         }),

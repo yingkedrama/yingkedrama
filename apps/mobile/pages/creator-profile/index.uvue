@@ -28,8 +28,9 @@
           <view class="row creator-identity">
             <image
               class="creator-avatar"
-              src="/static/brand/hulahoop.png"
+              :src="avatarSource"
               mode="aspectFill"
+              @error="failedAvatarId = profile.avatarId ?? ''"
             />
             <view class="list-info">
               <text class="section-title" :max-lines="1">{{
@@ -123,11 +124,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import Feedback from '../../components/feedback.uvue';
 import {
   accountSession,
+  avatarUrl,
   community,
   message,
   openDrama,
@@ -137,6 +139,11 @@ import {
 import type { PublicCreator } from '../../common/types';
 
 const profile = ref<PublicCreator | null>(null);
+const failedAvatarId = ref('');
+const avatarSource = computed(() => {
+  const id = profile.value?.avatarId ?? '';
+  return id && id !== failedAvatarId.value ? avatarUrl(id) : '/static/brand/hulahoop.png';
+});
 const loading = ref(false);
 const saving = ref(false);
 const error = ref('');

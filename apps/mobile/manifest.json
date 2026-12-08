@@ -26,6 +26,7 @@
     "defaultAppTheme": "light",
     "distribute": {
       "minSdkVersion": 23,
+      "schemes": "com.yingke.drama",
       "modules": {},
       "icons": {
         "mdpi": "static/brand/icon-48.png",

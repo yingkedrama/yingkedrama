@@ -24,6 +24,7 @@ installCredentialStore({
 });
 
 let handler: (r: TestRequest) => void = () => {};
+let upload: (r: TestUpload) => void = () => {};
 globalThis.uni = {
   getStorageSync: (key) => storage.get(key),
   setStorageSync: (key, value) => {
@@ -33,6 +34,7 @@ globalThis.uni = {
     storage.delete(key);
   },
   request: (r) => handler(r),
+  uploadFile: (r) => upload(r),
   navigateTo: () => {},
 };
 const session = (n: string): AccountSession => ({
@@ -46,6 +48,37 @@ const session = (n: string): AccountSession => ({
     email: 'user@example.test',
     hasPassword: true,
   },
+});
+test('avatar uploads use the account refresh flow and update the saved profile', async () => {
+  storage.set('yingke.session', JSON.stringify(session('avatar-old')));
+  const sent: string[] = [];
+  handler = (r) => {
+    assert.ok(r.url.endsWith('/auth/refresh'));
+    r.success({ statusCode: 200, data: session('avatar-new') });
+  };
+  upload = (r) => {
+    assert.ok(r.url.endsWith('/auth/avatar'));
+    assert.equal(r.name, 'avatar');
+    assert.equal(r.filePath, '/temporary/avatar.jpg');
+    sent.push(r.header.Authorization ?? '');
+    if (sent.length === 1)
+      r.success({
+        statusCode: 401,
+        data: '{"error":{"code":"SESSION_EXPIRED"}}',
+      });
+    else r.success({ statusCode: 200, data: '{"avatarId":"avatar-new"}' });
+  };
+  assert.equal(
+    await account.replaceAvatar('/temporary/avatar.jpg', 'user'),
+    'avatar-new',
+  );
+  assert.deepEqual(sent, [
+    'Bearer access-avatar-old',
+    'Bearer access-avatar-new',
+  ]);
+  assert.equal(accountSession()?.user.avatarId, 'avatar-new');
+  await assert.rejects(account.replaceAvatar('/temporary/avatar.jpg', 'other'));
+  await clearAccount();
 });
 test('concurrent and late 401 responses share rotation without replaying the old refresh token', async () => {
   storage.set('yingke.session', JSON.stringify(session('old')));

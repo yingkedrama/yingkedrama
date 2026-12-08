@@ -2,6 +2,7 @@ import type { BlobMultipartGrant, UploadTicket } from '@shortvideo/contracts';
 import {
   blobMultipartQuery,
   hashUploadPart,
+  maxCreatorVideoBytes,
   wholeFileRetryDelay,
 } from '@shortvideo/contracts';
 import { createBlobMultipartTransfer } from '@shortvideo/contracts/blob-multipart-upload';
@@ -103,17 +104,19 @@ export function validateUploadFile(file: File, kind: 'video' | 'image') {
     );
   if (
     !file.size ||
-    file.size > (kind === 'video' ? 2 * 1024 ** 3 : 20 * 1024 ** 2)
+    file.size > (kind === 'video' ? maxCreatorVideoBytes : 20 * 1024 ** 2)
   )
     throw new Error(
       kind === 'video'
-        ? '视频大小必须在 0 到 2 GiB 之间'
+        ? '请选择非空且不超过 900 MB 的视频'
         : '图片大小必须在 0 到 20 MiB 之间',
     );
   if (file.name.length > 200) throw new Error('文件名最长 200 个字符');
 
   return mime;
 }
+
+type UploadProgressHandler = (value: number, restarting: boolean) => void;
 
 export function prepareUpload(
   dramaPath: string,
@@ -136,6 +139,7 @@ export function prepareUpload(
   let transferredFile = false;
   let wholeFileAttempted = false;
   let useDirect = false;
+  let restarting = false;
   let blobTransfer: ReturnType<typeof createBlobMultipartTransfer> | undefined;
   const parts: (
     | { partNumber: number; etag: string }
@@ -143,7 +147,7 @@ export function prepareUpload(
   )[] = [];
 
   async function upload(
-    progress: (value: number) => void,
+    progress: UploadProgressHandler,
     signal: AbortSignal,
     onWait?: (seconds: number) => void,
   ) {
@@ -170,15 +174,15 @@ export function prepareUpload(
     }
     const path = base + '/' + ticket.id;
     const submit = async () => {
-      progress(95);
+      progress(95, false);
       const result = await withRetry(() =>
         request<{ assetId: string }>(path + '/complete', { parts }, signal, {
           key: completionKey,
         }),
       );
       if (!result?.assetId)
-        throw new PortalError('暂时无法确认原片上传结果，请重试', 503);
-      progress(100);
+        throw new PortalError('暂时无法确认上传结果，请重试', 503);
+      progress(100, false);
       return result.assetId;
     };
     if (ticket.directFile && wholeFileAttempted && !transferredFile) {
@@ -191,18 +195,19 @@ export function prepareUpload(
         )
           throw error;
         ticket = await getTicket();
+        restarting = true;
       }
     }
     if (ticket.method === 'PUT' && !transferredFile) {
       if (ticket.url) {
         wholeFileAttempted = !!ticket.directFile;
-        const transferLimit = wholeFileAttempted ? 94 : 95;
-        if (wholeFileAttempted) progress(0);
+        if (wholeFileAttempted) progress(0, restarting);
         await send(
           ticket.url,
           file,
           mime,
-          (fraction) => progress(Math.round(fraction * transferLimit)),
+          (fraction) =>
+            progress(Math.min(94, Math.round(fraction * 94)), restarting),
           signal,
           false,
           !ticket.directFile,
@@ -226,7 +231,7 @@ export function prepareUpload(
               key: crypto.randomUUID(),
             }),
           ),
-        progress,
+        (value) => progress(value, false),
         signal,
       );
     } else if (ticket.method === 'MULTIPART') {
@@ -248,7 +253,10 @@ export function prepareUpload(
             blob,
             'application/octet-stream',
             (fraction) =>
-              progress(Math.round(((i + fraction) / partCount) * 95)),
+              progress(
+                Math.min(94, Math.round(((i + fraction) / partCount) * 94)),
+                false,
+              ),
             signal,
             direct,
             !sha256,
@@ -297,7 +305,7 @@ export function prepareUpload(
   }
 
   return async (
-    progress: (value: number) => void,
+    progress: UploadProgressHandler,
     signal: AbortSignal,
     onWait?: (seconds: number) => void,
   ) => {
@@ -317,11 +325,14 @@ export function prepareUpload(
           completionKey = crypto.randomUUID();
           transferredFile = false;
           wholeFileAttempted = false;
+          restarting = true;
           throw error;
         }
         const seconds = wholeFileRetryDelay(
           attempt,
-          error.status,
+          transferredFile && error.code === 'INCOMPLETE_UPLOAD'
+            ? 503
+            : error.status,
           error.retryAfter,
         );
         if (seconds === undefined) throw error;

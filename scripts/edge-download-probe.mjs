@@ -1,6 +1,6 @@
 export function downloadProbeScript(release) {
   if (
-    !/^https:\/\/media\.hulaquan\.tv\/app-downloads\/[a-f0-9-]{36}\/\d{10}\/[a-f0-9]{64}$/.test(
+    !/^https:\/\/(?:media|download)\.hulaquan\.tv\/app-downloads\/[a-f0-9-]{36}\/\d{10}\/[a-f0-9]{64}$/.test(
       release.downloadUrl,
     ) ||
     !/^[a-f0-9]{64}$/.test(release.sha256) ||
@@ -11,7 +11,8 @@ export function downloadProbeScript(release) {
     throw new Error('Invalid published APK diagnostic target');
   const payload = Buffer.from(
     JSON.stringify({
-      downloadUrl: release.downloadUrl,
+      downloadUrl:
+        'https://media.hulaquan.tv' + new URL(release.downloadUrl).pathname,
       sha256: release.sha256,
       sizeBytes: release.sizeBytes,
       versionCode: release.versionCode,

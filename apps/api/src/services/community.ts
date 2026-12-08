@@ -3,9 +3,12 @@ import type { Db } from '@shortvideo/database';
 import { key, redis } from '@shortvideo/runtime';
 import type {
   Actor,
+  CommentPage,
+  CommentReceipt,
   DiscussionInput,
   DiscussionPost,
   FanKind,
+  LikeState,
   SeriesFilter,
 } from '@shortvideo/contracts';
 import * as repo from '../repositories/community';
@@ -126,11 +129,15 @@ async function setRelation(
     ]);
 }
 
-export async function setLike(user: string, id: string, enabled: boolean) {
+export async function setLike(
+  user: string,
+  id: string,
+  enabled: boolean,
+): Promise<LikeState> {
   return transaction(async (db) => {
     await ensureGroup({ kind: 'drama', id }, db);
     await setRelation(db, 'drama_likes', 'drama_id', user, id, enabled);
-    return { liked: enabled };
+    return { liked: enabled, likeCount: await repo.countDramaLikes(id, db) };
   });
 }
 
@@ -138,16 +145,12 @@ export async function comments(
   episode: string,
   user: string | null,
   cursor: string | null,
-) {
+): Promise<CommentPage> {
   const [target] = await repo.episodeSubject(episode);
   if (!target) throw unavailable();
-  const [rows, [state]] = await Promise.all([
+  const [rows, state] = await Promise.all([
     repo.comments(episode, cursor, user),
-    query<{ liked: boolean; following: boolean }>(
-      `SELECT EXISTS(SELECT FROM drama_likes WHERE user_id=$1 AND drama_id=$2) AS liked,
-        EXISTS(SELECT FROM favorites WHERE user_id=$1 AND drama_id=$2) AS following`,
-      [user, target.dramaId],
-    ),
+    repo.discussionState(episode, target.dramaId, user),
   ]);
   return { ...target, ...requireRow(state), ...page(rows) };
 }
@@ -170,6 +173,16 @@ export type PostTarget = { episode: string } | Group;
 const groupChannel = (group: Group) =>
   key('fan:room:' + group.kind + ':' + group.id);
 
+export function createPost(
+  user: string,
+  target: { episode: string },
+  input: DiscussionInput,
+): Promise<CommentReceipt>;
+export function createPost(
+  user: string,
+  target: Group,
+  input: DiscussionInput,
+): Promise<DiscussionPost>;
 export async function createPost(
   user: string,
   target: PostTarget,
@@ -188,6 +201,13 @@ export async function createPost(
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
       'discussion:' + user,
     ]);
+    const receipt = async (post: DiscussionPost) =>
+      episode
+        ? {
+            ...post,
+            commentCount: await repo.countEpisodeComments(episode, db),
+          }
+        : post;
     const [existing] = await query<
       DiscussionPost & {
         hidden: boolean;
@@ -197,7 +217,8 @@ export async function createPost(
         replyTo: string | null;
       }
     >(
-      `SELECT ${repo.postColumns},p.episode_id AS "episodeId",p.group_kind AS "groupKind",p.group_id AS "groupId",p.reply_to AS "replyTo",
+      `SELECT ${repo.postColumns},EXISTS(SELECT FROM discussion_likes l WHERE l.post_id=p.id AND l.user_id=$1) AS liked,
+        p.episode_id AS "episodeId",p.group_kind AS "groupKind",p.group_id AS "groupId",p.reply_to AS "replyTo",
         p.hidden_at IS NOT NULL AS hidden FROM discussion_posts p JOIN users u ON u.id=p.author_id
        WHERE p.author_id=$1 AND p.client_id=$2`,
       [user, input.clientId],
@@ -215,7 +236,7 @@ export async function createPost(
         groupId !== (group?.id ?? null)
       )
         throw changed();
-      return saved;
+      return receipt(saved);
     }
     if (input.replyTo) {
       if (
@@ -241,7 +262,7 @@ export async function createPost(
           )[0],
         ).sequence
       : null;
-    return requireRow(
+    const inserted = requireRow(
       (
         await query<DiscussionPost>(
           `WITH p AS (
@@ -262,6 +283,7 @@ export async function createPost(
         )
       )[0],
     );
+    return receipt(inserted);
   });
   if (group)
     await redis.publish(groupChannel(group), 'changed').catch(() => undefined);
@@ -401,7 +423,7 @@ export async function setPostLike(
   post: string,
   user: string,
   enabled: boolean,
-) {
+): Promise<LikeState> {
   return transaction(async (db) => {
     const [target] = await query<{
       episodeId: string | null;
@@ -433,6 +455,6 @@ export async function setPostLike(
         'DELETE FROM discussion_likes WHERE user_id=$1 AND post_id=$2',
         [user, post],
       );
-    return { liked: enabled };
+    return { liked: enabled, likeCount: await repo.countPostLikes(post, db) };
   });
 }

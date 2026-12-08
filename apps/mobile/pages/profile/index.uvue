@@ -21,8 +21,9 @@
             <view class="profile__avatar"
               ><image
                 class="profile__avatar-icon"
-                src="/static/brand/profile-mascot.png"
-                mode="aspectFit"
+                :src="avatarSource"
+                :mode="showAvatar ? 'aspectFill' : 'aspectFit'"
+                @error="failedAvatarId = avatarId"
             /></view>
             <view class="profile__intro">
               <text class="profile__name" :max-lines="1">{{
@@ -153,7 +154,7 @@
   </view>
 </template>
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { onBackPress, onShow } from '@dcloudio/uni-app';
 import CheckinSheet from '../../components/checkin-sheet.uvue';
 // #ifdef WEB
@@ -163,10 +164,13 @@ import AppTabBar from '../../components/app-tab-bar.uvue';
 import SupportBubble from '../../components/support-bubble.uvue';
 import { credentials } from '../../common/credentials';
 import type { CheckinState, HistoryItem } from '../../common/types';
-import { service, account, accountSession, openPlayer, openLogin, community } from '../../common/api';
+import { service, account, accountSession, avatarUrl, openPlayer, openLogin, community } from '../../common/api';
 const loggedIn = ref(false),
   creatorEnabled = ref(false),
   displayName = ref('点击登录呼拉圈');
+const avatarId = ref(''), failedAvatarId = ref('');
+const showAvatar = computed(() => avatarId.value !== '' && avatarId.value !== failedAvatarId.value);
+const avatarSource = computed(() => showAvatar.value ? avatarUrl(avatarId.value) : '/static/brand/profile-mascot.png');
 const manageAccount = () =>
   uni.navigateTo({
     url: loggedIn.value ? '/pages/account/index' : '/pages/login/index',
@@ -205,6 +209,8 @@ onShow(() => {
   const current = accountSession();
   const request = ++profileRequest;
   loggedIn.value = current !== null;
+  avatarId.value = current?.user.avatarId ?? '';
+  failedAvatarId.value = '';
   creatorEnabled.value = false;
   displayName.value = loggedIn.value
     ? (accountSession()?.user.displayName ?? '故事收藏家')
@@ -223,6 +229,7 @@ onShow(() => {
         if (request !== profileRequest || accountSession()?.user.id !== p.id)
           return;
         displayName.value = p.displayName;
+        avatarId.value = p.avatarId ?? '';
         creatorEnabled.value = p.creatorEnabled === true;
       })
       .catch(() => {});

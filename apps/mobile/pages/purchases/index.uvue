@@ -12,15 +12,22 @@
             @click="back"
             ><image class="icon" src="/static/glyphs/chevron-left.png"
           /></view>
-          <text class="screen-heading-text">账单</text>
+          <text class="screen-heading-text">{{ returning ? '支付结果' : '账单' }}</text>
         </view>
-        <view class="bills-intro row">
+        <view v-if="!returning" class="bills-intro row">
           <image class="icon mr-12" src="/static/glyphs/receipt-pink.png" />
           <view class="list-info"
             ><text class="list-title mb-5">消费记录</text
             ><text class="muted-label">查看剧集购买明细</text></view
           > </view
-        ><text v-if="notice" class="muted-label mb-24">{{ notice }}</text
+        ><view v-if="returning" class="mb-24">
+          <button class="secondary-button mb-12" @click="home">返回发现</button>
+          <!-- #ifdef WEB -->
+          <button class="secondary-button" @click="openInApp">返回 App 查看</button>
+          <!-- #endif -->
+        </view>
+        <text v-if="busy && returning" class="muted-label mb-24">正在核对订单…</text>
+        <text v-if="notice" class="muted-label mb-24" aria-live="polite">{{ notice }}</text
         ><button
           v-if="storeMode && loggedIn"
           class="secondary-button mb-24"
@@ -31,7 +38,9 @@
         ><text v-if="error" class="purchases__error mb-24">{{ error }}</text
         ><button v-if="!loggedIn" class="primary-button mb-24" @click="login">
           登录查看订单</button
-        ><text v-if="loggedIn && !items.length" class="muted-label mb-24"
+        ><button v-if="returning && loggedIn && error"
+          class="secondary-button mb-24" :disabled="busy" @click="reload">重新加载订单</button
+        ><text v-if="loggedIn && !busy && !error && !items.length" class="muted-label mb-24"
           >还没有账单记录</text
         ><view v-for="o in items" :key="o.id" class="purchases__card mb-10"
           ><view
@@ -60,6 +69,8 @@
             ><text class="muted-label mb-12"
               >{{ paymentLabels[o.method] || o.method }} ·
               {{ o.createdAt }}</text
+            ><button v-if="o.status === 'paid' && o.dramaId"
+              class="primary-button mb-12" @click="watch(o)">继续观看</button
             ><button
               class="secondary-button mb-12"
               :disabled="busy"
@@ -108,10 +119,16 @@ import SupportBubble from '../../components/support-bubble.uvue';
 import { ref } from 'vue';
 import { formatPurchaseAmount } from '../../common/money';
 import { nativeStore } from '../../common/store';
-import { onLoad, onShow } from '@dcloudio/uni-app';
+import { onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import { webBuild } from '../../common/build-config';
-import { shop, accountSession, message, NetworkError } from '../../common/api';
+import { shop, accountSession, message, NetworkError, openPlayerPurchased } from '../../common/api';
 import type { ShopOrder } from '../../common/api';
+import { backToDiscover, openDiscover } from '../../common/discover-navigation';
+import { checkoutOrderId } from '../../common/checkout-return';
+// #ifdef WEB
+import { checkoutReturnLink } from '../../common/checkout-return';
+import { openCheckoutInApp, showCheckoutOrderInUrl } from '../../web-bridges';
+// #endif
 import {
   launchCheckout,
   purchaseStatus,
@@ -123,8 +140,17 @@ import {
   forgetCheckout,
 } from '../../common/payment';
 const expanded = ref('');
-let returning = false;
+const returning = ref(false);
 let returnedOrderId = '';
+let cancelled = false;
+let active = true;
+const home = () => openDiscover();
+// #ifdef WEB
+function openInApp() {
+  const user = accountSession()?.user.id ?? '';
+  openCheckoutInApp(checkoutReturnLink(returnedOrderId || checkoutOrder(user), cancelled));
+}
+// #endif
 function orderDate(value: string) {
   const date = new Date(value);
   return date.getMonth() + 1 + ' 月 ' + date.getDate() + ' 日';
@@ -155,45 +181,83 @@ const items = ref<ShopOrder[]>([]),
   busy = ref(false),
   error = ref(''),
   loggedIn = ref(false);
-const back = () => uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/discover/index' }) }),
+const back = () => returning.value ? home() : backToDiscover(),
   login = () => uni.navigateTo({ url: '/pages/login/index' });
+function showFailure(failure: unknown) {
+  if (!active) return;
+  if (!accountSession()) {
+    items.value = [];
+    cursor.value = null;
+    loggedIn.value = false;
+    notice.value = '';
+  }
+  error.value = message(failure);
+}
 async function load(append = false) {
   if (busy.value) return;
   const user = accountSession()?.user.id ?? '';
   loggedIn.value = !!user;
   if (!loggedIn.value) {
     items.value = [];
+    cursor.value = null;
+    notice.value = '';
     return;
   }
   busy.value = true;
   error.value = '';
+  if (!append) notice.value = '';
   try {
     const result = await shop.orders(append ? (cursor.value ?? '') : '');
-    if (accountSession()?.user.id !== user) return;
-    items.value = append ? [...items.value, ...result.items] : result.items;
+    if (!active || accountSession()?.user.id !== user) return;
+    items.value = append
+      ? [...items.value, ...result.items.filter((order) => !items.value.some((item) => item.id === order.id))]
+      : result.items;
     cursor.value = result.nextCursor;
-    const id = returning && !append ? returnedOrderId || checkoutOrder(user) : '';
+    const id = append ? '' : returnedOrderId || checkoutOrder(user);
     if (id) {
-      returning = false;
       expanded.value = id;
       try {
-        apply(await checkPayment(id), user);
+        apply(await checkPayment(id, !!returnedOrderId && !cancelled), user);
       } catch (error) {
-        if (error instanceof NetworkError && error.status === 404) forgetCheckout(user, id);
-        else throw error;
+        if (error instanceof NetworkError && error.status === 404) {
+          forgetCheckout(user, id);
+          if (active && accountSession()?.user.id === user)
+            notice.value = '当前账号找不到这笔订单，请使用付款时的账号查看。';
+        } else throw error;
       }
+    } else if (returning.value && !append) {
+      notice.value = '请选择账单中的订单核对付款结果。';
     }
   } catch (e) {
-    error.value = message(e);
+    showFailure(e);
   } finally {
     busy.value = false;
   }
 }
 const more = () => void load(true);
+const reload = () => void load();
+function watch(order: ShopOrder) {
+  if (order.dramaId && order.status === 'paid')
+    openPlayerPurchased(order.dramaId, order.episodeId ?? '');
+}
 function apply(order: ShopOrder, user: string) {
-  if (accountSession()?.user.id !== user) return;
-  const existing = items.value.some((item) => item.id === order.id);
-  items.value = existing ? items.value.map((item) => item.id === order.id ? order : item) : [order, ...items.value];
+  if (!active || accountSession()?.user.id !== user) return;
+  const isReturned = returning.value && (!returnedOrderId || returnedOrderId === order.id);
+  if (isReturned) {
+    items.value = [order, ...items.value.filter((item) => item.id !== order.id)];
+    // #ifdef WEB
+    if (!returnedOrderId) showCheckoutOrderInUrl(order.id);
+    // #endif
+    returnedOrderId = order.id;
+    notice.value = order.status === 'paid'
+      ? '购买成功'
+      : order.status === 'pending'
+        ? cancelled ? '已退出收银台，可继续付款或返回发现。' : '支付结果待确认，请稍后核对付款结果。'
+        : purchaseStatus[order.status] ?? '';
+  } else {
+    const existing = items.value.some((item) => item.id === order.id);
+    items.value = existing ? items.value.map((item) => item.id === order.id ? order : item) : [order, ...items.value];
+  }
   if (order.status !== 'pending') forgetCheckout(user, order.id);
 }
 async function check(id: string) {
@@ -202,9 +266,9 @@ async function check(id: string) {
   busy.value = true;
   error.value = '';
   try {
-    apply(webBuild ? await checkPayment(id) : await shop.reconcile(id), user);
+    apply(await shop.reconcile(id), user);
   } catch (e) {
-    error.value = message(e);
+    showFailure(e);
   } finally {
     busy.value = false;
   }
@@ -216,12 +280,12 @@ async function resume(id: string) {
   error.value = '';
   try {
     const checkout = await shop.checkout(id);
-    if (accountSession()?.user.id !== user) return;
-    rememberCheckout(user, id);
+    if (!active || accountSession()?.user.id !== user) return;
+    if (checkout.kind === 'redirect') rememberCheckout(user, id);
     await launchCheckout(checkout);
-    if (!webBuild) await check(id);
+    if (checkout.kind !== 'redirect') await check(id);
   } catch (e) {
-    error.value = message(e);
+    showFailure(e);
   } finally {
     busy.value = false;
   }
@@ -239,12 +303,14 @@ async function cancel(id: string) {
   }
 }
 onLoad((query) => {
-  returning = webBuild && query?.checkout === '1';
-  const id = String(query?.orderId ?? '');
-  if (returning && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id))
-    returnedOrderId = id;
+  returning.value = query?.checkout === '1';
+  if (returning.value) {
+    returnedOrderId = checkoutOrderId(String(query?.orderId ?? ''));
+    cancelled = query?.cancelled === '1';
+  }
 });
 onShow(() => void load());
+onUnload(() => { active = false; });
 </script>
 <style>
 .bills-heading {

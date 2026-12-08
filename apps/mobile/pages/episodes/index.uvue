@@ -32,6 +32,7 @@ import Feedback from '../../components/feedback.uvue';
 import SupportBubble from '../../components/support-bubble.uvue';
 import { message, openPlayer, service } from '../../common/api';
 import { dramaProgress } from '../../common/drama';
+import { backToDiscover } from '../../common/discover-navigation';
 import type { Detail, Episode } from '../../common/types';
 const detail = ref<Detail | null>(null);
 const loading = ref(true);
@@ -56,7 +57,7 @@ async function load() {
   catch (e) { error.value = message(e); }
   finally { loading.value = false; }
 }
-const back = () => uni.navigateBack();
+const back = backToDiscover;
 onLoad((options) => { id = options?.['id'] ?? ''; void load(); });
 </script>
 <style>

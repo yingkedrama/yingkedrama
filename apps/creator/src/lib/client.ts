@@ -14,7 +14,7 @@ export const message = (error: unknown) =>
 
 export async function request<T>(
   path: string,
-  body?: object,
+  body?: object | FormData,
   signal?: AbortSignal,
   write?: { method?: 'POST' | 'PATCH'; key?: string },
 ): Promise<T> {
@@ -27,10 +27,12 @@ export async function request<T>(
         ? {
             method: write?.method ?? 'POST',
             headers: {
-              'Content-Type': 'application/json',
+              ...(body instanceof FormData
+                ? {}
+                : { 'Content-Type': 'application/json' }),
               ...(write?.key ? { 'Idempotency-Key': write.key } : {}),
             },
-            body: JSON.stringify(body),
+            body: body instanceof FormData ? body : JSON.stringify(body),
           }
         : {}),
     });

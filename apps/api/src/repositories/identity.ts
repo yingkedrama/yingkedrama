@@ -8,11 +8,38 @@ export async function profile(
 ): Promise<UserProfile | undefined> {
   return (
     await query<UserProfile>(
-      `SELECT u.id,COALESCE(u.display_name,'故事收藏家') AS "displayName",u.account_kind AS kind,u.password_hash IS NOT NULL AS "hasPassword",u.creator_enabled AS "creatorEnabled",(SELECT identifier FROM user_identities WHERE user_id=u.id AND kind='email') AS email FROM users u WHERE u.id=$1 AND u.status='active'`,
+      `SELECT u.id,COALESCE(u.display_name,'故事收藏家') AS "displayName",u.avatar_id AS "avatarId",u.account_kind AS kind,u.password_hash IS NOT NULL AS "hasPassword",u.creator_enabled AS "creatorEnabled",(SELECT identifier FROM user_identities WHERE user_id=u.id AND kind='email') AS email FROM users u WHERE u.id=$1 AND u.status='active'`,
       [id],
       db,
     )
   )[0];
+}
+export async function updateAvatar(
+  userId: string,
+  sessionId: string | null,
+  image: Buffer,
+  creatorWeb: boolean,
+) {
+  return (
+    await query<{ avatarId: string }>(
+      `UPDATE users u SET avatar_id=CASE WHEN u.avatar_image=$3 THEN u.avatar_id ELSE gen_random_uuid() END,
+        avatar_image=$3,updated_at=now()
+       WHERE u.id=$1 AND u.status='active' AND u.account_kind='registered'
+        AND (NOT $4::boolean OR u.creator_enabled)
+        AND EXISTS (SELECT 1 FROM user_sessions s WHERE s.id=$2 AND s.user_id=u.id
+          AND s.revoked_at IS NULL AND s.access_expires_at>now() AND s.expires_at>now())
+       RETURNING u.avatar_id AS "avatarId"`,
+      [userId, sessionId, image, creatorWeb],
+    )
+  )[0];
+}
+export async function avatarImage(avatarId: string) {
+  return (
+    await query<{ image: Buffer }>(
+      `SELECT avatar_image AS image FROM users WHERE avatar_id=$1 AND status='active'`,
+      [avatarId],
+    )
+  )[0]?.image;
 }
 export async function revokeSession(userId: string, sessionId: string) {
   await query(

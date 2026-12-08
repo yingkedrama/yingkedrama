@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { prepareUpload } from '../src/lib/studio-upload';
+import { maxCreatorVideoBytes } from '@shortvideo/contracts';
+import { prepareUpload, validateUploadFile } from '../src/lib/studio-upload';
 
 const base = '/api/creator/studio/dramas/drama/uploads';
 const asset = () => Response.json({ assetId: 'confirmed' });
@@ -97,6 +98,7 @@ function fixture(
     'episode',
   );
   const progress: number[] = [];
+  const restarts: number[] = [];
   const waiting: number[] = [];
   return {
     calls,
@@ -104,10 +106,14 @@ function fixture(
     completeKeys,
     controller,
     progress,
+    restarts,
     waiting,
     upload: () =>
       upload(
-        (value) => progress.push(value),
+        (value, restarting) => {
+          progress.push(value);
+          if (restarting && value === 0) restarts.push(progress.length);
+        },
         controller.signal,
         (seconds) => waiting.push(seconds),
       ),
@@ -142,8 +148,35 @@ test('an interrupted creator upload confirms storage before refreshing its origi
   assert.equal(f.createKeys[0], f.createKeys[1]);
   assert.equal(f.completeKeys[0], f.completeKeys[1]);
   assert.deepEqual(f.progress, [0, 94, 95, 0, 94, 95, 100]);
+  assert.deepEqual(f.restarts, [4]);
 });
 
+test('a successful PUT with a temporarily missing object repeats verification without reuploading', async (t) => {
+  const f = fixture(t, {
+    put: () => 200,
+    complete: (attempt) =>
+      attempt === 1 ? failure(409, 'INCOMPLETE_UPLOAD') : asset(),
+  });
+  const result = f.upload();
+  await elapse(t, 1000);
+  assert.equal(await result, 'confirmed');
+  assert.deepEqual(f.calls, ['ticket', 'put', 'complete', 'complete']);
+  assert.deepEqual(f.progress, [0, 94, 95, 95, 100]);
+  assert.deepEqual(f.restarts, []);
+});
+
+test('creator video selection accepts exactly 900 MB and rejects one byte over', () => {
+  const video = (size: number) =>
+    Object.defineProperty(new File([], '分集.mp4'), 'size', { value: size });
+  assert.equal(
+    validateUploadFile(video(maxCreatorVideoBytes), 'video'),
+    'video/mp4',
+  );
+  assert.throws(
+    () => validateUploadFile(video(maxCreatorVideoBytes + 1), 'video'),
+    /900 MB/,
+  );
+});
 test('a timed out PUT with an unknown verification result retries confirmation without resending', async (t) => {
   const f = fixture(t, {
     put: () => 408,

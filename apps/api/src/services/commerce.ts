@@ -4,7 +4,12 @@ import { key, redis } from '@shortvideo/runtime';
 import { advanceCacheRevision } from '@shortvideo/runtime/cache';
 import { budget } from '@shortvideo/runtime/security';
 import type { Db } from '@shortvideo/database';
-import type { Actor, PaymentMethod, Product } from '@shortvideo/contracts';
+import type {
+  Actor,
+  CustomerPurchaseOrder,
+  PaymentMethod,
+  Product,
+} from '@shortvideo/contracts';
 import { ApiError, requireRow, conflict } from '../errors';
 import { audit } from '../repositories/auth';
 import * as repo from '../repositories/commerce';
@@ -570,18 +575,18 @@ export function commerceService(source: GatewaySource) {
       });
       verifySnapshot(order, provider);
       if (order.status !== 'pending')
-        return { order: publicOrder(order), checkout: null };
+        return { order: customerOrder(order), checkout: null };
       if (Date.parse(order.expiresAt) <= Date.now())
         throw new ApiError(409, 'ORDER_EXPIRED', '订单已过期，请重新下单');
       if (order.checkout)
-        return { order: publicOrder(order), checkout: order.checkout };
+        return { order: customerOrder(order), checkout: order.checkout };
       const checkout = await provider.create(gatewayOrder(order));
       await query(
         "UPDATE purchase_orders SET checkout=$2 WHERE id=$1 AND status='pending' AND checkout IS NULL",
         [order.id, JSON.stringify(checkout)],
       );
       return {
-        order: publicOrder(order),
+        order: customerOrder(order),
         checkout: requireRow(await repo.order(order.id)).checkout,
       };
     },
@@ -799,6 +804,13 @@ export function publicOrder(order: repo.OrderRecord) {
   void providerEnvironment;
   void merchantId;
   return safe;
+}
+export function customerOrder(order: repo.OrderRecord): CustomerPurchaseOrder {
+  return {
+    ...publicOrder(order),
+    dramaId: order.snapshot.dramaId,
+    episodeId: order.snapshot.episodeId,
+  };
 }
 export const ownedOrder = async (id: string, identity: Identity) => {
   const order = requireRow(await repo.order(id));

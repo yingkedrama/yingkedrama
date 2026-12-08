@@ -347,7 +347,7 @@ export function identityService(delivery: CodeDelivery) {
         if (pending)
           throw new ApiError(409, 'ORDER_PENDING', '请先完成或取消待付款订单');
         await db.query(
-          "UPDATE users SET status='closed',closed_at=now(),display_name='已注销用户',password_hash=NULL,updated_at=now() WHERE id=$1",
+          "UPDATE users SET status='closed',closed_at=now(),display_name='已注销用户',password_hash=NULL,avatar_id=NULL,avatar_image=NULL,updated_at=now() WHERE id=$1",
           [actor.userId],
         );
         await db.query('DELETE FROM user_identities WHERE user_id=$1', [

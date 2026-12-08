@@ -44,6 +44,7 @@ export function BatchUpload({
     id: string;
     progress: number;
     waiting: number;
+    restarting: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -163,12 +164,13 @@ export function BatchUpload({
       for (const row of rows) {
         if (row.submitted || controller.signal.aborted) continue;
         const id = row.episode.id;
-        setActive({ id, progress: 0, waiting: 0 });
+        setActive({ id, progress: 0, waiting: 0, restarting: false });
         let uploadError = '';
         let transfer = row.transfer;
         try {
           await transfer(
-            (progress) => setActive({ id, progress, waiting: 0 }),
+            (progress, restarting) =>
+              setActive({ id, progress, waiting: 0, restarting }),
             controller.signal,
             (waiting) =>
               setActive((current) =>
@@ -200,6 +202,7 @@ export function BatchUpload({
                 : entry,
             ) ?? null,
         );
+        setActive(null);
       }
       if (!controller.signal.aborted) onRefresh();
     } catch (failure) {
@@ -243,7 +246,7 @@ export function BatchUpload({
           {uploads ? (
             <>
               <p role="status">
-                已创建 {uploads.length} 集，{submitted} 集原片已提交转码。
+                已提交转码 {submitted} / {uploads.length} 集
               </p>
               <ol className="studio-batch-list">
                 {uploads.map(
@@ -256,7 +259,9 @@ export function BatchUpload({
                         <small>{draft.file.name}</small>
                       </div>
                       <div>
-                        {active?.id === episode.id ? (
+                        {submitted ? (
+                          <small>已提交转码</small>
+                        ) : active?.id === episode.id ? (
                           <>
                             <progress
                               max={100}
@@ -267,8 +272,12 @@ export function BatchUpload({
                               {active.waiting
                                 ? `上传限流，约 ${active.waiting} 秒后继续`
                                 : active.progress >= 95
-                                  ? '正在提交…'
-                                  : active.progress + '%'}
+                                  ? '正在核验原片…'
+                                  : (active.restarting
+                                      ? '重新上传 · '
+                                      : '上传中 · ') +
+                                    active.progress +
+                                    '%'}
                             </small>
                           </>
                         ) : uploadError ? (
@@ -276,7 +285,7 @@ export function BatchUpload({
                             上传失败 · {uploadError}
                           </small>
                         ) : (
-                          <small>{submitted ? '已提交转码' : '等待上传'}</small>
+                          <small>等待上传</small>
                         )}
                       </div>
                     </li>
@@ -295,7 +304,9 @@ export function BatchUpload({
                 }}
               >
                 <strong>选择或拖入多个视频</strong>
-                <span>MP4 / MOV · 单集最大 2 GiB · 本批最多 {capacity} 集</span>
+                <span>
+                  MP4 / MOV · 单集最大 900 MB · 本批最多 {capacity} 集
+                </span>
                 <input
                   type="file"
                   multiple
@@ -317,7 +328,7 @@ export function BatchUpload({
                 <>
                   <p className="muted">
                     已选 {files.length}{' '}
-                    个视频。可修改标题和上传顺序，集号接续现有分集。
+                    个视频。按列表逐集上传，可先修改标题或调整顺序。
                   </p>
                   <ol className="studio-batch-list">
                     {files.map((row, index) => (
@@ -396,7 +407,7 @@ export function BatchUpload({
             >
               {busy
                 ? uploads
-                  ? '上传中…'
+                  ? '逐集上传中…'
                   : '正在创建…'
                 : uploads
                   ? '重试失败项'

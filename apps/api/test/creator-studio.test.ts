@@ -14,8 +14,10 @@ import type {
   CreatedEpisodeBatch,
   Drama,
   Page,
+  RankingItem,
   UploadTicket,
 } from '@shortvideo/contracts';
+import { maxCreatorVideoBytes } from '@shortvideo/contracts';
 import { createApp } from '../src/app';
 import { authorizeUploadRelay } from '../src/services/upload-relay';
 
@@ -275,6 +277,45 @@ test('creator studio scopes drafts, covers and upload capabilities to the signed
       episodes.map(({ title }) => title),
       ['第一集', ...titles.titles],
     );
+    const cpTicket = await json<UploadTicket>(
+      call(path + '/uploads', 'POST', { ...upload, name: 'cp.png' }),
+      201,
+    );
+    sessions.push(cpTicket.id);
+    assert.ok(cpTicket.url);
+    assert.equal(
+      (
+        await fetch(cpTicket.url, {
+          method: 'PUT',
+          body: image,
+          headers: { 'content-type': upload.mimeType },
+        })
+      ).status,
+      200,
+    );
+    const { assetId: cpAssetId } = await json<{ assetId: string }>(
+      call(path + '/uploads/' + cpTicket.id + '/complete', 'POST', {
+        parts: [],
+      }),
+    );
+    assets.push(cpAssetId);
+    assert.equal(
+      (
+        await call(
+          '/dramas/' + otherDrama.id,
+          'PATCH',
+          {
+            ...input,
+            rowVersion: otherDetail.drama.rowVersion,
+            coverAssetId: null,
+            cpName: '测试 CP',
+            cpCoverAssetId: cpAssetId,
+          },
+          otherToken,
+        )
+      ).status,
+      400,
+    );
 
     const editSeries = {
       ...change,
@@ -325,10 +366,87 @@ test('creator studio scopes drafts, covers and upload capabilities to the signed
       (await json<Page<Drama>>(call('/dramas'))).items[0]?.seriesStatus,
       'ongoing',
     );
+    const cpRank = async () =>
+      (
+        await json<RankingItem[]>(app.request('/api/v1/community/rankings/cp'))
+      ).find((row) => row.id === id);
+    assert.equal(await cpRank(), undefined);
+    const editCp = {
+      ...legacyEdit,
+      rowVersion: updated.rowVersion,
+      cpName: '  测试搭档  ',
+      cpCoverAssetId: cpAssetId,
+    };
+    assert.equal((await call(path, 'PATCH', editCp, otherToken)).status, 404);
+    await json(call(path, 'PATCH', editCp));
+    assert.equal((await call(path, 'PATCH', editCp)).status, 409);
+    const savedCp = (await json<CreatorDramaDetail>(call(path))).drama;
+    assert.equal(savedCp.cpName, '测试搭档');
+    assert.equal(savedCp.cpCoverAssetId, cpAssetId);
+    assert.ok(savedCp.cpCoverUrl);
+    assert.notEqual(
+      new URL(savedCp.cpCoverUrl).pathname,
+      new URL(savedCp.coverUrl ?? '').pathname,
+    );
+    const listedCp = await cpRank();
+    assert.equal(listedCp?.title, '测试搭档');
+    assert.equal(
+      new URL(listedCp?.coverUrl ?? '').pathname,
+      new URL(savedCp.cpCoverUrl).pathname,
+    );
+    await json(
+      call(path, 'PATCH', { ...legacyEdit, rowVersion: savedCp.rowVersion }),
+    );
+    const unchanged = (await json<CreatorDramaDetail>(call(path))).drama;
+    assert.equal(unchanged.cpName, savedCp.cpName);
+    assert.equal(unchanged.cpCoverAssetId, savedCp.cpCoverAssetId);
+    await json(
+      call(path, 'PATCH', {
+        ...legacyEdit,
+        rowVersion: unchanged.rowVersion,
+        cpCoverAssetId: null,
+      }),
+    );
+    const cpFallback = (await json<CreatorDramaDetail>(call(path))).drama;
+    assert.equal(cpFallback.cpCoverUrl, null);
+    assert.equal(
+      new URL((await cpRank())?.coverUrl ?? '').pathname,
+      new URL(cpFallback.coverUrl ?? '').pathname,
+    );
+    await json(
+      call(path, 'PATCH', {
+        ...legacyEdit,
+        rowVersion: cpFallback.rowVersion,
+        cpName: null,
+      }),
+    );
+    assert.equal(await cpRank(), undefined);
 
     process.env.UPLOAD_RELAY_PUBLIC_BASE_URL = 'https://uploads.example.test';
     process.env.UPLOAD_RELAY_CHUNK_BYTES = '3145728';
     process.env.DIRECT_VIDEO_UPLOAD = 'both';
+    const videoUpload = {
+      kind: 'video',
+      name: 'limit-test.mp4',
+      mimeType: 'video/mp4',
+      episodeId: episode.id,
+    };
+    const boundaryTicket = await json<UploadTicket>(
+      call(path + '/uploads', 'POST', {
+        ...videoUpload,
+        sizeBytes: maxCreatorVideoBytes,
+      }),
+      201,
+    );
+    sessions.push(boundaryTicket.id);
+    const tooLarge = await json<{ error: { code: string } }>(
+      call(path + '/uploads', 'POST', {
+        ...videoUpload,
+        sizeBytes: maxCreatorVideoBytes + 1,
+      }),
+      413,
+    );
+    assert.equal(tooLarge.error.code, 'VIDEO_TOO_LARGE');
     const videoTicket = await json<UploadTicket>(
       call(path + '/uploads?direct=1', 'POST', {
         kind: 'video',

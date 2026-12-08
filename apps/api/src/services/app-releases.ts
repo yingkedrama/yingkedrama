@@ -14,6 +14,7 @@ import * as repo from '../repositories/app-releases';
 import { audit } from '../repositories/auth';
 import { idempotent } from './idempotency';
 import { mediaOrigin } from './media';
+import { appDownloadOrigin } from './app-download-origin';
 import { inspectApk } from '../security/apk';
 import { ApiError, requireRow } from '../errors';
 export const RELEASE_CHUNK = 3 * 1024 * 1024;
@@ -337,7 +338,7 @@ export async function checkUpdate(
       required:
         process.env.UPDATE_DIRECT_ANDROID_REQUIRE_LATEST === 'true' ||
         version < r.minSupportedVersionCode,
-      downloadUrl: `${mediaOrigin()}/app-downloads/${r.id}/${expires}/${signature(r.id, expires)}`,
+      downloadUrl: `${appDownloadOrigin(mediaOrigin())}/app-downloads/${r.id}/${expires}/${signature(r.id, expires)}`,
     },
   };
 }

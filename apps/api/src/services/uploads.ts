@@ -18,7 +18,11 @@ import {
 } from '@shortvideo/runtime/upload-blob';
 import type { Actor, UploadTicket } from '@shortvideo/contracts';
 import type { z } from 'zod';
-import { uploadInput, completedParts } from '@shortvideo/contracts';
+import {
+  uploadInput,
+  completedParts,
+  maxCreatorVideoBytes,
+} from '@shortvideo/contracts';
 import { audit } from '../repositories/auth';
 import type { CreatorActor } from '../repositories/auth';
 import { episodeCreator } from '../repositories/content';
@@ -169,6 +173,12 @@ export async function ticket(
           await requireCreatorUpload(db, actor, input.episodeId ?? null);
         else if (input.episodeId)
           await requireUploadCreator(input.episodeId, db);
+        if (
+          actor.role === 'creator' &&
+          input.kind === 'video' &&
+          input.sizeBytes > maxCreatorVideoBytes
+        )
+          throw new ApiError(413, 'VIDEO_TOO_LARGE', '单集视频不能超过 900 MB');
         if (
           input.kind === 'image' &&
           chunk === RELAY_CHUNK &&

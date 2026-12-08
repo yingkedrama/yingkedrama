@@ -50,7 +50,7 @@ Apple Pay 是钱包，Google Pay 也是钱包，分别不等于 StoreKit 和 Pla
 2. Hono 验证商品、价格版本、发布与售卖状态、已有权益，按账号/商品锁和幂等键创建订单。并发点击返回同一有效订单；切换价格/方式先取消已有待付款订单。
 3. Stripe 返回收银台地址，在系统浏览器打开；微信/支付宝返回服务端生成的 APP 支付参数，经 `uni.requestPayment` 拉起原生 SDK。客户端结果只触发查单，不授予权益。
 4. Hono 验证渠道应用/商户、环境、交易号、金额/币种；支付事实、订单状态和权益在同一短事务提交。数据库唯一键防跨账号/订单认领同一交易。
-5. App 回到前台或在订单页主动查单，显示已购买或待确认，可继续付款/取消。每次播放权威查询免费策略及单集/整剧权益，不符合返回 `PURCHASE_REQUIRED`，不返回私有地址，不自动扣款。
+5. 网页收银台返回后自动进入支付结果页。App 可点「返回 App 查看」打开同笔订单，手动切回购买页也会查单。核验到账后可继续观看，待确认时可再次核对、继续付款或取消。播放器付费拦截、确认购买及支付结果页均可返回发现。每次播放查询免费策略及单集/整剧权益，不符合返回 `PURCHASE_REQUIRED`，不返回私有地址，不自动扣款。
 6. 通知重复处理只登记一次，持久化 inbox、独立补偿和日对账处理漏通知。已过期或本地取消的订单若渠道实际收款仍记账发权益；本地取消不保证已经打开的收银台被关闭，界面与客服需按真实交易处理。
 
 订单本地有效期 30 分钟；Stripe 收银台到期设为订单到期后 30 分钟以满足渠道创建窗口，迟到付款按真实收款核对。Stripe 创建与退款使用稳定渠道幂等键；请求成功但本地结果未保存时，23 小时内可用同一创建参数恢复收银台，超过该范围需人工核对，避免渠道幂等记录过期后重复创建。
@@ -105,7 +105,8 @@ App Store / Google Play 已实现内购商品映射、原生桥接、服务端�
 ## 接口与验收
 
 - 用户：`/api/v1/commerce/methods`、`products/:dramaId`、`entitlements/:dramaId`、`orders`、`orders/:id`、`orders/:id/checkout`、`orders/:id/reconcile`、`orders/:id/cancel`。下单使用 UUID `Idempotency-Key`，用户态全程 bearer 及 `no-store`。
-- 网页购买筛选已启用的 ZPAY 和 Stripe 收银台方式，并按价格币种展示。创建订单后在当前窗口打开受信任的 HTTPS 收银台，`/payments/return` 提供返回网页账单的入口。回跳只携带订单标识，账单通过已登录账号查询本人订单和核对实际付款。订单待确认时可刷新或继续付款。
+- 网页购买在当前标签页打开受信任的 ZPAY 或 Stripe HTTPS 收银台。`GET /payments/return` 返回不缓存的 303，跳转到固定的呼拉圈网页支付结果页，仅转发合法订单 ID 与 Stripe 的取消提示。ZPAY 回跳可用 `out_trade_no` 还原订单 ID，缺少 ID 时使用购买标签页暂存的本人订单。登录过期后，登录即可恢复核对。取消提示只影响显示，订单状态和播放权益来自服务端核验。
+- 用户订单新增 `dramaId` 与可空的 `episodeId`，取自订单快照。支付结果页从本人订单获取剧集，已购单集返回对应分集，整剧进入该剧播放。App 唤起依赖安装包注册的支付返回链接，受系统浏览器限制时可手动切回 App。上线需同时更新 API、网页及包含链接配置的安装包。
 - 管理：`/admin/api/v1/commerce/products`（GET 可传 UUID `dramaId`）、`products/episodes/:id`、`products/capabilities`、`orders`、`orders/:id/reconcile`、`orders/:id/refund`、`users`、`users/:id`。沿用后台 Cookie、Origin 和 CSRF 校验。
 - 启用单集售卖或审核时若需要将该集切为付费且渠道未就绪，返回 `409 PAYMENT_NOT_CONFIGURED`。单集售卖已启用时，请求设为免费返回 `409 EPISODE_ON_SALE`。
 - 审核使用 `GET /admin/api/v1/commerce/products/quotes?status=pending&cursor=` 和 `POST /admin/api/v1/commerce/products/quotes/:id/decision`。通过传 `{ decision: "approve" }`，驳回传 `{ decision: "reject", reason }`。两项都要求 `commerce:write`，写请求沿用后台 CSRF 校验。

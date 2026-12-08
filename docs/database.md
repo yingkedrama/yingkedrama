@@ -119,6 +119,8 @@ Redis 故障时的数据库回源受 [缓存规范](cache.md) 的并发和速率
 
 `users.creator_enabled` 仅允许正式账号开通。 `dramas.creator_user_id` 引用用户且与 `creator_bound_at` 同时设置，历史内容可以保留未绑定状态。上传申请和归属修改共用剧目行锁，指标按绑定时间及剧目索引查询。详见[创作者专题](creators.md)。
 
+[`0034_user_avatars.sql`](../packages/database/migrations/0034_user_avatars.sql) 在用户行保存一张不超过 128 KiB 的 256 × 256 WebP 和随机 `avatar_id`，便于和账号注销一起事务提交。部分唯一索引支持按头像 ID 读取。资料查询只投影 ID，图片读取再取 `bytea`。约束要求正式未注销账号的两个头像字段同时有值，替换直接覆盖旧字节。存量账号两个字段默认为空，复用现有 API 用户表权限。
+
 ## 迁移、备份和验证
 
 - 迁移按编号排序、事务执行，用 advisory lock 防并发，用 SHA-256 检查已执行文件未被篡改。

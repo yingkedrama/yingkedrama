@@ -10,13 +10,15 @@
 
 香港主机只持有 TLS 私钥和现有网关身份，不存储应用源码、数据库连接、支付渠道或对象存储密钥。它是新的受信任入口，须限制主机管理员访问和秘密文件权限。授权和业务事务仍由 Vercel 中的服务执行。
 
+2026-12-07 排查到 Vercel 对代理出口的浏览器挑战后，已在现有 Pro 套餐内添加仅限本香港 IP 与 API/媒体域名的两条 System Bypass，应用鉴权和限流继续生效。API 保持直接回源，未长期采用媒体别名绕行。新增 Cloudflare APK 入口、验证及回滚见 [APK 下载排查](apk-download-performance.md)；视频仍使用本页描述的原链路。
+
 ## 身份、限流和缓存
 
 香港入口覆盖外部 XFF、`X-Gateway-Client-IP` 和网关身份，拒绝公开 `/internal` 路由。API 与后台沿用服务端网关身份校验；创作者 BFF 使用同一 `vercelClientIp` 规则。媒体网关设置 `GATEWAY_RELAY_IPV4`，同时验证 Vercel 覆盖的对端地址、网关秘密及合法用户 IP；来自指定代理但缺失身份或地址的请求失败关闭。未经过代理的现有 Vercel 请求继续使用平台地址规则。
 
 后台 `API_INTERNAL_URL`、创作者 `CREATOR_API_INTERNAL_URL` 使用 `https://yingkedrama-api.vercel.app`，媒体网关也直接访问 API 的 Vercel origin。不能让内部请求再绕香港，否则用户 IP 会被下一跳覆盖，并增加新加坡至香港往返。
 
-入口每 IP、每域名 20 请求/秒，突发 40；每 IP 并发 32，超限返回 429 与 `Retry-After: 1`。支付通知有独立请求预算；应用层业务限额继续保留。普通请求正文 512 KiB，上传路径 20 MiB，API 与媒体网关仍各自校验路由及上传权限。拒绝异常路径编码与多 Range。
+入口每 IP、每域名 20 请求/秒，突发 40；每 IP 并发 32，超限返回 429 与 `Retry-After: 1`。支付通知有独立请求预算；应用层业务限额继续保留。普通请求正文 512 KiB，媒体上传路径 20 MiB。App、用户网页版与创作者 BFF 的头像上传路径单独允许 3 MiB 图片加 16 KiB 表单开销。API 与媒体网关仍各自校验路由及上传权限。拒绝异常路径编码与多 Range。
 
 普通响应不共享缓存，视频/SSE 不缓冲到磁盘，保留 Range 与原始支付通知字节。Vercel 媒体网关原有的鉴权、私有分片及 APK 缓存继续生效。香港仅对 APK 设置独立私有缓存，所有命中仍先检查下载凭证与发布状态，不能绕过撤回。关闭请求访问日志，只记录 crit 级代理错误，避免在新入口记录媒体凭证或支付参数。
 
@@ -48,6 +50,9 @@ pnpm infra:edge --action check
 pnpm infra:edge --action probe-services
 pnpm infra:edge --action probe-downloads
 pnpm infra:edge --action test-download-cache
+pnpm infra:edge --action probe-transport
+pnpm infra:edge --action test-relay
+pnpm infra:edge --action probe-relay
 ```
 
 `apply` 只上传八个固定配置/脚本及独立秘密文件，保留更新前配置，语法检查失败时恢复；通过后平滑重载 Nginx，不重启 Clash 或系统。它不上传工作区/应用源码，不负责创建 SSH 身份、安装系统、首次证书申请或修改 DNS。

@@ -64,6 +64,61 @@ test('payment adapters reject altered, expired and wrong-merchant notifications'
       orderId = randomUUID();
     assert.ok(gateways.stripe && gateways.wechat && gateways.alipay);
     await t.test(
+      'Stripe keeps the existing retry key and recovers a legacy checkout',
+      async (t) => {
+        const gateway = gateways.stripe;
+        assert.ok(gateway);
+        t.mock.method(Stripe.prototype, 'rawRequest', async () => ({
+          id: 'acct_fixture',
+        }));
+        const client = new Stripe('sk_test_fixture');
+        const sessions = Object.getPrototypeOf(
+          client.checkout.sessions,
+        ) as typeof client.checkout.sessions;
+        const calls: { success?: string; cancel?: string; key?: string }[] = [];
+        t.mock.method(
+          sessions,
+          'create',
+          async (
+            params: Stripe.Checkout.SessionCreateParams,
+            options: Stripe.RequestOptions,
+          ) => {
+            calls.push({
+              ...(params.success_url ? { success: params.success_url } : {}),
+              ...(params.cancel_url ? { cancel: params.cancel_url } : {}),
+              ...(options.idempotencyKey
+                ? { key: options.idempotencyKey }
+                : {}),
+            });
+            if (calls.length === 1)
+              throw new Stripe.errors.StripeIdempotencyError({
+                type: 'idempotency_error',
+              });
+            return {
+              id: 'cs_fixture',
+              url: 'https://checkout.stripe.com/c/pay/cs_fixture',
+            };
+          },
+        );
+        const checkout = await gateway.create({
+          id: orderId,
+          method: 'stripe',
+          amountMinor: 299,
+          currency: 'CNY',
+          title: '测试剧',
+          expiresAt: new Date(Date.now() + 60000).toISOString(),
+        });
+        const success =
+          'https://payments.example.test/payments/return?orderId=' + orderId;
+        const key = 'checkout:' + orderId;
+        assert.deepEqual(calls, [
+          { success, cancel: success + '&cancelled=1', key },
+          { success, cancel: success, key },
+        ]);
+        assert.equal(checkout.payload?.sessionId, 'cs_fixture');
+      },
+    );
+    await t.test(
       'Stripe verifies raw bytes and live/test environment',
       async () => {
         const client = new Stripe('sk_test_fixture');

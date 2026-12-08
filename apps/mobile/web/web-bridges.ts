@@ -1,4 +1,5 @@
 const storageKey = (key: string) => 'hulahoop.web:' + key;
+const checkoutKey = storageKey('checkout');
 // Cross-tab refresh rotation requires a lock. Older browsers retain tab-scoped sessions.
 const persistent = () => {
   if (!navigator.locks) return null;
@@ -78,6 +79,41 @@ export function openCheckout(url: string) {
     return false;
   window.location.assign(target.href);
   return true;
+}
+
+export function rememberWebCheckout(value: string) {
+  try {
+    window.sessionStorage.setItem(checkoutKey, value);
+  } catch {}
+}
+
+export function readWebCheckout() {
+  try {
+    return window.sessionStorage.getItem(checkoutKey) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function clearWebCheckout() {
+  try {
+    window.sessionStorage.removeItem(checkoutKey);
+  } catch {}
+}
+
+export function openCheckoutInApp(url: string) {
+  window.location.href = url;
+}
+
+export function showCheckoutOrderInUrl(orderId: string) {
+  const [, query = ''] = window.location.hash.split('?');
+  const params = new URLSearchParams(query);
+  params.set('orderId', orderId);
+  window.history.replaceState(
+    window.history.state,
+    '',
+    '#/pages/purchases/index?' + params,
+  );
 }
 
 export function openCreatorWorkbench() {

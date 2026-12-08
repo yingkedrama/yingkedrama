@@ -43,6 +43,10 @@ test('creator BFF keeps a host-only cookie and forwards only its own scoped sess
         });
       }
       if (url.pathname.endsWith('/logout')) return Response.json({ ok: true });
+      if (url.pathname.startsWith('/api/v1/avatars/'))
+        return new Response('webp', {
+          headers: { 'Content-Type': 'image/webp' },
+        });
       return Response.json({ items: [], nextCursor: null });
     },
   );
@@ -121,6 +125,50 @@ test('creator BFF keeps a host-only cookie and forwards only its own scoped sess
   assert.equal(headers.get('cookie'), null);
   assert.equal(headers.get('x-gateway-client-ip'), '203.0.113.4');
   assert.equal(calls.mock.callCount(), 2);
+  const avatar = new FormData();
+  avatar.set(
+    'avatar',
+    new Blob(['image'], { type: 'image/png' }),
+    'avatar.png',
+  );
+  function avatarRequest(source: string, sessionCookie = cookie) {
+    return new NextRequest(origin + '/api/creator/avatar', {
+      method: 'POST',
+      body: avatar,
+      headers: {
+        Origin: source,
+        Cookie: sessionCookie,
+        'x-vercel-forwarded-for': '203.0.113.4',
+      },
+    });
+  }
+  assert.equal((await portal(avatarRequest(upstream), 'avatar')).status, 403);
+  assert.equal((await portal(avatarRequest(origin, ''), 'avatar')).status, 401);
+  assert.equal((await portal(avatarRequest(origin), 'avatar')).status, 200);
+  const avatarCall = calls.mock.calls.at(-1)?.arguments;
+  assert.ok(avatarCall?.[0] instanceof URL);
+  assert.equal(avatarCall[0].pathname, '/api/v1/creator/web/avatar');
+  const forwarded = new Request(avatarCall[0], {
+    ...avatarCall[1],
+    method: 'POST',
+  });
+  assert.equal(forwarded.headers.get('Authorization'), 'Bearer ' + token);
+  assert.equal(
+    await ((await forwarded.formData()).get('avatar') as File).text(),
+    'image',
+  );
+  const avatarId = randomUUID();
+  const image = await portal(
+    make('avatar?id=' + avatarId, { cookie }),
+    'avatar',
+  );
+  assert.equal(image.headers.get('Content-Type'), 'image/webp');
+  assert.equal(image.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(await image.text(), 'webp');
+  assert.equal(
+    String(calls.mock.calls.at(-1)?.arguments[0]),
+    upstream + '/api/v1/avatars/' + avatarId,
+  );
   const relayed = make('works?days=30', { cookie });
   relayed.headers.set('x-gateway-secret', secret);
   relayed.headers.set('x-gateway-client-ip', '2001:db8::123');

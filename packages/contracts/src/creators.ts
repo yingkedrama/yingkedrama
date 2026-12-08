@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { AccountAvatar } from './commerce';
 
 export const creatorWebToken = /^ykcw\.[a-f0-9]{64}$/;
 
@@ -18,6 +19,8 @@ export interface CreatorOption {
   id: string;
   displayName: string;
 }
+
+export type CreatorWebProfile = CreatorOption & AccountAvatar;
 
 export interface CreatorSale {
   currency: string;
@@ -54,7 +57,7 @@ export interface CreatorOverview {
 export interface CreatorWebLogin {
   accessToken: string;
   expiresAt: string;
-  creator: CreatorOption;
+  creator: CreatorWebProfile;
 }
 
 export interface CreatorWork extends CreatorWorkPerformance {

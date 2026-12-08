@@ -10,6 +10,7 @@ import { profile, revokeSession } from '../repositories/identity';
 import type { CodeDelivery } from '../adapters/delivery';
 import { ApiError } from '../errors';
 import { creatorStudioRoutes } from './creator-studio';
+import { replaceAvatar } from '../services/avatars';
 
 const authLimit = () => new ApiError(429, 'AUTH_LIMIT', '请求过于频繁');
 const statsLimit = () =>
@@ -22,7 +23,11 @@ function webLogin(session: UserTokens): CreatorWebLogin {
   return {
     accessToken: session.accessToken,
     expiresAt: session.expiresAt,
-    creator: { id: session.user.id, displayName: session.user.displayName },
+    creator: {
+      id: session.user.id,
+      displayName: session.user.displayName,
+      avatarId: session.user.avatarId,
+    },
   };
 }
 
@@ -60,7 +65,15 @@ export function creatorRoutes(delivery: CodeDelivery) {
     const actor = await identify(c.req.header('authorization'), 'creator_web');
     const user = await profile(actor.userId);
     if (!user?.creatorEnabled) throw creatorRequired();
-    return c.json({ id: user.id, displayName: user.displayName });
+    return c.json({
+      id: user.id,
+      displayName: user.displayName,
+      avatarId: user.avatarId,
+    });
+  });
+  api.post('/web/avatar', async (c) => {
+    const actor = await identify(c.req.header('authorization'), 'creator_web');
+    return c.json(await replaceAvatar(actor, c.req.raw, true));
   });
   api.post('/web/logout', async (c) => {
     const actor = await identify(c.req.header('authorization'), 'creator_web');

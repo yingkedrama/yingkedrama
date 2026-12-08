@@ -396,6 +396,22 @@ img {
   background: var(--tint);
   color: var(--accent);
   font-weight: 650;
+  overflow: hidden;
+}
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.avatar-status {
+  padding: 8px var(--gutter-start) 0;
+  color: var(--muted);
 }
 .workspace {
   --gutter-start: clamp(18px, 2.3vw, 34px);
@@ -921,7 +937,8 @@ td {
     min-height: 36px;
   }
   .identity {
-    display: none;
+    margin-top: 10px;
+    padding-top: 8px;
   }
   .topbar {
     min-height: 54px;
@@ -1085,6 +1102,13 @@ td {
 .studio-cover-settings small {
   overflow-wrap: anywhere;
 }
+.studio-form .studio-cp-editor {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.studio-cp-editor p {
+  margin: 8px 0;
+}
 .studio-section-heading,
 .studio-episodes li {
   display: flex;
@@ -1120,7 +1144,7 @@ td {
   flex-wrap: wrap;
   gap: 8px;
 }
-.studio .studio-picker {
+.studio-picker {
   position: relative;
   display: inline-flex;
   cursor: pointer;
@@ -1129,7 +1153,7 @@ td {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
-.studio .studio-picker input {
+.studio-picker input {
   position: absolute;
   inset: 0;
   opacity: 0;

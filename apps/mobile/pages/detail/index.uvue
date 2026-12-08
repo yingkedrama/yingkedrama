@@ -57,6 +57,7 @@ import { onLoad, onShow } from '@dcloudio/uni-app';
 import SupportBubble from '../../components/support-bubble.uvue';
 import Feedback from '../../components/feedback.uvue';
 import { dramaProgress } from '../../common/drama';
+import { backToDiscover } from '../../common/discover-navigation';
 import {
   service,
   message,
@@ -122,7 +123,7 @@ async function ownership() {
     } catch {}
   }
 }
-const back = () => uni.navigateBack();
+const back = backToDiscover;
 const play = (ep: string) => openPlayer(id.value, ep);
 onLoad((options) => {
   id.value = options?.['id'] ?? '';

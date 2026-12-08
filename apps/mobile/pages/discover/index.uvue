@@ -59,7 +59,7 @@
           </template>
           <view class="discover__shortcuts">
             <view class="discover__shortcut" role="button" @click="theater"><text class="discover__shortcut-label">全部剧集</text></view>
-            <view class="discover__shortcut discover__shortcut-middle" role="button" @click="openRankings"><text class="discover__shortcut-label">热门榜单</text></view>
+            <view class="discover__shortcut discover__shortcut-middle" role="button" @click="openRankings"><text class="discover__shortcut-label">榜单</text></view>
             <view class="discover__shortcut discover__shortcut-sign" role="button" @click="openCheckin"><text class="discover__header-sign-text">签到有礼</text></view>
           </view>
           <view v-if="featured.length" class="row discover__section">

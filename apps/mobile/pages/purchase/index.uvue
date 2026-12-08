@@ -2,8 +2,7 @@
   <view class="page purchase-page">
     <view class="safe-top" />
     <view class="screen-heading purchase-heading">
-      <view v-if="!success" class="screen-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view>
-      <view v-else class="purchase-heading-spacer" />
+      <view class="screen-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view>
       <text class="purchase-heading-text">{{ success ? '购买结果' : '确认购买' }}</text>
     </view>
     <scroll-view class="page-scroll" direction="vertical">
@@ -65,6 +64,7 @@
           <button v-if="loggedIn && (pending || notice || error)" class="secondary-button purchase-button" @click="orders">我的订单</button>
           <button v-if="pending" class="secondary-button purchase-button" :disabled="checking || busy" @click="check">刷新支付结果</button>
         </template>
+        <button class="secondary-button purchase-button" @click="home">返回发现</button>
       </view>
     </scroll-view>
     <view v-if="!success && detail && loggedIn && (directMethods.length || availableStoreOffer || pending)" class="purchase-footer">
@@ -83,13 +83,14 @@ import { webBuild } from '../../common/build-config';
 import { computed, ref } from 'vue';
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import Feedback from '../../components/feedback.uvue';
-import { shop, accountSession, message, service, openLogin, openPlayerPurchased } from '../../common/api';
+import { shop, accountSession, message, NetworkError, service, openLogin, openPlayerPurchased } from '../../common/api';
 import type { ShopProduct, ShopOrder } from '../../common/api';
 import type { Detail } from '../../common/types';
-import { browserCheckoutMethod, checkPayment, forgetCheckout, launchCheckout, paymentLabels, rememberCheckout, requestKey } from '../../common/payment';
+import { browserCheckoutMethod, checkoutOrder, checkPayment, forgetCheckout, launchCheckout, paymentLabels, rememberCheckout, requestKey } from '../../common/payment';
 import { formatPurchaseAmount } from '../../common/money';
 import { nativeStore } from '../../common/store';
 import { openPurchasedLibrary } from '../../common/library-navigation';
+import { backToDiscover, openDiscover } from '../../common/discover-navigation';
 
 type Kind = 'episode' | 'drama';
 type Selection = { scope: string; label: string; episodeId: string; episodeNo: number };
@@ -150,7 +151,8 @@ const amount = computed(() => {
 const canPay = computed(() => ready.value && loggedIn.value && !!product.value && !owned(product.value) &&
   !busy.value && !checking.value && !loading.value && !pending.value &&
   (usingStore.value ? !!availableStoreOffer.value : !!selectedPrice.value && directMethods.value.includes(method.value)));
-const back = () => uni.navigateBack();
+const back = backToDiscover;
+const home = () => openDiscover();
 const orders = () => uni.navigateTo({ url: '/pages/purchases/index' });
 function owned(item: ShopProduct) { return whole.value || (item.episodeId !== null && episodeIds.value.includes(item.episodeId)); }
 function scope(type: Kind, target: string): Selection {
@@ -253,7 +255,29 @@ async function load() {
       }
     }
     ready.value = true;
+    const id = checkoutOrder(user);
+    if (id) {
+      let order: ShopOrder;
+      try { order = await shop.order(id); }
+      catch (failure) {
+        if (failure instanceof NetworkError && failure.status === 404) {
+          forgetCheckout(user, id);
+          return;
+        }
+        throw failure;
+      }
+      if (!active || accountSession()?.user.id !== user ||
+          order.dramaId !== dramaId.value ||
+          (order.episodeId && order.episodeId !== targetEpisode.value)) return;
+      const type: Kind = order.episodeId ? 'episode' : 'drama';
+      const selection = scope(type, order.episodeId ?? targetEpisode.value);
+      const current: Pending = { id, user, selection };
+      pending.value = current;
+      if (order.status === 'pending') await check();
+      else applyOrder(current, order);
+    }
   } catch (failure) {
+    loggedIn.value = !!accountSession();
     if (active) error.value = message(failure);
   } finally { loading.value = false; }
 }
@@ -299,9 +323,12 @@ async function buy() {
     if (result.order.status === 'paid') { showResult(selection, result.order); return; }
     pending.value = { id: result.order.id, user, selection };
     if (result.checkout) {
-      rememberCheckout(user, result.order.id);
+      if (result.checkout.kind === 'redirect') rememberCheckout(user, result.order.id);
       await launchCheckout(result.checkout);
-      if (webBuild) return;
+      if (result.checkout.kind === 'redirect') {
+        notice.value = '返回后将核对支付结果。';
+        return;
+      }
     }
     await check();
   } catch (failure) { if (active) error.value = message(failure); }
@@ -322,10 +349,15 @@ async function check() {
   if (!current || checking.value || accountSession()?.user.id !== current.user) return;
   checking.value = true;
   try {
-    const order = webBuild ? await checkPayment(current.id) : await shop.reconcile(current.id);
+    const order = await checkPayment(current.id);
     if (active && pending.value?.id === current.id && accountSession()?.user.id === current.user)
       applyOrder(current, order);
-  } catch (failure) { if (active) error.value = message(failure); }
+  } catch (failure) {
+    if (active) {
+      loggedIn.value = !!accountSession();
+      error.value = message(failure);
+    }
+  }
   finally { checking.value = false; }
 }
 function watch() {
@@ -352,7 +384,6 @@ onUnload(() => { active = false; });
 <style>
 .purchase-page { background-color: #fff9fc; background-image: none; }
 .purchase-heading { padding: 0 20px; min-height: 50px; }
-.purchase-heading-spacer { width: 32px; }
 .purchase-heading-text { margin-left: 8px; color: #251624; font-family: HulaHoopUIBold; font-size: 20px; }
 .purchase-content { padding: 22px 20px 20px; }
 .purchase-tabs { flex-direction: row; padding: 4px; border-radius: 14px; background-color: #fce1ef; margin-bottom: 24px; }

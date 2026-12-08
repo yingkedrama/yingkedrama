@@ -12,7 +12,7 @@
     <view
       class="tap-icon discussion-like"
       role="button"
-      :aria-label="liked ? '取消点赞' : '点赞'"
+      :aria-label="(liked ? '取消点赞' : '点赞') + (likeCount === null ? '' : ' ' + likeCount)"
       @click="toggleLike"
     >
       <image
@@ -21,6 +21,7 @@
           liked ? '/static/glyphs/inbox-heart.png' : '/static/glyphs/heart.png'
         "
       />
+      <text v-if="likeCount !== null" class="muted-label">{{ likeCount }}</text>
     </view>
     <view
       class="tap-icon discussion-menu"
@@ -39,11 +40,13 @@ import type { DiscussionPost } from '../common/types';
 const props = defineProps<{ post: DiscussionPost; canReply?: boolean }>();
 const emit = defineEmits(['reply']);
 const liked = ref(false);
+const likeCount = ref<number | null>(null);
 const savingLike = ref(false);
 watch(
-  () => props.post.liked,
-  (value) => {
-    liked.value = value === true;
+  () => props.post,
+  (post) => {
+    liked.value = post.liked === true;
+    likeCount.value = post.likeCount ?? null;
   },
   { immediate: true },
 );
@@ -57,7 +60,10 @@ async function toggleLike() {
   savingLike.value = true;
   try {
     const result = await community.postLike(props.post.id, !liked.value);
-    if (accountSession()?.user.id === user) liked.value = result.liked;
+    if (accountSession()?.user.id === user) {
+      liked.value = result.liked;
+      likeCount.value = result.likeCount ?? null;
+    }
   } catch (e) {
     uni.showToast({ title: message(e), icon: 'none' });
   } finally {

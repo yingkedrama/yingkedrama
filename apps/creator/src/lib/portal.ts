@@ -9,6 +9,7 @@ import {
   creatorProductQuoteQuery,
   uuid,
   blobMultipartQuery,
+  maxAvatarBodyBytes,
 } from '@shortvideo/contracts';
 import type { CreatorWebLogin } from '@shortvideo/contracts';
 import {
@@ -70,6 +71,8 @@ export async function portal(request: NextRequest, action: string) {
   switch (route) {
     case 'POST login':
     case 'POST logout':
+    case 'POST avatar':
+    case 'GET avatar':
     case 'GET session':
     case 'GET overview':
     case 'GET works':
@@ -129,7 +132,8 @@ export async function portal(request: NextRequest, action: string) {
       return unavailable();
 
     const headers = new Headers({ Accept: 'application/json' });
-    if (!publicAction) headers.set('authorization', 'Bearer ' + credential);
+    if (!publicAction && route !== 'GET avatar')
+      headers.set('authorization', 'Bearer ' + credential);
     if (secure || process.env.VERCEL === '1') {
       const secret = process.env.GATEWAY_AUTH_SECRET_FILE
         ? (await readFile(process.env.GATEWAY_AUTH_SECRET_FILE, 'utf8')).trim()
@@ -151,11 +155,20 @@ export async function portal(request: NextRequest, action: string) {
       headers.set('x-forwarded-for', ip);
     }
 
+    const avatarRead = route === 'GET avatar';
+    const avatarId = avatarRead
+      ? uuid.safeParse(request.nextUrl.searchParams.get('id'))
+      : undefined;
+    if (avatarId && !avatarId.success) return invalid();
     const path =
       studio || ['works', 'overview'].includes(action)
         ? action
         : 'web/' + action;
-    const url = new URL(prefix + path, upstream);
+    const url = new URL(
+      avatarId?.success ? '/api/v1/avatars/' + avatarId.data : prefix + path,
+      upstream,
+    );
+    if (avatarRead) headers.set('Accept', 'image/webp');
     if (action === 'works' || action === 'overview') {
       const query = Object.fromEntries(request.nextUrl.searchParams);
       const parsed = (
@@ -196,7 +209,7 @@ export async function portal(request: NextRequest, action: string) {
         url.searchParams.set('cursor', parsed.data.cursor);
     }
 
-    let body: string | undefined;
+    let body: BodyInit | undefined;
     if (publicAction) {
       const bytes = await limitedBody(request, 4096, 5000);
       const parsed = loginInput.safeParse(
@@ -205,6 +218,12 @@ export async function portal(request: NextRequest, action: string) {
       if (!parsed.success) return invalid();
       body = JSON.stringify(parsed.data);
       headers.set('content-type', 'application/json');
+    } else if (route === 'POST avatar') {
+      const type = request.headers.get('content-type');
+      if (!type?.startsWith('multipart/form-data;')) return invalid();
+      const bytes = await limitedBody(request, maxAvatarBodyBytes, 10000);
+      body = new Uint8Array(bytes);
+      headers.set('content-type', type);
     } else if (studio && request.method !== 'GET') {
       if (request.method === 'POST') {
         const key = uuid.safeParse(request.headers.get('idempotency-key'));
@@ -257,6 +276,17 @@ export async function portal(request: NextRequest, action: string) {
       );
     }
     const outgoing = new Headers(cache);
+    if (avatarRead && result.ok) {
+      if (result.headers.get('Content-Type') !== 'image/webp')
+        return unavailable();
+      outgoing.set('Content-Type', 'image/webp');
+      outgoing.set('X-Content-Type-Options', 'nosniff');
+      outgoing.set('Cross-Origin-Resource-Policy', 'same-origin');
+      return new NextResponse(result.body, {
+        status: result.status,
+        headers: outgoing,
+      });
+    }
     outgoing.set('Content-Type', 'application/json');
     const retry = result.headers.get('retry-after');
     if (retry) outgoing.set('Retry-After', retry);

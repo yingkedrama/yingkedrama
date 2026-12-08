@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type {
-  CreatorOption,
+  AccountAvatar,
+  CreatorWebProfile,
   CreatorOverview,
   CreatorWork,
   Page,
 } from '@shortvideo/contracts';
+import { maxAvatarBytes } from '@shortvideo/contracts';
 import { message, PortalError, request } from '../lib/client';
 import { Brand, Login } from './login';
 
@@ -23,7 +25,7 @@ type Result =
   | { tab: 'works'; data: WorksPage };
 
 export function CreatorPortal() {
-  const [creator, setCreator] = useState<CreatorOption | null>(null);
+  const [creator, setCreator] = useState<CreatorWebProfile | null>(null);
   const [checking, setChecking] = useState(true);
   const [notice, setNotice] = useState('');
   const expire = useCallback((value: string) => {
@@ -33,7 +35,7 @@ export function CreatorPortal() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void request<CreatorOption>('session', undefined, controller.signal)
+    void request<CreatorWebProfile>('session', undefined, controller.signal)
       .then((result) => {
         if (!controller.signal.aborted) setCreator(result);
       })
@@ -74,7 +76,7 @@ function Workspace({
   creator,
   onExit,
 }: {
-  creator: CreatorOption;
+  creator: CreatorWebProfile;
   onExit: (message: string) => void;
 }) {
   const [tab, setTab] = useState<View>('overview');
@@ -87,6 +89,10 @@ function Workspace({
   const [busy, setBusy] = useState(true);
   const [exiting, setExiting] = useState(false);
   const [logoutError, setLogoutError] = useState('');
+  const [avatarId, setAvatarId] = useState(creator.avatarId);
+  const [failedAvatarId, setFailedAvatarId] = useState<string | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarStatus, setAvatarStatus] = useState({ text: '', failed: false });
   const cursor = cursors.at(-1) ?? '';
 
   useEffect(() => {
@@ -174,6 +180,30 @@ function Workspace({
     }
   }
 
+  async function changeAvatar(file: File) {
+    if (avatarBusy || exiting) return;
+    if (file.size > maxAvatarBytes) {
+      setAvatarStatus({ text: '头像图片最大 3 MB', failed: true });
+      return;
+    }
+    const form = new FormData();
+    form.set('avatar', file);
+    setAvatarBusy(true);
+    setAvatarStatus({ text: '', failed: false });
+    try {
+      const updated = await request<AccountAvatar>('avatar', form);
+      setFailedAvatarId(null);
+      setAvatarId(updated.avatarId);
+      setAvatarStatus({ text: '头像已更新', failed: false });
+    } catch (failure) {
+      if (failure instanceof PortalError && failure.status === 401)
+        onExit(message(failure));
+      else setAvatarStatus({ text: message(failure), failed: true });
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
+
   const title = { overview: '数据概览', works: '我的作品', studio: '剧目管理' }[
     tab
   ];
@@ -207,7 +237,15 @@ function Workspace({
         </nav>
         <div className="identity">
           <span className="avatar" aria-hidden="true">
-            {creator.displayName.slice(0, 1)}
+            {avatarId && avatarId !== failedAvatarId ? (
+              <img
+                src={'/api/creator/avatar?id=' + encodeURIComponent(avatarId)}
+                alt=""
+                onError={() => setFailedAvatarId(avatarId)}
+              />
+            ) : (
+              creator.displayName.slice(0, 1)
+            )}
           </span>
           <div>
             <strong>{creator.displayName}</strong>
@@ -222,14 +260,37 @@ function Workspace({
             <span aria-hidden="true">/</span>
             <span>{title}</span>
           </div>
-          <button
-            className="secondary logout"
-            onClick={() => void logout()}
-            disabled={exiting}
-          >
-            退出登录
-          </button>
+          <div className="account-actions">
+            <label className="secondary studio-picker">
+              {avatarBusy ? '上传头像中…' : '更换头像'}
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                disabled={avatarBusy || exiting}
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = '';
+                  if (file) void changeAvatar(file);
+                }}
+              />
+            </label>
+            <button
+              className="secondary logout"
+              onClick={() => void logout()}
+              disabled={exiting || avatarBusy}
+            >
+              退出登录
+            </button>
+          </div>
         </header>
+        {avatarStatus.text && (
+          <p
+            className="avatar-status"
+            role={avatarStatus.failed ? 'alert' : 'status'}
+          >
+            {avatarStatus.text}
+          </p>
+        )}
         {logoutError && tab === 'studio' && (
           <div className="content">
             <div className="notice" role="alert">

@@ -214,7 +214,7 @@ export function admin(gateways: GatewaySource) {
     async (c) => {
       const row = await repo.adminDramaById(id(c.req.param('id')));
       if (!row) throw new ApiError(404, 'NOT_FOUND', '剧目不存在');
-      return c.json(await content.signDrama(row));
+      return c.json(await content.signDramaEditor(row));
     },
   );
   admin.post('/dramas', permit('content:write'), async (c) =>

@@ -25,7 +25,12 @@ import type { Variables } from './admin';
 import { registered, identify } from '../services/identity';
 import type { Identity } from '../services/identity';
 import type { GatewaySource } from '../adapters/payments';
-import { commerceService, ownedOrder, publicOrder } from '../services/commerce';
+import {
+  commerceService,
+  customerOrder,
+  ownedOrder,
+  publicOrder,
+} from '../services/commerce';
 import { decideQuote, listQuotes } from '../services/product-quotes';
 import * as repo from '../repositories/commerce';
 import { accounts } from '../repositories/creators';
@@ -119,7 +124,7 @@ export function commerceRoutes(
   api.post('/store/verify', async (c) => {
     await rateLimit('store:verify:' + c.get('identity').userId, 30, 60);
     return c.json(
-      publicOrder(
+      customerOrder(
         await submitStorePurchase(
           c.get('identity').userId,
           storeVerifyInput.parse(await c.req.json()),
@@ -161,13 +166,13 @@ export function commerceRoutes(
       [c.get('identity').userId, cursor ?? null],
     );
     return c.json({
-      items: rows.slice(0, 20).map(publicOrder),
+      items: rows.slice(0, 20).map(customerOrder),
       nextCursor: rows.length > 20 ? rows[19]?.id : null,
     });
   });
   api.get('/orders/:id', async (c) =>
     c.json(
-      publicOrder(
+      customerOrder(
         await ownedOrder(uuid.parse(c.req.param('id')), c.get('identity')),
       ),
     ),
@@ -177,7 +182,7 @@ export function commerceRoutes(
     await ownedOrder(id, c.get('identity'));
     if (!(await rateLimit('order:query:' + id, 6, 60)))
       throw new ApiError(429, 'QUERY_LIMIT', '请稍后再次查询');
-    return c.json(publicOrder(await service.reconcile(id)));
+    return c.json(customerOrder(await service.reconcile(id)));
   });
   api.post('/orders/:id/checkout', async (c) =>
     c.json(

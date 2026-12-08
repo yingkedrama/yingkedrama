@@ -2,6 +2,19 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
   <dict>
+    <key>CFBundleURLTypes</key>
+    <array>
+      <dict>
+        <key>CFBundleURLName</key>
+        <string>com.yingke.drama</string>
+        <key>CFBundleURLSchemes</key>
+        <array>
+          <string>com.yingke.drama</string>
+        </array>
+      </dict>
+    </array>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>从相册选择用于呼拉圈账号的头像。</string>
     <key>NSAppTransportSecurity</key>
     <dict>
       <key>NSAllowsLocalNetworking</key>

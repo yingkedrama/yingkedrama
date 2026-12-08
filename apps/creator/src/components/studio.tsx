@@ -34,14 +34,20 @@ const seriesStatusLabels: Record<DramaSeriesStatus, string> = {
   completed: '已完结',
 };
 
-function Cover({ url }: { url: string | null }) {
+function Cover({
+  url,
+  label = '剧目封面',
+}: {
+  url: string | null;
+  label?: string;
+}) {
   const [failed, setFailed] = useState('');
   return (
     <div className="studio-cover">
       {url && url !== failed ? (
         // The API signs private image URLs for a short time.
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={url} alt="剧目封面" onError={() => setFailed(url)} />
+        <img src={url} alt={label} onError={() => setFailed(url)} />
       ) : (
         <span>暂无封面</span>
       )}
@@ -330,70 +336,129 @@ function CreateDrama({
   );
 }
 
+function useImageUpload(path: string) {
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const transfer = useRef<ReturnType<typeof prepareUpload> | null>(null);
+  const uploaded = useRef<string | null>(null);
+
+  useEffect(() => {
+    const url = file ? URL.createObjectURL(file) : null;
+    setPreview(url);
+    return () => {
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [file]);
+
+  function select(file?: File) {
+    transfer.current = file ? prepareUpload(path, file) : null;
+    setProgress(null);
+    uploaded.current = null;
+    setFile(file ?? null);
+  }
+  async function upload(signal: AbortSignal) {
+    if (transfer.current && !uploaded.current)
+      uploaded.current = await transfer.current(setProgress, signal);
+    return uploaded.current;
+  }
+  return { file, preview, progress, select, upload };
+}
+
+function ImagePicker({
+  label,
+  url,
+  image,
+  onError,
+}: {
+  label: string;
+  url: string | null;
+  image: ReturnType<typeof useImageUpload>;
+  onError: (error: string) => void;
+}) {
+  return (
+    <div className="studio-cover-settings">
+      <strong>{label}</strong>
+      <Cover url={image.preview ?? url} label={label} />
+      <label className="secondary studio-picker">
+        {url || image.file ? '更换图片' : '选择图片'}
+        <input
+          type="file"
+          aria-label={'选择' + label}
+          accept=".jpg,.jpeg,.png,.webp"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (!file) return;
+            try {
+              image.select(file);
+              onError('');
+            } catch (failure) {
+              onError(message(failure));
+            }
+          }}
+        />
+      </label>
+      {image.file && (
+        <small className="muted" title={image.file.name}>
+          {image.file.name}
+        </small>
+      )}
+    </div>
+  );
+}
+
 function DramaSettings({
   drama,
   path,
   onExit,
   onSaved,
 }: {
-  drama: Drama;
+  drama: CreatorDramaDetail['drama'];
   path: string;
   onExit: Exit;
   onSaved: () => void;
 }) {
   const categories = useStudioData<Category[]>('studio/categories', onExit);
-  const [cover, setCover] = useState<File | null>(null);
-  const [coverPreview, setCoverPreview] = useState<string | null>(null);
-  const [progress, setProgress] = useState<number | null>(null);
+  const cover = useImageUpload(path);
+  const cpImage = useImageUpload(path);
+  const [cpName, setCpName] = useState(drama.cpName ?? '');
+  const [useDramaCover, setUseDramaCover] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const transfer = useRef<ReturnType<typeof prepareUpload> | null>(null);
-  const uploadedCover = useRef<string | null>(null);
   const operation = useRef<AbortController | null>(null);
   useEffect(() => () => operation.current?.abort(), []);
 
-  useEffect(() => {
-    const url = cover ? URL.createObjectURL(cover) : null;
-    setCoverPreview(url);
-    return () => {
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [cover]);
-
-  function changeCover(file?: File) {
-    setError('');
-    setProgress(null);
-    uploadedCover.current = null;
-    transfer.current = null;
-    setCover(null);
-    if (!file) return;
-    try {
-      transfer.current = prepareUpload(path, file);
-      setCover(file);
-    } catch (failure) {
-      setError(message(failure));
-    }
+  function resetCpImage() {
+    cpImage.select();
+    setUseDramaCover(true);
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     const input = readMetadata(event.currentTarget);
+    const name = cpName.trim();
     setError('');
     if (!input.title) return setError('请输入剧目名称');
+    if (!name && cpImage.file)
+      return setError('请填写 CP 名称后保存图片，或点「沿用剧目封面」撤销选图');
     setBusy(true);
     const controller = new AbortController();
     operation.current = controller;
     try {
-      if (transfer.current && !uploadedCover.current)
-        uploadedCover.current = await transfer.current(
-          setProgress,
-          controller.signal,
-        );
+      const coverAssetId = await cover.upload(controller.signal);
+      const cpCoverAssetId = name
+        ? ((await cpImage.upload(controller.signal)) ??
+          (useDramaCover ? null : drama.cpCoverAssetId))
+        : null;
       await request(
         path,
         {
           ...input,
-          coverAssetId: uploadedCover.current ?? drama.coverAssetId,
+          coverAssetId: coverAssetId ?? drama.coverAssetId,
+          cpName: name || null,
+          cpCoverAssetId,
           rowVersion: drama.rowVersion,
         },
         controller.signal,
@@ -412,30 +477,48 @@ function DramaSettings({
       <ErrorNotice error={categories.error} retry={categories.refresh} />
       <fieldset className="studio-metadata-editor" disabled={busy}>
         <Metadata drama={drama} categories={categories.data} />
-        <div className="studio-cover-settings">
-          <strong>剧目封面</strong>
-          <Cover url={coverPreview ?? drama.coverUrl} />
-          <label className="secondary studio-picker">
-            {drama.coverUrl || cover ? '更换封面' : '选择封面'}
+        <ImagePicker
+          label="剧目封面"
+          url={drama.coverUrl}
+          image={cover}
+          onError={setError}
+        />
+      </fieldset>
+      <fieldset
+        className="studio-metadata-editor studio-cp-editor"
+        disabled={busy}
+      >
+        <div>
+          <label>
+            CP 名称
             <input
-              type="file"
-              aria-label="选择剧目封面"
-              accept=".jpg,.jpeg,.png,.webp"
-              onChange={(event) => {
-                changeCover(event.target.files?.[0]);
-                event.target.value = '';
-              }}
+              name="cpName"
+              maxLength={80}
+              value={cpName}
+              onChange={(event) => setCpName(event.target.value)}
             />
           </label>
-          {cover && (
-            <small className="muted" title={cover.name}>
-              待保存 · {cover.name}
-            </small>
+          <p className="muted">
+            留空会移除 CP 榜条目。未设置专用图片时沿用剧目封面。
+          </p>
+          {(cpImage.file || (!useDramaCover && drama.cpCoverAssetId)) && (
+            <button className="secondary" type="button" onClick={resetCpImage}>
+              沿用剧目封面
+            </button>
           )}
         </div>
+        <ImagePicker
+          label="CP 榜图片"
+          url={useDramaCover ? null : drama.cpCoverUrl}
+          image={cpImage}
+          onError={setError}
+        />
       </fieldset>
-      {progress !== null && (
-        <UploadProgress label="封面上传" value={progress} />
+      {cover.progress !== null && (
+        <UploadProgress label="剧目封面上传" value={cover.progress} />
+      )}
+      {cpImage.progress !== null && (
+        <UploadProgress label="CP 榜图片上传" value={cpImage.progress} />
       )}
       <ErrorNotice error={error} />
       <button className="primary" disabled={busy || !categories.data}>
@@ -465,10 +548,12 @@ function UploadProgress({
   label,
   value,
   waiting = 0,
+  restarting = false,
 }: {
   label: string;
   value: number;
   waiting?: number;
+  restarting?: boolean;
 }) {
   return (
     <div className="studio-progress">
@@ -477,7 +562,7 @@ function UploadProgress({
         {waiting > 0
           ? `上传限流，约 ${waiting} 秒后继续`
           : value < 95
-            ? value + '%'
+            ? (restarting ? '重新上传 · ' : '') + value + '%'
             : value < 100
               ? '正在核验…'
               : '上传完成'}
@@ -491,16 +576,23 @@ function EpisodeUpload({
   path,
   onExit,
   onUploaded,
+  blocked,
+  beginUpload,
+  endUpload,
 }: {
   episode: StudioEpisode;
   path: string;
   onExit: Exit;
   onUploaded: () => void;
+  blocked: boolean;
+  beginUpload: () => boolean;
+  endUpload: () => void;
 }) {
   const [file, setFile] = useState('');
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [waiting, setWaiting] = useState(0);
+  const [restarting, setRestarting] = useState(false);
   const [error, setError] = useState('');
   const transfer = useRef<ReturnType<typeof prepareUpload> | null>(null);
   const operation = useRef<AbortController | null>(null);
@@ -510,6 +602,7 @@ function EpisodeUpload({
     setFile('');
     setError('');
     setProgress(null);
+    setRestarting(false);
     transfer.current = null;
     if (!selected) return;
     try {
@@ -521,13 +614,20 @@ function EpisodeUpload({
   }
 
   async function upload() {
-    if (!transfer.current || operation.current) return;
+    if (!transfer.current || operation.current || !beginUpload()) return;
     setError('');
     setBusy(true);
     const controller = new AbortController();
     operation.current = controller;
     try {
-      await transfer.current(setProgress, controller.signal, setWaiting);
+      await transfer.current(
+        (value, retrying) => {
+          setProgress(value);
+          setRestarting(retrying);
+        },
+        controller.signal,
+        setWaiting,
+      );
       if (!controller.signal.aborted) {
         setFile('');
         transfer.current = null;
@@ -537,6 +637,7 @@ function EpisodeUpload({
       if (!controller.signal.aborted) setError(studioError(failure, onExit));
     } finally {
       operation.current = null;
+      endUpload();
       if (!controller.signal.aborted) {
         setBusy(false);
         setWaiting(0);
@@ -553,7 +654,7 @@ function EpisodeUpload({
             type="file"
             aria-label={'选择第 ' + episode.episodeNo + ' 集视频'}
             accept=".mp4,.mov"
-            disabled={busy}
+            disabled={busy || blocked}
             onChange={(event) => {
               choose(event.target.files?.[0]);
               event.target.value = '';
@@ -563,7 +664,7 @@ function EpisodeUpload({
         {file && (
           <button
             className="primary"
-            disabled={busy}
+            disabled={busy || blocked}
             onClick={() => void upload()}
           >
             {busy ? '上传中…' : error ? '重试上传' : '上传视频'}
@@ -576,6 +677,7 @@ function EpisodeUpload({
           label={'第 ' + episode.episodeNo + ' 集上传'}
           value={progress ?? 0}
           waiting={waiting}
+          restarting={restarting}
         />
       )}
       <ErrorNotice error={error} />
@@ -598,6 +700,8 @@ function Episodes({
 }) {
   const [adding, setAdding] = useState(false);
   const [batchOpen, setBatchOpen] = useState(false);
+  const [uploadingEpisode, setUploadingEpisode] = useState('');
+  const uploadSlot = useRef('');
   const [error, setError] = useState('');
   const lastEpisodeNo = detail.episodes.at(-1)?.episodeNo ?? 0;
   const capacity = Math.max(
@@ -638,14 +742,19 @@ function Episodes({
         <div>
           <h2>分集与视频</h2>
           <p className="muted">
-            支持 MP4 或 MOV，单集最大 2 GiB。转码完成后由运营验收发布。
+            支持 MP4 或 MOV，单集最大 900
+            MB。原片逐集上传，转码完成后由运营验收发布。
           </p>
         </div>
         <div className="studio-actions">
           <button
             className="primary"
-            onClick={() => setBatchOpen(true)}
-            disabled={adding || busy || !capacity}
+            onClick={() => {
+              if (uploadSlot.current) return;
+              uploadSlot.current = 'batch';
+              setBatchOpen(true);
+            }}
+            disabled={adding || busy || !capacity || !!uploadingEpisode}
           >
             批量上传
           </button>
@@ -659,6 +768,7 @@ function Episodes({
           path={path}
           capacity={capacity}
           onClose={() => {
+            uploadSlot.current = '';
             setBatchOpen(false);
             refresh();
           }}
@@ -713,6 +823,21 @@ function Episodes({
                 path={path}
                 onExit={onExit}
                 onUploaded={refresh}
+                blocked={
+                  batchOpen ||
+                  (!!uploadingEpisode && uploadingEpisode !== episode.id)
+                }
+                beginUpload={() => {
+                  if (uploadSlot.current) return false;
+                  uploadSlot.current = episode.id;
+                  setUploadingEpisode(episode.id);
+                  return true;
+                }}
+                endUpload={() => {
+                  if (uploadSlot.current !== episode.id) return;
+                  uploadSlot.current = '';
+                  setUploadingEpisode('');
+                }}
               />
             </li>
           ))}

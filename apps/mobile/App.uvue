@@ -15,6 +15,9 @@ import { devicePlaybackCall } from './uni_modules/yingke-device-playback';
 import { installDevicePlaybackBridge } from './common/device-playback';
 import { installUpdateBridge,checkUpdateOnResume } from './common/updates';
 import { onLaunch,onShow } from '@dcloudio/uni-app';
+// #ifndef WEB
+import { checkoutResultPage, parseCheckoutReturn } from './common/checkout-return';
+// #endif
 onLaunch(() => {
   installUpdateBridge(updateCall, updateSnapshot);
   installDevicePlaybackBridge(devicePlaybackCall);
@@ -34,7 +37,25 @@ onLaunch(() => {
   uni.removeStorageSync('yingke.session');
   uni.removeStorageSync('yingke.device');
 });
-onShow(()=>{setTimeout(()=>{void checkUpdateOnResume();},500);});
+onShow((options) => {
+  // #ifndef WEB
+  const returned = parseCheckoutReturn(options.appScheme ?? '');
+  if (returned) {
+    const url = checkoutResultPage +
+      (returned.orderId ? '&orderId=' + returned.orderId : '') +
+      (returned.cancelled ? '&cancelled=1' : '');
+    setTimeout(() => {
+      const pages = getCurrentPages();
+      const route = pages[pages.length - 1]?.route;
+      if (route === 'pages/purchase/index' || route === 'pages/purchases/index')
+        uni.redirectTo({ url, fail: () => uni.reLaunch({ url }) });
+      else uni.navigateTo({ url, fail: () => uni.reLaunch({ url }) });
+    }, 100);
+    return;
+  }
+  // #endif
+  setTimeout(() => { void checkUpdateOnResume(); }, 500);
+});
 </script>
 <style>
 @import './common/theme.css';

@@ -2,6 +2,14 @@ import type { PayCheckout } from './api';
 import { NetworkError, shop } from './api';
 import { webBuild } from './build-config';
 import { openCheckout } from '../uni_modules/yingke-checkout';
+import { checkoutOrderId } from './checkout-return';
+// #ifdef WEB
+import {
+  clearWebCheckout,
+  readWebCheckout,
+  rememberWebCheckout,
+} from '../web-bridges';
+// #endif
 export const paymentLabels: Record<string, string> = {
   app_store: 'App Store 内购',
   google_play: 'Google Play 内购',
@@ -30,28 +38,48 @@ export const browserCheckoutMethod = (method: string) =>
   ['zpay_wechat', 'zpay_alipay', 'stripe', 'apple_pay', 'google_pay'].includes(
     method,
   );
-const checkoutOrderKey = 'yingke.browserCheckout';
+const checkoutOrderKey = 'hulahoop.nativeCheckout';
 export function rememberCheckout(user: string, id: string) {
-  if (webBuild)
-    uni.setStorageSync(checkoutOrderKey, JSON.stringify({ user, id }));
+  const value = JSON.stringify({ user, id });
+  // #ifdef WEB
+  rememberWebCheckout(value);
+  // #endif
+  // #ifndef WEB
+  uni.setStorageSync(checkoutOrderKey, value);
+  // #endif
 }
 export function checkoutOrder(user: string): string {
-  if (!webBuild || !user) return '';
+  if (!user) return '';
+  // #ifdef WEB
+  const raw = readWebCheckout();
+  // #endif
+  // #ifndef WEB
   const raw = uni.getStorageSync(checkoutOrderKey);
+  // #endif
   if (typeof raw !== 'string' || !raw) return '';
   try {
     const order = JSON.parse(raw) as { user: string; id: string };
-    return order.user === user ? order.id : '';
+    return order.user === user ? checkoutOrderId(order.id) : '';
   } catch {
     return '';
   }
 }
 export function forgetCheckout(user: string, id: string) {
-  if (checkoutOrder(user) === id) uni.removeStorageSync(checkoutOrderKey);
+  if (checkoutOrder(user) !== id) return;
+  // #ifdef WEB
+  clearWebCheckout();
+  // #endif
+  // #ifndef WEB
+  uni.removeStorageSync(checkoutOrderKey);
+  // #endif
 }
-export async function checkPayment(id: string) {
+export async function checkPayment(id: string, recheckClosed = false) {
   const current = await shop.order(id);
-  if (current.status !== 'pending') return current;
+  if (
+    current.status !== 'pending' &&
+    !(recheckClosed && ['cancelled', 'expired'].includes(current.status))
+  )
+    return current;
   try {
     return await shop.reconcile(id);
   } catch (error) {

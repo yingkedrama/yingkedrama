@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { secureHeaders } from 'hono/secure-headers';
-import { ZodError, z } from 'zod';
+import { ZodError } from 'zod';
 import { redis, RateLimitError } from '@shortvideo/runtime';
 import { readFileSync } from 'node:fs';
 import {
@@ -12,6 +12,7 @@ import {
   budget,
 } from '@shortvideo/runtime/security';
 import { BusyError } from '@shortvideo/runtime/cache';
+import { maxAvatarBodyBytes } from '@shortvideo/contracts';
 import { admin } from './routes/admin';
 import type { Variables } from './routes/admin';
 import { mediaRoutes, internalMedia } from './routes/media';
@@ -22,6 +23,7 @@ import { ApiError } from './errors';
 import { identityRoutes } from './routes/identity';
 import { creatorRoutes } from './routes/creators';
 import { commerceRoutes, paymentHooks, storeHooks } from './routes/commerce';
+import { paymentReturn } from './routes/payment-return';
 import { delivery } from './adapters/delivery';
 import type { CodeDelivery } from './adapters/delivery';
 import { runtimeGateways } from './adapters/runtime-payments';
@@ -67,10 +69,17 @@ export function createApp(
       throw new ApiError(400, 'INVALID_PATH', '无效路径');
     if ((c.req.header('range') ?? '').includes(','))
       throw new ApiError(400, 'INVALID_RANGE', '不支持多范围请求');
+    const avatarUpload =
+      c.req.method === 'POST' &&
+      (rawPath === '/api/v1/auth/avatar' ||
+        rawPath === '/api/v1/creator/web/avatar');
     const handle = async () => {
       if (!['GET', 'HEAD'].includes(c.req.method)) {
         try {
-          const body = await limitedBody(c.req.raw);
+          const body = await limitedBody(
+            c.req.raw,
+            avatarUpload ? maxAvatarBodyBytes : undefined,
+          );
           c.req.raw = new Request(c.req.raw, {
             body,
             duplex: 'half',
@@ -94,7 +103,7 @@ export function createApp(
         /^\/payments\/(hooks|store)\//.test(c.req.path)
           ? 4
           : Number(process.env.API_MAX_CONCURRENT ?? 32),
-        handle,
+        () => (avatarUpload ? budget('avatar:upload', 4, handle) : handle()),
       );
   });
   app.get('/health', (c) => c.json({ status: 'ok' }));
@@ -107,28 +116,7 @@ export function createApp(
   );
   app.route('/payments/store', storeHooks(options.storeGateways));
   app.route('/payments/hooks', paymentHooks(gateways));
-  app.get('/payments/return', (c) => {
-    const compactId = c.req.query('out_trade_no') ?? '';
-    const orderId = z
-      .uuid()
-      .safeParse(
-        c.req.query('orderId') ??
-          compactId.replace(
-            /^(.{8})(.{4})(.{4})(.{4})(.{12})$/,
-            '$1-$2-$3-$4-$5',
-          ),
-      );
-    const target =
-      'https://app.hulaquan.tv/#/pages/purchases/index?checkout=1' +
-      (orderId.success ? '&amp;orderId=' + orderId.data : '');
-    return c.html(
-      '<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>返回呼拉圈</title><body><h1>请返回呼拉圈查看订单</h1><p><a href="' +
-        target +
-        '">返回呼拉圈网页版查看订单</a></p><p>支付状态以服务端核验结果为准。如从 App 发起支付，请回到 App 查看订单。</p></body></html>',
-      200,
-      { 'Cache-Control': 'no-store' },
-    );
-  });
+  app.route('/payments/return', paymentReturn);
   app.route('/api/v1/app-updates', appUpdateRoutes);
   app.route('/api/v1/community', communityApi);
   app.route('/api/v1', publicApi);

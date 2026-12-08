@@ -283,28 +283,38 @@ function stripeGateway(
     environment,
     async create(order) {
       await verifyAccount();
-      const session = await client.checkout.sessions.create(
-        {
-          mode: 'payment',
-          client_reference_id: order.id,
-          metadata: { orderId: order.id },
-          payment_intent_data: { metadata: { orderId: order.id } },
-          allowed_payment_method_types: ['card'],
-          line_items: [
-            {
-              quantity: 1,
-              price_data: {
-                currency: order.currency.toLowerCase(),
-                unit_amount: order.amountMinor,
-                product_data: { name: order.title },
+      const returnUrl = base() + '/payments/return?orderId=' + order.id;
+      const createSession = (cancelUrl: string) =>
+        client.checkout.sessions.create(
+          {
+            mode: 'payment',
+            client_reference_id: order.id,
+            metadata: { orderId: order.id },
+            payment_intent_data: { metadata: { orderId: order.id } },
+            allowed_payment_method_types: ['card'],
+            line_items: [
+              {
+                quantity: 1,
+                price_data: {
+                  currency: order.currency.toLowerCase(),
+                  unit_amount: order.amountMinor,
+                  product_data: { name: order.title },
+                },
               },
-            },
-          ],
-          success_url: base() + '/payments/return?orderId=' + order.id,
-          cancel_url: base() + '/payments/return?orderId=' + order.id,
-          expires_at: Math.floor(Date.parse(order.expiresAt) / 1000) + 1800,
+            ],
+            success_url: returnUrl,
+            cancel_url: cancelUrl,
+            expires_at: Math.floor(Date.parse(order.expiresAt) / 1000) + 1800,
+          },
+          { idempotencyKey: 'checkout:' + order.id },
+        );
+      const session = await createSession(returnUrl + '&cancelled=1').catch(
+        (error: unknown) => {
+          // Recover a session already created by the previous checkout request.
+          if (!(error instanceof Stripe.errors.StripeIdempotencyError))
+            throw error;
+          return createSession(returnUrl);
         },
-        { idempotencyKey: 'checkout:' + order.id },
       );
       if (!session.url) throw configuration();
       return {

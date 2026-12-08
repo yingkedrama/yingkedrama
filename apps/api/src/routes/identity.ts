@@ -22,6 +22,7 @@ import type { CodeDelivery } from '../adapters/delivery';
 import type { Variables } from './admin';
 import * as repo from '../repositories/identity';
 import { requireRow } from '../errors';
+import { replaceAvatar } from '../services/avatars';
 import {
   actionProof,
   deviceChallengePurpose,
@@ -143,6 +144,9 @@ export function identityRoutes(delivery: CodeDelivery) {
   });
   api.get('/profile', async (c) =>
     c.json(requireRow(await repo.profile(c.get('identity').userId))),
+  );
+  api.post('/avatar', async (c) =>
+    c.json(await replaceAvatar(c.get('identity'), c.req.raw)),
   );
   api.put('/profile', async (c) => {
     const v = z

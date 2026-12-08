@@ -174,7 +174,58 @@ export function episodeSubject(episodeId: string, db?: Db) {
 }
 
 export const postColumns = `p.id,COALESCE(u.display_name,'呼拉圈用户') AS "displayName",
-  p.body,p.message_sequence::text AS sequence,p.created_at::text AS "createdAt"`;
+  p.body,p.message_sequence::text AS sequence,p.created_at::text AS "createdAt",
+  (SELECT count(*)::int FROM discussion_likes l WHERE l.post_id=p.id) AS "likeCount"`;
+
+const episodeCommentCount = `SELECT count(*)::int FROM discussion_posts p JOIN users u ON u.id=p.author_id
+  WHERE p.episode_id=$1 AND p.hidden_at IS NULL AND u.status='active'`;
+
+export async function discussionState(
+  episodeId: string,
+  dramaId: string,
+  user: string | null,
+) {
+  const [state] = await query<{
+    liked: boolean;
+    following: boolean;
+    likeCount: number;
+    commentCount: number;
+  }>(
+    `SELECT EXISTS(SELECT FROM drama_likes WHERE user_id=$3 AND drama_id=$2) AS liked,
+      EXISTS(SELECT FROM favorites WHERE user_id=$3 AND drama_id=$2) AS following,
+      (SELECT count(*)::int FROM drama_likes WHERE drama_id=$2) AS "likeCount",
+      (${episodeCommentCount}) AS "commentCount"`,
+    [episodeId, dramaId, user],
+  );
+  return state;
+}
+
+export async function countEpisodeComments(episodeId: string, db: Db) {
+  const [row] = await query<{ count: number }>(
+    episodeCommentCount,
+    [episodeId],
+    db,
+  );
+  return row?.count ?? 0;
+}
+
+export async function countDramaLikes(dramaId: string, db: Db) {
+  const [row] = await query<{ count: number }>(
+    'SELECT count(*)::int FROM drama_likes WHERE drama_id=$1',
+    [dramaId],
+    db,
+  );
+  return row?.count ?? 0;
+}
+
+export async function countPostLikes(postId: string, db: Db) {
+  const [row] = await query<{ count: number }>(
+    'SELECT count(*)::int FROM discussion_likes WHERE post_id=$1',
+    [postId],
+    db,
+  );
+  return row?.count ?? 0;
+}
 
 export function comments(
   episodeId: string,

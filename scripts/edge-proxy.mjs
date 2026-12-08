@@ -15,11 +15,26 @@ if (
     'probe-services',
     'probe-downloads',
     'test-download-cache',
+    'probe-transport',
+    'probe-relay',
+    'test-relay',
   ].includes(args[1])
 )
   throw new Error(
-    'Usage: pnpm infra:edge --action apply|check|probe-services|probe-downloads|test-download-cache',
+    'Usage: pnpm infra:edge --action apply|check|probe-services|probe-downloads|test-download-cache|probe-transport|probe-relay|test-relay',
   );
+if (args[1] === 'test-relay') {
+  execFileSync(process.execPath, ['--test', 'scripts/apk-relay.test.mjs'], {
+    cwd: root,
+    stdio: 'inherit',
+  });
+  process.exit(0);
+}
+if (args[1] === 'probe-relay') {
+  const { probeApkRelay } = await import('./apk-relay-probe.mjs');
+  await probeApkRelay(root);
+  process.exit(0);
+}
 const target = JSON.parse(
   await readFile(resolve(root, '.local/edge/target.json'), 'utf8'),
 );
@@ -55,7 +70,16 @@ function remote(script, capture = false) {
     encoding: 'utf8',
   });
 }
-if (args[1] === 'test-download-cache') {
+if (args[1] === 'probe-transport') {
+  const { transportProbeScript } = await import('./edge-transport-probe.mjs');
+  const report = JSON.parse(remote(transportProbeScript, true));
+  await writeFile(
+    resolve(root, '.local/edge/download-transport.json'),
+    JSON.stringify(report, null, 2) + '\n',
+    { mode: 0o600 },
+  );
+  console.log(JSON.stringify(report, null, 2));
+} else if (args[1] === 'test-download-cache') {
   const { apkCacheTestScript } = await import('./edge-apk-cache-test.mjs');
   const files = Object.fromEntries(
     await Promise.all(

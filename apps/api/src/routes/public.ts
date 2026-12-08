@@ -19,6 +19,7 @@ import { ApiError, requireRow } from '../errors';
 import type { Variables } from './admin';
 import { identify } from '../services/identity';
 import { createPlayback, renewPlayback } from '../services/media';
+import { readAvatar } from '../services/avatars';
 import type { Identity } from '../services/identity';
 import { actionProof } from '../services/verified-devices';
 import {
@@ -36,6 +37,13 @@ publicApi.use('*', async (c, next) => {
   if (!(await rateLimit('public:' + digest(c.get('remote')), 180, 60)))
     throw new ApiError(429, 'RATE_LIMIT', '请求过于频繁，请稍后再试');
   await next();
+});
+publicApi.get('/avatars/:id', async (c) => {
+  const image = await readAvatar(uuid.parse(c.req.param('id')));
+  return c.body(new Uint8Array(image), 200, {
+    'Content-Type': 'image/webp',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+  });
 });
 const readCategories = memoizeCatalog('categories', () =>
   cache.get(

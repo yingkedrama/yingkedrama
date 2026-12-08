@@ -25,6 +25,8 @@ import type {
   InboxCounts,
   PublicCreator,
   CommentPage,
+  CommentReceipt,
+  LikeState,
   CreatorApplication,
   CursorPage,
   DiscussionPost,
@@ -40,6 +42,7 @@ import type {
   SupportTicket,
 } from './types';
 const DEFAULT_BASE = productionApiBase;
+export const maxAvatarBytes = 3 * 1024 * 1024;
 export const connectionErrorMessage = '网络连接中断，请检查连接后重试';
 let creating: Promise<string> | null = null;
 let authGeneration = 0;
@@ -120,6 +123,52 @@ export interface AccountProfile {
   email: string | null;
   hasPassword: boolean;
   creatorEnabled?: boolean;
+  avatarId?: string | null;
+}
+export const avatarUrl = (id: string) => apiBase() + '/avatars/' + id;
+
+type AvatarResponse = {
+  avatarId?: string;
+  error?: { message?: string; code?: string };
+};
+
+function uploadAvatar(filePath: string, token: string) {
+  return new Promise<{ avatarId: string }>((resolve, reject) => {
+    if (!developmentBuild && !/^https:\/\/[^/]+\/api\/v1$/.test(apiBase())) {
+      reject(new NetworkError(0, '正式服务必须使用 HTTPS', 'INSECURE_API'));
+      return;
+    }
+    uni.uploadFile({
+      url: apiBase() + '/auth/avatar',
+      filePath,
+      name: 'avatar',
+      header: { Authorization: 'Bearer ' + token },
+      timeout: 15000,
+      success: (r) => {
+        let data: AvatarResponse | null = null;
+        try {
+          data = JSON.parse(r.data) as AvatarResponse | null;
+        } catch {
+          // A proxy may return a non-JSON error response.
+        }
+        if (r.statusCode === 200 && data?.avatarId) {
+          resolve({ avatarId: data.avatarId });
+          return;
+        }
+        reject(
+          new NetworkError(
+            r.statusCode,
+            data?.error?.message ??
+              (r.statusCode === 413
+                ? '头像图片最大 3 MB'
+                : '头像上传失败，请重试'),
+            data?.error?.code ?? '',
+          ),
+        );
+      },
+      fail: () => reject(new NetworkError(0, connectionErrorMessage)),
+    });
+  });
 }
 export interface AccountSession {
   verifiedDeviceId?: string;
@@ -163,23 +212,24 @@ function removeAccount() {
 export function clearAccount(): Promise<void> {
   return credentials.serialize(async () => removeAccount());
 }
-async function accountRequest<T>(
+function accountRequest<T>(
   path: string,
   method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'GET',
   body: object | string | null = null,
   idempotencyKey = '',
 ): Promise<T> {
+  return authenticatedRequest((token) =>
+    request<T>(path, method, body, token, idempotencyKey),
+  );
+}
+async function authenticatedRequest<T>(
+  send: (token: string) => Promise<T>,
+): Promise<T> {
   const current = accountSession();
   if (!current) throw new NetworkError(401, '请先登录', 'ACCOUNT_REQUIRED');
   const generation = authGeneration;
   try {
-    return await request<T>(
-      path,
-      method,
-      body,
-      current.accessToken,
-      idempotencyKey,
-    );
+    return await send(current.accessToken);
   } catch (e) {
     if (
       !(e instanceof NetworkError) ||
@@ -193,7 +243,7 @@ async function accountRequest<T>(
     if (!sameAccount(current, latest))
       throw new NetworkError(401, '登录状态已改变', 'LOGIN_REQUIRED');
     if (latest.accessToken !== current.accessToken)
-      return request<T>(path, method, body, latest.accessToken, idempotencyKey);
+      return send(latest.accessToken);
     if (!refreshing || refreshingToken !== current.refreshToken) {
       const pending = credentials
         .serialize(async () => {
@@ -248,7 +298,7 @@ async function accountRequest<T>(
     const next = await refreshing;
     if (generation !== authGeneration || !sameAccount(next, accountSession()))
       throw new NetworkError(401, '登录状态已改变', 'LOGIN_REQUIRED');
-    return request<T>(path, method, body, next.accessToken, idempotencyKey);
+    return send(next.accessToken);
   }
 }
 async function personal<T>(
@@ -485,6 +535,8 @@ export interface ShopProduct {
 }
 export interface ShopOrder {
   id: string;
+  dramaId?: string;
+  episodeId?: string | null;
   title: string;
   amountMinor: number;
   currency: string;
@@ -533,6 +585,23 @@ export const account = {
   reset: (challengeId: string, code: string, password: string) =>
     request('/auth/reset', 'POST', { challengeId, code, password }),
   profile: () => accountRequest<AccountProfile>('/auth/profile'),
+  async replaceAvatar(filePath: string, owner: string) {
+    const current = accountSession();
+    const generation = authGeneration;
+    if (!current || current.user.id !== owner)
+      throw new NetworkError(401, '登录状态已改变', 'LOGIN_REQUIRED');
+    const { avatarId } = await authenticatedRequest((token) =>
+      uploadAvatar(filePath, token),
+    );
+    return credentials.serialize(async () => {
+      const latest = accountSession();
+      if (generation !== authGeneration || !sameAccount(current, latest))
+        throw new NetworkError(401, '登录状态已改变', 'LOGIN_REQUIRED');
+      const user: AccountProfile = { ...latest.user, avatarId };
+      saveSession({ ...latest, user });
+      return avatarId;
+    });
+  },
   name: (displayName: string) =>
     accountRequest('/auth/profile', 'PUT', { displayName }),
   bind: (challengeId: string, code: string) =>
@@ -769,11 +838,9 @@ export const community = {
   creatorProfile: (id: string, cursor = '') =>
     browse<PublicCreator>('/creators/' + id, cursor),
   postLike: (id: string, enabled: boolean) =>
-    accountRequest<{ liked: boolean }>(
-      communityBase + '/posts/' + id + '/like',
-      'PUT',
-      { enabled },
-    ),
+    accountRequest<LikeState>(communityBase + '/posts/' + id + '/like', 'PUT', {
+      enabled,
+    }),
   feed: (cursor = '') =>
     browse<CursorPage<FeedItem>>('/recommendations', cursor),
   rankings: (kind: RankingKind) =>
@@ -803,13 +870,15 @@ export const community = {
   comments: (id: string, cursor = '') =>
     browse<CommentPage>('/comments/' + id, cursor),
   comment: (id: string, clientId: string, body: string, replyTo = '') =>
-    accountRequest<DiscussionPost>(communityBase + '/comments/' + id, 'POST', {
+    accountRequest<CommentReceipt>(communityBase + '/comments/' + id, 'POST', {
       clientId,
       body,
       ...(replyTo ? { replyTo } : {}),
     }),
   like: (id: string, enabled: boolean) =>
-    accountRequest(communityBase + '/likes/' + id, 'PUT', { enabled }),
+    accountRequest<LikeState>(communityBase + '/likes/' + id, 'PUT', {
+      enabled,
+    }),
   groupMessages: (kind: FanKind, id: string, before = '') =>
     browse<CursorPage<DiscussionPost>>(
       '/groups/' +
