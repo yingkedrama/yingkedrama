@@ -426,11 +426,43 @@ export function DramaForm({
     id: string;
     name: string;
   } | null>(null);
-  const [coverProgress, setCoverProgress] = useState<number | null>(null);
+  const [uploadedCpCover, setUploadedCpCover] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [coverUpload, setCoverUpload] = useState<{
+    target: 'drama' | 'cp';
+    progress: number;
+  } | null>(null);
   const [coverError, setCoverError] = useState('');
+  const cpCoverUrl =
+    assets.data?.find((asset) => asset.id === cpCover)?.url ??
+    (cpCover === drama?.cpCoverAssetId ? drama.cpCoverUrl : null);
+  async function uploadCover(file: File, target: 'drama' | 'cp') {
+    if (busy || coverUpload) return;
+    const progress = (value: number) =>
+      setCoverUpload({ target, progress: value });
+    progress(0);
+    setCoverError('');
+    try {
+      const id = await uploadFile(file, 'image', progress);
+      if (target === 'cp') {
+        setUploadedCpCover({ id, name: file.name });
+        setCpCover(id);
+      } else {
+        setUploadedCover({ id, name: file.name });
+        setCoverId(id);
+      }
+      assets.reload();
+    } catch (failure) {
+      setCoverError(errorText(failure));
+    } finally {
+      setCoverUpload(null);
+    }
+  }
   const attempt = useRef<{ payload: string; key: string } | null>(null);
   const close = () => {
-    if (!busy && coverProgress === null) onClose();
+    if (!busy && !coverUpload) onClose();
   };
   const [categoryId, setCategoryId] = useState(drama?.categoryId ?? '');
   const [creator, setCreator] = useState<CreatorOption | null>(
@@ -458,8 +490,13 @@ export function DramaForm({
         className="form-stack"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (busy || coverProgress !== null) return;
+          if (busy || coverUpload) return;
           setError('');
+          const name = cpName.trim();
+          if (!name && uploadedCpCover?.id === cpCover) {
+            setError('请填写 CP 名称后保存图片，或选择「沿用剧目封面」。');
+            return;
+          }
           const f = new FormData(e.currentTarget);
           const body = {
             title: f.get('title'),
@@ -467,8 +504,8 @@ export function DramaForm({
             categoryId: categoryId || null,
             coverAssetId: coverId || null,
             creatorUserId: creator?.id ?? null,
-            cpName: cpName.trim() || null,
-            cpCoverAssetId: cpName.trim() && cpCover ? cpCover : null,
+            cpName: name || null,
+            cpCoverAssetId: name && cpCover ? cpCover : null,
             ...(drama ? { rowVersion: drama.rowVersion } : {}),
           };
           const payload = JSON.stringify(body);
@@ -533,32 +570,55 @@ export function DramaForm({
             ))}
           </select>
         </Field>
-        <Field label="CP 榜名称" hint="每部剧配置一个条目，留空时退出 CP 榜。">
+        <Field label="CP 名称" hint="每部剧配置一个条目，留空时退出 CP 榜。">
           <input
             maxLength={80}
             value={cpName}
             onChange={(event) => setCpName(event.target.value)}
           />
         </Field>
-        {cpName.trim() && (
-          <Field label="CP 榜封面">
-            <select
-              value={cpCover}
-              onChange={(event) => setCpCover(event.target.value)}
-            >
-              <option value="">沿用剧目封面</option>
-              {cpCover &&
-                !assets.data?.some(
-                  (asset) => asset.id === cpCover && asset.status === 'ready',
-                ) && <option value={cpCover}>当前 CP 封面</option>}
-              {assets.data
-                ?.filter((asset) => asset.status === 'ready')
-                .map((asset) => (
-                  <option key={asset.id} value={asset.id}>
-                    {asset.name}
-                  </option>
-                ))}
-            </select>
+        <Field label="CP 榜图片" hint="未设置专用图片时沿用剧目封面。">
+          <select
+            value={cpCover}
+            onChange={(event) => setCpCover(event.target.value)}
+            disabled={busy || !!coverUpload}
+          >
+            <option value="">沿用剧目封面</option>
+            {cpCover &&
+              !assets.data?.some(
+                (asset) => asset.id === cpCover && asset.status === 'ready',
+              ) && (
+                <option value={cpCover}>
+                  {uploadedCpCover?.id === cpCover
+                    ? uploadedCpCover.name
+                    : '当前 CP 榜图片'}
+                </option>
+              )}
+            {assets.data
+              ?.filter((asset) => asset.status === 'ready')
+              .map((asset) => (
+                <option key={asset.id} value={asset.id}>
+                  {asset.name}
+                </option>
+              ))}
+          </select>
+        </Field>
+        {cpCoverUrl && <Cover url={cpCoverUrl} title="CP 榜图片" />}
+        {canUploadCover && (
+          <Field
+            label="上传 CP 榜图片"
+            hint="支持 JPG、PNG、WebP。填写 CP 名称并保存后应用。"
+          >
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              disabled={busy || !!coverUpload}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (file) void uploadCover(file, 'cp');
+              }}
+            />
           </Field>
         )}
         <Field label="封面素材" hint="可以先保存草稿，发布前须设置封面。">
@@ -588,29 +648,25 @@ export function DramaForm({
             <input
               type="file"
               accept="image/jpeg,image/png,image/webp"
-              disabled={busy || coverProgress !== null}
-              onChange={async (event) => {
+              disabled={busy || !!coverUpload}
+              onChange={(event) => {
                 const file = event.target.files?.[0];
                 event.target.value = '';
-                if (!file) return;
-                setCoverProgress(0);
-                setCoverError('');
-                try {
-                  const id = await uploadFile(file, 'image', setCoverProgress);
-                  setUploadedCover({ id, name: file.name });
-                  setCoverId(id);
-                  assets.reload();
-                } catch (uploadError) {
-                  setCoverError(errorText(uploadError));
-                } finally {
-                  setCoverProgress(null);
-                }
+                if (file) void uploadCover(file, 'drama');
               }}
             />
           </Field>
         )}
-        {coverProgress !== null && (
-          <progress aria-label="封面上传进度" value={coverProgress} max={100} />
+        {coverUpload && (
+          <progress
+            aria-label={
+              coverUpload.target === 'cp'
+                ? 'CP 榜图片上传进度'
+                : '剧目封面上传进度'
+            }
+            value={coverUpload.progress}
+            max={100}
+          />
         )}
         {coverError && <Notice error>{coverError}</Notice>}
         <div className="form-stack">
@@ -705,11 +761,11 @@ export function DramaForm({
             type="button"
             variant="secondary"
             onClick={close}
-            disabled={busy || coverProgress !== null}
+            disabled={busy || !!coverUpload}
           >
             取消
           </Button>
-          <Button type="submit" disabled={busy || coverProgress !== null}>
+          <Button type="submit" disabled={busy || !!coverUpload}>
             {busy ? '保存中…' : drama ? '保存剧目' : '创建并继续'}
           </Button>
         </div>

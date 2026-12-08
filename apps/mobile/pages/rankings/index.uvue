@@ -52,15 +52,15 @@ import { openDiscover } from '../../common/discover-navigation';
 import type { RankingItem, RankingKind } from '../../common/types';
 
 const tabs: { id: RankingKind; label: string }[] = [
+  { id: 'cp', label: 'CP 榜' },
   { id: 'popular', label: '热门榜' },
   { id: 'new', label: '新剧榜' },
-  { id: 'cp', label: 'CP 榜' },
 ];
-const kind = ref<RankingKind>('popular');
+const kind = ref<RankingKind>('cp');
 const items = ref<RankingItem[]>([]);
 const loading = ref(false);
 const error = ref('');
-const activeLabel = computed(() => tabs.find((tab) => tab.id === kind.value)?.label ?? '热门榜');
+const activeLabel = computed(() => tabs.find((tab) => tab.id === kind.value)?.label ?? 'CP 榜');
 const description = computed(() => kind.value === 'new' ? '按上新时间排序' : kind.value === 'cp' ? '按关联剧近 30 天可见评论数排序' : '按近 30 天有效播放排序');
 const headerCover = computed(() => items.value[0]?.coverUrl ?? '');
 let request = 0;

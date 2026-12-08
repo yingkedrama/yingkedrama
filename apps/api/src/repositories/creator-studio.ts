@@ -1,6 +1,10 @@
 import { query } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
-import type { Drama, DramaSeriesStatus } from '@shortvideo/contracts';
+import type {
+  Drama,
+  DramaCpSettings,
+  DramaSeriesStatus,
+} from '@shortvideo/contracts';
 
 export async function creatorDrama(
   db: Db,
@@ -12,9 +16,11 @@ export async function creatorDrama(
     Pick<
       Drama,
       'status' | 'seriesStatus' | 'categoryId' | 'coverAssetId' | 'rowVersion'
-    >
+    > &
+      Pick<DramaCpSettings, 'cpName' | 'cpCoverAssetId'>
   >(
-    `SELECT status,series_status AS "seriesStatus",category_id AS "categoryId",cover_asset_id AS "coverAssetId",row_version::text AS "rowVersion"
+    `SELECT status,series_status AS "seriesStatus",category_id AS "categoryId",cover_asset_id AS "coverAssetId",row_version::text AS "rowVersion",
+       cp_name AS "cpName",cp_cover_asset_id AS "cpCoverAssetId"
      FROM dramas WHERE id=$1 AND creator_user_id=$2 ${editing ? 'FOR UPDATE' : 'FOR SHARE'}`,
     [dramaId, userId],
     db,
@@ -84,12 +90,15 @@ export async function updateCreatorDrama(
     summary: string;
     categoryId: string | null;
     coverAssetId: string | null;
+    cpName: string | null;
+    cpCoverAssetId: string | null;
     seriesStatus?: DramaSeriesStatus | undefined;
   },
 ) {
   const [row] = await query<Pick<Drama, 'id' | 'rowVersion' | 'seriesStatus'>>(
     `UPDATE dramas SET title=$2,summary=$3,category_id=$4,cover_asset_id=$5,
-       series_status=COALESCE($6,series_status),row_version=row_version+1,updated_at=now()
+       series_status=COALESCE($6,series_status),cp_name=$7,cp_cover_asset_id=$8,
+       row_version=row_version+1,updated_at=now()
        WHERE id=$1 RETURNING id,row_version::text AS "rowVersion",series_status AS "seriesStatus"`,
     [
       dramaId,
@@ -98,6 +107,8 @@ export async function updateCreatorDrama(
       input.categoryId,
       input.coverAssetId,
       input.seriesStatus ?? null,
+      input.cpName,
+      input.cpCoverAssetId,
     ],
     db,
   );

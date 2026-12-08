@@ -1085,6 +1085,13 @@ td {
 .studio-cover-settings small {
   overflow-wrap: anywhere;
 }
+.studio-form .studio-cp-editor {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.studio-cp-editor p {
+  margin: 8px 0;
+}
 .studio-section-heading,
 .studio-episodes li {
   display: flex;

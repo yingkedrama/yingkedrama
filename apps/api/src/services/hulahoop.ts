@@ -47,6 +47,10 @@ const ranks = new Map<
   }
 >();
 
+export function invalidateCpRanking() {
+  ranks.delete('cp');
+}
+
 export async function ranking(kind: RankingKind) {
   let entry = ranks.get(kind);
   if (!entry || entry.expiresAt <= Date.now()) {

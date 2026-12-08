@@ -3,6 +3,7 @@ import type { Db } from '@shortvideo/database';
 import { maxDramaEpisodes } from '@shortvideo/contracts';
 import type {
   Drama,
+  DramaCpSettings,
   DramaSeriesStatus,
   AdminDrama,
   Episode,
@@ -22,6 +23,12 @@ export interface DramaRow extends Drama {
   coverKey: string | null;
   coverHasDisplayImage: boolean | null;
   coverHasCardImage: boolean | null;
+}
+export interface DramaEditorRow
+  extends DramaRow,
+    Pick<DramaCpSettings, 'cpName' | 'cpCoverAssetId'> {
+  cpCoverBucket: string | null;
+  cpCoverKey: string | null;
 }
 export interface AssetRow extends Asset {
   bucket: string;
@@ -84,6 +91,8 @@ export const enabledCategory = async (db: Db, id: string) =>
     )
   )[0];
 const dramaColumns = `d.id,d.title,d.summary,d.category_id AS "categoryId",c.name AS "categoryName",d.cover_asset_id AS "coverAssetId",a.bucket AS "coverBucket",a.object_key AS "coverKey",a.has_display_image AS "coverHasDisplayImage",a.has_card_image AS "coverHasCardImage",d.status,d.series_status AS "seriesStatus",d.row_version::text AS "rowVersion",(to_jsonb(d.created_at)#>>'{}') AS "createdAt",(to_jsonb(d.updated_at)#>>'{}') AS "updatedAt",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND e.deleted_at IS NULL) AS "episodeCount",(SELECT count(*)::int FROM episodes e JOIN media_versions v ON v.id=e.active_media_version_id WHERE e.drama_id=d.id AND e.deleted_at IS NULL AND v.status='ready') AS "readyCount",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND e.status='published') AS "publishedCount"`;
+const dramaCpColumns = `d.cp_name AS "cpName",d.cp_cover_asset_id AS "cpCoverAssetId",
+  cp.bucket AS "cpCoverBucket",cp.object_key AS "cpCoverKey"`;
 export async function updateDramaSeriesStatus(
   db: Db,
   id: string,
@@ -104,14 +113,27 @@ const creatorBindingLocked = `(d.creator_user_id IS NOT NULL AND (d.published_at
   WHERE e.drama_id=d.id AND s.kind='video'
 )))`;
 export async function adminDramaById(id: string) {
-  const [row] = await query<DramaRow & AdminDrama>(
-    `SELECT ${dramaColumns},d.cp_name AS "cpName",d.cp_cover_asset_id AS "cpCoverAssetId",d.creator_user_id AS "creatorUserId",
+  const [row] = await query<DramaEditorRow & Omit<AdminDrama, 'cpCoverUrl'>>(
+    `SELECT ${dramaColumns},${dramaCpColumns},d.creator_user_id AS "creatorUserId",
        CASE WHEN u.id IS NOT NULL THEN COALESCE(u.display_name,'故事收藏家') END AS "creatorName",
        ${creatorBindingLocked} AS "creatorBindingLocked"
      FROM dramas d LEFT JOIN categories c ON c.id=d.category_id
      LEFT JOIN operation_assets a ON a.id=d.cover_asset_id
+     LEFT JOIN operation_assets cp ON cp.id=d.cp_cover_asset_id AND cp.status='ready'
      LEFT JOIN users u ON u.id=d.creator_user_id WHERE d.id=$1`,
     [id],
+  );
+  return row;
+}
+export async function creatorDramaById(id: string, db: Db) {
+  const [row] = await query<DramaEditorRow>(
+    `SELECT ${dramaColumns},${dramaCpColumns} FROM dramas d
+     LEFT JOIN categories c ON c.id=d.category_id
+     LEFT JOIN operation_assets a ON a.id=d.cover_asset_id
+     LEFT JOIN operation_assets cp ON cp.id=d.cp_cover_asset_id AND cp.status='ready'
+     WHERE d.id=$1`,
+    [id],
+    db,
   );
   return row;
 }

@@ -68,6 +68,7 @@ export const creatorDramaInput = dramaInput
   .pick({ title: true, summary: true, categoryId: true })
   .extend({ seriesStatus: dramaSeriesStatus.optional() });
 export const creatorDramaUpdate = creatorDramaInput.extend({
+  ...dramaInput.pick({ cpName: true, cpCoverAssetId: true }).shape,
   coverAssetId: uuid.nullable(),
   rowVersion,
 });
@@ -289,9 +290,12 @@ export interface Drama {
   createdAt: string;
   updatedAt: string;
 }
-export interface AdminDrama extends Drama {
-  cpName?: string | null;
-  cpCoverAssetId?: string | null;
+export interface DramaCpSettings {
+  cpName: string | null;
+  cpCoverAssetId: string | null;
+  cpCoverUrl: string | null;
+}
+export interface AdminDrama extends Drama, DramaCpSettings {
   creatorUserId: string | null;
   creatorName: string | null;
   creatorBindingLocked: boolean;
@@ -316,7 +320,7 @@ export interface Episode {
   accessPolicy: 'free' | 'paid';
 }
 export interface CreatorDramaDetail {
-  drama: Drama;
+  drama: Drama & DramaCpSettings;
   episodes: (Pick<
     Episode,
     | 'id'

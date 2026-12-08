@@ -48,6 +48,7 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
       'applicant',
       'drama',
       'cover',
+      'cpCover',
       'upload',
       'media',
       'version',
@@ -119,8 +120,8 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
           );
       }
       await db.query(
-        "INSERT INTO operation_assets(id,source,bucket,object_key,mime_type,size_bytes,width,height,sha256,created_by_actor) VALUES($1,'generated','fixture-covers',$2,'image/png',100,100,100,repeat('a',64),'test')",
-        [ids.cover, prefix + '.png'],
+        "INSERT INTO operation_assets(id,source,bucket,object_key,mime_type,size_bytes,width,height,sha256,created_by_actor) VALUES($1,'generated','fixture-covers',$2,'image/png',100,100,100,repeat('a',64),'test'),($3,'generated','fixture-covers',$4,'image/png',100,100,100,repeat('a',64),'test')",
+        [ids.cover, prefix + '.png', ids.cpCover, prefix + '-cp.png'],
       );
       await db.query(
         "INSERT INTO dramas(id,title,summary,status,published_at,cover_asset_id,creator_user_id,creator_bound_at) VALUES($1,'测试剧集','剧情简介','published',now(),$2,$3,now())",
@@ -278,7 +279,7 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
           coverAssetId: ids.cover,
           rowVersion: dramaRow.rowVersion,
           cpName: '测试 CP',
-          cpCoverAssetId: null,
+          cpCoverAssetId: ids.cpCover,
         },
         undefined,
         true,
@@ -298,6 +299,29 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
     const ownCp = cp.find((item) => item.id === ids.drama);
     assert.equal(ownCp?.title, '测试 CP');
     assert.equal(ownCp?.score, 1);
+    assert.equal(
+      (await readRankRows('cp')).find((item) => item.id === ids.drama)?.assetId,
+      ids.cpCover,
+    );
+    const updatedRankingEditor = await json<{
+      cpCoverUrl: string;
+      cpCoverAssetId: string;
+      coverAssetId: string;
+    }>(
+      await request(
+        '/admin/api/v1/dramas/' + ids.drama,
+        'GET',
+        undefined,
+        undefined,
+        true,
+      ),
+    );
+    assert.equal(updatedRankingEditor.cpCoverAssetId, ids.cpCover);
+    assert.equal(updatedRankingEditor.coverAssetId, ids.cover);
+    assert.equal(
+      new URL(ownCp?.coverUrl ?? '').pathname,
+      new URL(updatedRankingEditor.cpCoverUrl).pathname,
+    );
     assert.equal(
       (await readRankRows('popular')).find((item) => item.id === ids.drama)
         ?.score,
@@ -792,7 +816,10 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
         await db.query('DELETE FROM media_versions WHERE id=$1', [ids.version]);
         await db.query('DELETE FROM media_assets WHERE id=$1', [ids.media]);
         await db.query('DELETE FROM upload_sessions WHERE id=$1', [ids.upload]);
-        await db.query('DELETE FROM operation_assets WHERE id=$1', [ids.cover]);
+        await db.query(
+          'DELETE FROM operation_assets WHERE id=ANY($1::uuid[])',
+          [[ids.cover, ids.cpCover]],
+        );
         await db.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [
           fixtureUsers,
         ]);

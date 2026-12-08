@@ -35,6 +35,7 @@ import { ApiError, conflict, requireRow } from '../errors';
 import { idempotent } from './idempotency';
 import { invalidateCatalog } from './catalog-snapshot';
 import { assetUrl } from './asset-delivery';
+import { invalidateCpRanking } from './hulahoop';
 
 export async function signDrama<T extends repo.DramaRow>(
   row: T,
@@ -80,6 +81,16 @@ export async function signAsset(row: repo.AssetRow): Promise<Asset> {
     ...rest,
     url:
       row.status === 'ready' ? await assetUrl(row.id, bucket, objectKey) : null,
+  };
+}
+export async function signDramaEditor<T extends repo.DramaEditorRow>(row: T) {
+  const { cpCoverBucket, cpCoverKey, ...drama } = row;
+  return {
+    ...(await signDrama(drama)),
+    cpCoverUrl:
+      drama.cpCoverAssetId && cpCoverBucket && cpCoverKey
+        ? await assetUrl(drama.cpCoverAssetId, cpCoverBucket, cpCoverKey)
+        : null,
   };
 }
 export async function signBanner(
@@ -216,7 +227,7 @@ export async function updateDrama(
   version: string,
   input: z.infer<typeof dramaInput>,
 ) {
-  return transaction(async (db) => {
+  const { row, cpChanged } = await transaction(async (db) => {
     const binding = await repo.lockDramaBinding(db, id, version);
     if (!binding) throw conflict();
     const cpName = input.cpName === undefined ? binding.cpName : input.cpName;
@@ -226,6 +237,8 @@ export async function updateDrama(
         : input.cpCoverAssetId
       : null;
     if (cpCover !== binding.cpCoverAssetId) await verifyAssets(db, cpCover);
+    const cpChanged =
+      cpName !== binding.cpName || cpCover !== binding.cpCoverAssetId;
     if (input.categoryId !== binding.categoryId)
       await verifyCategory(db, input.categoryId);
     const creatorUserId =
@@ -263,19 +276,16 @@ export async function updateDrama(
     );
     if (!row) throw conflict();
     await changed(db, 'home', 'default');
-    await audit(
-      db,
-      actor,
-      requestId,
-      'drama.update',
-      'drama',
-      id,
-      creatorChanged
+    await audit(db, actor, requestId, 'drama.update', 'drama', id, {
+      ...(creatorChanged
         ? { previousCreatorUserId: binding.creatorUserId, creatorUserId }
-        : {},
-    );
-    return row;
+        : {}),
+      ...(cpChanged ? { cpName, cpCoverAssetId: cpCover } : {}),
+    });
+    return { row, cpChanged };
   });
+  if (cpChanged) invalidateCpRanking();
+  return row;
 }
 export async function updateDramaSeriesStatus(
   actor: Actor,
