@@ -57,6 +57,7 @@ export async function prepareLeaseSmoke({
     : Buffer.from('local ciphertext fixture');
   const playlist =
     '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="key"\n#EXTINF:4,\nseg00000.ts\n#EXT-X-ENDLIST\n';
+  const lowPlaylist = playlist.replace('seg00000.ts', 'seg10000.ts');
   let running = false;
   const files = new Set();
   async function clean() {
@@ -131,6 +132,8 @@ http {
     );
     for (const [file, body, type] of [
       ['seg00000.ts', segment, 'video/mp2t'],
+      ['seg10000.ts', segment, 'video/mp2t'],
+      ['480p.m3u8', lowPlaylist, 'application/vnd.apple.mpegurl'],
       ['index.m3u8', playlist, 'application/vnd.apple.mpegurl'],
     ]) {
       const Key = prefix + file;
@@ -214,7 +217,7 @@ http {
     const sha = (value) => createHash('sha256').update(value).digest('hex');
     const keys = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
     const other = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-    const issue = (expires, device = keys, compatibilitySession) => {
+    const issue = (expires, device = keys, compatibilitySession, lowCount) => {
       const iv = randomBytes(12);
       const cipher = createCipheriv('aes-256-gcm', secret, iv);
       cipher.setAAD(Buffer.from('yk-media-lease-v1'));
@@ -228,6 +231,7 @@ http {
             exp: expires,
             prefix,
             count: 1,
+            lowCount,
             publicKey: device.publicKey
               .export({ format: 'der', type: 'spki' })
               .toString('base64url'),
@@ -290,6 +294,19 @@ http {
     const index = await fetchFile('index.m3u8', headers('index.m3u8'));
     assert.equal(index.status, 200);
     assert.equal(await index.text(), playlist);
+    await reject('480p.m3u8', headers('480p.m3u8'));
+    await reject('seg10000.ts', headers('seg10000.ts'));
+    const dual = issue(now() + 60, keys, undefined, 1);
+    const low = await fetchFile('480p.m3u8', headers('480p.m3u8', dual));
+    assert.equal(low.status, 200);
+    assert.equal(await low.text(), lowPlaylist);
+    const lowSegment = await fetchFile(
+      'seg10000.ts',
+      headers('seg10000.ts', dual),
+    );
+    assert.equal(lowSegment.status, 200);
+    assert.deepEqual(Buffer.from(await lowSegment.arrayBuffer()), segment);
+    await reject('seg10001.ts', headers('seg10001.ts', dual));
     const keyHeaders = headers('key');
     const key = await fetchFile('key', keyHeaders);
     assert.equal(key.status, 200);
