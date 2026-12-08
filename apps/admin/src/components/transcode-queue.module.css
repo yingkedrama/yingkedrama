@@ -1,0 +1,59 @@
+.queue {
+  margin-bottom: 24px;
+}
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.metrics > div {
+  background: var(--bg);
+  padding: 14px 18px;
+  border-radius: 12px;
+}
+.metrics span {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.metrics strong {
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+}
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.title {
+  max-width: 280px;
+  overflow-wrap: anywhere;
+}
+.position {
+  color: var(--primary);
+  white-space: nowrap;
+  font-weight: 650;
+}
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+}
+.footer p {
+  flex: 1;
+  min-width: 220px;
+  font-size: 12px;
+}
+.footer .tabs {
+  margin-bottom: 0;
+}
+@media (max-width: 700px) {
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

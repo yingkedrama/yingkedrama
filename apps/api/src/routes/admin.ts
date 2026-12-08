@@ -26,6 +26,7 @@ import {
   creatorSearch,
   categoryInput,
   categoryPageQuery,
+  transcodeQueueQuery,
 } from '@shortvideo/contracts';
 import type { Session, Permission } from '@shortvideo/contracts';
 import { createPreview } from '../services/media';
@@ -35,6 +36,7 @@ import * as repo from '../repositories/content';
 import { creatorOptions } from '../repositories/creators';
 import * as content from '../services/content';
 import * as uploads from '../services/uploads';
+import { readTranscodeQueue } from '../services/transcode-queue';
 import {
   uploadRelayOrigin,
   uploadRelayUrl,
@@ -288,6 +290,15 @@ export function admin(gateways: GatewaySource) {
       )
         throw new ApiError(403, 'FORBIDDEN', '请选择要查询的剧目');
       return c.json(await repo.episodes(dramaId ? id(dramaId) : null));
+    },
+  );
+  admin.get(
+    '/jobs/queue',
+    permit('media:upload', 'content:write', 'content:publish'),
+    async (c) => {
+      const input = transcodeQueueQuery.parse(c.req.query());
+      await rateLimit('admin:queue:' + c.get('session').actor.id, 30, 60);
+      return c.json(await readTranscodeQueue(input));
     },
   );
   admin.get(

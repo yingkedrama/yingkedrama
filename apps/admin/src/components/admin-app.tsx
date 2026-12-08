@@ -9,6 +9,7 @@ import { Dashboard, Dramas } from './pages/content';
 import { DramaEditor } from './pages/drama-workspace';
 import { Categories } from './pages/categories';
 import { Uploads, Review, Assets } from './pages/media';
+import { TranscodeQueue } from './transcode-queue';
 import { AppReleases } from './pages/app-releases';
 import { PaymentSettings } from './pages/payment-channels';
 import { VerificationSettingsPage } from './pages/verification-settings';
@@ -62,6 +63,12 @@ const navigation: {
     label: '验收发布',
     icon: 'clipboard-check',
     permissions: ['content:publish'],
+  },
+  {
+    path: '/processing',
+    label: '处理队列',
+    icon: 'list-video',
+    permissions: ['media:upload', 'content:write', 'content:publish'],
   },
   {
     path: '/operations',
@@ -242,6 +249,9 @@ export function AdminApp() {
         break;
       case '/categories':
         page = <Categories />;
+        break;
+      case '/processing':
+        page = <TranscodeQueue standalone />;
         break;
       case '/creator-applications':
         page = <CreatorApplications />;

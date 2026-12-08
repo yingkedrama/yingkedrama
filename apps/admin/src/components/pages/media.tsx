@@ -6,6 +6,7 @@ import {
 } from '../episode-media';
 import Link from 'next/link';
 import { useRef, useState } from 'react';
+import { TranscodeQueue } from '../transcode-queue';
 import type {
   AdminDrama,
   Asset,
@@ -150,9 +151,10 @@ export function Uploads() {
           )}
         />
       </section>
+      <TranscodeQueue />
       <section className="panel">
         <div className="panel-heading">
-          <h2>处理队列</h2>
+          <h2>分集处理状态</h2>
           <Button variant="ghost" icon="refresh-cw" onClick={episodes.reload}>
             刷新
           </Button>
