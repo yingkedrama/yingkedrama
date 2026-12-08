@@ -4,7 +4,7 @@ import { digest, storage } from '@shortvideo/runtime';
 import { budget } from '@shortvideo/runtime/security';
 import { unwrapMediaKey } from '@shortvideo/runtime/media-crypto';
 import type { WrappedKey } from '@shortvideo/runtime/media-crypto';
-import type { Actor } from '@shortvideo/contracts';
+import type { Actor, PlaybackQuality } from '@shortvideo/contracts';
 import type { Identity } from './identity';
 import { authenticateHash } from './auth';
 import { playbackEntitlement } from './commerce';
@@ -32,6 +32,19 @@ const limit = (name: string, fallback: number) => {
     throw new Error('Invalid media limit');
   return value;
 };
+export function playbackQualities(
+  width: number,
+  height: number,
+  hasLow: boolean,
+): PlaybackQuality[] {
+  if (hasLow) return ['720p', '480p'];
+  if (Math.min(width, height) > 480 || Math.max(width, height) > 854)
+    return ['720p'];
+  if (Math.min(width, height) >= 480 || Math.max(width, height) >= 854)
+    return ['480p'];
+  return [];
+}
+
 export async function createPlayback(
   identity: Identity,
   bearer: string,
@@ -56,8 +69,11 @@ export async function createPlayback(
         durationMs: number;
         accessPolicy: string;
         dramaId: string;
+        width: number;
+        height: number;
+        hasLow: boolean;
       }>(
-        `SELECT d.id AS "dramaId",v.id AS "versionId",o.duration_ms::float8 AS "durationMs",e.access_policy AS "accessPolicy" FROM episodes e JOIN dramas d ON d.id=e.drama_id JOIN media_versions v ON v.id=e.active_media_version_id JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls' JOIN media_hls h ON h.media_version_id=v.id WHERE e.id=$1 AND e.status='published' AND d.status='published' AND v.status='ready' FOR SHARE OF e,d,v`,
+        `SELECT d.id AS "dramaId",v.id AS "versionId",o.duration_ms::float8 AS "durationMs",e.access_policy AS "accessPolicy",o.width,o.height,(h.low_segment_count IS NOT NULL) AS "hasLow" FROM episodes e JOIN dramas d ON d.id=e.drama_id JOIN media_versions v ON v.id=e.active_media_version_id JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls' JOIN media_hls h ON h.media_version_id=v.id WHERE e.id=$1 AND e.status='published' AND d.status='published' AND v.status='ready' FOR SHARE OF e,d,v`,
         [episodeId],
         db,
       );
@@ -117,6 +133,7 @@ export async function createPlayback(
         versionId: media.versionId,
         durationMs: media.durationMs,
         positionMs: position,
+        qualities: playbackQualities(media.width, media.height, media.hasLow),
       };
     });
     return {
@@ -166,6 +183,7 @@ interface AuthorizedResource {
 }
 export interface AuthorizedMedia extends AuthorizedResource {
   playlist: string;
+  lowPlaylist: string | null;
   wrappedKey: WrappedKey;
 }
 export function authorizeMedia(token: string): Promise<AuthorizedMedia>;
@@ -193,8 +211,12 @@ SELECT playback.*,NULL::text AS "actorId",NULL::text AS "adminTokenHash" FROM pl
 UNION ALL
 SELECT s.id,NULL::uuid AS "userId",s.media_version_id AS "versionId",NULL::uuid AS "episodeId",o.bucket,o.object_key AS "objectKey",s.actor_id AS "actorId",s.admin_token_hash AS "adminTokenHash" FROM media_preview_sessions s JOIN media_versions v ON v.id=s.media_version_id AND v.status='ready' JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls' WHERE s.token_hash=$1 AND s.expires_at>now() AND NOT EXISTS(SELECT 1 FROM playback))
 SELECT c.*,CASE WHEN $2::text IS NULL THEN h.playlist END AS playlist,
+  CASE WHEN $2::text IS NULL THEN h.low_playlist END AS "lowPlaylist",
   CASE WHEN $2::text IS NULL THEN h.wrapped_key END AS "wrappedKey",
-  CASE WHEN $2::text IS NOT NULL THEN $3::int<h.segment_count AND $2=ANY(regexp_split_to_array(h.playlist,E'\\\\r?\\\\n')) END AS "segmentExists"
+  CASE WHEN $2::text IS NOT NULL THEN CASE
+    WHEN $3::int>=10000 THEN $3::int-10000<h.low_segment_count AND $2=ANY(regexp_split_to_array(h.low_playlist,E'\\\\r?\\\\n'))
+    ELSE $3::int<h.segment_count AND $2=ANY(regexp_split_to_array(h.playlist,E'\\\\r?\\\\n'))
+  END END AS "segmentExists"
 FROM candidates c JOIN media_hls h ON h.media_version_id=c."versionId"`,
     [
       mediaHash(token),
@@ -266,8 +288,8 @@ export async function segmentUpstream(media: AuthorizedResource, file: string) {
 export function mediaKey(media: AuthorizedMedia) {
   return unwrapMediaKey(media.wrappedKey, media.versionId);
 }
-export function mediaPlaylist(media: AuthorizedMedia): string {
-  const lines = media.playlist.split(/\r?\n/);
+export function mediaPlaylist(playlist: string): string {
+  const lines = playlist.split(/\r?\n/);
   for (const line of lines) {
     if (line && !line.startsWith('#') && !/^seg\d{5}\.ts$/.test(line))
       throw new ApiError(503, 'INVALID_MEDIA', '媒体索引无效');

@@ -52,7 +52,9 @@ export type HistoryItem = {
   positionMs: number;
   updatedAt: string;
 };
+export type PlaybackQuality = '480p' | '720p';
 export type Playback = {
+  qualities?: PlaybackQuality[];
   mediaLease?: string;
   protocol: 'hls';
   renewAfterSeconds: number;

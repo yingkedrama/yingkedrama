@@ -8,6 +8,7 @@ export function mountWebVideo(
     loop: boolean;
     start: number;
     fit: 'cover' | 'contain';
+    onReady?: () => void;
     onTime: (currentTime: number, duration: number) => void;
     onPlay: () => void;
     onPause: () => void;
@@ -64,6 +65,7 @@ export function mountWebVideo(
     () => {
       applyFit();
       if (pendingSeek > 0 && pendingSeek < video.duration) seek(pendingSeek);
+      options.onReady?.();
       if (wantsPlay) play();
     },
     events,

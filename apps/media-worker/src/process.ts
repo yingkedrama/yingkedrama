@@ -112,11 +112,14 @@ export async function probe(program: string, path: string) {
 export const transcodeProfile = z
   .enum(['baseline', 'economy'])
   .default('baseline');
-export const transcodeArgs = (input: string, output: string) => {
-  const economy =
-    transcodeProfile.parse(process.env.FFMPEG_PROFILE) === 'economy';
+export const transcodeArgs = (
+  input: string,
+  output: string,
+  profile = transcodeProfile.parse(process.env.FFMPEG_PROFILE),
+) => {
+  const economy = profile === 'economy';
   const width = economy ? 480 : 720;
-  const height = economy ? 854 : 1280;
+  const longEdge = economy ? 854 : 1280;
   const threads = String(
     z.coerce
       .number()
@@ -147,7 +150,7 @@ export const transcodeArgs = (input: string, output: string) => {
     '-map',
     '0:a:0?',
     '-vf',
-    `scale=w='min(${width},iw)':h='min(${height},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1`,
+    `scale=w='min(if(gte(iw,ih),${longEdge},${width}),iw)':h='min(if(gte(iw,ih),${width},${longEdge}),ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1`,
     '-c:v',
     'libx264',
     '-preset',
@@ -176,6 +179,7 @@ export const hlsArgs = (
   output: string,
   keyInfo: string,
   segments: string,
+  startNumber = 0,
 ) => [
   '-hide_banner',
   '-loglevel',
@@ -194,6 +198,8 @@ export const hlsArgs = (
   'copy',
   '-hls_time',
   '4',
+  '-start_number',
+  String(startNumber),
   '-hls_playlist_type',
   'vod',
   '-hls_flags',

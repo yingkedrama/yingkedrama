@@ -36,6 +36,8 @@
 
 [0032_blob_single_put.sql](../packages/database/migrations/0032_blob_single_put.sql) 为新原片加入整文件 `blob-put` 协议，沿用单对象 ETag 校验及存量会话约束。
 
+[0035_hls_quality.sql](../packages/database/migrations/0035_hls_quality.sql) 为既有 `media_hls` 添加可空的 480p 播放列表和分片数。两个字段同时存在或同时为空，旧单档版本不需回写。Worker 成功上传两档后在同一事务保存列表并将成片置为就绪，沿用现有角色权限。
+
 ## 建模规则
 
 - 主键 UUID，默认 `gen_random_uuid()`；时间 `timestamptz`，数据库连接统一 UTC。

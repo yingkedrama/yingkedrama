@@ -5,12 +5,13 @@
     <view :id="webVideoId" class="player__video" />
     <!-- #endif -->
     <!-- #ifndef WEB -->
-    <video v-for="active in activeVideos" :key="active.generation" :id="videoId" class="player__video"
-      :src="active.authorization.url" :autoplay="autoplay" :controls="false" :loop="feedMode"
+    <video v-for="active in activeVideos" :key="videoId" :id="videoId" class="player__video"
+      :src="active.url" :autoplay="autoplay" :controls="false" :loop="feedMode"
       :show-fullscreen-btn="false" :initial-time="startSeconds" :object-fit="feedMode && !landscape ? 'cover' : 'contain'"
-      :show-center-play-btn="false" @timeupdate="onTimeUpdate(active.generation, $event)"
-      @play="onPlay(active.generation)" @pause="onPause(active.generation)"
-      @ended="onEnded(active.generation)" @error="onVideoError(active.generation)" />
+      :show-center-play-btn="false" @timeupdate="active.revision === sourceRevision && onTimeUpdate(active.generation, $event)"
+      @loadedmetadata="loadedSource(active.revision)"
+      @play="active.revision === sourceRevision && onPlay(active.generation)" @pause="active.revision === sourceRevision && onPause(active.generation)"
+      @ended="active.revision === sourceRevision && onEnded(active.generation)" @error="active.revision === sourceRevision && onVideoError(active.generation)" />
     <!-- #endif -->
     <view :class="['player__top', feedMode ? 'player__top-feed' : '', landscape ? 'player__top-landscape' : '']">
       <view class="safe-top" />
@@ -55,7 +56,8 @@
             <image class="player__toggle-icon" :src="paused ? '/static/glyphs/play-light.png' : '/static/glyphs/pause-light.png'" />
             <text class="player__time">{{ clock(durationMs > 0 ? seekValue : positionMs) }} / {{ durationMs > 0 ? clock(durationMs) : '--:--' }}</text>
           </view>
-          <text class="player__quality" @click="quality">清晰度 · 自动</text>
+          <text v-if="qualities.length > 1" class="player__quality" role="button" @click="quality">清晰度 · {{ selectedQuality }}</text>
+          <text v-else-if="selectedQuality" class="player__quality">{{ selectedQuality }}</text>
         </view>
       </view>
       <text v-if="notice" class="player__notice">{{ notice }}</text>
@@ -112,7 +114,7 @@ import { playbackSwipe } from '../../common/gesture';
 import type { Point } from '../../common/gesture';
 import { PlaybackController } from '../../common/playback-controller';
 import type { ActivePlayback } from '../../common/playback-controller';
-import type { Detail, Episode, FeedItem } from '../../common/types';
+import type { Detail, Episode, FeedItem, PlaybackQuality } from '../../common/types';
 // #ifdef WEB
 import { watch } from 'vue';
 import { mountWebVideo } from '../../web/player-video';
@@ -173,6 +175,19 @@ let wasPlaying = false;
 let resumeOnShow = true;
 const paused = ref(true);
 const autoplay = ref(true);
+const sourceRevision = ref(0);
+const preferredQuality = ref<PlaybackQuality>('720p');
+const qualities = computed(() => playback.value?.authorization.qualities ?? []);
+const selectedQuality = computed(() =>
+  qualities.value.includes(preferredQuality.value) ? preferredQuality.value : qualities.value[0],
+);
+const playbackUrl = computed(() => {
+  const url = playback.value?.authorization.url ?? '';
+  return selectedQuality.value === '480p' && qualities.value.length > 1
+    ? url.replace(/index\.m3u8$/, '480p.m3u8')
+    : url;
+});
+let switching: { previous: PlaybackQuality; position: number; autoplay: boolean } | null = null;
 const startSeconds = ref(0);
 const durationMs = ref(0);
 const positionMs = ref(0);
@@ -193,23 +208,26 @@ const webVideoId = 'yingke-web-video-' + clientId();
 let webVideo: ReturnType<typeof mountWebVideo> | undefined;
 const context = () => webVideo;
 const webFit = () => feedMode.value && !landscape.value ? 'cover' : 'contain';
-watch([playback, error], ([active, failure], _previous, cleanup) => {
+watch([playback, error, sourceRevision], ([active, failure, revision], _previous, cleanup) => {
   if (!active || failure) return;
   const generation = active.generation;
   const video = mountWebVideo(webVideoId, {
-    url: active.authorization.url,
+    url: playbackUrl.value,
     autoplay: autoplay.value,
     loop: feedMode.value,
     fit: webFit(),
     start: startSeconds.value,
-    onTime: (position, duration) => updateVideoTime(generation, position, duration),
-    onPlay: () => onPlay(generation),
-    onPause: () => onPause(generation),
-    onAutoplayBlocked: () => {
-      if (matches(generation)) autoplayBlocked.value = true;
+    onReady: () => loadedSource(revision),
+    onTime: (position, duration) => {
+      if (revision === sourceRevision.value) updateVideoTime(generation, position, duration);
     },
-    onEnded: () => onEnded(generation),
-    onError: () => onVideoError(generation),
+    onPlay: () => { if (revision === sourceRevision.value) onPlay(generation); },
+    onPause: () => { if (revision === sourceRevision.value) onPause(generation); },
+    onAutoplayBlocked: () => {
+      if (revision === sourceRevision.value && matches(generation)) autoplayBlocked.value = true;
+    },
+    onEnded: () => { if (revision === sourceRevision.value) onEnded(generation); },
+    onError: () => { if (revision === sourceRevision.value) onVideoError(generation); },
   });
   if (!video) return;
   webVideo = video;
@@ -218,8 +236,13 @@ watch([playback, error], ([active, failure], _previous, cleanup) => {
 watch(landscape, () => webVideo?.fit(webFit()));
 // #endif
 // #ifndef WEB
-const videoId = computed(() => 'yingke-video-' + (playback.value?.generation ?? 0));
-const activeVideos = computed(() => playback.value && !error.value ? [playback.value] : []);
+const videoId = computed(() => 'yingke-video-' + (playback.value?.generation ?? 0) + '-' + sourceRevision.value);
+const activeVideos = computed(() => {
+  const active = playback.value;
+  return active && !error.value
+    ? [{ generation: active.generation, url: playbackUrl.value, revision: sourceRevision.value }]
+    : [];
+});
 const context = () => uni.createVideoContext(videoId.value);
 // #endif
 function togglePlayback() {
@@ -278,6 +301,7 @@ const purchase = () =>
   });
 async function choose(id: string, autoPlay = true) {
   const n = ++request;
+  switching = null;
   pause();
   sheet.value = false;
   wasPlaying = false;
@@ -431,7 +455,10 @@ function updateVideoTime(generation: number, currentTime: number, duration: numb
   if (!matches(generation)) return;
   if (Number.isFinite(duration) && duration > 0) durationMs.value = Math.round(duration * 1000);
   if (!Number.isFinite(currentTime) || currentTime < 0) return;
-  positionMs.value = Math.round(currentTime * 1000);
+  const position = Math.round(currentTime * 1000);
+  if (switching && position + 1200 < switching.position) return;
+  switching = null;
+  positionMs.value = position;
   controller.update(generation, positionMs.value);
   if (currentTime > 0) reportFirstFrame();
   if (Date.now() - lastSaved >= 30000) {
@@ -460,6 +487,13 @@ function onPause(generation: number) {
 }
 function onVideoError(generation: number) {
   if (!matches(generation)) return;
+  if (switching) {
+    const previous = switching;
+    switching = null;
+    replaceSource(previous.previous, previous.position, previous.autoplay);
+    notice.value = '清晰度切换失败，已恢复原清晰度';
+    return;
+  }
   report('error');
   error.value = '网络中断或播放链接已过期，请重试继续观看。';
   pause();
@@ -584,8 +618,36 @@ async function toggleLike() {
   } catch (e) { if (dramaId.value === id) notice.value = message(e); }
   finally { likeBusy.value = false; }
 }
+function loadedSource(revision: number) {
+  if (revision === sourceRevision.value && switching && !switching.autoplay)
+    switching = null;
+}
+function replaceSource(quality: PlaybackQuality, position: number, play: boolean) {
+  cancelSeekPreview();
+  startSeconds.value = position / 1000;
+  autoplay.value = play;
+  paused.value = true;
+  autoplayBlocked.value = false;
+  preferredQuality.value = quality;
+  sourceRevision.value++;
+}
 function quality() {
-  uni.showToast({ title: '当前提供加密 HLS 标准清晰度', icon: 'none' });
+  const active = playback.value;
+  const previous = selectedQuality.value;
+  if (!active || !previous || qualities.value.length < 2 || switching) return;
+  const choices = qualities.value;
+  uni.showActionSheet({
+    itemList: choices.map((value) => value === previous ? value + '（当前）' : value),
+    success: ({ tapIndex }) => {
+      const next = choices[tapIndex];
+      if (!next || next === previous || switching || !matches(active.generation)) return;
+      const position = positionMs.value;
+      const play = !paused.value;
+      switching = { previous, position, autoplay: play };
+      notice.value = '';
+      replaceSource(next, position, play);
+    },
+  });
 }
 async function toggleFavorite() {
   if (favoriteBusy.value) return;
