@@ -29,10 +29,10 @@ if (
     service,
   ) ||
   region !== 'sin1' ||
-  !['standard', 'hobby'].includes(profile)
+  !['standard', 'hobby', 'pro'].includes(profile)
 )
   throw new Error(
-    'Usage: pnpm infra:vercel --service api|admin|creator|media-worker|payments|gateway [--region sin1] [--profile standard|hobby]',
+    'Usage: pnpm infra:vercel --service api|admin|creator|media-worker|payments|gateway [--region sin1] [--profile standard|hobby|pro]',
   );
 const parent = join(root, '.local/vercel');
 await mkdir(parent, { recursive: true, mode: 0o700 });

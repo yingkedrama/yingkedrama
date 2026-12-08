@@ -48,6 +48,7 @@ const environmentSchema = z.object({
   API_PORT: z.coerce.number().int().min(1).max(65535).default(4017),
   FFMPEG_PATH: z.string().default('ffmpeg'),
   FFPROBE_PATH: z.string().default('ffprobe'),
+  MEDIA_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(4).default(1),
   S3_FORCE_PATH_STYLE: z.string().default('true'),
   WORKER_UPLOAD_CLEANUP: z.enum(['true', 'false']).default('true'),
 });

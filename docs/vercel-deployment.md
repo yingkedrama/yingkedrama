@@ -173,15 +173,29 @@ pnpm infra:vercel --service payments --region sin1
 # Hobby 免费档：媒体 2 GiB，FFmpeg 解码/滤镜/编码各限制为 1 线程
 pnpm infra:vercel --service media-worker --region sin1 --profile hobby
 pnpm infra:vercel --service payments --region sin1 --profile hobby
+# Pro：媒体单实例 4 vCPU / 8 GiB，四个任务并行，每任务一个 FFmpeg 线程
+pnpm infra:vercel --service media-worker --region sin1 --profile pro
 ```
 
 Vercel 计算服务统一使用 `sin1`（新加坡），生成工具固定为 `sin1` 并拒绝其他区域。每次生成新的 `.local/vercel/<service>-<随机后缀>/`，工具仅准备源码，不上传或部署。目录包含顶层 `vercel.json`、无秘密的静态占位页，以及 `worker/` 白名单构建上下文；daemon 的 `root` 固定为该 `worker` 子目录，Docker 不会收到整个 monorepo。API/后台 Git 导入不会自动发布这些生成目录。核对报告后，可以在该目录通过 Vercel CLI 67.0.0 或更新兼容版本关联专用项目，配置该角色的 Production 环境变量，再显式生产部署。
 
 推荐分别关联媒体与支付两个专用 Vercel 项目，避免它们继承对方的秘密。媒体项目只给受限 Worker 数据库/S3、Redis、媒体主密钥；支付项目只给受限财务数据库及渠道秘密。按[安全部署](security-deployment.md)授予数据权限，不能复制本地开发管理员凭证。
 
-生成配置默认单区域单实例，媒体 4 GiB/支付 1 GiB，60 秒退出宽限；Daemon 构建目标是 Linux amd64。没有声明秘密 `ARG` 或将秘密写入 `ENV`；平台即使将部署变量传为 build arguments，Dockerfile 也不得引用它们。运行时媒体密钥文件由进程生成，工作文件只放临时盘。重新部署、崩溃或超出退出期限由持久任务及领取令牌恢复，不能假设本地盘持久。
+生成配置默认单区域单实例，媒体 4 GiB/支付 1 GiB，媒体 3600 秒/支付 60 秒退出宽限；Daemon 构建目标是 Linux amd64。没有声明秘密 `ARG` 或将秘密写入 `ENV`；平台即使将部署变量传为 build arguments，Dockerfile 也不得引用它们。运行时媒体密钥文件由进程生成，工作文件只放临时盘。重新部署、崩溃或超出退出期限由持久任务及领取令牌恢复，不能假设本地盘持久。
 
 默认 `standard` 配置需要支持 4 GiB 实例的套餐；`--profile hobby` 生成媒体 2 GiB/支付 1 GiB 的独立配置，不升级套餐。Hobby 仅支持 1/2 GiB，团队每月共享 5 CPU 小时、420 GiB 小时；长期空闲也占内存额度。单个 2 GiB 媒体实例即使空闲也只够约 210 小时（8.75 天），耗尽会停止 Daemon，不能作为全月持续生产转码或支付恢复保证。免费档适合有额度监测的开发验证与按需运行。公测当前不支持 Preview、自动扩容和持久盘；仍须实测临时磁盘、内存和实际原片。限制依据见官方 [Daemon 限制](https://vercel.com/docs/daemons/limits)。
+
+### Pro 转码容量
+
+`--profile pro` 为媒体 Worker 生成单个新加坡 8 GiB/4 vCPU 实例和四个任务槽位；支付维护仍为 1 GiB。单实例数据库连接池仍为 3，部署时按滚动更新可能并存的进程数预留连接，不能把任务槽位误当作连接数或实例数。Hobby/standard 不自动升到四并发；有显式生产变量时以变量为准。任务独立临时目录、领取令牌、幂等提交和租约恢复保持生效。媒体终止宽限为 3600 秒，滚动部署期间旧任务可继续完成，可能短暂出现超过四个运行任务并额外计费。
+
+2026-12-08 核对官方限制：Pro 可用 1/2/4/8 GiB，CPU 分别为 1/1/2/4；团队同时运行默认上限为 16 vCPU 和 32 GiB。Pro 并非固定月费内无限转码，Daemon 按 Active CPU 与 Provisioned Memory 计费，空闲仍计算配置内存。官方起价为每 CPU 小时 $0.128、每 GB 小时 $0.0212；按 8 × 24 × 30 粗估仅该 Worker 内存约 $122.11/月（未扣额度、税费及区域价差，CPU/网络/存储另计），实际以团队账单为准。没有自动扩到团队上限，没有修改消费上限。依据：[Daemon 限制](https://vercel.com/docs/daemons/limits)、[配置](https://vercel.com/docs/daemons/config-reference)、[计费](https://vercel.com/pricing)。
+
+2026-12-08 已将媒体 Worker 独立发布为 `dpl_Bj5No5i6i8Q6NUUYqPuBVC4R2NSv`，生产 Daemon 实际 `sin1`、8192 MiB、ready/desired 为 1/1，启动日志确认 `concurrency 4`。数据库池配置为 3，按滚动更新最多两个进程预留 6 个连接（`SERVICE_MAX_INSTANCES=2` 仅做预算校验，不增加常驻副本）。白名单上下文源文件摘要核验通过，未携带其他应用源码；没有发布同时编辑中的 App/API 业务修改。
+
+北京时间 16:12:50–16:14:06 的连续六次生产队列快照中，四个新 Worker 任务的进度持续推进，并完成两项、继续领取下一项，等待数从 9 降到 7，失败/过期均为 0；旧实例的一项任务在滚动退出期间短暂并存。截图中的《养鱼翻车实录》第 25 集已核实任务 `succeeded`、进度 100、媒体 `ready`。这是并发与恢复机制的线上验收，不代表所有原片吞吐都固定提高四倍。私有运行记录位于 `.local/worker-pro-upgrade/`；本地 Worker 10 项、上下文与逐层扫描 8 项测试、类型与仓库检查通过。
+
+16:18 已确认旧实例的第 42 集通过第二次领取恢复，动态进度继续推进。16:22:50 最终快照确认运行、等待、失败及过期任务均为 0；完成列表核验《养鱼翻车实录》第 42 集和 `111` 第 44 集均为 `succeeded`、进度 100、尝试次数 2。平台实例 ID 未改变，日志仅一次四并发启动，未发现进程重启证据；第二项任务的暂时中断具体原因未捕获，不能归因为 OOM。持久任务的有限恢复已成功，不存在遗留卡住任务。资源与完整验收摘要见忽略目录 `.local/worker-pro-upgrade/acceptance.json`。
 
 ## 验证与发布顺序
 

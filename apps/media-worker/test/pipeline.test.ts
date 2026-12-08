@@ -121,6 +121,40 @@ test('real transcode, duplicate delivery, lease recovery and permanent damaged-f
     ]);
     const bytes = await readFile(input);
     await t.test(
+      'four independent tasks finish concurrently with isolated encrypted outputs',
+      async () => {
+        const fixtures = await Promise.all(
+          Array.from({ length: 4 }, () => fixture(bytes)),
+        );
+        await Promise.all(fixtures.map((f) => processTask(f.jobId)));
+        const keys = new Set<string>();
+        for (const f of fixtures) {
+          const j = await complete(f.jobId);
+          assert.equal(j.status, 'succeeded');
+          assert.equal(j.attempts, 1);
+          const [out] = await query<{
+            bucket: string;
+            object_key: string;
+            playlist: string;
+          }>(
+            'SELECT o.bucket,o.object_key,h.playlist FROM media_outputs o JOIN media_hls h USING(media_version_id) WHERE o.media_version_id=$1',
+            [f.versionId],
+          );
+          assert.ok(out);
+          assert.ok(!keys.has(out.object_key));
+          keys.add(out.object_key);
+          objects.push({ bucket: out.bucket, key: out.object_key });
+          for (const segment of out.playlist
+            .split(/\r?\n/)
+            .filter((line) => /^seg\d{5}\.ts$/.test(line)))
+            objects.push({
+              bucket: out.bucket,
+              key: out.object_key.replace(/index\.m3u8$/, segment),
+            });
+        }
+      },
+    );
+    await t.test(
       'two simultaneous deliveries produce one success and a playable H264 output',
       async () => {
         const f = await fixture(bytes);

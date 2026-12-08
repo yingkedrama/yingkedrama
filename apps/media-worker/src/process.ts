@@ -15,6 +15,7 @@ export async function command(
   args: string[],
   timeout = 1200000,
   signal?: AbortSignal,
+  onProgress?: (elapsedMs: number) => void,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(program, args, {
@@ -23,12 +24,30 @@ export async function command(
       ...(signal ? { signal, killSignal: 'SIGKILL' as const } : {}),
     });
     let output = '',
+      pendingLine = '',
       tooLarge = false;
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
       reject(new MediaError('MEDIA_TIMEOUT', true, '处理超时，请检查原片时长'));
     }, timeout);
     child.stdout.on('data', (chunk: Buffer) => {
+      if (onProgress) {
+        pendingLine += chunk.toString();
+        const lines = pendingLine.split('\n');
+        pendingLine = lines.pop() ?? '';
+        if (pendingLine.length > 4096) {
+          tooLarge = true;
+          child.kill('SIGKILL');
+          return;
+        }
+        for (const line of lines) {
+          const match = /^out_time_us=(\d+)\r?$/.exec(line);
+          const microseconds = Number(match?.[1]);
+          if (Number.isSafeInteger(microseconds) && microseconds >= 0)
+            onProgress(microseconds / 1000);
+        }
+        return;
+      }
       output += chunk.toString();
       if (output.length > 1_000_000) {
         tooLarge = true;
@@ -134,6 +153,9 @@ export const transcodeArgs = (
     '-loglevel',
     'error',
     '-nostdin',
+    '-progress',
+    'pipe:1',
+    '-nostats',
     '-y',
     '-protocol_whitelist',
     'file',

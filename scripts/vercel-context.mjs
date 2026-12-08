@@ -12,7 +12,7 @@ export async function createVercelDaemonContext(
   if (
     !['media-worker', 'payments'].includes(service) ||
     region !== 'sin1' ||
-    !['standard', 'hobby'].includes(profile)
+    !['standard', 'hobby', 'pro'].includes(profile)
   )
     throw new Error('Invalid daemon service, region or profile');
   const context = join(destination, 'worker');
@@ -32,6 +32,8 @@ export async function createVercelDaemonContext(
   if (service === 'payments') dockerfile += 'CMD ["node","payments.mjs"]\n';
   if (service === 'media-worker' && profile === 'hobby')
     dockerfile += 'ENV FFMPEG_THREADS=1\n';
+  if (service === 'media-worker' && profile === 'pro')
+    dockerfile += 'ENV FFMPEG_THREADS=1 MEDIA_WORKER_CONCURRENCY=4\n';
   await writeFile(join(context, 'Dockerfile'), dockerfile);
   const name = service === 'payments' ? 'payments' : 'media-worker';
   const config = {
@@ -52,10 +54,12 @@ export async function createVercelDaemonContext(
                 ? '1Gi'
                 : profile === 'hobby'
                   ? '2Gi'
-                  : '4Gi',
+                  : profile === 'pro'
+                    ? '8Gi'
+                    : '4Gi',
           },
         },
-        terminationGracePeriodSeconds: 60,
+        terminationGracePeriodSeconds: service === 'media-worker' ? 3600 : 60,
       },
     },
   };

@@ -21,6 +21,7 @@ materializePlatformSecrets('worker');
 validateRuntime('worker');
 await connectRuntime();
 await pool.query('SELECT 1');
+const concurrency = env.MEDIA_WORKER_CONCURRENCY;
 const worker = new Worker(
   'transcodes',
   async (job) => {
@@ -30,7 +31,7 @@ const worker = new Worker(
       .parse(job.data);
     await processTask(data.taskId);
   },
-  { connection: queueConnection, prefix: env.BULLMQ_PREFIX, concurrency: 1 },
+  { connection: queueConnection, prefix: env.BULLMQ_PREFIX, concurrency },
 );
 worker.on('error', () => console.error('Media queue temporarily unavailable.'));
 worker.on('failed', () =>
@@ -151,7 +152,7 @@ await maintain();
 const timer = setInterval(() => {
   void maintain();
 }, 3000);
-console.log('Media worker ready (concurrency 1).');
+console.log(`Media worker ready (concurrency ${concurrency}).`);
 for (const signal of ['SIGINT', 'SIGTERM'])
   process.on(signal, () => {
     clearInterval(timer);

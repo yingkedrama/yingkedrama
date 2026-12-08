@@ -142,6 +142,36 @@ test('Vercel daemons build from the selected service whitelist without build sec
   }
 });
 
+test('Pro media context pairs four bounded task slots with four CPUs and isolated source', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'sv-vercel-pro-'));
+  try {
+    const report = await createVercelDaemonContext(
+      root,
+      temp,
+      'media-worker',
+      'sin1',
+      'pro',
+    );
+    const config = JSON.parse(
+      await readFile(join(temp, 'vercel.json'), 'utf8'),
+    );
+    const daemon = config.daemons['media-worker'];
+    assert.deepEqual(daemon.instances, { sin1: 1 });
+    assert.equal(daemon.resources.requests.memory, '8Gi');
+    assert.equal(daemon.terminationGracePeriodSeconds, 3600);
+    const dockerfile = await readFile(join(temp, 'worker/Dockerfile'), 'utf8');
+    assert.match(dockerfile, /ENV FFMPEG_THREADS=1 MEDIA_WORKER_CONCURRENCY=4/);
+    assert.ok(
+      report.files.every(
+        (p) => !p.startsWith('apps/') || p.startsWith('apps/media-worker/'),
+      ),
+    );
+    assert.doesNotMatch(dockerfile, /^ARG /m);
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
 test('Hobby contexts fit the free instance limit and preserve role isolation', async () => {
   const temp = await mkdtemp(join(tmpdir(), 'sv-vercel-hobby-'));
   try {

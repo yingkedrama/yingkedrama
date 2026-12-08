@@ -61,6 +61,36 @@ export async function processTask(taskId: string) {
   if (!task) return;
   let lost = false;
   const controller = new AbortController();
+  let progressWrite: Promise<void> | null = null;
+  let progressAt = 0;
+  function reportProgress(value: number, force = false) {
+    if (lost || progressWrite || (!force && Date.now() - progressAt < 5000))
+      return;
+    progressAt = Date.now();
+    progressWrite = query(
+      `UPDATE transcode_jobs SET progress=GREATEST(progress,$3),updated_at=now() WHERE id=$1 AND status='running' AND attempt_token=$2 AND locked_until>now() RETURNING id`,
+      [taskId, attemptToken, Math.max(5, Math.min(99, Math.floor(value)))],
+    )
+      .then((rows) => {
+        if (!rows.length) {
+          lost = true;
+          controller.abort();
+        }
+      })
+      .catch(() => {
+        lost = true;
+        controller.abort();
+      })
+      .finally(() => {
+        progressWrite = null;
+      });
+  }
+  async function stageProgress(value: number) {
+    await progressWrite;
+    reportProgress(value, true);
+    await progressWrite;
+    if (lost) throw new Error('Lease lost');
+  }
   const heartbeat = setInterval(() => {
     void query(
       `UPDATE transcode_jobs SET locked_until=now()+interval '60 seconds',updated_at=now() WHERE id=$1 AND status='running' AND attempt_token=$2 RETURNING id`,
@@ -189,18 +219,18 @@ export async function processTask(taskId: string) {
     if (bytes !== Number(task.expected_bytes))
       throw new MediaError('SIZE_MISMATCH', true, '原片大小校验失败');
     const original = await probe(env.FFPROBE_PATH, input);
-    await query(
-      `UPDATE transcode_jobs SET progress=25 WHERE id=$1 AND attempt_token=$2`,
-      [taskId, attemptToken],
-    );
+    await stageProgress(25);
     await command(
       env.FFMPEG_PATH,
       transcodeArgs(input, output),
       1200000,
       controller.signal,
+      (elapsedMs) =>
+        reportProgress(25 + 35 * Math.min(1, elapsedMs / original.durationMs)),
     );
     if (lost) throw new Error('Lease lost');
     const result = await probe(env.FFPROBE_PATH, output);
+    await stageProgress(60);
     const info = await stat(output);
     if (info.size > 2_147_483_648)
       throw new MediaError('OUTPUT_TOO_LARGE', true, '成片过大，请检查原片');
@@ -226,6 +256,10 @@ export async function processTask(taskId: string) {
         transcodeArgs(input, lowOutput, 'economy'),
         1200000,
         controller.signal,
+        (elapsedMs) =>
+          reportProgress(
+            60 + 19 * Math.min(1, elapsedMs / original.durationMs),
+          ),
       );
       // Separate media sequences keep AES-CBC IVs distinct under the shared key.
       low = await makeRendition(lowOutput, '480p.m3u8', 10000);
@@ -233,10 +267,9 @@ export async function processTask(taskId: string) {
     const objectKey = prefix + '/' + main.name;
     let totalBytes = 0;
     let mainBytes = 0;
-    await query(
-      `UPDATE transcode_jobs SET progress=80 WHERE id=$1 AND attempt_token=$2`,
-      [taskId, attemptToken],
-    );
+    await stageProgress(80);
+    const segmentCount = main.segments.length + (low?.segments.length ?? 0);
+    let uploadedSegments = 0;
     for (const rendition of low ? [main, low] : [main]) {
       for (const name of rendition.segments) {
         if (lost) throw new Error('Lease lost');
@@ -254,6 +287,7 @@ export async function processTask(taskId: string) {
           'video/mp2t',
         );
         await storage.head(env.S3_BUCKET_MEDIA, prefix + '/' + name);
+        reportProgress(80 + (19 * ++uploadedSegments) / segmentCount);
       }
       // Store only encrypted segments and relative playlists in S3.
       await storage.put(
@@ -289,6 +323,7 @@ export async function processTask(taskId: string) {
         throw new MediaError('INVALID_HLS', true, '分片输出无效');
       return { folder, name, playlist, segments };
     }
+    await stageProgress(99);
     await transaction(async (db) => {
       const [job] = await query(
         `UPDATE transcode_jobs SET status='succeeded',progress=100,locked_until=NULL,error_code=NULL,error_summary=NULL,updated_at=now() WHERE id=$1 AND attempt_token=$2 AND status='running' AND locked_until>now() RETURNING id`,
@@ -349,6 +384,9 @@ export async function processTask(taskId: string) {
       );
     });
   } catch (error) {
+    lost = true;
+    controller.abort();
+    await progressWrite;
     const permanent = error instanceof MediaError && error.permanent;
     const code =
       error instanceof MediaError ? error.code : 'PROCESSING_INTERRUPTED';
