@@ -74,7 +74,7 @@ pnpm seed:demo
 
 1. 系统管理员添加运营账号，分别授予资料编辑、原片上传、验收发布、轮播、素材、推荐、分析权限。运营账号不具备账号管理权限。
 2. 从「剧集管理」新建后直接进入剧目详情。有素材权限时可在资料表单上传并选用新封面；已有素材也可直接选择。封面为空可保存草稿。
-3. 绑定创作者且拥有资料编辑及原片上传权限时，在「添加分集」选择或拖入 1 至 50 个 MP4/MOV 后提交。每次选择的文件按名称自然排序，去掉扩展名后预填分集标题。运营可逐集改名、拖动手柄排序和移除文件。聚焦手柄后，也可按上下方向键排序。提交后在现有最大集号后接续编号，一次创建全部分集，再逐个上传原片。每个视频上限 2 GB。失败项可以在弹窗中重试，也可回分集行单独上传或替换。图片上限 20 MB（转发模式见[媒体流水线](media-pipeline.md)）。
+3. 绑定创作者且拥有资料编辑及原片上传权限时，在「批量上传」选择或拖入 1 至 50 个 MP4/MOV。按[文件名和集号规则](media-pipeline.md#批量上传分集匹配)预览匹配结果，支持按上传顺序追加。可修改新分集标题、拖动手柄排序或移除文件。聚焦手柄时可按上下方向键排序。确认后逐集上传原片，单个视频上限 2 GB。失败项可在弹窗中重试，也可从分集行单独上传或替换。图片上限 20 MB，转发模式见[媒体流水线](media-pipeline.md)。
 4. 完成通知核验大小，图片还核验真实格式/尺寸/像素上限与哈希。核验后的图片复制到含 SHA-256 的独立对象，原上传签名不能改写已经引用的图片。
 5. 视频核验完成后事务创建原片、版本、任务，并写入 `episodes.pending_media_asset_id`。Worker 转码成功只进入待验收，保留已上线的原片/成片引用。
 6. 有商品管理权限的账号在详情页设置整剧或单集价格。保存启用售卖的单集商品时，同时设为付费观看。发布人员从分集行打开 30 分钟 HLS 预览，核对画面、声音、字幕和集号，并在同一窗口确认发布。发布事务再次验证版本关联与 ready 状态，校验封面和对象存在；切换分集引用、审计、缓存版本事件一并提交。
@@ -88,6 +88,8 @@ pnpm seed:demo
 
 ## 接口契约
 
+运营实时处理队列已提供独立 `/processing` 页面和上传页看板，支持 5 秒自动刷新、全局任务计数、物理队列位置、阶段和租约异常、失败及近 24 小时完成筛选。接口为 `GET /admin/api/v1/jobs/queue`，权限、分页及准确性边界见[运营实时队列](media-pipeline.md#运营实时队列)。该展示不改变 Worker 并发、调度或任务状态。
+
 请求类型与校验见 `packages/contracts/src/index.ts`；App 数据类型单独保持为无服务端依赖的 DTO。错误结构为 `{ error: { code, message }, requestId }`，使用 400/401/403/404/409/429/503。管理、签名与用户态响应均 `no-store`。
 
 | 管理入口 `/admin/api/v1`                                                      | 用途                                                                                                  |
@@ -96,7 +98,7 @@ pnpm seed:demo
 | `GET/POST /dramas`、`GET/PATCH /dramas/:id`                                   | 剧目查询、创建与乐观锁编辑                                                                            |
 | `PATCH /dramas/:id/series-status`                                             | 携带 `rowVersion` 和 `seriesStatus` 切换连载状态                                                      |
 | `GET /episodes`、`POST /dramas/:id/episodes`                                  | 查询分集与兼容单集创建接口                                                                            |
-| `POST /dramas/:id/episodes/batch`                                             | 按 `{ titles: string[] }` 顺序创建，返回对应的 `{ episodes: [{ id, episodeNo }] }`                    |
+| `POST /dramas/:id/episodes/batch`                                             | 按集号匹配或新建分集，兼容按标题列表追加                                                              |
 | `PATCH /dramas/:id/episodes`                                                  | 保存按目标顺序提交的 `{ episodes: [{ id, rowVersion, title }] }`，返回 `{ updatedCount }`             |
 | `DELETE /dramas/:id/episodes/batch`                                           | 删除 `{ episodes: [{ id, rowVersion }] }` 指定的分集并补齐集号，返回 `{ deletedCount, dramaOffline }` |
 | `POST /uploads`、`GET /uploads/:id/parts/:part`、`POST /uploads/:id/complete` | 服务端确定对象键，签名直传，核验与任务创建                                                            |
@@ -112,6 +114,8 @@ pnpm seed:demo
 | `GET /categories/manage`、`POST /categories`、`PATCH /categories/:id`         | 题材分页、新增、改名、排序、启停                                                                      |
 
 创建剧目/分集、申请/完成上传、发布请求携带 UUID `Idempotency-Key`；同一 actor/scope/key 在数据库 advisory lock 下合并，输入哈希变化返回 409。记录保留 7 天。账号/轮播创建仍依赖唯一约束或界面禁用重复提交，不能声称所有写操作都已通用幂等。
+
+运营和创作者两端的批量上传都提交 `{ entries: [{ episodeNo, title, target }] }`。新集的 `target` 为 `null`，已有分集提交 `{ id, rowVersion }`，已有媒体时还需 `replaceMedia: true`。服务端验证每个目标仍对应所选剧目和集号，保留已有分集标题，按请求顺序返回 `{ episodes: [{ id, episodeNo, rowVersion }] }`。旧请求 `{ titles: string[] }` 仍按列表顺序追加，返回 `{ episodes: [{ id, episodeNo }] }`。批传完成核验同时提交 `episodeRowVersion`，版本发生变化时回滚本次提交并返回 409。单集上传仍可沿用原请求格式。
 
 分集批量写入接口均要求 `content:write`。批量创建和删除要求 UUID `Idempotency-Key`，用同一个键和请求体可重试。创建每次最多 50 集，追加后剧内最多 500 集且集号不超过 10000。编辑提交同剧完整分集列表，删除提交同剧要删除的分集，每次最多 500 集。Hono 串行化同剧的添加、排序和删除，核对版本并写审计。删除同步写入公开分集、剧目详情和首页的缓存失效事件。删除的已发布分集停止签发和验证播放授权。
 
