@@ -27,8 +27,8 @@
             @click="security('email')"
           >
             <text class="list-title">邮箱</text>
-            <view class="row">
-              <text class="muted-label" :max-lines="1">{{
+            <view class="row account-email-value">
+              <text class="muted-label account-email-text" :max-lines="1">{{
                 maskEmail(profile.email)
               }}</text>
               <image
@@ -37,18 +37,55 @@
                 src="/static/glyphs/chevron-right.png"
               />
             </view>
-            <text class="section-title mb-16">付费播放设备</text>
-            <view v-for="d in verifiedDevices" :key="d.id" class="account__device mb-16">
-              <text class="body-text mb-8">设备 {{ d.slot }} · {{ d.platform === 'ios' ? 'iOS' : 'Android' }}</text>
-              <text class="text-button" @click="selectDevice(d.id)">{{ replacing === d.id ? '已选中' : '移除或替换' }}</text>
+          </view>
+          <text class="account-group-title">付费播放设备</text>
+          <view class="pink-card account-playback">
+            <view
+              v-for="d in verifiedDevices"
+              :key="d.id"
+              class="account__device account-device-item"
+            >
+              <text class="body-text mb-8">
+                设备 {{ d.slot }} · {{ d.platform === 'ios' ? 'iOS' : 'Android' }}
+              </text>
+              <text class="text-button" @click="!busy && selectDevice(d.id)">
+                {{ replacing === d.id ? '已选中' : '移除或替换' }}
+              </text>
             </view>
-            <button v-if="!sessionBound && !replacing" class="secondary-button mb-16" :disabled="busy" @click="selectDevice('new')">绑定本机</button>
-            <template v-if="replacing">
-              <button class="secondary-button mb-16" :disabled="busy" @click="sendDeviceCode">发送账号验证码</button>
-              <input v-model="deviceCode" class="input mb-16" type="number" :maxlength="6" placeholder="设备验证码" />
-              <button v-if="replacing !== 'new'" class="secondary-button mb-16" :disabled="busy" @click="changeDevice(false)">移除设备</button>
-              <button class="secondary-button mb-16" :disabled="busy" @click="changeDevice(true)">{{ replacing === 'new' ? '确认绑定本机' : '用此设备替换' }}</button>
-            </template>
+            <button
+              v-if="!sessionBound && !replacing"
+              class="secondary-button account-device-control"
+              :disabled="busy"
+              @click="selectDevice('new')"
+            >绑定本机</button>
+            <view v-if="replacing" class="account-device-controls">
+              <button
+                class="secondary-button account-device-control"
+                :disabled="busy"
+                @click="sendDeviceCode"
+              >发送账号验证码</button>
+              <text v-if="deviceChallenge" class="muted-label account-code-notice">
+                验证码已发送至已绑定的邮箱
+              </text>
+              <input
+                v-model="deviceCode"
+                class="account__input account-device-control"
+                type="number"
+                :maxlength="6"
+                placeholder="设备验证码"
+              />
+              <button
+                v-if="replacing !== 'new'"
+                class="secondary-button account-device-control"
+                :disabled="busy"
+                @click="changeDevice(false)"
+              >移除设备</button>
+              <button
+                class="secondary-button account-device-control"
+                :disabled="busy"
+                @click="changeDevice(true)"
+              >{{ replacing === 'new' ? '确认绑定本机' : '用此设备替换' }}</button>
+            </view>
           </view>
           <text class="account-group-title">密码管理</text>
           <view
@@ -230,7 +267,6 @@ function selectDevice(id: string) {
 }
 const sendDeviceCode = () => run(async () => {
   deviceChallenge.value = (await playbackDevices.challenge()).challengeId;
-  notice.value = '验证码已发送';
 });
 const changeDevice = (replace: boolean) => run(async () => {
   const verification = { challengeId: deviceChallenge.value, code: deviceCode.value };
@@ -309,6 +345,34 @@ onShow(() => void load());
   font-family: HulaHoopUIBold;
   font-size: 14px;
   margin: 2px 0 8px;
+}
+.account-email-value {
+  flex: 1;
+  min-width: 0;
+  margin-left: 12px;
+  justify-content: flex-end;
+}
+.account-email-text {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.account-playback {
+  flex-direction: column;
+  margin-bottom: 10px;
+  border-color: #eddee7;
+}
+.account-device-item {
+  margin-bottom: 10px;
+}
+.account-device-controls {
+  flex-direction: column;
+}
+.account-device-control,
+.account-code-notice {
+  margin-bottom: 10px;
 }
 .account-chevron {
   width: 16px;

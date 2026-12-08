@@ -118,33 +118,6 @@
             />
           </view>
         </view>
-        <view
-          v-if="recent"
-          class="profile__resume row"
-          role="button"
-          @click="resume"
-        >
-          <image
-            v-if="recent?.coverUrl"
-            class="profile__resume-cover"
-            :src="recent?.coverUrl || ''"
-            mode="aspectFill"
-          />
-          <image
-            v-else
-            class="profile__entry-icon"
-            src="/static/glyphs/design-history.png"
-          />
-          <view class="profile__intro">
-            <text class="list-title profile__resume-title">继续上次观看</text>
-            <text
-              class="profile__description profile__resume-detail"
-              :max-lines="1"
-              >{{ recent?.title }} · 第 {{ recent?.episodeNo }} 集</text
-            >
-          </view>
-          <text class="profile__resume-action">继续观看 ›</text>
-        </view>
       </view>
     </scroll-view>
     <AppTabBar active="profile" />
@@ -162,8 +135,8 @@ import HomeScreenInstall from '../../web/home-screen-install.vue';
 import AppTabBar from '../../components/app-tab-bar.uvue';
 import SupportBubble from '../../components/support-bubble.uvue';
 import { credentials } from '../../common/credentials';
-import type { CheckinState, HistoryItem } from '../../common/types';
-import { service, account, accountSession, openPlayer, openLogin, community } from '../../common/api';
+import type { CheckinState } from '../../common/types';
+import { service, account, accountSession, openLogin, community } from '../../common/api';
 const loggedIn = ref(false),
   creatorEnabled = ref(false),
   displayName = ref('点击登录呼拉圈');
@@ -173,13 +146,9 @@ const manageAccount = () =>
   });
 const purchases = () => uni.navigateTo({ url: '/pages/purchases/index' });
 const creatorCenter = () => uni.navigateTo({ url: '/pages/creator/index' });
-const recent = ref<HistoryItem | null>(null);
 const historyCount = ref(0);
 const followedCount = ref(0);
 const following = () => uni.switchTab({ url: '/pages/library/index' });
-const resume = () => {
-  if (recent.value) openPlayer(recent.value.id, recent.value.episodeId);
-};
 const apply = () => uni.navigateTo({ url: '/pages/creator-application/index' });
 const support = () => uni.navigateTo({ url: '/pages/support/index' });
 const history = () => uni.navigateTo({ url: '/pages/history/index' });
@@ -226,7 +195,6 @@ onShow(() => {
         creatorEnabled.value = p.creatorEnabled === true;
       })
       .catch(() => {});
-  recent.value = null;
   historyCount.value = 0;
   followedCount.value = 0;
   if (loggedIn.value || credentials.get('yingke.device')) {
@@ -240,7 +208,6 @@ onShow(() => {
       .history()
       .then((items) => {
         if (request !== profileRequest) return;
-        recent.value = items[0] ?? null;
         historyCount.value = items.length;
       })
       .catch(() => {});
@@ -355,32 +322,6 @@ onShow(() => {
   color: #695b69;
   font-size: 12px;
   font-family: HulaHoopUIRegular;
-}
-.profile__resume {
-  margin-top: 12px;
-  min-height: 66px;
-  padding: 7px 12px;
-  background-image: linear-gradient(to bottom, #fffaf6, #fff2ce);
-  border-radius: 18px;
-  margin-bottom: 18px;
-}
-.profile__resume-cover {
-  width: 42px;
-  height: 50px;
-  border-radius: 10px;
-  flex-shrink: 0;
-  margin-right: 10px;
-}
-.profile__resume-action {
-  color: #644628;
-  font-family: HulaHoopUIRegular;
-  font-size: 12px;
-  margin-left: 8px;
-  flex-shrink: 0;
-}
-.profile__resume-title {
-  line-height: 22px;
-  margin-bottom: 4px;
 }
 .profile__menu {
   padding: 0 12px;

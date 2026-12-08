@@ -24,17 +24,19 @@
           @empty-action="clear"
           @retry="search"
         />
-        <view v-for="d in results" :key="d.id" class="search-result">
-          <image class="search-cover" :src="d.coverUrl || ''" mode="aspectFill" @click="openDrama(d.id)" />
-          <view class="list-info">
-            <text class="section-title mb-12" @click="openDrama(d.id)">{{ d.title }}</text>
-            <text class="muted-label mb-10">{{ d.categoryName || '精选短剧' }}</text>
-            <text class="muted-label mb-16">{{ dramaProgress(d, d.publishedCount) }}</text>
-            <button class="primary-button search-play" @click="openPlayer(d.id)">开始观看</button>
+        <template v-if="!error">
+          <view v-for="d in results" :key="d.id" class="search-result">
+            <image class="search-cover" :src="d.coverUrl || ''" mode="aspectFill" @click="openDrama(d.id)" />
+            <view class="list-info">
+              <text class="section-title mb-12" @click="openDrama(d.id)">{{ d.title }}</text>
+              <text class="muted-label mb-10">{{ d.categoryName || '精选短剧' }}</text>
+              <text class="muted-label mb-16">{{ dramaProgress(d, d.publishedCount) }}</text>
+              <button class="primary-button search-play" @click="openPlayer(d.id)">开始观看</button>
+            </view>
           </view>
-        </view>
+        </template>
         <button v-if="cursor && !error" class="secondary-button" :disabled="loading" @click="more">加载更多</button>
-        <view v-if="suggested.length" class="search-suggested">
+        <view v-if="!error && !loading && suggested.length" class="search-suggested">
           <text class="section-title mb-16">大家都在看</text>
           <view class="poster-grid">
             <view v-for="(d, index) in suggested" :key="d.id" :class="['poster-grid-item', index === 2 ? 'poster-grid-last' : '']">
@@ -84,6 +86,8 @@ async function search() {
   loading.value = true;
   error.value = '';
   searched.value = true;
+  results.value = [];
+  cursor.value = null;
   try {
     const r = await service.dramas(submitted.value);
     if (n === request) {
@@ -107,7 +111,7 @@ async function more() {
       cursor.value = r.nextCursor;
     }
   } catch (e) {
-    error.value = message(e);
+    if (n === request) uni.showToast({ title: message(e), icon: 'none' });
   } finally {
     if (n === request) loading.value = false;
   }

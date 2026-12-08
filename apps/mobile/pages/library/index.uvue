@@ -7,14 +7,14 @@
         ><view class="row library-title"
           ><text class="title">我的追剧</text
           ></view
-        ><view class="segment-row library-segments">
-          <view class="segment-button library-segment" role="button" @click="show(false)">
+        ><view class="library-segments" role="group" aria-label="我的追剧分类">
+          <view class="library-segment" role="button" @click="show(false)">
             <text :class="['segment-text', !purchased ? 'segment-active-text' : '']">追剧</text>
-            <view v-if="!purchased" class="segment-indicator" />
+            <view v-if="!purchased" class="library-indicator" />
           </view>
-          <view class="segment-button library-segment" role="button" @click="show(true)">
+          <view class="library-segment" role="button" @click="show(true)">
             <text :class="['segment-text', purchased ? 'segment-active-text' : '']">已购买</text>
-            <view v-if="purchased" class="segment-indicator" />
+            <view v-if="purchased" class="library-indicator" />
           </view>
         </view>
         <view class="library-filters" role="group" aria-label="连载状态">
@@ -26,7 +26,11 @@
         <template v-if="purchased">
           <button v-if="!signedIn" class="primary-button" @click="openLogin">登录后查看已购买</button>
           <template v-else>
-            <Feedback :loading="ownedLoading" :error="ownedError" :empty="!ownedLoading && !ownedError && !owned.length" empty-title="还没有已购买剧集" @retry="reloadOwned" />
+            <Feedback :loading="ownedLoading" :error="ownedError" :empty="!ownedLoading && !ownedError && !owned.length"
+              :empty-title="series === 'all' ? '还没有已购买剧集' : '这个筛选下暂无已购剧集'"
+              :empty-description="series === 'all' ? '购买的短剧会保存在这里，方便继续观看。' : '可切换到全部查看其他已购买剧集。'"
+              :empty-action="series === 'all' ? '去剧场逛逛' : '查看全部'"
+              @empty-action="leaveEmptyList" @retry="reloadOwned" />
             <view class="poster-grid">
               <view v-for="(item, index) in owned" :key="item.id" :class="['poster-grid-item', index % 3 === 2 ? 'poster-grid-last' : '']">
                 <PosterCard :drama="ownedPoster(item)" :tone="index % 3" show-status
@@ -43,11 +47,11 @@
             :loading="loading"
             :error="error"
             :empty="!loading && !error && !items.length"
-            empty-illustration="watchlist"
-            empty-title="还没有追剧内容"
-            empty-description="喜欢的短剧在这里继续追更，进度会自动保存。"
-            empty-action="去剧场逛逛"
-            @empty-action="openDiscover(true)"
+            :empty-illustration="series === 'all' ? 'watchlist' : 'category'"
+            :empty-title="series === 'all' ? '还没有追剧内容' : '这个筛选下暂无追剧'"
+            :empty-description="series === 'all' ? '喜欢的短剧在这里继续追更，进度会自动保存。' : '可切换到全部查看其他已追剧集。'"
+            :empty-action="series === 'all' ? '去剧场逛逛' : '查看全部'"
+            @empty-action="leaveEmptyList"
             @retry="load"
           />
           <view v-if="recent" class="library-resume" role="button" @click="openPlayer(recent.id, recent.episodeId)">
@@ -166,6 +170,10 @@ function setSeries(next: SeriesFilter) {
   if (purchased.value) void loadOwned();
   else { items.value = []; recent.value = null; void load(); }
 }
+function leaveEmptyList() {
+  if (series.value === 'all') openDiscover(true);
+  else setSeries('all');
+}
 function more() { if (ownedCursor.value && !ownedLoading.value) void loadOwned(ownedCursor.value); }
 function playOwned(item: PurchasedItem) {
   if (item.episodeId) openPlayerPurchased(item.id, item.episodeId);
@@ -186,11 +194,12 @@ onShow(() => {
 .library { background-image: linear-gradient(to bottom, #fdf0f7, #ffffff); }
 .library-content { padding-top: 0; }
 .library-title { min-height: 63px; }
-.library-segments { min-height: 43px; margin: 0 0 4px -8px; }
-.library-segment { margin-right: 18px; }
+.library-segments { flex-direction: row; align-items: center; margin-bottom: 8px; }
+.library-segment { min-width: 44px; min-height: 44px; margin-right: 34px; align-items: flex-start; justify-content: center; position: relative; }
+.library-indicator { position: absolute; left: 0; bottom: 5px; width: 32px; height: 3px; border-radius: 2px; background-color: #f54fa4; }
 .library-empty { margin-top: 42px; }
-.library-filters { flex-direction: row; margin: 0 0 9px; }
-.library-filter { min-width: 62px; min-height: 34px; margin-right: 8px; justify-content: center; align-items: center; border-radius: 17px; background-color: #fffdfd; }
+.library-filters { flex-direction: row; margin-bottom: 12px; }
+.library-filter { min-width: 63px; min-height: 30px; margin-right: 8px; justify-content: center; align-items: center; border-radius: 17px; background-color: #fffdfd; }
 .library-filter-active { background-color: #f9dcea; }
 .library-filter-label { font-size: 12px; color: #695b69; }
 .library-filter-label-active { font-family: HulaHoopUIBold; color: #a81459; }

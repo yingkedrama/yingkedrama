@@ -249,13 +249,14 @@ onShow(() => {
 .inbox-shortcuts {
   flex-direction: row;
   background-color: #fffdfd;
-  border-radius: 16px;
-  padding: 12px 8px;
-  margin-bottom: 18px;
+  border-radius: 18px;
+  padding: 7px 0 16px;
+  margin-bottom: 19px;
 }
 .inbox-shortcut {
   position: relative;
   flex: 1;
+  padding-top: 5px;
   align-items: center;
 }
 .inbox-symbol {
@@ -276,7 +277,8 @@ onShow(() => {
 }
 .inbox-badge {
   position: absolute;
-  left: 55%;
+  left: 50%;
+  margin-left: 16px;
   top: 0;
   min-width: 19px;
   height: 19px;
@@ -292,7 +294,7 @@ onShow(() => {
   color: #201420;
   font-size: 13px;
   font-family: HulaHoopUIBold;
-  margin-top: 7px;
+  margin-top: 8px;
 }
 
 .community-header {
@@ -316,15 +318,15 @@ onShow(() => {
   flex-direction: row;
   align-items: center;
   min-height: 44px;
-  padding: 3px;
+  padding: 4px;
   border: 1px solid #efdeea;
   border-radius: 15px;
   background-color: #fff9fc;
 }
 .community-segment {
   flex: 1;
-  min-height: 36px;
-  border-radius: 12px;
+  min-height: 35px;
+  border-radius: 11px;
   align-items: center;
   justify-content: center;
 }
@@ -345,7 +347,8 @@ onShow(() => {
   flex-direction: row;
   align-items: center;
   min-height: 79px;
-  padding: 8px;
+  padding: 9px 10px;
+  border-radius: 17px;
   margin-bottom: 10px;
 }
 .fan-avatar {
