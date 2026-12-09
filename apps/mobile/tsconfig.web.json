@@ -1,0 +1,9 @@
+{
+  "extends": "../../packages/config/tsconfig.base.json",
+  "compilerOptions": {
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "lib": ["es2023", "dom", "dom.iterable"]
+  },
+  "include": ["web/player-video.ts", "web/media-p2p.ts", "web/test/*.test.ts"]
+}

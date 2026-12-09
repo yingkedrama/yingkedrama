@@ -46,6 +46,8 @@
 
 [0039_playback_performance_date.sql](../packages/database/migrations/0039_playback_performance_date.sql) 为带性能样本的起播、错误和卡顿事件建立 `occurred_at` 部分索引。日报查询使用北京时间自然日对应的时间范围。旧样本直接参与统计，沿用现有表权限，详见[播放性能说明](video-playback-performance.md#耗时与隐私)。
 
+[0043_media_peer_playback_sessions.sql](../packages/database/migrations/0043_media_peer_playback_sessions.sql) 给已绑定设备的付费互传会话保存 `peer_strict`，避免切换服务开关后放宽已经签发的 HTTPS 租约。该模式不能用于普通媒体令牌，既有会话保留原模式，详见[加密分片互传](media-p2p.md)。
+
 ## 建模规则
 
 - 主键 UUID，默认 `gen_random_uuid()`；时间 `timestamptz`，数据库连接统一 UTC。

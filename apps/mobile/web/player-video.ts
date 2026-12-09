@@ -1,4 +1,6 @@
 import Hls from 'hls.js';
+import { peerLoader, WebPeers } from './media-p2p';
+import type { P2pOptions } from './media-p2p';
 
 export function mountWebVideo(
   id: string,
@@ -8,6 +10,7 @@ export function mountWebVideo(
     loop: boolean;
     start: number;
     startLow: boolean;
+    p2p?: P2pOptions;
     fit: 'cover' | 'contain';
     onReady?: () => void;
     onTime: (
@@ -38,6 +41,38 @@ export function mountWebVideo(
   const listeners = new AbortController();
   const events = { signal: listeners.signal };
   let hls: Hls | undefined;
+  let seekUntil = 0;
+  const peers = options.p2p ? new WebPeers(options.p2p) : undefined;
+  function hasPeerBuffer() {
+    if (
+      document.hidden ||
+      video.seeking ||
+      video.paused ||
+      Date.now() < seekUntil
+    )
+      return false;
+    for (let i = 0; i < video.buffered.length; i++)
+      if (
+        video.buffered.start(i) <= video.currentTime &&
+        video.buffered.end(i) - video.currentTime >= 12
+      )
+        return true;
+    return false;
+  }
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (document.hidden) peers?.reset();
+    },
+    events,
+  );
+  video.addEventListener(
+    'seeking',
+    () => {
+      seekUntil = Date.now() + 2000;
+    },
+    events,
+  );
   let disposed = false;
   let wantsPlay = options.autoplay;
   let pendingSeek = options.start;
@@ -108,6 +143,9 @@ export function mountWebVideo(
   // policy applies there; retain native playback where MSE is unavailable.
   if (Hls.isSupported()) {
     hls = new Hls({
+      ...(peers
+        ? { fLoader: peerLoader(peers, options.url, hasPeerBuffer) }
+        : {}),
       startPosition: options.start,
       startLevel: options.startLow ? 0 : -1,
       maxBufferLength: 45,
@@ -145,6 +183,7 @@ export function mountWebVideo(
         video.cancelVideoFrameCallback(frameCallback);
       video.pause();
       hls?.destroy();
+      peers?.close();
       video.style.display = 'none';
       video.removeAttribute('src');
       video.load();

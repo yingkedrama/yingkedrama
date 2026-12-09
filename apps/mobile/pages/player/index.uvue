@@ -63,6 +63,7 @@
           </view>
           <text v-if="qualities.length > 1" class="player__quality" role="button" @click="quality">清晰度 · {{ selectedQuality }}</text>
           <text v-else-if="selectedQuality" class="player__quality">{{ selectedQuality }}</text>
+          <text v-if="playback?.authorization?.p2p" class="player__quality" role="button" @click="togglePeerUpload">{{ peerUpload ? '关闭分片互传' : '开启分片互传' }}</text>
         </view>
       </view>
       <text v-if="notice" class="player__notice">{{ notice }}</text>
@@ -123,6 +124,7 @@ import type { CursorPage, Detail, Episode, FeedItem, PlaybackPerformance, Playba
 // #ifdef WEB
 import { watch } from 'vue';
 import { mountWebVideo } from '../../web/player-video';
+import { playbackApiAccess } from '../../common/api';
 // #endif
 const controller = new PlaybackController(service, (generation, text) => {
     if (playback.value?.generation !== generation || hidden || unloaded) return;
@@ -187,6 +189,25 @@ type QualityMode = PlaybackQuality | 'auto';
 const preferredQuality = ref<QualityMode>('auto');
 const startupLow = ref(false);
 const adaptiveFailed = ref(false);
+const peerUpload = ref(uni.getStorageSync('yingke.peer-upload') === true);
+function togglePeerUpload() {
+  if (peerUpload.value) {
+    peerUpload.value = false;
+    uni.setStorageSync('yingke.peer-upload', false);
+    updateNativePeerState();
+    return;
+  }
+  uni.showModal({
+    title: '开启分片互传',
+    content: '只在前台 Wi-Fi 上传加密分片。直连时对方可能看到你的公网 IP，并占用少量上行带宽。',
+    success: (res) => {
+      if (!res.confirm) return;
+      peerUpload.value = true;
+      uni.setStorageSync('yingke.peer-upload', true);
+      updateNativePeerState();
+    },
+  });
+}
 let network: 'wifi' | 'cellular' | 'other' = 'other';
 let weakNetwork = true;
 function readNetwork() {
@@ -244,6 +265,11 @@ watch([playback, error, sourceRevision], ([active, failure, revision], _previous
   const generation = active.generation;
   const video = mountWebVideo(webVideoId, {
     url: playbackUrl.value,
+    ...(active.authorization.p2p === 'free' ? { p2p: {
+      ...playbackApiAccess(), playback: active.authorization.playbackSessionId,
+      enabled: () => peerUpload.value && !hidden,
+      uploading: () => peerUpload.value && !hidden && network === 'wifi',
+    } } : {}),
     autoplay: autoplay.value,
     loop: feedMode.value,
     fit: webFit(),
@@ -304,9 +330,11 @@ function canSeek(value: number) {
 }
 function cancelSeekPreview() { previewMs.value = null; }
 function seekPreview(event: UniSliderChangeEvent) {
+  updateNativePeerState();
   if (canSeek(event.detail.value)) previewMs.value = event.detail.value;
 }
 function seek(event: UniSliderChangeEvent) {
+  updateNativePeerState();
   cancelSeekPreview();
   const value = event.detail.value;
   if (!canSeek(value)) return;
@@ -559,6 +587,7 @@ function updateVideoTime(generation: number, currentTime: number, duration: numb
   positionMs.value = position;
   controller.update(generation, positionMs.value);
   if (advanced && !paused.value && buffering.value) finishWaiting();
+  if (advanced && playback.value?.authorization.p2p === 'paid') updateNativePeerState(firstFrame && !buffering.value && switching === null);
   if (useProgressForFrame && advanced && !paused.value) {
     frameVisible.value = true;
     reportFirstFrame();
@@ -585,7 +614,18 @@ function updateVideoTime(generation: number, currentTime: number, duration: numb
       .catch(() => (notice.value = '进度暂未保存，正在等待网络恢复'));
   }
 }
+// App native video has no reliable buffered-duration event. Only complete
+// contiguous fragments already delivered ahead of the current position count.
+function updateNativePeerState(bufferAllowed = false) {
+  // #ifdef APP-ANDROID
+  const id = playback.value?.authorization.playbackSessionId;
+  if (id && playback.value?.authorization.p2p === 'paid')
+    void service.peerState(id, !hidden && !unloaded && peerUpload.value && network === 'wifi',
+      !hidden && !unloaded && bufferAllowed && !paused.value, positionMs.value);
+  // #endif
+}
 function onWaiting(generation: number) {
+  updateNativePeerState();
   if (!matches(generation) || paused.value) return;
   buffering.value = true;
   if (firstFrame && !waitingSince) waitingSince = Date.now();
@@ -604,6 +644,7 @@ function onPlay(generation: number) {
 function onPause(generation: number) {
   if (!matches(generation)) return;
   paused.value = true;
+  updateNativePeerState();
   finishWaiting();
   if (firstFrame) report('pause');
   void controller.flush().catch(() => {});
@@ -637,6 +678,7 @@ function onEnded(generation: number) {
   ended = true;
   reportFirstFrame();
   paused.value = true;
+  updateNativePeerState();
   finishWaiting();
   if (durationMs.value > 0) {
     positionMs.value = durationMs.value;
@@ -762,6 +804,7 @@ function replaceSource(quality: QualityMode, position: number, play: boolean) {
   startSeconds.value = position / 1000;
   autoplay.value = play;
   paused.value = true;
+  updateNativePeerState();
   finishWaiting();
   autoplayBlocked.value = false;
   preferredQuality.value = quality;
@@ -835,6 +878,7 @@ onHide(() => {
   resetTouch();
   resumeOnShow = !playback.value || !!error.value || !paused.value || wasPlaying;
   paused.value = true;
+  updateNativePeerState();
   finishWaiting();
   cancelSeekPreview();
   pause();

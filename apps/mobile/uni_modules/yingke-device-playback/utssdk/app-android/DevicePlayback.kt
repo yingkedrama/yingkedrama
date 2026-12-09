@@ -114,6 +114,15 @@ object DevicePlayback {
                         ?.renew(request.getString("lease"), request.getLong("expires")) ?: error("Ended session")
                     JSONObject()
                 }
+                "peerState" -> {
+                    current?.takeIf { it.id == request.getString("id") }?.peerState(
+                        request.getBoolean("upload"), request.getBoolean("buffer"), request.getLong("position"))
+                    JSONObject()
+                }
+                "peerToken" -> {
+                    current?.takeIf { it.id == request.getString("id") }?.peerToken(request.getString("token"))
+                    JSONObject()
+                }
                 "stop" -> {
                     if (current?.id == request.getString("id")) {
                         current?.close()
@@ -137,6 +146,17 @@ object DevicePlayback {
     private class MediaSession(context: Context, request: JSONObject) {
         val id: String = request.getString("id")
         private val account = request.getString("account")
+        private val strict = request.optBoolean("strict")
+        private val peers = if (strict && request.optBoolean("peer") && request.optString("device").matches(versions))
+            runCatching {
+                MediaPeers(context, id, request.getString("device"), request.optString("token")) { challenge, contextText ->
+                    b64(sign(account, listOf("yk-device-v1", "p2p", challenge, contextText).joinToString("\n")))
+                }
+            }.getOrNull()
+            else null
+        private val timeline = mutableMapOf<String, Pair<Long, Long>>()
+        private val delivered = mutableSetOf<String>()
+        @Volatile private var position = 0L
         private val origin = URL(request.getString("url"))
         private val prefix = origin.path.substringBeforeLast('/') + "/"
         private val secret = "/" + nonce() + "/"
@@ -165,7 +185,41 @@ object DevicePlayback {
         }
 
         fun renew(token: String, expires: Long) { lease = Lease(token, expires) }
-        fun close() { server.close(); workers.shutdown() }
+        fun peerState(upload: Boolean, buffer: Boolean, position: Long) {
+            if (kotlin.math.abs(this.position - position) > 2500L || !buffer)
+                synchronized(timeline) { delivered.clear() }
+            this.position = position
+            peers?.state(upload, buffer)
+        }
+        fun peerToken(token: String) { peers?.token = token }
+        fun close() { peers?.close(); server.close(); workers.shutdown() }
+
+        private fun indexTimeline(bytes: ByteArray) = synchronized(timeline) {
+            var start = 0L
+            var duration = 0L
+            bytes.toString(Charsets.UTF_8).lineSequence().forEach { line ->
+                if (line.startsWith("#EXTINF:")) {
+                    duration = ((line.substringAfter(':').substringBefore(',').toDoubleOrNull() ?: 0.0) * 1000).toLong()
+                } else if (line.startsWith("seg") && line.matches(fileName) && duration in 1..15000) {
+                    timeline[line] = Pair(start, start + duration)
+                    start += duration
+                    duration = 0L
+                }
+            }
+        }
+        private fun buffered(file: String): Boolean = synchronized(timeline) {
+            val frames = timeline[file] ?: return@synchronized false
+            val first = file.substring(3, 8).toInt()
+            var end = frames.first
+            for (index in first-1 downTo maxOf(if (first >= 10000) 10000 else 0, first-18)) {
+                val name = "seg" + index.toString().padStart(5, '0') + ".ts"
+                val previous = timeline[name] ?: return@synchronized false
+                if (name !in delivered || previous.second != end) return@synchronized false
+                if (previous.first <= position) return@synchronized frames.first - position >= 12000
+                end = previous.first
+            }
+            false
+        }
 
         private fun serve(socket: Socket) {
             try {
@@ -185,7 +239,8 @@ object DevicePlayback {
                 if (!finished || server.isClosed) return
                 val auth = lease
                 if (auth.expires <= System.currentTimeMillis()) { reply(socket, 403); return }
-                val bytes = read(file, auth.token)
+                val full = request[0] == "GET" && (range == null || range == "bytes=0-")
+                val bytes = read(file, auth.token, full)
                 if (server.isClosed || lease.expires <= System.currentTimeMillis()) { reply(socket, 403); return }
                 val mime = when (file) {
                     "index.m3u8", "480p.m3u8", "master.m3u8", "master-low.m3u8" -> "application/vnd.apple.mpegurl"
@@ -193,19 +248,24 @@ object DevicePlayback {
                     else -> "video/mp2t"
                 }
                 send(socket, bytes, mime, range, request[0] == "HEAD")
+                if (full && file.startsWith("seg"))
+                    synchronized(timeline) { if (timeline.containsKey(file)) delivered.add(file) }
                 if (file == "key") bytes.fill(0)
+            } catch (_: PeerDenied) {
+                runCatching { reply(socket, 403) }
             } catch (_: Exception) {
                 runCatching { reply(socket, 503) }
             }
         }
 
-        private fun read(file: String, token: String): ByteArray {
+        private fun read(file: String, token: String, peerEligible: Boolean): ByteArray {
             val stored = File(directory, file)
             val encrypted = file.startsWith("seg")
-            if (encrypted && stored.isFile && stored.length() in 1..8_388_608) {
+            if (encrypted && !strict && stored.isFile && stored.length() in 1..8_388_608) {
                 stored.setLastModified(System.currentTimeMillis())
                 return stored.readBytes()
             }
+            if (encrypted && peerEligible) peers?.download(file, buffered(file))?.let { return it }
             val time = (System.currentTimeMillis() / 1000).toString()
             val random = nonce()
             val path = prefix + file
@@ -219,7 +279,9 @@ object DevicePlayback {
                 connection.setRequestProperty("X-Media-Time", time)
                 connection.setRequestProperty("X-Media-Nonce", random)
                 connection.setRequestProperty("X-Media-Proof", b64(rawSignature(sign(account, proof))))
-                require(connection.responseCode == 200)
+                val status = connection.responseCode
+                if (status == 401 || status == 403) throw PeerDenied()
+                require(status == 200)
                 val limit = when { file == "key" -> 16; file.endsWith(".m3u8") -> 262_144; else -> 8_388_608 }
                 return connection.inputStream.use { stream ->
                     val output = java.io.ByteArrayOutputStream()
@@ -232,7 +294,9 @@ object DevicePlayback {
                     }
                     output.toByteArray().also { bytes ->
                         require(bytes.isNotEmpty() && (file != "key" || bytes.size == 16))
-                        if (encrypted && !server.isClosed) runCatching {
+                        if (file == "index.m3u8" || file == "480p.m3u8") indexTimeline(bytes)
+                        if (encrypted) peers?.remember(file, bytes)
+                        if (encrypted && !strict && !server.isClosed) runCatching {
                             synchronized(DevicePlayback) {
                                 val temporary = File.createTempFile("segment-", ".tmp", directory)
                                 try {

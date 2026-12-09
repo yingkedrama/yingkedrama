@@ -59,6 +59,8 @@ export type Playback = {
   videoWidth?: number;
   videoHeight?: number;
   mediaLease?: string;
+  p2p?: 'free' | 'paid';
+  p2pStrict?: boolean;
   protocol: 'hls';
   renewAfterSeconds: number;
   url: string;

@@ -7,7 +7,7 @@
     "hls.js": "1.6.15"
   },
   "scripts": {
-    "test": "tsx --test test/*.test.ts",
-    "typecheck": "tsc -p tsconfig.controller.json"
+    "test": "tsx --test test/*.test.ts web/test/*.test.ts",
+    "typecheck": "tsc -p tsconfig.controller.json && tsc -p tsconfig.web.json"
   }
 }

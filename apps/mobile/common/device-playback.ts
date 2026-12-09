@@ -49,6 +49,12 @@ export const openDeviceMedia = (
   url: string,
   lease: string,
   expires: number,
+  peerContext?: {
+    strict: boolean;
+    peer: boolean;
+    token: string;
+    device: string;
+  },
 ) =>
   call<{ url: string }>({
     operation: 'play',
@@ -57,6 +63,7 @@ export const openDeviceMedia = (
     url,
     lease,
     expires,
+    ...peerContext,
   });
 export const renewDeviceMedia = (id: string, lease: string, expires: number) =>
   call({ operation: 'renew', id, lease, expires });
@@ -86,3 +93,15 @@ export function knownDevice(email: string) {
     return null;
   }
 }
+
+export const setNativePeerState = (
+  id: string,
+  upload: boolean,
+  buffer: boolean,
+  position: number,
+) =>
+  call({ operation: 'peerState', id, upload, buffer, position }).catch(
+    () => {},
+  );
+export const setNativePeerToken = (id: string, token: string) =>
+  call({ operation: 'peerToken', id, token }).catch(() => {});

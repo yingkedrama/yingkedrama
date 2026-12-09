@@ -12,11 +12,21 @@ import type {
   CreatorOption,
   DramaPricing,
 } from '@shortvideo/contracts';
-import { api, useResource, errorText, dateText } from '../../lib/client';
+import {
+  api,
+  useResource,
+  errorText,
+  dateText,
+  RequestError,
+} from '../../lib/client';
 import { Button, PageHeader, State, Notice, Modal, Field, Badge } from '../ui';
 import { money, ProductPriceForm } from '../product-price-form';
 import { ProductQuoteReview } from '../product-quote-review';
-import { DramaPricingPanel, dramaPricingPath } from '../drama-pricing';
+import {
+  DramaPricingPanel,
+  dramaPricingPath,
+  paidTransitionPath,
+} from '../drama-pricing';
 const methodNames: Record<PaymentMethod, string> = {
   app_store: 'App Store 内购',
   google_play: 'Google Play 内购',
@@ -342,7 +352,28 @@ export function CommerceProducts({ session }: { session: Session }) {
                                   );
                                   ruleEpisodes.reload();
                                 } catch (e) {
-                                  setError(errorText(e));
+                                  if (
+                                    e instanceof RequestError &&
+                                    e.code ===
+                                      'PAID_MEDIA_TRANSITION_REQUIRED' &&
+                                    ruleDramaId
+                                  ) {
+                                    try {
+                                      await api(
+                                        paidTransitionPath(ruleDramaId),
+                                        {
+                                          method: 'POST',
+                                          body: {
+                                            kind: 'episode',
+                                            episodeId: ep.id,
+                                          },
+                                        },
+                                      );
+                                      setPricingRevision((value) => value + 1);
+                                    } catch (failure) {
+                                      setError(errorText(failure));
+                                    }
+                                  } else setError(errorText(e));
                                 } finally {
                                   setBusy(false);
                                 }

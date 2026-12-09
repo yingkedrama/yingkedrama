@@ -1,0 +1,4 @@
+{
+  "minSdkVersion": 23,
+  "dependencies": ["io.github.webrtc-sdk:android-prefixed-stripped:150.7871.09"]
+}

@@ -8,6 +8,8 @@ import {
   renewDeviceMedia,
   signDeviceAction,
   stopAllDeviceMedia,
+  setNativePeerState,
+  setNativePeerToken,
   stopDeviceMedia,
 } from './device-playback';
 import type {
@@ -440,17 +442,26 @@ export const playbackDevices = {
     accountRequest('/auth/verified-devices/' + id + '/revoke', 'POST', proof),
 };
 
-const protectedSessions = new Set<string>();
+const protectedSessions = new Map<string, boolean>();
 async function startPlayback(episodeId: string, deviceRequired = false) {
+  const path = '/playback/' + episodeId;
+  let preferAndroidPeer = false;
+  // #ifdef APP-ANDROID
+  preferAndroidPeer = !webBuild && !!accountSession()?.verifiedDeviceId;
+  // #endif
+  let optionalPeer = false;
   if (!deviceRequired) {
     try {
-      return await personal<Playback>('/playback/' + episodeId, 'POST', {});
+      return await personal<Playback>(
+        path + (preferAndroidPeer ? '?peer=android' : ''),
+        'POST',
+        {},
+      );
     } catch (error) {
-      if (
-        !(error instanceof NetworkError) ||
-        error.code !== 'DEVICE_PROOF_REQUIRED'
-      )
-        throw error;
+      if (!(error instanceof NetworkError)) throw error;
+      optionalPeer =
+        preferAndroidPeer && error.code === 'PEER_DEVICE_PROOF_REQUIRED';
+      if (!optionalPeer && error.code !== 'DEVICE_PROOF_REQUIRED') throw error;
     }
   }
   if (webBuild)
@@ -468,14 +479,37 @@ async function startPlayback(episodeId: string, deviceRequired = false) {
       '请验证并绑定本机后播放',
       'DEVICE_ENROLLMENT_REQUIRED',
     );
-  const proof = await proveDevice(current.user.id, deviceId, 'play', episodeId);
-  const playback = await accountRequest<Playback>(
-    '/me/protected-playback/' + episodeId,
-    'POST',
-    proof,
+  let strictBridge = false;
+  // #ifdef APP-ANDROID
+  strictBridge = true;
+  // #endif
+  const proof = await proveDevice(
+    current.user.id,
+    deviceId,
+    strictBridge ? 'play-p2p' : 'play',
+    episodeId,
   );
+  let playback: Playback;
+  try {
+    playback = await accountRequest<Playback>(
+      '/me/protected-playback/' + episodeId,
+      'POST',
+      strictBridge ? { ...proof, strictBridge: true } : proof,
+    );
+  } catch (error) {
+    if (
+      optionalPeer &&
+      error instanceof NetworkError &&
+      error.code === 'PEER_PLAYBACK_UNAVAILABLE'
+    )
+      return personal<Playback>(path, 'POST', {});
+    throw error;
+  }
   if (!playback.mediaLease) throw new Error('播放授权无效');
-  protectedSessions.add(playback.playbackSessionId);
+  protectedSessions.set(
+    playback.playbackSessionId,
+    strictBridge && playback.p2pStrict === true,
+  );
   return playback;
 }
 async function preparePlayback(playback: Playback) {
@@ -489,6 +523,12 @@ async function preparePlayback(playback: Playback) {
     playback.url,
     playback.mediaLease,
     Date.parse(playback.expiresAt),
+    {
+      strict: playback.p2pStrict === true,
+      peer: playback.p2p === 'paid',
+      token: playback.p2p === 'paid' ? current.accessToken : '',
+      device: current.verifiedDeviceId ?? '',
+    },
   );
   if (generation !== authGeneration) {
     await stopDeviceMedia(playback.playbackSessionId);
@@ -506,18 +546,22 @@ async function renewPlayback(id: string) {
   const current = accountSession();
   if (!current?.verifiedDeviceId)
     throw new NetworkError(401, '请重新验证设备', 'DEVICE_PROOF_REQUIRED');
+  const strictBridge = protectedSessions.get(id) === true;
   const proof = await proveDevice(
     current.user.id,
     current.verifiedDeviceId,
-    'renew',
+    strictBridge ? 'renew-p2p' : 'renew',
     id,
   );
   const lease = await accountRequest<{ expiresAt: string; mediaLease: string }>(
     '/me/protected-playback-sessions/' + id + '/renew',
     'POST',
-    proof,
+    strictBridge ? { ...proof, strictBridge: true } : proof,
   );
   await renewDeviceMedia(id, lease.mediaLease, Date.parse(lease.expiresAt));
+  // #ifdef APP-ANDROID
+  await setNativePeerToken(id, accountSession()?.accessToken ?? '');
+  // #endif
   return lease;
 }
 export interface SessionDevice {
@@ -718,6 +762,7 @@ export const creator = {
     ),
 };
 export const service = {
+  peerState: setNativePeerState,
   home: () => request<Home>('/home', 'GET', null),
   categories: () => request<Category[]>('/categories', 'GET', null),
   dramas: (q = '', category = '', cursor = '') =>
@@ -1005,4 +1050,13 @@ export async function streamCredential() {
   if (current && Date.parse(current.expiresAt) <= Date.now() + 50_000)
     await account.profile();
   return accountSession()?.accessToken ?? '';
+}
+
+// Snapshot the same identity that owns the current playback. These headers
+// are only used on the fixed API base, never handed to a peer.
+export function playbackApiAccess() {
+  const token = () =>
+    accountSession()?.accessToken ??
+    String(credentials.get('yingke.device') || '');
+  return { base: apiBase(), token };
 }

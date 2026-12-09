@@ -9,24 +9,39 @@ import {
   productCurrencies,
 } from '@shortvideo/contracts';
 import type { DramaPricing, DramaPricingInput } from '@shortvideo/contracts';
-import { api, errorText, useResource } from '../lib/client';
+import { api, errorText, RequestError, useResource } from '../lib/client';
+import { HlsPreview } from './hls-preview';
 import { Button, Field, Notice, State } from './ui';
 
 type Currency = (typeof productCurrencies)[number];
 
 export const dramaPricingPath = (id: string) =>
   '/commerce/products/dramas/' + id + '/pricing';
+export const paidTransitionPath = (id: string) =>
+  '/commerce/products/dramas/' + id + '/paid-media-transition';
+type PendingTransition = {
+  id: string;
+  episodes: {
+    id: string;
+    episodeNo: number;
+    versionId: string;
+    status: string;
+    jobStatus: string;
+  }[];
+};
 
 export function DramaPricingForm({
   dramaId,
   pricing,
   paymentsEnabled,
   onSaved,
+  onPrepared,
 }: {
   dramaId: string;
   pricing: DramaPricing | null;
   paymentsEnabled: boolean;
   onSaved: () => void;
+  onPrepared?: () => void;
 }) {
   const [paid, setPaid] = useState(
     !pricing || pricing.paidFromEpisode !== null,
@@ -89,7 +104,25 @@ export function DramaPricingForm({
           });
           onSaved();
         } catch (failure) {
-          setError(errorText(failure));
+          if (
+            failure instanceof RequestError &&
+            failure.code === 'PAID_MEDIA_TRANSITION_REQUIRED'
+          ) {
+            try {
+              await api(paidTransitionPath(dramaId), {
+                method: 'POST',
+                body: {
+                  kind: 'rule',
+                  pricing: next,
+                  rowVersion: pricing?.rowVersion ?? null,
+                },
+              });
+              if (onPrepared) onPrepared();
+              else setError('已准备新成片，请在运营商品管理中验收后确认。');
+            } catch (prepareFailure) {
+              setError(errorText(prepareFailure));
+            }
+          } else setError(errorText(failure));
         } finally {
           setBusy(false);
         }
@@ -188,6 +221,9 @@ export function DramaPricingPanel({
 }) {
   const pricing = useResource<DramaPricing>(dramaPricingPath(dramaId));
   const [saved, setSaved] = useState(false);
+  const transition = useResource<PendingTransition>(
+    paidTransitionPath(dramaId),
+  );
   return (
     <section className="panel drama-pricing" aria-label="剧目付费设置">
       <div className="panel-heading">
@@ -197,7 +233,13 @@ export function DramaPricingPanel({
             单集按统一价格购买，买断覆盖本剧后续发布的分集。
           </p>
         </div>
-        <Button variant="ghost" onClick={pricing.reload}>
+        <Button
+          variant="ghost"
+          onClick={() => {
+            pricing.reload();
+            transition.reload();
+          }}
+        >
           刷新
         </Button>
       </div>
@@ -215,6 +257,7 @@ export function DramaPricingPanel({
           dramaId={dramaId}
           pricing={pricing.data}
           paymentsEnabled={paymentsEnabled}
+          onPrepared={transition.reload}
           onSaved={() => {
             setSaved(true);
             pricing.reload();
@@ -222,6 +265,162 @@ export function DramaPricingPanel({
           }}
         />
       </State>
+      {transition.error && <Notice error>{transition.error}</Notice>}
+      {transition.data && (
+        <PaidTransitionReview
+          key={transition.data.id}
+          dramaId={dramaId}
+          value={transition.data}
+          reload={transition.reload}
+          onApplied={() => {
+            transition.reload();
+            pricing.reload();
+            onSaved();
+          }}
+        />
+      )}
     </section>
+  );
+}
+
+const reviewPoints = ['画面与画质', '声音与同步', '字幕与内容', '拖动与续播'];
+function PaidTransitionReview({
+  dramaId,
+  value,
+  reload,
+  onApplied,
+}: {
+  dramaId: string;
+  value: PendingTransition;
+  reload: () => void;
+  onApplied: () => void;
+}) {
+  const [preview, setPreview] = useState<{ id: string; url: string } | null>(
+    null,
+  );
+  const [checks, setChecks] = useState<Record<string, boolean[]>>({});
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const path = paidTransitionPath(dramaId) + '/' + value.id;
+  const ready = value.episodes.every(
+    (item) => item.status === 'ready' && checks[item.versionId]?.every(Boolean),
+  );
+  const act = async (action: 'apply' | 'cancel') => {
+    if (busy || (action === 'apply' && !ready)) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (action === 'cancel') await api(path, { method: 'DELETE' });
+      else
+        await api(path + '/confirm', {
+          method: 'POST',
+          body: {
+            reviews: value.episodes.map(({ id, versionId }) => ({
+              id,
+              versionId,
+              checks: checks[versionId],
+            })),
+          },
+        });
+      onApplied();
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="form-stack">
+      <h3>待切换付费成片</h3>
+      <p className="muted">验收完成并确认前，原成片继续免费播放。</p>
+      {error && <Notice error>{error}</Notice>}
+      {value.episodes.map((item) => (
+        <fieldset key={item.versionId}>
+          <legend>第 {item.episodeNo} 集</legend>
+          <p>
+            {item.status === 'ready'
+              ? '待验收'
+              : item.jobStatus === 'failed'
+                ? '处理失败，请取消后重试'
+                : '正在准备新成片'}
+          </p>
+          {item.status === 'ready' && (
+            <Button
+              variant="ghost"
+              onClick={async () => {
+                setError('');
+                try {
+                  const { url } = await api<{ url: string }>(
+                    '/versions/' + item.versionId + '/preview',
+                  );
+                  setPreview({ id: item.versionId, url });
+                  setChecks((old) => ({
+                    ...old,
+                    [item.versionId]: old[item.versionId] ?? [
+                      false,
+                      false,
+                      false,
+                      false,
+                    ],
+                  }));
+                } catch (failure) {
+                  setError(errorText(failure));
+                }
+              }}
+            >
+              预览新版
+            </Button>
+          )}
+          {preview?.id === item.versionId && (
+            <div className="video-preview">
+              <HlsPreview
+                url={preview.url}
+                onError={() => {
+                  setError('预览失败，请重新获取预览。');
+                  setChecks((old) => ({
+                    ...old,
+                    [item.versionId]: [false, false, false, false],
+                  }));
+                }}
+              />
+            </div>
+          )}
+          {checks[item.versionId] &&
+            reviewPoints.map((label, index) => (
+              <label key={label}>
+                <input
+                  type="checkbox"
+                  checked={checks[item.versionId]?.[index] === true}
+                  onChange={(event) => {
+                    const checked = event.target.checked;
+                    setChecks((old) => ({
+                      ...old,
+                      [item.versionId]: (old[item.versionId] ?? []).map(
+                        (entry, i) => (i === index ? checked : entry),
+                      ),
+                    }));
+                  }}
+                />
+                {label}
+              </label>
+            ))}
+        </fieldset>
+      ))}
+      <div className="row">
+        <Button variant="ghost" onClick={reload} disabled={busy}>
+          刷新处理状态
+        </Button>
+        <Button
+          variant="ghost"
+          onClick={() => void act('cancel')}
+          disabled={busy}
+        >
+          取消准备
+        </Button>
+        <Button onClick={() => void act('apply')} disabled={busy || !ready}>
+          确认切换并启用付费
+        </Button>
+      </div>
+    </div>
   );
 }
