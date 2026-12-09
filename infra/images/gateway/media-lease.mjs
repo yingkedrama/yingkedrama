@@ -6,7 +6,7 @@ const leaseId = new RegExp('^' + uuid + '$');
 const target = new RegExp(
   '^/media/v2/(' +
     uuid +
-    ')/(index\\.m3u8|480p\\.m3u8|key|seg([0-9]{5})\\.ts)$',
+    ')/((?:index|480p|master(?:-low)?)\\.m3u8|key|seg([0-9]{5})\\.ts)$',
 );
 const sourcePrefix = new RegExp(
   '^videos/' + uuid + '/(' + uuid + ')/' + uuid + '/$',
@@ -14,6 +14,8 @@ const sourcePrefix = new RegExp(
 const leasePattern = /^[A-Za-z0-9_-]{100,1024}$/;
 const signaturePattern = /^[A-Za-z0-9_-]{86}$/;
 const noncePattern = /^[a-f0-9]{32}$/;
+const warmResource =
+  /^(?:[a-f0-9-]{36}\/|device:v1:videos\/[a-f0-9-]{36}\/[a-f0-9-]{36}\/[a-f0-9-]{36}\/)seg\d{5}\.ts$/;
 
 let localConfig;
 let decryptKey;
@@ -118,6 +120,7 @@ async function verifyLease(config, request, now, replay) {
   if (!verified || !replay(digest(lease.publicKey + ':' + request.nonce)))
     throw new Error('Invalid or replayed media proof');
   lease.file = file;
+  lease.segment = segment;
   return lease;
 }
 
@@ -200,7 +203,68 @@ async function authorize(r) {
       lease.prefix + lease.file,
     );
     r.variables.protected_resource = 'device:v1:' + lease.prefix + lease.file;
+    const offset = lease.segment >= 10000 ? 10000 : 0;
+    const count = offset ? lease.lowCount : lease.count;
+    const startup = lease.file === 'index.m3u8' || lease.file === '480p.m3u8';
+    const start = lease.file === '480p.m3u8' ? lease.lowStart : lease.start;
+    const sequence =
+      typeof start === 'string' && /^seg\d{5}\.ts$/.test(start)
+        ? Number(start.slice(3, 8))
+        : -1;
+    const startOffset = lease.file === '480p.m3u8' ? 10000 : 0;
+    const startCount = startOffset ? lease.lowCount : lease.count;
+    const next =
+      startup && sequence >= startOffset && sequence - startOffset < startCount
+        ? start
+        : lease.segment >= 0 && lease.segment - offset + 1 < count
+          ? 'seg' + String(lease.segment + 1).padStart(5, '0') + '.ts'
+          : '';
+    if (r.method === 'GET' && next) {
+      r.variables.protected_next_upstream = originUrl(
+        configuration(),
+        lease.prefix + next,
+      );
+      r.variables.protected_next_resource = 'device:v1:' + lease.prefix + next;
+    }
   } catch (error) {
+    r.return(403);
+  }
+}
+
+async function master(r) {
+  try {
+    const lease = await readLease(r);
+    const rates = lease.rates;
+    const valid =
+      lease.lowCount &&
+      Array.isArray(rates) &&
+      rates.length === 4 &&
+      rates.every(
+        (rate) => Number.isInteger(rate) && rate > 0 && rate <= 2147483647,
+      );
+    const high = valid
+      ? '#EXT-X-STREAM-INF:BANDWIDTH=' +
+        rates[0] +
+        ',AVERAGE-BANDWIDTH=' +
+        rates[1] +
+        '\nindex.m3u8\n'
+      : '#EXT-X-STREAM-INF:BANDWIDTH=1800000\nindex.m3u8\n';
+    const low = valid
+      ? '#EXT-X-STREAM-INF:BANDWIDTH=' +
+        rates[2] +
+        ',AVERAGE-BANDWIDTH=' +
+        rates[3] +
+        '\n480p.m3u8\n'
+      : '';
+    r.headersOut['Content-Type'] = 'application/vnd.apple.mpegurl';
+    r.return(
+      200,
+      r.method === 'HEAD'
+        ? ''
+        : '#EXTM3U\n' +
+            (lease.file === 'master-low.m3u8' ? low + high : high + low),
+    );
+  } catch (_) {
     r.return(403);
   }
 }
@@ -215,4 +279,97 @@ async function contentKey(r) {
   }
 }
 
-export default { authorize, contentKey, verifyLease, originUrl };
+function enqueueNext(r) {
+  const range = r.headersIn.Range;
+  if (
+    r.method !== 'GET' ||
+    (r.status !== 200 && r.status !== 206) ||
+    (range && range !== 'bytes=0-')
+  )
+    return;
+  enqueue(
+    r.variables.protected_next_resource ||
+      r.variables.media_next_resource ||
+      '',
+    r.variables.protected_next_upstream ||
+      r.variables.media_next_upstream ||
+      '',
+  );
+}
+
+function enqueueStartup(r) {
+  if (r.method !== 'GET' || (r.status !== 200 && r.status !== 204)) return;
+  enqueue(
+    r.variables.upstream_http_x_media_next_resource || '',
+    r.variables.upstream_http_x_media_next_upstream || '',
+  );
+}
+
+function enqueue(id, origin) {
+  if (
+    !warmResource.test(id) ||
+    !/^https?:\/\/[^/\s]+\//.test(origin) ||
+    origin.length > 2048
+  )
+    return;
+  const queue = ngx.shared.mediaWarmQueue;
+  // A full or slow background queue must have no effect on delivery.
+  try {
+    if (queue.size() < 8 && !ngx.shared.mediaWarmState.has(id))
+      queue.add(id, origin);
+  } catch (_) {
+    /* The cache warmer is best-effort. */
+  }
+}
+
+function selectWarm(r) {
+  const id = r.args.id;
+  if (
+    typeof id !== 'string' ||
+    !warmResource.test(id) ||
+    ngx.shared.mediaWarmState.get('active') !== id
+  )
+    return r.return(404);
+  const origin = ngx.shared.mediaWarmQueue.get(id);
+  if (!origin) return r.return(404);
+  r.variables.warm_resource = id;
+  r.variables.warm_upstream = origin;
+}
+
+async function warmNext() {
+  const queue = ngx.shared.mediaWarmQueue;
+  const state = ngx.shared.mediaWarmState;
+  if (state.has('active')) return;
+  const job = queue.items(1)[0];
+  if (!job) return;
+  const id = job[0];
+  if (!state.add('active', id, 5000)) return;
+  try {
+    const response = await ngx.fetch(
+      'http://127.0.0.1:18081/warm?id=' + encodeURIComponent(id),
+      {
+        max_response_body_size: 4194304,
+      },
+    );
+    if (response.ok) state.set(id, '1');
+  } catch (_) {
+    /* The next foreground request can fetch its own bytes. */
+  } finally {
+    if (state.get('active') === id) {
+      queue.delete(id);
+      state.delete('active');
+    }
+  }
+}
+
+export default {
+  authorize,
+  contentKey,
+  master,
+  enqueueNext,
+  enqueueStartup,
+  selectWarm,
+  warmNext,
+  verifyLease,
+  originUrl,
+};

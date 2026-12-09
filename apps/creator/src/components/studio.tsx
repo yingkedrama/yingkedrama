@@ -922,12 +922,7 @@ function DramaEditor({
               refresh();
             }}
           />
-          <CreatorPricingPanel
-            key={dramaId}
-            path={path}
-            episodes={data.episodes}
-            onExit={onExit}
-          />
+          <CreatorPricingPanel key={dramaId} path={path} onExit={onExit} />
           <Episodes
             detail={data}
             path={path}

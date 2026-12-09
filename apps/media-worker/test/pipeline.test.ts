@@ -260,11 +260,16 @@ test('real transcode, duplicate delivery, lease recovery and permanent damaged-f
           wrapped_key: WrappedKey;
           playlist: string;
           low_playlist: string;
+          variant_rates: number[];
         }>(
-          'SELECT wrapped_key,playlist,low_playlist FROM media_hls WHERE media_version_id=$1',
+          'SELECT wrapped_key,playlist,low_playlist,variant_rates FROM media_hls WHERE media_version_id=$1',
           [f.versionId],
         );
         assert.ok(index?.low_playlist);
+        assert.ok(index.variant_rates?.length === 4);
+        assert.ok(
+          (index.variant_rates[0] ?? 0) > (index.variant_rates[2] ?? 0),
+        );
         const prefix = out.object_key.replace(/index\.m3u8$/, '');
         const key = unwrapMediaKey(index.wrapped_key, f.versionId);
         try {

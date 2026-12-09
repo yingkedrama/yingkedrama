@@ -14,7 +14,7 @@
           <text v-if="detail" class="muted-label episodes-total">{{ dramaProgress(detail.drama, detail.episodes.length) }}</text>
           <view class="episode-grid">
             <view v-for="(ep, index) in chunk" :key="ep.id" :class="['episode', 'episode-cell', index % 5 === 4 ? 'episode-cell-last' : '']"
-              role="button" :aria-label="'播放第' + ep.episodeNo + '集' + (ep.accessPolicy === 'paid' ? '，付费' : '')" @click="openPlayer(ep.dramaId, ep.id)">
+              role="button" :aria-label="'播放第' + ep.episodeNo + '集' + (ep.accessPolicy === 'paid' ? '，付费' : '')" @click="openPlayer(ep.dramaId, ep.id, detail)">
               <text class="episode-text">{{ ep.episodeNo }}</text>
               <text v-if="ep.accessPolicy === 'paid'" class="episode-paid">付费</text>
             </view>

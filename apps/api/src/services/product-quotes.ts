@@ -12,9 +12,13 @@ import { audit } from '../repositories/auth';
 import type { CreatorActor } from '../repositories/auth';
 import * as products from '../repositories/commerce';
 import * as repo from '../repositories/product-quotes';
+import { episodesForEdit, lockEpisodeList } from '../repositories/content';
+import { dramaPricing } from '../repositories/drama-pricing';
+import { applyDramaPricing } from './drama-pricing';
 import {
   refreshEpisodeAccess,
   requirePaymentChannel,
+  requireManualPricing,
   saveEpisodeAccess,
   saveProductPrice,
 } from './commerce';
@@ -35,6 +39,13 @@ const stale = () =>
     '商品或观看规则已变更，请驳回并请创作者重新提交',
   );
 
+const pending = () =>
+  new ApiError(
+    409,
+    'QUOTE_PENDING',
+    '该剧目或商品已有待审核申请，请先撤回或等待运营处理',
+  );
+
 export function creatorPricing(
   actor: CreatorActor,
   dramaId: string,
@@ -44,8 +55,9 @@ export function creatorPricing(
     await requireCreator(actor, db);
     await requireOwnedDrama(db, actor, dramaId);
     return {
-      products: await products.products(dramaId, db, true),
+      products: await products.products(dramaId, db),
       episodePolicies: await repo.episodePolicies(db, dramaId),
+      pricing: await dramaPricing(dramaId, db),
       quotes: await repo.quotes(cursor, { creatorId: actor.id, dramaId }, db),
     };
   });
@@ -58,12 +70,15 @@ export function submitQuote(
   key: string,
   input: ProductQuoteInput,
 ) {
+  if (input.action === 'schedule')
+    return submitScheduleQuote(actor, requestId, dramaId, key, input);
   const normalized = {
     ...input,
     episodeId: input.episodeId?.toLowerCase() ?? null,
   };
   return transaction(async (db) => {
     await requireCreator(actor, db);
+    await lockEpisodeList(db, dramaId);
     // Publishing also locks the episode before its drama.
     const episode = normalized.episodeId
       ? await products.episodeAccess(db, normalized.episodeId, 'read', dramaId)
@@ -77,6 +92,7 @@ export function submitQuote(
       key,
       normalized,
       async () => {
+        await requireManualPricing(db, dramaId);
         const product = await products.productForTarget(db, {
           dramaId,
           episodeId: normalized.episodeId,
@@ -106,12 +122,7 @@ export function submitQuote(
             ? (episode?.policy ?? null)
             : null,
         );
-        if (!quote)
-          throw new ApiError(
-            409,
-            'QUOTE_PENDING',
-            '该商品已有待审核申请，请先撤回或等待运营处理',
-          );
+        if (!quote) throw pending();
         await audit(
           db,
           actor,
@@ -123,6 +134,48 @@ export function submitQuote(
             dramaId,
             ...proposal,
           },
+        );
+        return quote;
+      },
+    );
+  });
+}
+
+function submitScheduleQuote(
+  actor: CreatorActor,
+  requestId: string,
+  dramaId: string,
+  key: string,
+  input: Extract<ProductQuoteInput, { action: 'schedule' }>,
+) {
+  return transaction(async (db) => {
+    await requireCreator(actor, db);
+    await lockEpisodeList(db, dramaId);
+    await requireOwnedDrama(db, actor, dramaId);
+    return idempotent(
+      db,
+      creatorKey(actor),
+      'product-quote.create:' + dramaId,
+      key,
+      input,
+      async () => {
+        const current = await dramaPricing(dramaId, db);
+        const quote = await repo.insertScheduleQuote(
+          db,
+          actor.id,
+          dramaId,
+          input.pricing,
+          current?.rowVersion ?? null,
+        );
+        if (!quote) throw pending();
+        await audit(
+          db,
+          actor,
+          requestId,
+          'product_quote.submit',
+          'product_quote',
+          quote.id,
+          { dramaId, ...input },
         );
         return quote;
       },
@@ -181,11 +234,19 @@ export async function decideQuote(
   if (preview.status !== 'pending') throw resolved();
   const accessPolicy = approve ? proposedQuoteAccess(preview) : null;
   const paymentsEnabled =
-    accessPolicy === 'paid' && (await paymentMethods()).enabled;
+    approve &&
+    (accessPolicy === 'paid' ||
+      (preview.pricing && preview.pricing.paidFromEpisode !== null)) &&
+    (await paymentMethods()).enabled;
 
   const updatedAccess = await transaction(async (db) => {
     const creator = { role: 'creator', id: preview.creatorId } as const;
-    if (approve) await requireCreator(creator, db);
+    if (approve) {
+      await requireCreator(creator, db);
+      await lockEpisodeList(db, preview.dramaId);
+      if (preview.action === 'schedule')
+        await episodesForEdit(db, preview.dramaId);
+    }
     const episode =
       approve && preview.episodeId
         ? requireRow(
@@ -207,7 +268,19 @@ export async function decideQuote(
     let productId: string | null = null;
     let updatedAccess: Awaited<ReturnType<typeof saveEpisodeAccess>> | null =
       null;
-    if (approve) {
+    if (approve && quote.action === 'schedule') {
+      if (!quote.pricing) throw stale();
+      updatedAccess = await applyDramaPricing(
+        db,
+        actor,
+        requestId,
+        quote.dramaId,
+        quote.pricing,
+        quote.basePricingVersion,
+        Boolean(paymentsEnabled),
+      );
+    } else if (approve) {
+      await requireManualPricing(db, quote.dramaId);
       const target = { dramaId: quote.dramaId, episodeId: quote.episodeId };
       const current = await products.productForTarget(db, target, true);
       if (
@@ -219,7 +292,7 @@ export async function decideQuote(
         throw stale();
 
       if (accessPolicy === 'paid' && episode?.policy !== 'paid')
-        requirePaymentChannel(paymentsEnabled);
+        requirePaymentChannel(Boolean(paymentsEnabled));
 
       if (
         quote.action === 'price' &&

@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { productCurrencies } from './commerce';
 import type { Product } from './commerce';
 import type { Page } from './index';
+import { dramaPricingInput } from './drama-pricing';
+import type { DramaPricing, DramaPricingInput } from './drama-pricing';
 
 const saleStatus = z.enum(['active', 'disabled']);
 const accessPolicy = z.enum(['free', 'paid']);
@@ -19,6 +21,9 @@ export const productQuoteInput = z
       })
       .strict(),
     z.object({ ...target, action: z.literal('sale') }).strict(),
+    z
+      .object({ action: z.literal('schedule'), pricing: dramaPricingInput })
+      .strict(),
   ])
   .refine(
     (input) =>
@@ -69,6 +74,8 @@ export interface ProductQuote {
   currentSaleStatus: Product['status'] | null;
   currentPrices: Pick<Product['prices'][number], 'currency' | 'amountMinor'>[];
   currentAccessPolicy: 'free' | 'paid' | null;
+  pricing: DramaPricingInput | null;
+  currentPricing: DramaPricing | null;
   status: ProductQuoteStatus;
   resolutionNote: string | null;
   resolvedAt: string | null;
@@ -87,6 +94,7 @@ export function proposedQuoteAccess(
 export interface CreatorPricing {
   products: Product[];
   episodePolicies: Record<string, 'free' | 'paid'>;
+  pricing: DramaPricing | null;
   quotes: Page<ProductQuote>;
 }
 export const productQuoteStatusLabels: Record<ProductQuoteStatus, string> = {

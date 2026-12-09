@@ -14,7 +14,7 @@ interface TestUni {
   removeStorageSync: (key: string) => void;
   request: (options: TestRequest) => void;
   uploadFile: (options: TestUpload) => void;
-  navigateTo: (options: { url: string }) => void;
+  navigateTo: (options: { url: string; fail?: () => void }) => void;
 }
 interface TestUpload {
   url: string;

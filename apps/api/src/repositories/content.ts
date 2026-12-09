@@ -231,9 +231,10 @@ export function insertEpisodes(
 ) {
   return query<EpisodeUploadTarget>(
     `WITH created AS (
-       INSERT INTO episodes(drama_id,episode_no,title)
-       SELECT $1,episode_no,title
+       INSERT INTO episodes(drama_id,episode_no,title,access_policy)
+       SELECT $1,episode_no,title,CASE WHEN episode_no >= p.paid_from_episode THEN 'paid' ELSE 'free' END
        FROM unnest($2::int[],$3::text[]) AS v(episode_no,title)
+       LEFT JOIN drama_pricing p ON p.drama_id=$1
        RETURNING id,episode_no,row_version
      )
      SELECT id,episode_no AS "episodeNo",row_version::text AS "rowVersion" FROM created ORDER BY episode_no`,
@@ -506,10 +507,10 @@ export async function recordPlaybackEvents(
   // A last event on the previous episode can arrive after rapid switching or release.
   // Its delivery grace period never applies to playback authorization.
   await query(
-    `INSERT INTO playback_events(id,playback_session_id,user_id,drama_id,episode_id,event_type,occurred_at)
-     SELECT v.id,s.id,s.user_id,e.drama_id,e.id,v."eventType",v."occurredAt"
+    `INSERT INTO playback_events(id,playback_session_id,user_id,drama_id,episode_id,event_type,occurred_at,performance)
+     SELECT v.id,s.id,s.user_id,e.drama_id,e.id,v."eventType",v."occurredAt",v.performance
      FROM jsonb_to_recordset($2::jsonb)
-       AS v(id uuid,"playbackSessionId" uuid,"eventType" text,"occurredAt" timestamptz)
+       AS v(id uuid,"playbackSessionId" uuid,"eventType" text,"occurredAt" timestamptz,performance jsonb)
      JOIN playback_sessions s ON s.id=v."playbackSessionId"
      JOIN episodes e ON e.id=s.episode_id
      WHERE s.user_id=$1 AND s.expires_at>now()
@@ -540,6 +541,24 @@ export async function analytics(days: number): Promise<Analytics> {
        SELECT d.id,d.title,count(*)::int AS plays,count(DISTINCT a.user_id)::int AS viewers
        FROM activity a JOIN dramas d ON d.id=a.drama_id
        WHERE a.event_type='start' GROUP BY d.id ORDER BY plays DESC,d.id LIMIT 10
+     ), playback_performance AS (
+       SELECT COALESCE(performance->>'network','other') AS network,
+         COALESCE(performance->>'quality','auto') AS quality,
+         count(*) FILTER(WHERE event_type='first_frame')::int AS started,
+         count(*) FILTER(WHERE event_type='error')::int AS failed,
+         round(percentile_cont(0.50) WITHIN GROUP(ORDER BY (performance->>'startupMs')::int)
+           FILTER(WHERE event_type='first_frame'))::int AS "startupP50Ms",
+         round(percentile_cont(0.95) WITHIN GROUP(ORDER BY (performance->>'startupMs')::int)
+           FILTER(WHERE event_type='first_frame'))::int AS "startupP95Ms",
+         round(percentile_cont(0.95) WITHIN GROUP(ORDER BY (performance->>'authorizationMs')::int)
+           FILTER(WHERE event_type='first_frame'))::int AS "authorizationP95Ms",
+         round(percentile_cont(0.95) WITHIN GROUP(ORDER BY (performance->>'sourceToFrameMs')::int)
+           FILTER(WHERE event_type='first_frame'))::int AS "sourceToFrameP95Ms",
+         count(*) FILTER(WHERE event_type='buffer')::int AS "bufferEvents",
+         COALESCE(sum((performance->>'bufferMs')::int) FILTER(WHERE event_type='buffer'),0)::float8 AS "bufferMs"
+       FROM playback_events CROSS JOIN period
+       WHERE received_at>=first_day AND received_at<next_day AND performance IS NOT NULL
+         AND event_type IN ('first_frame','error','buffer') GROUP BY 1,2
      )
      SELECT count(*) FILTER(WHERE event_type='start')::int AS plays,
        count(DISTINCT user_id) FILTER(WHERE event_type='start')::int AS viewers,
@@ -547,7 +566,8 @@ export async function analytics(days: number): Promise<Analytics> {
        (SELECT json_agg(json_build_object('date',to_char(days.day,'YYYY-MM-DD'),'plays',COALESCE(s.plays,0)) ORDER BY days.day)
         FROM period CROSS JOIN LATERAL generate_series(first_day::timestamp,(next_day-1)::timestamp,interval '1 day') AS days(day)
         LEFT JOIN starts_by_day s ON s.day=days.day::date) AS trend,
-       COALESCE((SELECT json_agg(r ORDER BY r.plays DESC,r.id) FROM top_dramas r),'[]') AS ranking
+       COALESCE((SELECT json_agg(r ORDER BY r.plays DESC,r.id) FROM top_dramas r),'[]') AS ranking,
+       COALESCE((SELECT json_agg(p ORDER BY p.network,p.quality) FROM playback_performance p),'[]') AS "playbackPerformance"
      FROM activity`,
     [days],
   );

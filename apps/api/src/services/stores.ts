@@ -1,3 +1,5 @@
+import { maxDramaEpisodes } from '@shortvideo/contracts';
+import { sellableProduct } from '../repositories/commerce';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { query, transaction } from '@shortvideo/database';
@@ -64,7 +66,7 @@ async function accountBinding(userId: string, db?: Db) {
     )[0],
   );
 }
-const availableSkuSql = `SELECT s.id AS "skuId",s.product_id AS "productId",s.sku,d.title||CASE WHEN p.kind='drama' THEN ' · 整剧' ELSE ' · 第 '||e.episode_no||' 集' END AS title FROM store_skus s JOIN commerce_products p ON p.id=s.product_id JOIN dramas d ON d.id=p.drama_id LEFT JOIN episodes e ON e.id=p.episode_id WHERE s.provider=$1 AND s.app_identifier=$2 AND s.enabled AND p.status='active' AND d.status='published' AND ((p.kind='episode' AND e.status='published' AND e.access_policy='paid') OR (p.kind='drama' AND EXISTS(SELECT 1 FROM episodes x WHERE x.drama_id=d.id AND x.status='published' AND x.access_policy='paid')))`;
+const availableSkuSql = `SELECT s.id AS "skuId",s.product_id AS "productId",s.sku,d.title||CASE WHEN p.kind='drama' THEN ' · 整剧' ELSE ' · 第 '||e.episode_no||' 集' END AS title FROM store_skus s JOIN commerce_products p ON p.id=s.product_id JOIN dramas d ON d.id=p.drama_id LEFT JOIN episodes e ON e.id=p.episode_id WHERE s.provider=$1 AND s.app_identifier=$2 AND s.enabled AND ${sellableProduct}`;
 export async function storeRestoreContext(
   userId: string,
   provider: StoreProvider,
@@ -95,8 +97,8 @@ export async function storeCatalog(
   allowStoreTest(config, userId);
   const binding = await accountBinding(userId);
   const products = await query<StoreCatalog['products'][number]>(
-    availableSkuSql + ' AND p.drama_id=$3 ORDER BY s.id LIMIT 100',
-    [provider, config.app_identifier, dramaId],
+    availableSkuSql + ' AND p.drama_id=$3 ORDER BY s.id LIMIT $4',
+    [provider, config.app_identifier, dramaId, maxDramaEpisodes + 1],
   );
   return {
     provider,

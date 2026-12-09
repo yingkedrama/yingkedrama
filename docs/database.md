@@ -40,6 +40,10 @@
 
 [0036_media_review_returns.sql](../packages/database/migrations/0036_media_review_returns.sql) 为媒体版本保存打回原因，数据库要求带原因的版本状态为 `revoked`。剧目记录最近一次下架的播放授权截止时间，重新上架后数据库鉴权继续拒绝更早的租约。字段可空，兼容已有媒体和剧目，沿用现有表权限。见[验收与发布](media-pipeline.md#验收与发布)。
 
+[0037_playback_performance.sql](../packages/database/migrations/0037_playback_performance.sql) 保存双档实测码率、租约起播位置和播放性能样本。旧租约的起播位置默认为零，旧双档版本仍可手动选择画质，详见[播放性能说明](video-playback-performance.md#自适应画质)。
+
+[0038_drama_pricing.sql](../packages/database/migrations/0038_drama_pricing.sql) 增加每部剧的起始集、币种、两档价格及版本，并扩展创作者报价以保存整剧规则申请。分集和商品沿用现有权益模型，修改规则或集号时在同一事务同步，历史商品 ID、价格记录及订单引用保留。发布顺序为数据库迁移、刷新 API 角色表权限、发布 API 与两个网页端。此功能沿用现有支付配置，不新增环境变量。见[剧目付费设置](commerce.md#创作者报价与运营审核)。
+
 ## 建模规则
 
 - 主键 UUID，默认 `gen_random_uuid()`；时间 `timestamptz`，数据库连接统一 UTC。

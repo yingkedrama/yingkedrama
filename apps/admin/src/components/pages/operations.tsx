@@ -616,6 +616,7 @@ export function Analytics() {
   const [days, setDays] = useState(7);
   const report = useResource<AnalyticsData>('/analytics?days=' + days);
   const data = report.data;
+  const playbackPerformance = data?.playbackPerformance ?? [];
   const maximum = Math.max(1, ...(data?.trend.map((d) => d.plays) ?? []));
   const download = () => {
     if (!data) return;
@@ -717,6 +718,60 @@ export function Analytics() {
                   暂无播放事件。App 播放后会在这里显示实际数据。
                 </p>
               )}
+            </section>
+            <section className="panel">
+              <div className="panel-heading">
+                <h2>播放性能</h2>
+                <span className="muted">已授权起播样本 · 耗时单位 ms</span>
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>网络</th>
+                      <th>播放档位</th>
+                      <th>起播成功 / 失败</th>
+                      <th>首帧 P50</th>
+                      <th>首帧 P95</th>
+                      <th>授权 P95</th>
+                      <th>加载片源至首帧 P95</th>
+                      <th>卡顿次数</th>
+                      <th>累计卡顿</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {playbackPerformance.map((row) => (
+                      <tr key={`${row.network}/${row.quality}`}>
+                        <td>
+                          {row.network === 'wifi'
+                            ? 'Wi-Fi'
+                            : row.network === 'cellular'
+                              ? '蜂窝网络'
+                              : '其他 / 未知'}
+                        </td>
+                        <td>{row.quality === 'auto' ? '自动' : row.quality}</td>
+                        <td>
+                          {row.started.toLocaleString()} /{' '}
+                          {row.failed.toLocaleString()}
+                        </td>
+                        <td>{row.startupP50Ms?.toLocaleString() ?? '—'}</td>
+                        <td>{row.startupP95Ms?.toLocaleString() ?? '—'}</td>
+                        <td>
+                          {row.authorizationP95Ms?.toLocaleString() ?? '—'}
+                        </td>
+                        <td>
+                          {row.sourceToFrameP95Ms?.toLocaleString() ?? '—'}
+                        </td>
+                        <td>{row.bufferEvents.toLocaleString()}</td>
+                        <td>{row.bufferMs.toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {!playbackPerformance.length && (
+                  <div className="empty compact">暂无播放性能样本</div>
+                )}
+              </div>
             </section>
             <section className="panel">
               <h2>热门内容</h2>

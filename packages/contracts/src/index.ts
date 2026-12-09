@@ -2,6 +2,7 @@ export * from './hulahoop';
 export * from './community';
 export * from './money';
 export * from './product-quotes';
+export * from './drama-pricing';
 export * from './transcode-queue';
 export * from './episode-upload';
 import { z } from 'zod';
@@ -422,6 +423,7 @@ export interface Recommendation {
 export type PlaybackQuality = '480p' | '720p';
 export interface Playback {
   qualities?: PlaybackQuality[];
+  adaptive?: boolean;
   videoWidth?: number;
   videoHeight?: number;
   mediaLease?: string;
@@ -461,6 +463,17 @@ export const playbackEventBatch = z
           'switch',
         ]),
         occurredAt: z.iso.datetime(),
+        performance: z
+          .object({
+            startupMs: z.number().int().min(0).max(300000).optional(),
+            authorizationMs: z.number().int().min(0).max(300000).optional(),
+            sourceToFrameMs: z.number().int().min(0).max(300000).optional(),
+            bufferMs: z.number().int().min(0).max(300000).optional(),
+            network: z.enum(['wifi', 'cellular', 'other']).optional(),
+            quality: z.enum(['auto', '480p', '720p']).optional(),
+          })
+          .strict()
+          .optional(),
       })
       .strict(),
   )
@@ -473,6 +486,18 @@ export interface Analytics {
   completions: number;
   trend: { date: string; plays: number }[];
   ranking: { id: string; title: string; plays: number; viewers: number }[];
+  playbackPerformance?: {
+    network: string;
+    quality: string;
+    started: number;
+    failed: number;
+    startupP50Ms: number | null;
+    startupP95Ms: number | null;
+    authorizationP95Ms: number | null;
+    sourceToFrameP95Ms: number | null;
+    bufferEvents: number;
+    bufferMs: number;
+  }[];
 }
 export interface UploadTicket {
   id: string;

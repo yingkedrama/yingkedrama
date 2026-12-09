@@ -16,6 +16,7 @@ export type ActivePlayback = {
   authorization: Playback;
   sequence: number;
   positionMs: number;
+  authorizationMs: number;
 };
 // Independent of the native view: late authorizations and callbacks cannot replace a new episode.
 export class PlaybackController {
@@ -41,7 +42,12 @@ export class PlaybackController {
     this.release();
     this.active = null;
     this.leaseEnded = false;
+    const authorizationStarted = Date.now();
     let authorization = await this.transport.playback(id, deviceRequired);
+    const authorizationMs = Math.max(
+      0,
+      Math.min(300000, Date.now() - authorizationStarted),
+    );
     if (this.disposed || this.hidden || generation !== this.generation) {
       void this.transport
         .release?.(authorization.playbackSessionId)
@@ -89,6 +95,7 @@ export class PlaybackController {
       authorization,
       sequence: 0,
       positionMs: authorization.positionMs,
+      authorizationMs,
     };
     this.scheduleRenewal(this.active);
     return this.active;

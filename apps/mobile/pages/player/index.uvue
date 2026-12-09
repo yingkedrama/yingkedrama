@@ -1,6 +1,5 @@
 <template>
   <view class="player" @touchstart="touchStart" @touchend="touchEnd" @touchcancel="resetTouch" @wheel="wheel">
-    <image v-if="(!playback || error) && (feedItem?.coverUrl || detail?.drama.coverUrl)" class="player__poster" :src="feedItem?.coverUrl || detail?.drama.coverUrl || ''" :mode="feedMode && !landscape ? 'aspectFill' : 'aspectFit'" />
     <!-- #ifdef WEB -->
     <view :id="webVideoId" class="player__video" />
     <!-- #endif -->
@@ -10,9 +9,11 @@
       :show-fullscreen-btn="false" :initial-time="startSeconds" :object-fit="nativeVideoFit"
       :show-center-play-btn="false" @timeupdate="active.revision === sourceRevision && onTimeUpdate(active.generation, $event)"
       @loadedmetadata="loadedSource(active.revision)"
+      @waiting="active.revision === sourceRevision && onWaiting(active.generation)"
       @play="active.revision === sourceRevision && onPlay(active.generation)" @pause="active.revision === sourceRevision && onPause(active.generation)"
       @ended="active.revision === sourceRevision && onEnded(active.generation)" @error="active.revision === sourceRevision && onVideoError(active.generation)" />
     <!-- #endif -->
+    <image v-if="(!frameVisible || error) && (feedItem?.coverUrl || detail?.drama.coverUrl)" class="player__poster" :src="feedItem?.coverUrl || detail?.drama.coverUrl || ''" :mode="feedMode && !landscape ? 'aspectFill' : 'aspectFit'" />
     <view :class="['player__top-fade', landscape ? 'player__top-fade-landscape' : '']" />
     <view :class="['player__bottom-fade', feedMode ? 'player__bottom-fade-feed' : '', landscape ? 'player__bottom-fade-landscape' : '']" />
     <view :class="['player__top', feedMode ? 'player__top-feed' : '', landscape ? 'player__top-landscape' : '']">
@@ -42,6 +43,7 @@
       <button v-if="error" class="secondary-button player__return" @click="goHome">返回发现</button>
     </view>
     <button v-if="webBuild && autoplayBlocked && playback && !error && !anySheet()" class="primary-button player__start" @click="togglePlayback">点击播放</button>
+    <text v-if="playback && !error && !autoplayBlocked && !anySheet() && (buffering || (!frameVisible && autoplay))" class="player__buffering">正在缓冲…</text>
     <view v-if="!loading" :class="['player__bottom', feedMode && !landscape ? 'player__bottom-feed' : '', landscape ? 'player__bottom-landscape' : '']">
       <text v-if="feedMode && feedItem && !landscape" class="player__summary mb-6">{{ feedItem.categoryName }} · 第 {{ feedItem.episodeNo }} 集</text>
       <text :class="['player__title', feedMode && !landscape ? 'player__title-feed' : '']" :max-lines="landscape ? 1 : 2">{{ feedItem?.title || detail?.drama.title }}{{ !feedMode && current ? ' · 第 ' + current.episodeNo + ' 集' : '' }}</text>
@@ -109,7 +111,7 @@ import { ref, computed, onUnmounted } from 'vue';
 import { onLoad, onHide, onShow, onResize } from '@dcloudio/uni-app';
 import CommentSheet from '../../components/comment-sheet.uvue';
 import SupportBubble from '../../components/support-bubble.uvue';
-import { accountSession, clientId, clock, community, openLogin, openPlayer, shop, service, message, NetworkError } from '../../common/api';
+import { accountSession, clientId, clock, community, openLogin, openPlayer, shop, service, message, NetworkError, takePlayerDetail } from '../../common/api';
 import { dramaProgress } from '../../common/drama';
 import { backToDiscover, discoverTheaterKey, openDiscover } from '../../common/discover-navigation';
 import { webBuild } from '../../common/build-config';
@@ -117,7 +119,7 @@ import { playbackSwipe } from '../../common/gesture';
 import type { Point } from '../../common/gesture';
 import { PlaybackController } from '../../common/playback-controller';
 import type { ActivePlayback } from '../../common/playback-controller';
-import type { Detail, Episode, FeedItem, PlaybackQuality } from '../../common/types';
+import type { CursorPage, Detail, Episode, FeedItem, PlaybackPerformance, PlaybackQuality } from '../../common/types';
 // #ifdef WEB
 import { watch } from 'vue';
 import { mountWebVideo } from '../../web/player-video';
@@ -178,19 +180,41 @@ let wasPlaying = false;
 let resumeOnShow = true;
 const paused = ref(true);
 const autoplay = ref(true);
+const frameVisible = ref(false);
+const buffering = ref(false);
 const sourceRevision = ref(0);
-const preferredQuality = ref<PlaybackQuality>('720p');
+type QualityMode = PlaybackQuality | 'auto';
+const preferredQuality = ref<QualityMode>('auto');
+const startupLow = ref(false);
+const adaptiveFailed = ref(false);
+let network: 'wifi' | 'cellular' | 'other' = 'other';
+let weakNetwork = true;
+function readNetwork() {
+  uni.getNetworkType({ success: (value) => {
+    if (unloaded) return;
+    const type = value.networkType.toLowerCase();
+    network = type === 'wifi' ? 'wifi' : /^(?:[2-5]g|cellular|wwan)$/.test(type) ? 'cellular' : 'other';
+    weakNetwork = network === 'cellular' || type === 'unknown';
+  } });
+}
 const qualities = computed(() => playback.value?.authorization.qualities ?? []);
-const selectedQuality = computed(() =>
-  qualities.value.includes(preferredQuality.value) ? preferredQuality.value : qualities.value[0],
-);
+const selectedQuality = computed<QualityMode | undefined>(() => {
+  if (preferredQuality.value === 'auto' && qualities.value.length > 1) {
+    if (!adaptiveFailed.value && playback.value?.authorization.adaptive && (webBuild || !startupLow.value)) return 'auto';
+    return startupLow.value ? '480p' : '720p';
+  }
+  return preferredQuality.value !== 'auto' && qualities.value.includes(preferredQuality.value)
+    ? preferredQuality.value : qualities.value[0];
+});
 const playbackUrl = computed(() => {
   const url = playback.value?.authorization.url ?? '';
+  if (selectedQuality.value === 'auto')
+    return url.replace(/index\.m3u8$/, startupLow.value ? 'master-low.m3u8' : 'master.m3u8');
   return selectedQuality.value === '480p' && qualities.value.length > 1
     ? url.replace(/index\.m3u8$/, '480p.m3u8')
     : url;
 });
-let switching: { previous: PlaybackQuality; position: number; autoplay: boolean } | null = null;
+let switching: { previous: QualityMode; position: number; autoplay: boolean } | null = null;
 const startSeconds = ref(0);
 const durationMs = ref(0);
 const positionMs = ref(0);
@@ -202,6 +226,10 @@ let hidden = false,
   lastSaved = 0,
   touchOrigin: Point | null = null,
   firstFrame = false,
+  startupStartedAt = 0,
+  sourceStartedAt = 0,
+  waitingSince = 0,
+  preparedNext = false,
   ended = false;
 const current = computed<Episode | undefined>(() =>
   detail.value?.episodes.find((e) => e.id === episodeId.value),
@@ -220,11 +248,19 @@ watch([playback, error, sourceRevision], ([active, failure, revision], _previous
     loop: feedMode.value,
     fit: webFit(),
     start: startSeconds.value,
+    startLow: selectedQuality.value === 'auto' && startupLow.value,
     onReady: () => loadedSource(revision),
-    onTime: (position, duration) => {
-      if (revision === sourceRevision.value) updateVideoTime(generation, position, duration);
+    onFrame: () => {
+      if (revision === sourceRevision.value && matches(generation) && !paused.value) {
+        frameVisible.value = true;
+        reportFirstFrame();
+      }
+    },
+    onTime: (position, duration, useProgressForFrame) => {
+      if (revision === sourceRevision.value) updateVideoTime(generation, position, duration, useProgressForFrame);
     },
     onPlay: () => { if (revision === sourceRevision.value) onPlay(generation); },
+    onWaiting: () => { if (revision === sourceRevision.value) onWaiting(generation); },
     onPause: () => { if (revision === sourceRevision.value) onPause(generation); },
     onAutoplayBlocked: () => {
       if (revision === sourceRevision.value && matches(generation)) autoplayBlocked.value = true;
@@ -257,7 +293,10 @@ const context = () => uni.createVideoContext(videoId.value);
 // #endif
 function togglePlayback() {
   if (!playback.value || error.value || anySheet()) return;
-  if (paused.value) context()?.play();
+  if (paused.value) {
+    if (!firstFrame && (autoplayBlocked.value || !autoplay.value)) startupStartedAt = Date.now();
+    context()?.play();
+  }
   else context()?.pause();
 }
 function canSeek(value: number) {
@@ -279,18 +318,29 @@ function seek(event: UniSliderChangeEvent) {
 const pause = () => {
   if (playback.value) context()?.pause();
 };
-function report(type: string) {
+function report(type: string, performance?: PlaybackPerformance) {
   const a = playback.value;
   if (a)
     void service
-      .event(clientId(), a.authorization.playbackSessionId, type)
+      .event(clientId(), a.authorization.playbackSessionId, type, performance)
       .catch(() => console.warn('播放事件上报失败', type));
+}
+const elapsed = (since: number) => Math.max(0, Math.min(300000, Date.now() - since));
+function startupSample(): PlaybackPerformance {
+  return { startupMs: elapsed(startupStartedAt), authorizationMs: sourceStartedAt < startupStartedAt ? 0 : playback.value?.authorizationMs ?? 0, sourceToFrameMs: elapsed(Math.max(sourceStartedAt, startupStartedAt)), network, quality: selectedQuality.value ?? '720p' };
+}
+function finishWaiting() {
+  if (waitingSince) report('buffer', { bufferMs: elapsed(waitingSince), network, quality: selectedQuality.value ?? '720p' });
+  waitingSince = 0;
+  buffering.value = false;
 }
 function reportFirstFrame() {
   if (firstFrame) return;
   firstFrame = true;
   report('start');
-  report('first_frame');
+  report('first_frame', startupSample());
+  void refreshDiscussion(episodeId.value, request);
+  prefetchFeedPage();
 }
 function returnToDrama() {
   if (!dramaId.value) { back(); return; }
@@ -309,8 +359,12 @@ const purchase = () =>
       '&episodeId=' +
       (current.value?.id ?? ''),
   });
-async function choose(id: string, autoPlay = true) {
+async function choose(id: string, autoPlay = true, beganAt = Date.now()) {
   const n = ++request;
+  finishWaiting();
+  startupStartedAt = beganAt;
+  preparedNext = false;
+  adaptiveFailed.value = false;
   switching = null;
   pause();
   sheet.value = false;
@@ -321,8 +375,10 @@ async function choose(id: string, autoPlay = true) {
   purchaseRequired.value = false;
   deviceSetup.value = false;
   episodeId.value = id;
-  void refreshDiscussion(id, n);
+  resetDiscussion(id);
   playback.value = null;
+  frameVisible.value = false;
+  buffering.value = false;
   positionMs.value = 0;
   durationMs.value = 0;
   cancelSeekPreview();
@@ -335,8 +391,10 @@ async function choose(id: string, autoPlay = true) {
     positionMs.value = result.positionMs;
     durationMs.value = result.authorization.durationMs;
     startSeconds.value = result.positionMs / 1000;
+    startupLow.value = weakNetwork;
     autoplay.value = autoPlay && !anySheet();
     lastSaved = Date.now();
+    sourceStartedAt = lastSaved;
     playback.value = result;
   } catch (e) {
     if (n === request && !hidden && !unloaded) {
@@ -350,23 +408,24 @@ async function choose(id: string, autoPlay = true) {
   }
 }
 async function load(autoPlay = true) {
+  const beganAt = Date.now();
   const n = ++request;
   loading.value = true;
   error.value = '';
   purchaseRequired.value = false;
   deviceSetup.value = false;
   try {
-    const d = await service.detail(dramaId.value);
+    const id = dramaId.value;
+    const [d, owned] = await Promise.all([
+      service.detail(id),
+      purchased.value ? shop.entitlements(id) : Promise.resolve(null),
+    ]);
     if (n !== request || unloaded || hidden) return;
-    if (purchased.value) {
-      const owned = await shop.entitlements(dramaId.value);
-      if (n !== request || hidden || unloaded) return;
-      entitled.value = owned.wholeDrama ? null : owned.episodeIds;
-    }
+    if (owned) entitled.value = owned.wholeDrama ? null : owned.episodeIds;
     detail.value = d;
     const ep = episodes.value.find((e) => e.id === episodeId.value) ?? episodes.value[0];
     if (!ep) throw new Error('暂无可播放分集');
-    await choose(ep.id, autoPlay);
+    await choose(ep.id, autoPlay, beganAt);
   } catch (e) {
     if (n === request && !unloaded && !hidden) {
       error.value = message(e);
@@ -378,7 +437,27 @@ async function load(autoPlay = true) {
     if (n === request && !unloaded) loading.value = false;
   }
 }
+let pendingFeed: { cursor: string; page: Promise<CursorPage<FeedItem>> } | null = null;
+function feedPage(cursor: string) {
+  if (pendingFeed?.cursor === cursor) return pendingFeed.page;
+  const page = community.feed(cursor).finally(() => {
+    if (pendingFeed?.page === page) pendingFeed = null;
+  });
+  pendingFeed = { cursor, page };
+  return page;
+}
+function appendFeed(cursor: string, page: CursorPage<FeedItem>) {
+  if (unloaded || feedCursor.value !== cursor) return;
+  feed.value = [...feed.value, ...page.items.filter((item) => !feed.value.some((row) => row.id === item.id))];
+  feedCursor.value = page.nextCursor ?? '';
+}
+function prefetchFeedPage() {
+  const cursor = feedCursor.value;
+  if (feedMode.value && cursor && !hidden && !unloaded && feed.value.length - feedIndex.value <= 3)
+    void feedPage(cursor).then((page) => appendFeed(cursor, page)).catch(() => {});
+}
 async function showFeed(position: number) {
+  const beganAt = Date.now();
   if (position < 0 || hidden || unloaded) return;
   if (!feed.value[position] && (position === 0 || feedCursor.value)) {
     const n = ++request;
@@ -388,10 +467,13 @@ async function showFeed(position: number) {
       feedEmpty.value = false;
     }
     try {
-      const page = await community.feed(position === 0 ? '' : feedCursor.value);
+      const cursor = position === 0 ? '' : feedCursor.value;
+      const page = await feedPage(cursor);
       if (n !== request || hidden || unloaded) return;
-      feed.value = position === 0 ? page.items : [...feed.value, ...page.items.filter((item) => !feed.value.some((row) => row.id === item.id))];
-      feedCursor.value = page.nextCursor ?? '';
+      if (position === 0) {
+        feed.value = page.items;
+        feedCursor.value = page.nextCursor ?? '';
+      } else appendFeed(cursor, page);
     } catch (e) {
       if (n === request) {
         if (position === 0) error.value = message(e);
@@ -413,9 +495,9 @@ async function showFeed(position: number) {
   notice.value = '';
   dramaId.value = item.id;
   detail.value = null;
-  await choose(item.episodeId);
+  await choose(item.episodeId, true, beganAt);
 }
-async function refreshDiscussion(id: string, currentRequest: number) {
+function resetDiscussion(id: string) {
   const drama = dramaId.value;
   const user = accountSession()?.user.id;
   const changedDrama = discussionDrama !== drama;
@@ -433,6 +515,11 @@ async function refreshDiscussion(id: string, currentRequest: number) {
     discussionEpisode = id;
     commentCount.value = null;
   }
+}
+async function refreshDiscussion(id: string, currentRequest: number) {
+  resetDiscussion(id);
+  const drama = dramaId.value;
+  const user = accountSession()?.user.id;
   const seenLikes = likeRevision, seenComments = commentRevision, seenFavorites = favoriteRevision;
   const isCurrent = () => currentRequest === request && episodeId.value === id && !unloaded && !hidden && accountSession()?.user.id === user;
   if (!user) {
@@ -461,22 +548,47 @@ function onTimeUpdate(generation: number, e: UniVideoTimeUpdateEvent) {
   updateVideoTime(generation, e.detail.currentTime, e.detail.duration);
 }
 // #endif
-function updateVideoTime(generation: number, currentTime: number, duration: number) {
+function updateVideoTime(generation: number, currentTime: number, duration: number, useProgressForFrame = true) {
   if (!matches(generation)) return;
   if (Number.isFinite(duration) && duration > 0) durationMs.value = Math.round(duration * 1000);
   if (!Number.isFinite(currentTime) || currentTime < 0) return;
   const position = Math.round(currentTime * 1000);
   if (switching && position + 1200 < switching.position) return;
   switching = null;
+  const advanced = position > positionMs.value;
   positionMs.value = position;
   controller.update(generation, positionMs.value);
-  if (currentTime > 0) reportFirstFrame();
+  if (advanced && !paused.value && buffering.value) finishWaiting();
+  if (useProgressForFrame && advanced && !paused.value) {
+    frameVisible.value = true;
+    reportFirstFrame();
+  }
+  const active = playback.value;
+  if (active && firstFrame && !preparedNext && !feedMode.value && !paused.value &&
+    durationMs.value > position && durationMs.value - position <= 12000 && uni.getStorageSync('yingke.autoNext') !== false) {
+    preparedNext = true;
+    const list = episodes.value;
+    const nextEpisode = list[list.findIndex((ep) => ep.id === active.episodeId) + 1];
+    if (nextEpisode?.accessPolicy === 'free')
+      service.prepareNext(active.authorization, nextEpisode.id, selectedQuality.value === '480p' || (selectedQuality.value === 'auto' && startupLow.value) ? '480p' : '720p');
+  }
+  if (!webBuild && !adaptiveFailed.value && active?.authorization.adaptive && preferredQuality.value === 'auto' && startupLow.value && !weakNetwork && network === 'wifi' && !paused.value && !switching && position > startSeconds.value * 1000 + 10000) {
+    switching = { previous: '480p', position, autoplay: true };
+    startupLow.value = false;
+    replaceSource('auto', position, true);
+  }
   if (Date.now() - lastSaved >= 30000) {
     lastSaved = Date.now();
+    if (!webBuild && startupLow.value && preferredQuality.value === 'auto') readNetwork();
     void controller
       .flush()
       .catch(() => (notice.value = '进度暂未保存，正在等待网络恢复'));
   }
+}
+function onWaiting(generation: number) {
+  if (!matches(generation) || paused.value) return;
+  buffering.value = true;
+  if (firstFrame && !waitingSince) waitingSince = Date.now();
 }
 function onPlay(generation: number) {
   if (playback.value?.generation !== generation || unloaded) return;
@@ -492,6 +604,7 @@ function onPlay(generation: number) {
 function onPause(generation: number) {
   if (!matches(generation)) return;
   paused.value = true;
+  finishWaiting();
   if (firstFrame) report('pause');
   void controller.flush().catch(() => {});
 }
@@ -504,7 +617,18 @@ function onVideoError(generation: number) {
     notice.value = '清晰度切换失败，已恢复原清晰度';
     return;
   }
-  report('error');
+  if (selectedQuality.value === 'auto') {
+    adaptiveFailed.value = true;
+    startupLow.value = true;
+    startSeconds.value = positionMs.value / 1000;
+    autoplay.value = !anySheet();
+    finishWaiting();
+    paused.value = true;
+    sourceRevision.value++;
+    return;
+  }
+  finishWaiting();
+  report('error', firstFrame ? undefined : startupSample());
   error.value = '网络中断或播放链接已过期，请重试继续观看。';
   pause();
 }
@@ -513,6 +637,7 @@ function onEnded(generation: number) {
   ended = true;
   reportFirstFrame();
   paused.value = true;
+  finishWaiting();
   if (durationMs.value > 0) {
     positionMs.value = durationMs.value;
     controller.update(generation, positionMs.value);
@@ -582,7 +707,7 @@ async function openSheet() {
   }
 }
 function selectFromSheet(id: string) {
-  if (feedMode.value) { sheet.value = false; openPlayer(dramaId.value, id); }
+  if (feedMode.value) { sheet.value = false; openPlayer(dramaId.value, id, detail.value); }
   else void choose(id);
 }
 function closeSheet() { sheet.value = false; resumeAfterOverlay(); }
@@ -632,11 +757,12 @@ function loadedSource(revision: number) {
   if (revision === sourceRevision.value && switching && !switching.autoplay)
     switching = null;
 }
-function replaceSource(quality: PlaybackQuality, position: number, play: boolean) {
+function replaceSource(quality: QualityMode, position: number, play: boolean) {
   cancelSeekPreview();
   startSeconds.value = position / 1000;
   autoplay.value = play;
   paused.value = true;
+  finishWaiting();
   autoplayBlocked.value = false;
   preferredQuality.value = quality;
   sourceRevision.value++;
@@ -645,12 +771,12 @@ function quality() {
   const active = playback.value;
   const previous = selectedQuality.value;
   if (!active || !previous || qualities.value.length < 2 || switching) return;
-  const choices = qualities.value;
+  const choices: QualityMode[] = ['auto', ...qualities.value];
   uni.showActionSheet({
-    itemList: choices.map((value) => value === previous ? value + '（当前）' : value),
+    itemList: choices.map((value) => (value === 'auto' ? '自动' : value) + (value === preferredQuality.value ? '（当前）' : '')),
     success: ({ tapIndex }) => {
       const next = choices[tapIndex];
-      if (!next || next === previous || switching || !matches(active.generation)) return;
+      if (!next || next === preferredQuality.value || switching || !matches(active.generation)) return;
       const position = positionMs.value;
       const play = !paused.value;
       switching = { previous, position, autoplay: play };
@@ -684,12 +810,22 @@ function loadPlayback(autoPlay: boolean) {
 const retry = () => loadPlayback(true);
 onLoad((options) => {
   updateLayout();
+  readNetwork();
   dramaId.value = options?.['dramaId'] ?? '';
   episodeId.value = options?.['episodeId'] ?? '';
   feedMode.value = options?.['mode'] === 'feed';
   purchased.value = options?.['mode'] === 'purchased';
   const showComments = options?.['panel'] === 'comments' && !!episodeId.value;
   commentOpen.value = showComments;
+  if (!feedMode.value && !purchased.value) {
+    const snapshot = takePlayerDetail(options?.['entry'] ?? '', dramaId.value);
+    const ep = episodeId.value ? snapshot?.episodes.find((item) => item.id === episodeId.value) : snapshot?.episodes[0];
+    if (snapshot && ep) {
+      detail.value = snapshot;
+      void choose(ep.id, !showComments);
+      return;
+    }
+  }
   void loadPlayback(!showComments);
 });
 onHide(() => {
@@ -699,16 +835,18 @@ onHide(() => {
   resetTouch();
   resumeOnShow = !playback.value || !!error.value || !paused.value || wasPlaying;
   paused.value = true;
+  finishWaiting();
   cancelSeekPreview();
   pause();
   controller.hide();
 });
 onShow(() => {
   if (hidden && !unloaded) {
+    readNetwork();
     hidden = false;
     const active = controller.show();
     if (active && playback.value?.generation === active.generation && !error.value) {
-      void refreshDiscussion(episodeId.value, request);
+      if (firstFrame) void refreshDiscussion(episodeId.value, request);
       if (resumeOnShow && !anySheet()) context()?.play();
       return;
     }
@@ -720,6 +858,7 @@ onShow(() => {
 onUnmounted(() => {
   unloaded = true;
   ++request;
+  finishWaiting();
   pause();
   controller.dispose();
 });
@@ -739,6 +878,7 @@ onUnmounted(() => {
 .player__feed-nav { min-height: 44px; flex-direction: row; align-items: center; }
 .player__feed-nav-link { color: #f6e5ef; font-size: 14px; padding: 12px 9px; }
 .player__start { position: absolute; top: 44%; left: 25%; width: 50%; z-index: 4; }
+.player__buffering { position: absolute; top: 46%; left: 0; width: 100%; color: #fff; text-align: center; }
 .player__heading { color: #fff; font-size: 16px; font-family: HulaHoopUIBold; line-height: 22px; }
 .player__heading-feed { color: #ff8bc3; font-size: 25px; line-height: 32px; font-family: HulaHoopUIBold; margin-right: 4px; }
 .player__bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 20px 22px; padding-bottom: calc(22px + env(safe-area-inset-bottom)); }

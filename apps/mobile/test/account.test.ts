@@ -8,8 +8,11 @@ import {
   account,
   apiBase,
   community,
+  openPlayer,
+  takePlayerDetail,
 } from '../common/api';
 import type { AccountSession } from '../common/api';
+import type { Detail } from '../common/types';
 const storage = new Map<string, unknown>();
 installCredentialStore({
   get: (key) => String(storage.get(key) ?? ''),
@@ -25,6 +28,7 @@ installCredentialStore({
 
 let handler: (r: TestRequest) => void = () => {};
 let upload: (r: TestUpload) => void = () => {};
+let navigate: (url: string) => void = () => {};
 globalThis.uni = {
   getStorageSync: (key) => storage.get(key),
   setStorageSync: (key, value) => {
@@ -35,7 +39,7 @@ globalThis.uni = {
   },
   request: (r) => handler(r),
   uploadFile: (r) => upload(r),
-  navigateTo: () => {},
+  navigateTo: ({ url }) => navigate(url),
 };
 const session = (n: string): AccountSession => ({
   accessToken: 'access-' + n,
@@ -48,6 +52,42 @@ const session = (n: string): AccountSession => ({
     email: 'user@example.test',
     hasPassword: true,
   },
+});
+test('player gets the matching detail once without serializing it in navigation', () => {
+  const detail: Detail = {
+    drama: {
+      id: 'drama',
+      title: 'Local fixture',
+      summary: '',
+      categoryId: null,
+      categoryName: null,
+      coverUrl: null,
+      episodeCount: 1,
+      publishedCount: 1,
+    },
+    episodes: [
+      {
+        id: 'episode',
+        dramaId: 'drama',
+        title: '',
+        episodeNo: 1,
+        accessPolicy: 'free',
+        durationMs: 9000,
+      },
+    ],
+  };
+  let route = '';
+  navigate = (url) => {
+    route = url;
+  };
+  openPlayer('drama', 'episode', detail);
+  const params = new URL(route, 'https://app.example.test').searchParams;
+  assert.deepEqual([...params.keys()], ['dramaId', 'episodeId', 'entry']);
+  const id = params.get('entry') ?? '';
+  assert.ok(id);
+  assert.equal(takePlayerDetail('unrelated-navigation', 'drama'), null);
+  assert.equal(takePlayerDetail(id, 'drama'), detail);
+  assert.equal(takePlayerDetail(id, 'drama'), null);
 });
 test('avatar uploads use the account refresh flow and update the saved profile', async () => {
   storage.set('yingke.session', JSON.stringify(session('avatar-old')));

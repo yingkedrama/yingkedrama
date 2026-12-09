@@ -32,6 +32,7 @@ import {
   recommendationInput,
 } from '@shortvideo/contracts';
 import * as repo from '../repositories/content';
+import { syncDramaPricing } from '../repositories/drama-pricing';
 import { activeCreator } from '../repositories/creators';
 import { audit } from '../repositories/auth';
 import { ApiError, conflict, requireRow } from '../errors';
@@ -336,6 +337,7 @@ export async function createEpisode(
         requireRow(await repo.episodeListBounds(db, dramaId));
         const [row] = await repo.insertEpisodes(db, dramaId, [input]);
         const { id } = requireRow(row);
+        await syncDramaPricing(db, dramaId);
         await audit(db, actor, requestId, 'episode.create', 'episode', id);
         return { id };
       },
@@ -367,6 +369,7 @@ export async function appendEpisodes(
       title,
     })),
   );
+  await syncDramaPricing(db, dramaId);
   return episodes.map(({ id, episodeNo }) => ({ id, episodeNo }));
 }
 
@@ -416,9 +419,11 @@ export async function resolveEpisodeBatch(
     const { id, rowVersion } = currentEpisode;
     resolved.set(episodeNo, { id, episodeNo, rowVersion });
   }
-  if (additions.length)
+  if (additions.length) {
     for (const episode of await repo.insertEpisodes(db, dramaId, additions))
       resolved.set(episode.episodeNo, episode);
+    await syncDramaPricing(db, dramaId);
+  }
   return input.entries.map(({ episodeNo }) =>
     requireRow(resolved.get(episodeNo)),
   );
@@ -473,6 +478,7 @@ export async function editEpisodeList(
       current.map((e) => e.episodeNo),
     );
     if (!updated.length) return { updatedCount: 0, revision: null };
+    await syncDramaPricing(db, dramaId);
     const revision = await changed(db, 'episodes', dramaId);
     await audit(db, actor, requestId, 'episode.edit', 'drama', dramaId, {
       episodes: updated,
@@ -527,6 +533,7 @@ export async function deleteEpisodeBatch(
 
           await repo.archiveEpisodes(db, ids);
           const renumbered = await repo.compactEpisodeNumbers(db, dramaId);
+          await syncDramaPricing(db, dramaId);
           const drama = requireRow(
             await repo.refreshDramaAfterEpisodeDeletion(
               db,

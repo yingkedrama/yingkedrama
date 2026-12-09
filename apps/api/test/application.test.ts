@@ -1130,6 +1130,28 @@ test('application authorization, transactions, upload verification and publicati
               occurredAt: startedAt,
             };
             const end = { ...start, id: randomUUID(), eventType: 'end' };
+            const frame = {
+              ...start,
+              id: randomUUID(),
+              eventType: 'first_frame',
+              performance: {
+                startupMs: 900,
+                authorizationMs: 220,
+                sourceToFrameMs: 680,
+                network: 'cellular',
+                quality: '480p',
+              },
+            };
+            const buffered = {
+              ...start,
+              id: randomUUID(),
+              eventType: 'buffer',
+              performance: {
+                bufferMs: 470,
+                network: 'cellular',
+                quality: '480p',
+              },
+            };
             const late = {
               ...start,
               id: randomUUID(),
@@ -1150,7 +1172,7 @@ test('application authorization, transactions, upload verification and publicati
                 await call(
                   '/api/v1/me/events',
                   'POST',
-                  [start, end, late],
+                  [start, end, late, frame, buffered],
                   auth,
                 ),
               );
@@ -1168,7 +1190,7 @@ test('application authorization, transactions, upload verification and publicati
               );
               assert.deepEqual(
                 records.map((event) => event.event_type).sort(),
-                ['end', 'start', 'start'],
+                ['buffer', 'end', 'first_frame', 'start', 'start'],
               );
               assert.equal(
                 records.some(
@@ -1185,6 +1207,16 @@ test('application authorization, transactions, upload verification and publicati
                 report.plays,
               );
               assert.ok(report.completions >= 1);
+              const mobile = report.playbackPerformance?.find(
+                (row) => row.network === 'cellular' && row.quality === '480p',
+              );
+              assert.ok(
+                mobile &&
+                  mobile.started >= 1 &&
+                  mobile.bufferMs >= 470 &&
+                  mobile.startupP95Ms !== null &&
+                  mobile.sourceToFrameP95Ms !== null,
+              );
               assert.deepEqual(
                 report.ranking.find((drama) => drama.id === ids.drama),
                 {

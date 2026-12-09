@@ -96,7 +96,10 @@ function score(item: RankingItem) {
   return count(item.score) + (kind.value === 'cp' ? ' 条评论' : ' 次播放');
 }
 function back() { uni.navigateBack({ fail: () => openDiscover() }); }
-onLoad(() => { void load(); });
+onLoad((options) => {
+  if (options?.kind === 'new') kind.value = 'new';
+  void load();
+});
 onUnload(() => { request++; });
 </script>
 

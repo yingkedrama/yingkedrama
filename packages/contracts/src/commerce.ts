@@ -111,6 +111,7 @@ export interface Product {
   title: string;
   status: 'active' | 'disabled';
   rowVersion: string;
+  managedPricing?: boolean;
   prices: { id: string; amountMinor: number; currency: string }[];
 }
 export interface PurchaseOrder {

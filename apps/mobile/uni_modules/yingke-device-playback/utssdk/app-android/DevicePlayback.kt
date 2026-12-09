@@ -30,7 +30,7 @@ import kotlin.concurrent.thread
 object DevicePlayback {
     private val random = SecureRandom()
     private val versions = Regex("[a-f0-9-]{36}")
-    private val fileName = Regex("(?:index|480p)\\.m3u8|key|seg[0-9]{5}\\.ts")
+    private val fileName = Regex("(?:index|480p|master(?:-low)?)\\.m3u8|key|seg[0-9]{5}\\.ts")
     private var current: MediaSession? = null
     private fun byteHash(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
     private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
@@ -188,7 +188,7 @@ object DevicePlayback {
                 val bytes = read(file, auth.token)
                 if (server.isClosed || lease.expires <= System.currentTimeMillis()) { reply(socket, 403); return }
                 val mime = when (file) {
-                    "index.m3u8", "480p.m3u8" -> "application/vnd.apple.mpegurl"
+                    "index.m3u8", "480p.m3u8", "master.m3u8", "master-low.m3u8" -> "application/vnd.apple.mpegurl"
                     "key" -> "application/octet-stream"
                     else -> "video/mp2t"
                 }
@@ -220,7 +220,7 @@ object DevicePlayback {
                 connection.setRequestProperty("X-Media-Nonce", random)
                 connection.setRequestProperty("X-Media-Proof", b64(rawSignature(sign(account, proof))))
                 require(connection.responseCode == 200)
-                val limit = when (file) { "key" -> 16; "index.m3u8", "480p.m3u8" -> 262_144; else -> 8_388_608 }
+                val limit = when { file == "key" -> 16; file.endsWith(".m3u8") -> 262_144; else -> 8_388_608 }
                 return connection.inputStream.use { stream ->
                     val output = java.io.ByteArrayOutputStream()
                     val buffer = ByteArray(16_384)

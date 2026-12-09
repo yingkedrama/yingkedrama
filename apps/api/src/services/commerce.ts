@@ -13,6 +13,8 @@ import type {
 import { ApiError, requireRow, conflict } from '../errors';
 import { audit } from '../repositories/auth';
 import * as repo from '../repositories/commerce';
+import { lockEpisodeList } from '../repositories/content';
+import { dramaPricing } from '../repositories/drama-pricing';
 import type {
   Gateways,
   GatewaySource,
@@ -83,6 +85,15 @@ export function requirePaymentChannel(enabled: boolean) {
       409,
       'PAYMENT_NOT_CONFIGURED',
       '请先完成至少一种支付渠道配置',
+    );
+}
+
+export async function requireManualPricing(db: Db, dramaId: string) {
+  if (await dramaPricing(dramaId, db))
+    throw new ApiError(
+      409,
+      'DRAMA_PRICING_MANAGED',
+      '本剧按统一付费规则计价，请在剧目付费设置中修改',
     );
 }
 
@@ -498,7 +509,7 @@ export function commerceService(source: GatewaySource) {
           amount_minor: number;
           currency: string;
         }>(
-          `SELECT p.kind,p.drama_id,p.episode_id,d.title||CASE WHEN e.id IS NULL THEN ' · 整剧' ELSE ' · 第 '||e.episode_no||' 集' END AS title,r.amount_minor,r.currency FROM commerce_products p JOIN product_prices r ON r.product_id=p.id AND r.active JOIN dramas d ON d.id=p.drama_id LEFT JOIN episodes e ON e.id=p.episode_id WHERE p.id=$1 AND r.id=$2 AND p.status='active' AND d.status='published' AND ((p.kind='episode' AND e.status='published' AND e.access_policy='paid') OR (p.kind='drama' AND EXISTS(SELECT 1 FROM episodes x WHERE x.drama_id=d.id AND x.status='published' AND x.access_policy='paid'))) FOR SHARE OF p,r`,
+          `SELECT p.kind,p.drama_id,p.episode_id,d.title||CASE WHEN e.id IS NULL THEN ' · 整剧' ELSE ' · 第 '||e.episode_no||' 集' END AS title,r.amount_minor,r.currency FROM commerce_products p JOIN product_prices r ON r.product_id=p.id AND r.active JOIN dramas d ON d.id=p.drama_id LEFT JOIN episodes e ON e.id=p.episode_id WHERE p.id=$1 AND r.id=$2 AND ${repo.sellableProduct} FOR SHARE OF p,r`,
           [input.productId, input.priceId],
           db,
         );
@@ -709,6 +720,8 @@ export function commerceService(source: GatewaySource) {
       const paidEpisodeId = input.status === 'active' ? input.episodeId : null;
       const paymentsEnabled = !!paidEpisodeId && (await this.methods()).enabled;
       const { product, access } = await transaction(async (db) => {
+        await lockEpisodeList(db, input.dramaId);
+        await requireManualPricing(db, input.dramaId);
         const episode = paidEpisodeId
           ? requireRow(
               await repo.episodeAccess(
@@ -748,6 +761,12 @@ export function commerceService(source: GatewaySource) {
       if (policy === 'paid')
         requirePaymentChannel((await this.methods()).enabled);
       const update = await transaction(async (db) => {
+        const dramaId = requireRow(
+          await repo.episodeDramaId(db, id),
+          '分集不存在',
+        );
+        await lockEpisodeList(db, dramaId);
+        await requireManualPricing(db, dramaId);
         const episode = requireRow(
           await repo.episodeAccess(db, id, 'write'),
           '分集不存在',

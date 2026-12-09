@@ -21,6 +21,7 @@ import {
 } from '@shortvideo/runtime/upload-source';
 import { isBlobUpload, readBlobPart } from '@shortvideo/runtime/upload-blob';
 import { wrapMediaKey } from '@shortvideo/runtime/media-crypto';
+import { hlsVariantRates } from '@shortvideo/runtime/hls';
 import { MediaError, command, probe, transcodeArgs, hlsArgs } from './process';
 
 export async function processTask(taskId: string) {
@@ -275,6 +276,7 @@ export async function processTask(taskId: string) {
         if (lost) throw new Error('Lease lost');
         const path = join(rendition.folder, name);
         const size = (await stat(path)).size;
+        rendition.sizes.push(size);
         totalBytes += size;
         if (rendition === main) mainBytes += size;
         if (totalBytes > 2_147_483_648)
@@ -321,8 +323,12 @@ export async function processTask(taskId: string) {
         )
       )
         throw new MediaError('INVALID_HLS', true, '分片输出无效');
-      return { folder, name, playlist, segments };
+      const sizes: number[] = [];
+      return { folder, name, playlist, segments, sizes };
     }
+    const variantRates = low
+      ? hlsVariantRates(main.playlist, low.playlist, main.sizes, low.sizes)
+      : null;
     await stageProgress(99);
     await transaction(async (db) => {
       const [job] = await query(
@@ -350,11 +356,11 @@ export async function processTask(taskId: string) {
         ],
       );
       await db.query(
-        `INSERT INTO media_hls(media_version_id,wrapped_key,playlist,segment_count,low_playlist,low_segment_count)
-         VALUES($1,$2,$3,$4,$5,$6)
+        `INSERT INTO media_hls(media_version_id,wrapped_key,playlist,segment_count,low_playlist,low_segment_count,variant_rates)
+         VALUES($1,$2,$3,$4,$5,$6,$7)
          ON CONFLICT(media_version_id) DO UPDATE SET wrapped_key=EXCLUDED.wrapped_key,
            playlist=EXCLUDED.playlist,segment_count=EXCLUDED.segment_count,
-           low_playlist=EXCLUDED.low_playlist,low_segment_count=EXCLUDED.low_segment_count`,
+           low_playlist=EXCLUDED.low_playlist,low_segment_count=EXCLUDED.low_segment_count,variant_rates=EXCLUDED.variant_rates`,
         [
           task.media_version_id,
           JSON.stringify(wrappedKey),
@@ -362,6 +368,7 @@ export async function processTask(taskId: string) {
           main.segments.length,
           low?.playlist ?? null,
           low?.segments.length ?? null,
+          variantRates,
         ],
       );
       await db.query(

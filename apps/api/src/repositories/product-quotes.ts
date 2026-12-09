@@ -6,8 +6,12 @@ import type {
   ProductQuote,
   ProductQuoteInput,
   ProductQuoteStatus,
+  DramaPricingInput,
 } from '@shortvideo/contracts';
 
+const proposal = `CASE WHEN q.action='schedule' THEN json_build_object(
+  'paidFromEpisode',q.paid_from_episode,'currency',q.currency,
+  'episodeAmountMinor',q.amount_minor,'dramaAmountMinor',q.drama_amount_minor) END`;
 const columns = `q.id,q.drama_id AS "dramaId",d.title AS "dramaTitle",q.episode_id AS "episodeId",
   e.episode_no AS "episodeNo",COALESCE(u.display_name,'故事收藏家') AS "creatorName",
   q.action,q.sale_status AS "saleStatus",q.currency,q.amount_minor AS "amountMinor",q.access_policy AS "accessPolicy",
@@ -15,11 +19,17 @@ const columns = `q.id,q.drama_id AS "dramaId",d.title AS "dramaTitle",q.episode_
   COALESCE((SELECT json_agg(json_build_object('currency',r.currency,'amountMinor',r.amount_minor) ORDER BY r.currency)
             FROM product_prices r WHERE r.product_id=p.id AND r.active),'[]') AS "currentPrices",
   e.access_policy AS "currentAccessPolicy",
+  ${proposal} AS pricing,
+  CASE WHEN dp.drama_id IS NOT NULL THEN json_build_object(
+    'paidFromEpisode',dp.paid_from_episode,'currency',dp.currency,
+    'episodeAmountMinor',dp.episode_amount_minor,'dramaAmountMinor',dp.drama_amount_minor,
+    'rowVersion',dp.row_version::text) END AS "currentPricing",
   q.status,q.resolution_note AS "resolutionNote",q.resolved_at AS "resolvedAt",q.created_at AS "createdAt"`;
 const joins = `FROM creator_product_quotes q JOIN dramas d ON d.id=q.drama_id
   JOIN users u ON u.id=q.creator_user_id LEFT JOIN episodes e ON e.id=q.episode_id
   LEFT JOIN commerce_products p ON p.drama_id=q.drama_id AND p.kind=CASE WHEN q.episode_id IS NULL THEN 'drama' ELSE 'episode' END
-       AND p.episode_id IS NOT DISTINCT FROM q.episode_id`;
+       AND p.episode_id IS NOT DISTINCT FROM q.episode_id
+  LEFT JOIN drama_pricing dp ON dp.drama_id=q.drama_id`;
 
 export async function quotes(
   cursor: string | undefined,
@@ -60,11 +70,13 @@ export type QuoteRecord = Pick<
   | 'accessPolicy'
   | 'status'
   | 'resolutionNote'
+  | 'pricing'
 > & {
   creatorId: string;
   baseProductId: string | null;
   baseProductVersion: string | null;
   baseAccessPolicy: ProductQuote['accessPolicy'];
+  basePricingVersion: string | null;
 };
 
 export async function quote(
@@ -76,8 +88,9 @@ export async function quote(
     `SELECT id,drama_id AS "dramaId",episode_id AS "episodeId",creator_user_id AS "creatorId",
       action,sale_status AS "saleStatus",currency,amount_minor AS "amountMinor",access_policy AS "accessPolicy",
       base_product_id AS "baseProductId",base_product_version::text AS "baseProductVersion",
-      base_access_policy AS "baseAccessPolicy",status,resolution_note AS "resolutionNote"
-     FROM creator_product_quotes WHERE id=$1${owner ? ' AND creator_user_id=$2 AND drama_id=$3' : ''}${db ? ' FOR UPDATE' : ''}`,
+      base_access_policy AS "baseAccessPolicy",status,resolution_note AS "resolutionNote",
+      ${proposal} AS pricing,base_pricing_version::text AS "basePricingVersion"
+     FROM creator_product_quotes q WHERE id=$1${owner ? ' AND creator_user_id=$2 AND drama_id=$3' : ''}${db ? ' FOR UPDATE' : ''}`,
     owner ? [id, owner.creatorId, owner.dramaId] : [id],
     db,
   );
@@ -97,7 +110,7 @@ export async function insertQuote(
   db: Db,
   creatorId: string,
   dramaId: string,
-  input: ProductQuoteInput,
+  input: Exclude<ProductQuoteInput, { action: 'schedule' }>,
   product: Pick<Product, 'id' | 'rowVersion'> | undefined,
   previousPolicy: ProductQuote['accessPolicy'],
 ) {
@@ -124,6 +137,31 @@ export async function insertQuote(
   return row;
 }
 
+export async function insertScheduleQuote(
+  db: Db,
+  creatorId: string,
+  dramaId: string,
+  pricing: DramaPricingInput,
+  baseVersion: string | null,
+) {
+  const [row] = await query<{ id: string }>(
+    `INSERT INTO creator_product_quotes(
+       creator_user_id,drama_id,action,sale_status,currency,amount_minor,paid_from_episode,drama_amount_minor,base_pricing_version)
+     VALUES($1,$2,'schedule',$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING id`,
+    [
+      creatorId,
+      dramaId,
+      pricing.paidFromEpisode === null ? 'disabled' : 'active',
+      pricing.currency,
+      pricing.episodeAmountMinor,
+      pricing.paidFromEpisode,
+      pricing.dramaAmountMinor,
+      baseVersion,
+    ],
+    db,
+  );
+  return row;
+}
 export async function resolveQuote(
   db: Db,
   id: string,

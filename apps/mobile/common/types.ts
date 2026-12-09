@@ -55,6 +55,7 @@ export type HistoryItem = {
 export type PlaybackQuality = '480p' | '720p';
 export type Playback = {
   qualities?: PlaybackQuality[];
+  adaptive?: boolean;
   videoWidth?: number;
   videoHeight?: number;
   mediaLease?: string;
@@ -67,6 +68,14 @@ export type Playback = {
   durationMs: number;
   playbackSessionId: string;
   positionMs: number;
+};
+export type PlaybackPerformance = {
+  startupMs?: number;
+  authorizationMs?: number;
+  sourceToFrameMs?: number;
+  bufferMs?: number;
+  network?: 'wifi' | 'cellular' | 'other';
+  quality?: 'auto' | PlaybackQuality;
 };
 export type CreatorSale = { currency: string; netMinor: string };
 export type CreatorWork = {

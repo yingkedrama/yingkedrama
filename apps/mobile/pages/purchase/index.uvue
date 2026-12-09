@@ -1,5 +1,14 @@
 <template>
   <view class="page purchase-page">
+    <EpisodePurchaseResult
+      v-if="success?.kind === 'episode'"
+      :drama-title="dramaTitle"
+      :episode-no="success.episodeNo"
+      :amount="success.amount"
+      @back="back"
+      @watch="watch"
+    />
+    <template v-else>
     <view class="safe-top" />
     <view class="screen-heading purchase-heading">
       <view class="screen-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view>
@@ -75,6 +84,7 @@
       <button class="purchase-cta purchase-pay" :disabled="!canPay" @click="buy">{{ busy || checking ? '处理中…' : pending ? '等待支付结果' : amount ? '支付 ' + amount : '暂不可购买' }}</button>
       <view class="purchase-safe" />
     </view>
+    </template>
   </view>
 </template>
 
@@ -83,6 +93,7 @@ import { webBuild } from '../../common/build-config';
 import { computed, ref } from 'vue';
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import Feedback from '../../components/feedback.uvue';
+import EpisodePurchaseResult from '../../components/episode-purchase-result.uvue';
 import { shop, accountSession, message, NetworkError, service, openLogin, openPlayerPurchased } from '../../common/api';
 import type { ShopProduct, ShopOrder } from '../../common/api';
 import type { Detail } from '../../common/types';
@@ -93,7 +104,7 @@ import { openPurchasedLibrary } from '../../common/library-navigation';
 import { backToDiscover, openDiscover } from '../../common/discover-navigation';
 
 type Kind = 'episode' | 'drama';
-type Selection = { scope: string; label: string; episodeId: string; episodeNo: number };
+type Selection = { kind: Kind; scope: string; label: string; episodeId: string; episodeNo: number };
 type Pending = { id: string; user: string; selection: Selection };
 type Result = Selection & { amount: string };
 type Offer = { skuId: string; productId: string; displayPrice: string };
@@ -160,7 +171,7 @@ function scope(type: Kind, target: string): Selection {
   const episode = episodes.find((item) => item.id === target) ?? (type === 'drama' ? episodes[0] : undefined);
   const episodeNo = episode?.episodeNo ?? 0;
   const label = type === 'drama' ? '全 ' + episodes.length + ' 集' : episodeNo ? '第 ' + episodeNo + ' 集' : '所选分集';
-  return { label, scope: (type === 'episode' ? '仅解锁' : '解锁') + label, episodeId: episode?.id ?? '', episodeNo };
+  return { kind: type, label, scope: (type === 'episode' ? '仅解锁' : '解锁') + label, episodeId: type === 'episode' ? target : episode?.id ?? '', episodeNo };
 }
 function resetChoice() {
   priceId.value = '';

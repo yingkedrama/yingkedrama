@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import {
+  describeDramaPricing,
   productQuoteStatuses,
   productQuoteStatusLabels,
   proposedQuoteAccess,
@@ -26,9 +27,14 @@ const sale = (status: ProductQuote['currentSaleStatus']) =>
 const viewing = (policy: ProductQuote['accessPolicy']) =>
   policy === 'paid' ? '付费观看' : '免费观看';
 const target = (quote: ProductQuote) =>
-  quote.episodeNo === null ? '整剧' : '第 ' + quote.episodeNo + ' 集';
+  quote.action === 'schedule'
+    ? '剧目付费规则'
+    : quote.episodeNo === null
+      ? '整剧'
+      : '第 ' + quote.episodeNo + ' 集';
 
 function proposal(quote: ProductQuote) {
+  if (quote.pricing) return describeDramaPricing(quote.pricing);
   const policy =
     quote.status === 'pending'
       ? proposedQuoteAccess(quote)
@@ -72,7 +78,7 @@ export function ProductQuoteReview({ onApproved }: { onApproved: () => void }) {
   return (
     <section className="panel" aria-labelledby="product-quotes-heading">
       <div className="panel-heading">
-        <h2 id="product-quotes-heading">创作者报价</h2>
+        <h2 id="product-quotes-heading">创作者付费申请</h2>
         <Field label="审核状态">
           <select
             value={filter}
@@ -125,16 +131,22 @@ export function ProductQuoteReview({ onApproved }: { onApproved: () => void }) {
                     </p>
                   </td>
                   <td>
-                    <p>
-                      {sale(quote.currentSaleStatus)}
-                      {quote.currentAccessPolicy &&
-                        ' · ' + viewing(quote.currentAccessPolicy)}
-                    </p>
-                    {quote.currentPrices.map((price) => (
-                      <p key={price.currency}>
-                        {money(price.amountMinor, price.currency)}
-                      </p>
-                    ))}
+                    {quote.pricing ? (
+                      <p>{describeDramaPricing(quote.currentPricing)}</p>
+                    ) : (
+                      <>
+                        <p>
+                          {sale(quote.currentSaleStatus)}
+                          {quote.currentAccessPolicy &&
+                            ' · ' + viewing(quote.currentAccessPolicy)}
+                        </p>
+                        {quote.currentPrices.map((price) => (
+                          <p key={price.currency}>
+                            {money(price.amountMinor, price.currency)}
+                          </p>
+                        ))}
+                      </>
+                    )}
                   </td>
                   <td>{proposal(quote)}</td>
                   <td>
@@ -239,7 +251,11 @@ export function ProductQuoteReview({ onApproved }: { onApproved: () => void }) {
             </p>
             <p>{proposal(editing.quote)}</p>
             {editing.decision === 'approve' ? (
-              <p>通过后会更新商品设置。已创建订单仍按原价结算。</p>
+              <p>
+                {editing.quote.pricing
+                  ? '通过后会统一更新各集观看规则及商品，新发布分集也按此规则执行。已创建订单仍按原价结算。'
+                  : '通过后会更新商品设置。已创建订单仍按原价结算。'}
+              </p>
             ) : (
               <Field label="驳回原因">
                 <textarea

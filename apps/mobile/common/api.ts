@@ -18,6 +18,8 @@ import type {
   LibraryItem,
   HistoryItem,
   Playback,
+  PlaybackPerformance,
+  PlaybackQuality,
   CreatorWorksPage,
   CreatorOverview,
   InboxKind,
@@ -726,6 +728,29 @@ export const service = {
   favorite: (id: string, favorite: boolean) =>
     personal('/favorites/' + id, 'PUT', { favorite }),
   playback: startPlayback,
+  prepareNext: (
+    playback: Playback,
+    episodeId: string,
+    quality: PlaybackQuality,
+  ) => {
+    if (
+      playback.mediaLease ||
+      !/^https:\/\/[^/]+\/media\/[a-f0-9]{64}\/index\.m3u8$/.test(playback.url)
+    )
+      return;
+    uni.request({
+      url: playback.url.replace(
+        /index\.m3u8$/,
+        'prepare/' + quality + '/' + encodeURIComponent(episodeId),
+      ),
+      method: 'GET',
+      data: undefined,
+      timeout: 4000,
+      header: {},
+      success: () => {},
+      fail: () => {},
+    });
+  },
   preparePlayback,
   renew: renewPlayback,
   release: (id: string) => {
@@ -742,7 +767,12 @@ export const service = {
       eventSequence,
       positionMs,
     }),
-  event: async (id: string, playbackSessionId: string, eventType: string) => {
+  event: async (
+    id: string,
+    playbackSessionId: string,
+    eventType: string,
+    performance?: PlaybackPerformance,
+  ) => {
     // Native uni.request accepts a JSON string, while the API expects an array.
     const body = JSON.stringify([
       {
@@ -750,6 +780,7 @@ export const service = {
         playbackSessionId,
         eventType,
         occurredAt: new Date().toISOString(),
+        ...(performance ? { performance } : {}),
       },
     ]);
     const generation = authGeneration;
@@ -771,10 +802,34 @@ export const message = (e: unknown) =>
   e instanceof Error ? e.message : '加载失败，请重试';
 export const openDrama = (id: string) =>
   uni.navigateTo({ url: '/pages/detail/index?id=' + id });
-export const openPlayer = (dramaId: string, episodeId = '') =>
-  uni.navigateTo({
-    url: '/pages/player/index?dramaId=' + dramaId + '&episodeId=' + episodeId,
+let playerEntry: { id: string; detail: Detail; expiresAt: number } | null =
+  null;
+export function takePlayerDetail(entryId: string, dramaId: string) {
+  const entry = playerEntry;
+  if (!entry || entry.id !== entryId) return null;
+  playerEntry = null;
+  return entry.expiresAt > Date.now() && entry.detail.drama.id === dramaId
+    ? entry.detail
+    : null;
+}
+export function openPlayer(
+  dramaId: string,
+  episodeId = '',
+  detail?: Detail | null,
+) {
+  let url =
+    '/pages/player/index?dramaId=' + dramaId + '&episodeId=' + episodeId;
+  if (detail?.drama.id !== dramaId) return uni.navigateTo({ url });
+  const id = clientId();
+  playerEntry = { id, detail, expiresAt: Date.now() + 10000 };
+  url += '&entry=' + id;
+  return uni.navigateTo({
+    url,
+    fail: () => {
+      if (playerEntry?.id === id) playerEntry = null;
+    },
   });
+}
 export const openEpisodeComments = (dramaId: string, episodeId: string) =>
   uni.navigateTo({
     url:

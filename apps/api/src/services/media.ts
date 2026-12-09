@@ -10,6 +10,7 @@ import { authenticateHash } from './auth';
 import { playbackEntitlement } from './commerce';
 import { ApiError, requireRow } from '../errors';
 import { requiresProtectedPlayback } from './protected-playback';
+import { hlsStartSegment } from '@shortvideo/runtime/hls';
 
 export const mediaHash = (value: string) =>
   createHash('sha256').update(value).digest('hex');
@@ -72,8 +73,9 @@ export async function createPlayback(
         width: number;
         height: number;
         hasLow: boolean;
+        adaptive: boolean;
       }>(
-        `SELECT d.id AS "dramaId",v.id AS "versionId",o.duration_ms::float8 AS "durationMs",e.access_policy AS "accessPolicy",o.width,o.height,(h.low_segment_count IS NOT NULL) AS "hasLow" FROM episodes e JOIN dramas d ON d.id=e.drama_id JOIN media_versions v ON v.id=e.active_media_version_id JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls' JOIN media_hls h ON h.media_version_id=v.id WHERE e.id=$1 AND e.status='published' AND d.status='published' AND v.status='ready' FOR SHARE OF e,d,v`,
+        `SELECT d.id AS "dramaId",v.id AS "versionId",o.duration_ms::float8 AS "durationMs",e.access_policy AS "accessPolicy",o.width,o.height,(h.low_segment_count IS NOT NULL) AS "hasLow",(h.variant_rates IS NOT NULL) AS adaptive FROM episodes e JOIN dramas d ON d.id=e.drama_id JOIN media_versions v ON v.id=e.active_media_version_id JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls' JOIN media_hls h ON h.media_version_id=v.id WHERE e.id=$1 AND e.status='published' AND d.status='published' AND v.status='ready' FOR SHARE OF e,d,v`,
         [episodeId],
         db,
       );
@@ -119,7 +121,7 @@ export async function createPlayback(
         [identity.userId, ref],
       );
       await db.query(
-        `INSERT INTO playback_sessions(id,user_id,episode_id,token_hash,identity_ref,media_version_id,expires_at,absolute_expires_at,created_at) VALUES($1,$2,$3,$4,$5,$6,now()+interval '180 seconds',now()+interval '2 hours',clock_timestamp())`,
+        `INSERT INTO playback_sessions(id,user_id,episode_id,token_hash,identity_ref,media_version_id,expires_at,absolute_expires_at,created_at,start_position_ms) VALUES($1,$2,$3,$4,$5,$6,now()+interval '180 seconds',now()+interval '2 hours',clock_timestamp(),$7)`,
         [
           id,
           identity.userId,
@@ -127,6 +129,7 @@ export async function createPlayback(
           mediaHash(token),
           ref,
           media.versionId,
+          position,
         ],
       );
       return {
@@ -135,6 +138,7 @@ export async function createPlayback(
         videoWidth: media.width,
         videoHeight: media.height,
         positionMs: position,
+        adaptive: media.adaptive,
         qualities: playbackQualities(media.width, media.height, media.hasLow),
       };
     });
@@ -187,12 +191,14 @@ export interface AuthorizedMedia extends AuthorizedResource {
   playlist: string;
   lowPlaylist: string | null;
   wrappedKey: WrappedKey;
+  variantRates: number[] | null;
+  positionMs: number;
 }
 export function authorizeMedia(token: string): Promise<AuthorizedMedia>;
 export function authorizeMedia(
   token: string,
   segment: string,
-): Promise<AuthorizedResource>;
+): Promise<AuthorizedResource & { nextSegment: string | null }>;
 export async function authorizeMedia(token: string, segment?: string) {
   if (!/^[a-f0-9]{64}$/.test(token))
     throw new ApiError(401, 'MEDIA_UNAUTHORIZED', '播放凭证无效');
@@ -201,30 +207,40 @@ export async function authorizeMedia(token: string, segment?: string) {
   const filename = segment && /^seg(\d{5})\.ts$/.exec(segment);
   if (segment !== undefined && !filename)
     throw new ApiError(404, 'NOT_FOUND', '分片不存在');
+  const sequence = filename ? Number(filename[1]) : null;
+  const next =
+    sequence === null ? null : `seg${String(sequence + 1).padStart(5, '0')}.ts`;
   const [media] = await query<
     AuthorizedMedia & {
       actorId: string | null;
       adminTokenHash: string | null;
       segmentExists: boolean;
+      nextExists: boolean;
     }
   >(
-    `WITH playback AS (SELECT s.id,s.user_id AS "userId",s.media_version_id AS "versionId",s.episode_id AS "episodeId",o.bucket,o.object_key AS "objectKey" FROM playback_sessions s JOIN users u ON u.id=s.user_id AND u.status='active' JOIN episodes e ON e.id=s.episode_id AND e.active_media_version_id=s.media_version_id AND e.status='published' JOIN dramas d ON d.id=e.drama_id AND d.status='published' AND (d.playback_revoked_at IS NULL OR s.created_at>d.playback_revoked_at) JOIN media_versions v ON v.id=s.media_version_id AND v.status='ready' JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls' JOIN media_hls h ON h.media_version_id=v.id WHERE s.token_hash=$1 AND s.verified_device_id IS NULL AND (e.access_policy='free' OR ($4 <> 'all' AND $4 <> d.id::text)) AND s.revoked_at IS NULL AND s.expires_at>now() AND s.absolute_expires_at>now() AND ((s.identity_ref LIKE 'session:%' AND EXISTS(SELECT 1 FROM user_sessions a WHERE 'session:'||a.id=s.identity_ref AND a.user_id=s.user_id AND a.revoked_at IS NULL AND a.expires_at>now())) OR (s.identity_ref LIKE 'guest:%' AND EXISTS(SELECT 1 FROM user_devices a WHERE 'guest:'||a.token_hash=s.identity_ref AND a.user_id=s.user_id AND a.expires_at>now()))) AND (e.access_policy='free' OR EXISTS(SELECT 1 FROM entitlement_grants g JOIN commerce_products p ON p.id=g.product_id JOIN payment_transactions t ON t.id=g.transaction_id WHERE g.user_id=s.user_id AND g.revoked_at IS NULL AND NOT t.refunded AND p.drama_id=e.drama_id AND (p.kind='drama' OR p.episode_id=e.id)))), candidates AS (
+    `WITH playback AS (SELECT s.id,s.user_id AS "userId",s.media_version_id AS "versionId",s.episode_id AS "episodeId",o.bucket,o.object_key AS "objectKey",s.start_position_ms::float8 AS "positionMs" FROM playback_sessions s JOIN users u ON u.id=s.user_id AND u.status='active' JOIN episodes e ON e.id=s.episode_id AND e.active_media_version_id=s.media_version_id AND e.status='published' JOIN dramas d ON d.id=e.drama_id AND d.status='published' AND (d.playback_revoked_at IS NULL OR s.created_at>d.playback_revoked_at) JOIN media_versions v ON v.id=s.media_version_id AND v.status='ready' JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls' JOIN media_hls h ON h.media_version_id=v.id WHERE s.token_hash=$1 AND s.verified_device_id IS NULL AND (e.access_policy='free' OR ($4 <> 'all' AND $4 <> d.id::text)) AND s.revoked_at IS NULL AND s.expires_at>now() AND s.absolute_expires_at>now() AND ((s.identity_ref LIKE 'session:%' AND EXISTS(SELECT 1 FROM user_sessions a WHERE 'session:'||a.id=s.identity_ref AND a.user_id=s.user_id AND a.revoked_at IS NULL AND a.expires_at>now())) OR (s.identity_ref LIKE 'guest:%' AND EXISTS(SELECT 1 FROM user_devices a WHERE 'guest:'||a.token_hash=s.identity_ref AND a.user_id=s.user_id AND a.expires_at>now()))) AND (e.access_policy='free' OR EXISTS(SELECT 1 FROM entitlement_grants g JOIN commerce_products p ON p.id=g.product_id JOIN payment_transactions t ON t.id=g.transaction_id WHERE g.user_id=s.user_id AND g.revoked_at IS NULL AND NOT t.refunded AND p.drama_id=e.drama_id AND (p.kind='drama' OR p.episode_id=e.id)))), candidates AS (
 SELECT playback.*,NULL::text AS "actorId",NULL::text AS "adminTokenHash" FROM playback
 UNION ALL
-SELECT s.id,NULL::uuid AS "userId",s.media_version_id AS "versionId",NULL::uuid AS "episodeId",o.bucket,o.object_key AS "objectKey",s.actor_id AS "actorId",s.admin_token_hash AS "adminTokenHash" FROM media_preview_sessions s JOIN media_versions v ON v.id=s.media_version_id AND v.status='ready' JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls' WHERE s.token_hash=$1 AND s.expires_at>now() AND NOT EXISTS(SELECT 1 FROM playback))
+SELECT s.id,NULL::uuid AS "userId",s.media_version_id AS "versionId",NULL::uuid AS "episodeId",o.bucket,o.object_key AS "objectKey",0::float8 AS "positionMs",s.actor_id AS "actorId",s.admin_token_hash AS "adminTokenHash" FROM media_preview_sessions s JOIN media_versions v ON v.id=s.media_version_id AND v.status='ready' JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls' WHERE s.token_hash=$1 AND s.expires_at>now() AND NOT EXISTS(SELECT 1 FROM playback))
 SELECT c.*,CASE WHEN $2::text IS NULL THEN h.playlist END AS playlist,
   CASE WHEN $2::text IS NULL THEN h.low_playlist END AS "lowPlaylist",
   CASE WHEN $2::text IS NULL THEN h.wrapped_key END AS "wrappedKey",
+  CASE WHEN $2::text IS NULL THEN h.variant_rates END AS "variantRates",
   CASE WHEN $2::text IS NOT NULL THEN CASE
     WHEN $3::int>=10000 THEN $3::int-10000<h.low_segment_count AND $2=ANY(regexp_split_to_array(h.low_playlist,E'\\\\r?\\\\n'))
     ELSE $3::int<h.segment_count AND $2=ANY(regexp_split_to_array(h.playlist,E'\\\\r?\\\\n'))
-  END END AS "segmentExists"
+  END END AS "segmentExists",
+  CASE WHEN $5::text IS NOT NULL AND c."userId" IS NOT NULL THEN CASE
+    WHEN $3::int>=10000 THEN $3::int-10000+1<h.low_segment_count AND $5=ANY(regexp_split_to_array(h.low_playlist,E'\\\\r?\\\\n'))
+    ELSE $3::int+1<h.segment_count AND $5=ANY(regexp_split_to_array(h.playlist,E'\\\\r?\\\\n'))
+  END END AS "nextExists"
 FROM candidates c JOIN media_hls h ON h.media_version_id=c."versionId"`,
     [
       mediaHash(token),
       segment ?? null,
-      filename ? Number(filename[1]) : null,
+      sequence,
       process.env.MEDIA_DEVICE_POLICY ?? '',
+      next,
     ],
   );
   if (!media)
@@ -244,7 +260,7 @@ FROM candidates c JOIN media_hls h ON h.media_version_id=c."versionId"`,
   }
   if (segment !== undefined && !media.segmentExists)
     throw new ApiError(404, 'NOT_FOUND', '分片不存在');
-  return media;
+  return { ...media, nextSegment: media.nextExists ? next : null };
 }
 export async function renewPlayback(
   identity: Identity,
@@ -283,9 +299,51 @@ export async function renewPlayback(
     });
   });
 }
-export async function segmentUpstream(media: AuthorizedResource, file: string) {
+export async function segmentUpstream(
+  media: Pick<AuthorizedResource, 'bucket' | 'objectKey'>,
+  file: string,
+) {
   const prefix = media.objectKey.slice(0, media.objectKey.lastIndexOf('/') + 1);
   return storage.internalReadUrl(media.bucket, prefix + file);
+}
+export async function nextEpisodeWarm(
+  media: AuthorizedMedia,
+  low: boolean,
+  expected: string,
+) {
+  if (!media.userId || !media.episodeId) return null;
+  // Restrict speculation to the next published episode in the current drama.
+  // The query only prepares bytes for free episodes. No playback session is created.
+  const [target] = await query<{
+    versionId: string;
+    bucket: string;
+    objectKey: string;
+    playlist: string;
+    positionMs: number;
+  }>(
+    `WITH following AS (
+       SELECT e.* FROM episodes current_episode JOIN episodes e ON e.drama_id=current_episode.drama_id
+       JOIN dramas d ON d.id=e.drama_id AND d.status='published'
+       WHERE current_episode.id=$1 AND e.episode_no>current_episode.episode_no AND e.status='published'
+       ORDER BY e.episode_no LIMIT 1
+     ) SELECT v.id AS "versionId",o.bucket,o.object_key AS "objectKey",
+       CASE WHEN $3 THEN COALESCE(h.low_playlist,h.playlist) ELSE h.playlist END AS playlist,
+       COALESCE(p.position_ms,0)::float8 AS "positionMs"
+     FROM following e JOIN media_versions v ON v.id=e.active_media_version_id AND v.status='ready'
+     JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls'
+     JOIN media_hls h ON h.media_version_id=v.id
+     LEFT JOIN watch_progress p ON p.episode_id=e.id AND p.user_id=$2
+     WHERE e.access_policy='free' AND e.id=$4`,
+    [media.episodeId, media.userId, low, expected],
+  );
+  if (!target) return null;
+  const file = hlsStartSegment(target.playlist, target.positionMs);
+  return file
+    ? {
+        resource: target.versionId + '/' + file,
+        upstream: await segmentUpstream(target, file),
+      }
+    : null;
 }
 export function mediaKey(media: AuthorizedMedia) {
   return unwrapMediaKey(media.wrappedKey, media.versionId);

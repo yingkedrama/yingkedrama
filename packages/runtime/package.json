@@ -8,6 +8,7 @@
     "./cache": "./src/cache.ts",
     "./security": "./src/security.ts",
     "./media-crypto": "./src/media-crypto.ts",
+    "./hls": "./src/hls.ts",
     "./platform-secrets": "./src/platform-secrets.ts",
     "./upload-source": "./src/upload-source.ts",
     "./upload-blob": "./src/upload-blob.ts"

@@ -34,13 +34,16 @@ const ids = {
   media: randomUUID(),
   version: randomUUID(),
   episode: randomUUID(),
+  nextVersion: randomUUID(),
+  nextEpisode: randomUUID(),
   relayUpload: randomUUID(),
   release: randomUUID(),
 };
 const bearer = randomBytes(32).toString('hex');
 const encryptionKey = randomBytes(16);
 const bucket = env.S3_BUCKET_MEDIA,
-  objectPrefix = 'videos/' + prefix + '/';
+  objectPrefix = 'videos/' + prefix + '/',
+  nextPrefix = objectPrefix + 'next/';
 const cipher = createCipheriv('aes-128-cbc', encryptionKey, Buffer.alloc(16));
 const segment = Buffer.concat([
   cipher.update(Buffer.alloc(188 * 4, 0x47)),
@@ -366,7 +369,7 @@ try {
     [ids.version, objectPrefix + 'index.m3u8', bucket],
   );
   await query(
-    `INSERT INTO media_hls(media_version_id,wrapped_key,playlist,segment_count) VALUES($1,$2,'#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="key"\n#EXTINF:4,\nseg00000.ts\n#EXTINF:4,\nseg00001.ts\n#EXT-X-ENDLIST',2)`,
+    `INSERT INTO media_hls(media_version_id,wrapped_key,playlist,segment_count) VALUES($1,$2,'#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="key"\n#EXTINF:4,\nseg00000.ts\n#EXT-X-ENDLIST',1)`,
     [ids.version, JSON.stringify(wrapMediaKey(encryptionKey, ids.version))],
   );
   await query(
@@ -391,42 +394,125 @@ try {
     assert.equal(response.status, 200);
     await cleanResponse(response);
   }
+  await new Promise<void>((resolve) => setTimeout(resolve, 2000));
+  await storage.remove(bucket, objectPrefix + 'seg00000.ts');
   assert.equal((await fetch(origin + path + '480p.m3u8')).status, 404);
   const lowPlaylist =
-    '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:10000\n#EXT-X-KEY:METHOD=AES-128,URI="key"\n#EXTINF:4,\nseg10000.ts\n#EXT-X-ENDLIST';
+    '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:10000\n#EXT-X-KEY:METHOD=AES-128,URI="key"\n#EXTINF:4,\nseg10000.ts\n#EXTINF:4,\nseg10001.ts\n#EXT-X-ENDLIST';
   await query(
-    'UPDATE media_hls SET low_playlist=$2,low_segment_count=1 WHERE media_version_id=$1',
+    'UPDATE media_hls SET low_playlist=$2,low_segment_count=2 WHERE media_version_id=$1',
     [ids.version, lowPlaylist],
   );
   const low = await fetch(origin + path + '480p.m3u8');
   assert.equal(low.status, 200);
   assert.equal(await low.text(), lowPlaylist);
+  await query(
+    'UPDATE media_hls SET variant_rates=ARRAY[1800000,1200000,700000,500000] WHERE media_version_id=$1',
+    [ids.version],
+  );
+  const master = await fetch(origin + path + 'master-low.m3u8');
+  assert.equal(master.status, 200);
+  assert.match(
+    await master.text(),
+    /BANDWIDTH=700000,AVERAGE-BANDWIDTH=500000\n480p.m3u8\n.*\nindex.m3u8/,
+  );
   await storage.put(
     bucket,
     objectPrefix + 'seg10000.ts',
     segment,
     'video/mp2t',
   );
+  await storage.put(
+    bucket,
+    objectPrefix + 'seg10001.ts',
+    segment,
+    'video/mp2t',
+  );
   const lowSegment = await fetch(origin + path + 'seg10000.ts');
   assert.equal(lowSegment.status, 200);
   assert.deepEqual(Buffer.from(await lowSegment.arrayBuffer()), segment);
-  assert.equal((await fetch(origin + path + 'seg10001.ts')).status, 403);
+  assert.equal(lowSegment.headers.get('x-media-next-upstream'), null);
+  assert.equal(lowSegment.headers.get('x-media-next-resource'), null);
+  // Give the independent gateway warmer one scheduling window and time for local storage.
+  await new Promise<void>((resolve) => setTimeout(resolve, 2000));
+  await storage.remove(bucket, objectPrefix + 'seg10001.ts');
+  const warmed = await fetch(origin + path + 'seg10001.ts');
+  assert.equal(warmed.status, 200);
+  assert.equal(warmed.headers.get('x-media-cache'), 'HIT');
+  assert.deepEqual(Buffer.from(await warmed.arrayBuffer()), segment);
+  // The ordinary gateway maps an out-of-playlist auth subrequest to a media error.
+  const beyondLow = await fetch(origin + path + 'seg10002.ts');
+  assert.equal(beyondLow.status, 503);
+  await cleanResponse(beyondLow);
   const keyResponse = await fetch(origin + path + 'key');
   assert.equal(keyResponse.status, 200);
   assert.deepEqual(Buffer.from(await keyResponse.arrayBuffer()), encryptionKey);
   const first = await fetch(origin + path + 'seg00000.ts');
   assert.equal(first.status, 200);
-  assert.equal(first.headers.get('x-media-cache'), 'MISS');
+  assert.equal(first.headers.get('x-media-cache'), 'HIT');
   assert.match(
     first.headers.get('server-timing') ?? '',
     /^media_auth;dur=\d+(?:\.\d+)?$/,
   );
   assert.match(first.headers.get('x-media-auth-seconds') ?? '', /^\d+\.\d+$/);
-  assert.match(
-    first.headers.get('x-media-origin-header-seconds') ?? '',
-    /^\d+\.\d+$/,
-  );
   assert.deepEqual(Buffer.from(await first.arrayBuffer()), segment);
+  await query(
+    "INSERT INTO media_versions(id,media_asset_id,version_no,template_version,status) VALUES($1,$2,2,'test','ready')",
+    [ids.nextVersion, ids.media],
+  );
+  await query(
+    "INSERT INTO media_outputs(media_version_id,profile,format,bucket,object_key,size_bytes,duration_ms,width,height,video_codec) VALUES($1,'hls','hls',$2,$3,100,9000,240,426,'h264')",
+    [ids.nextVersion, bucket, nextPrefix + 'index.m3u8'],
+  );
+  await query(
+    'INSERT INTO media_hls(media_version_id,wrapped_key,playlist,segment_count) SELECT $1,$2,playlist,segment_count FROM media_hls WHERE media_version_id=$3',
+    [
+      ids.nextVersion,
+      JSON.stringify(wrapMediaKey(encryptionKey, ids.nextVersion)),
+      ids.version,
+    ],
+  );
+  await query(
+    "INSERT INTO episodes(id,drama_id,episode_no,title,media_asset_id,active_media_version_id,status,published_at,access_policy) VALUES($1,$2,2,'test',$3,$4,'published',now(),'free')",
+    [ids.nextEpisode, ids.drama, ids.media, ids.nextVersion],
+  );
+  await storage.put(bucket, nextPrefix + 'seg00000.ts', segment, 'video/mp2t');
+  const prepared = await fetch(
+    origin + path + 'prepare/720p/' + ids.nextEpisode,
+  );
+  assert.equal(prepared.status, 204);
+  await cleanResponse(prepared);
+  const [lease] = await query<{ revoked_at: Date | null }>(
+    'SELECT revoked_at FROM playback_sessions WHERE id=$1',
+    [playback.playbackSessionId],
+  );
+  assert.equal(
+    lease?.revoked_at,
+    null,
+    'Warmup must preserve the current lease',
+  );
+  await new Promise<void>((resolve) => setTimeout(resolve, 2000));
+  await storage.remove(bucket, nextPrefix + 'seg00000.ts');
+  const otherToken = randomBytes(32).toString('hex');
+  await query(
+    "INSERT INTO users(id,account_kind,display_name) VALUES($1,'registered','gateway other')",
+    [ids.otherUser],
+  );
+  await query(
+    "INSERT INTO user_sessions(id,user_id,access_hash,refresh_hash,label,access_expires_at,expires_at) VALUES($1,$2,$3,$4,'gateway other',now()+interval '15 minutes',now()+interval '1 day')",
+    [ids.otherSession, ids.otherUser, digest(otherToken), digest(randomUUID())],
+  );
+  const next = await createPlayback(
+    { userId: ids.otherUser, sessionId: ids.otherSession, registered: true },
+    'Bearer ' + otherToken,
+    ids.nextEpisode,
+  );
+  const nextSegment = await fetch(
+    origin + new URL('.', next.url).pathname + 'seg00000.ts',
+  );
+  assert.equal(nextSegment.status, 200);
+  assert.equal(nextSegment.headers.get('x-media-cache'), 'HIT');
+  assert.deepEqual(Buffer.from(await nextSegment.arrayBuffer()), segment);
   // A first partial read must fill the full-object cache, not repeatedly fetch
   // uncached 206 responses from private storage when a native player seeks.
   await storage.put(
@@ -434,6 +520,10 @@ try {
     objectPrefix + 'seg00001.ts',
     segment,
     'video/mp2t',
+  );
+  await query(
+    `UPDATE media_hls SET playlist=replace(playlist,'#EXT-X-ENDLIST',$2),segment_count=2 WHERE media_version_id=$1`,
+    [ids.version, '#EXTINF:4,\nseg00001.ts\n#EXT-X-ENDLIST'],
   );
   const rangeFirst = await fetch(origin + path + 'seg00001.ts', {
     headers: { range: 'bytes=188-375', 'accept-encoding': 'identity' },
@@ -503,21 +593,19 @@ try {
   const denied = await fetch(origin + path + 'seg00000.ts');
   assert.equal(denied.status, 403, 'Cache hit must recheck session revocation');
   await cleanResponse(denied);
+  const warmDenied = await fetch(origin + path + 'seg10001.ts');
+  assert.equal(
+    warmDenied.status,
+    403,
+    'Warm cache must recheck session revocation',
+  );
+  await cleanResponse(warmDenied);
   assert.equal((await fetch(origin + path + 'key')).status, 401);
   assert.equal((await fetch(origin + '/internal/media/authorize')).status, 404);
   await query('UPDATE user_sessions SET revoked_at=NULL WHERE id=$1', [
     ids.session,
   ]);
 
-  const otherToken = randomBytes(32).toString('hex');
-  await query(
-    "INSERT INTO users(id,account_kind,display_name) VALUES($1,'registered','gateway other')",
-    [ids.otherUser],
-  );
-  await query(
-    "INSERT INTO user_sessions(id,user_id,access_hash,refresh_hash,label,access_expires_at,expires_at) VALUES($1,$2,$3,$4,'gateway other',now()+interval '15 minutes',now()+interval '1 day')",
-    [ids.otherSession, ids.otherUser, digest(otherToken), digest(randomUUID())],
-  );
   const playKey = key('rate:play:' + ids.user);
   await redis.set(playKey, '60', 'EX', 60);
   try {
@@ -568,7 +656,7 @@ try {
   );
   assert.ok([403, 404].includes(anonymous.status));
   console.log(
-    'Gateway integration passed: encrypted bytes, private key, cache reauthorization, rate Retry-After, revocation, origin errors, ranges, private origin.',
+    'Gateway integration passed: encrypted bytes, next-segment warming, private key, cache reauthorization, rate Retry-After, revocation, origin errors, ranges, private origin.',
   );
 } finally {
   await query('DELETE FROM app_releases WHERE id=$1', [ids.release]);
@@ -592,17 +680,27 @@ try {
   await query('DELETE FROM upload_sessions WHERE id=$1', [ids.relayUpload]);
   if (rateKey) await redis.del(rateKey);
   await storage.remove(bucket, objectPrefix + 'seg10000.ts');
+  await storage.remove(bucket, objectPrefix + 'seg10001.ts');
   await storage.remove(bucket, objectPrefix + 'seg00000.ts');
+  await storage.remove(bucket, objectPrefix + 'seg00001.ts');
+  await storage.remove(bucket, nextPrefix + 'seg00000.ts');
   await query('DELETE FROM playback_sessions WHERE user_id=ANY($1::uuid[])', [
     [ids.user, ids.otherUser],
   ]);
-  await query('DELETE FROM episodes WHERE id=$1', [ids.episode]);
-  await query('DELETE FROM dramas WHERE id=$1', [ids.drama]);
-  await query('DELETE FROM media_hls WHERE media_version_id=$1', [ids.version]);
-  await query('DELETE FROM media_outputs WHERE media_version_id=$1', [
-    ids.version,
+  await query('DELETE FROM episodes WHERE id=ANY($1::uuid[])', [
+    [ids.episode, ids.nextEpisode],
   ]);
-  await query('DELETE FROM media_versions WHERE id=$1', [ids.version]);
+  await query('DELETE FROM dramas WHERE id=$1', [ids.drama]);
+  await query('DELETE FROM media_hls WHERE media_version_id=ANY($1::uuid[])', [
+    [ids.version, ids.nextVersion],
+  ]);
+  await query(
+    'DELETE FROM media_outputs WHERE media_version_id=ANY($1::uuid[])',
+    [[ids.version, ids.nextVersion]],
+  );
+  await query('DELETE FROM media_versions WHERE id=ANY($1::uuid[])', [
+    [ids.version, ids.nextVersion],
+  ]);
   await query('DELETE FROM media_assets WHERE id=$1', [ids.media]);
   await query('DELETE FROM upload_sessions WHERE id=$1', [ids.upload]);
   await query('DELETE FROM operation_assets WHERE id=$1', [ids.asset]);

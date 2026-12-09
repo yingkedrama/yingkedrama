@@ -1,6 +1,17 @@
 <template>
-  <view class="page"
-    ><view class="safe-top" /><scroll-view
+  <view class="page">
+    <EpisodePurchaseResult
+      v-if="episodeOrder"
+      :drama-title="episodeDramaTitle"
+      :episode-no="returnedEpisodeNo"
+      :amount="formatPurchaseAmount(episodeOrder.amountMinor, episodeOrder.currency)"
+      :show-app-link="webBuild"
+      @back="back"
+      @watch="watchReturnedEpisode"
+      @open-app="openInApp"
+    />
+    <template v-else>
+      <view class="safe-top" /><scroll-view
       class="page-scroll"
       direction="vertical"
       ><view class="page-content screen-inset"
@@ -111,17 +122,21 @@
           加载更多
         </button></view
       ></scroll-view
-    ><SupportBubble
-  /></view>
+    ><SupportBubble />
+    </template>
+  </view>
 </template>
 <script setup lang="ts">
 import SupportBubble from '../../components/support-bubble.uvue';
+import EpisodePurchaseResult from '../../components/episode-purchase-result.uvue';
 import { ref } from 'vue';
 import { formatPurchaseAmount } from '../../common/money';
 import { nativeStore } from '../../common/store';
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import { webBuild } from '../../common/build-config';
-import { shop, accountSession, message, NetworkError, openPlayerPurchased } from '../../common/api';
+import {
+  shop, accountSession, message, NetworkError, openPlayerPurchased, service,
+} from '../../common/api';
 import type { ShopOrder } from '../../common/api';
 import { backToDiscover, openDiscover } from '../../common/discover-navigation';
 import { checkoutOrderId } from '../../common/checkout-return';
@@ -141,16 +156,20 @@ import {
 } from '../../common/payment';
 const expanded = ref('');
 const returning = ref(false);
+const episodeOrder = ref<ShopOrder | null>(null);
+const episodeDramaTitle = ref('');
+const returnedEpisodeNo = ref(0);
+let episodeOrderUser = '';
 let returnedOrderId = '';
 let cancelled = false;
 let active = true;
 const home = () => openDiscover();
-// #ifdef WEB
 function openInApp() {
+  // #ifdef WEB
   const user = accountSession()?.user.id ?? '';
   openCheckoutInApp(checkoutReturnLink(returnedOrderId || checkoutOrder(user), cancelled));
+  // #endif
 }
-// #endif
 function orderDate(value: string) {
   const date = new Date(value);
   return date.getMonth() + 1 + ' 月 ' + date.getDate() + ' 日';
@@ -185,6 +204,7 @@ const back = () => returning.value ? home() : backToDiscover(),
   login = () => uni.navigateTo({ url: '/pages/login/index' });
 function showFailure(failure: unknown) {
   if (!active) return;
+  episodeOrder.value = null;
   if (!accountSession()) {
     items.value = [];
     cursor.value = null;
@@ -196,6 +216,7 @@ function showFailure(failure: unknown) {
 async function load(append = false) {
   if (busy.value) return;
   const user = accountSession()?.user.id ?? '';
+  if (user !== episodeOrderUser) episodeOrder.value = null;
   loggedIn.value = !!user;
   if (!loggedIn.value) {
     items.value = [];
@@ -221,8 +242,10 @@ async function load(append = false) {
       } catch (error) {
         if (error instanceof NetworkError && error.status === 404) {
           forgetCheckout(user, id);
-          if (active && accountSession()?.user.id === user)
+          if (active && accountSession()?.user.id === user) {
+            episodeOrder.value = null;
             notice.value = '当前账号找不到这笔订单，请使用付款时的账号查看。';
+          }
         } else throw error;
       }
     } else if (returning.value && !append) {
@@ -240,6 +263,22 @@ function watch(order: ShopOrder) {
   if (order.dramaId && order.status === 'paid')
     openPlayerPurchased(order.dramaId, order.episodeId ?? '');
 }
+function watchReturnedEpisode() {
+  const order = episodeOrder.value;
+  if (order && accountSession()?.user.id === episodeOrderUser) watch(order);
+}
+async function loadEpisodeDetails(
+  dramaId: string, episodeId: string, orderId: string, user: string,
+) {
+  try {
+    const detail = await service.detail(dramaId);
+    if (!active || accountSession()?.user.id !== user || episodeOrder.value?.id !== orderId) return;
+    episodeDramaTitle.value = detail.drama.title;
+    returnedEpisodeNo.value = detail.episodes.find((episode) => episode.id === episodeId)?.episodeNo ?? 0;
+  } catch {
+    // A verified receipt and its episode link remain available if the catalog cannot load.
+  }
+}
 function apply(order: ShopOrder, user: string) {
   if (!active || accountSession()?.user.id !== user) return;
   const isReturned = returning.value && (!returnedOrderId || returnedOrderId === order.id);
@@ -249,6 +288,18 @@ function apply(order: ShopOrder, user: string) {
     if (!returnedOrderId) showCheckoutOrderInUrl(order.id);
     // #endif
     returnedOrderId = order.id;
+    if (order.status === 'paid' && order.dramaId && order.episodeId) {
+      if (episodeOrder.value?.id !== order.id) {
+        episodeDramaTitle.value = '';
+        returnedEpisodeNo.value = 0;
+      }
+      episodeOrderUser = user;
+      episodeOrder.value = order;
+      if (!returnedEpisodeNo.value)
+        void loadEpisodeDetails(order.dramaId, order.episodeId, order.id, user);
+    } else {
+      episodeOrder.value = null;
+    }
     notice.value = order.status === 'paid'
       ? '购买成功'
       : order.status === 'pending'

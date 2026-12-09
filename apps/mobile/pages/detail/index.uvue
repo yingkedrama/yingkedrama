@@ -1,59 +1,72 @@
 <template>
-  <view class="page">
-    <scroll-view class="page-scroll" direction="vertical">
-      <Feedback :loading="loading" :error="error" @retry="load" />
-      <template v-if="detail && !loading && !error">
-        <view class="detail__hero">
-          <image class="detail__poster" :src="detail.drama.coverUrl || ''" mode="aspectFill" />
-          <view class="detail__shade" />
-          <view class="detail__hero-copy">
-            <text class="detail__title">{{ detail.drama.title }}</text>
-            <text class="detail__meta">{{ detail.drama.categoryName || '精选短剧' }} / {{ dramaProgress(detail.drama, detail.episodes.length) }}</text>
-          </view>
-        </view>
-        <view class="page-content detail__content">
-          <text class="detail__badge">编辑精选</text>
-          <text class="detail__summary-title">{{ introTitle }}</text>
-          <text v-if="introTail" class="detail__summary-body">{{ introTail }}</text>
-          <text v-if="actionError" class="error-copy">{{ actionError }}</text>
-          <view class="row detail__episodes-heading" role="button" aria-label="全部选集" @click="viewEpisodes">
-            <text class="section-title">选集</text>
-            <text class="section-link">共 {{ detail.episodes.length }} 集</text>
-          </view>
-          <view class="episode-grid">
-            <view v-for="(episode, index) in detail.episodes.slice(0, 5)" :key="episode.id"
-              :class="['episode', 'episode-cell', index === 4 ? 'episode-cell-last' : '', index === 0 ? 'episode-selected' : '']"
-              role="button" :aria-label="'播放第' + episode.episodeNo + '集'" @click="selectEpisode(episode)">
-              <text class="episode-text">{{ episode.episodeNo < 10 ? '0' : '' }}{{ episode.episodeNo }}</text>
-              <text v-if="episode.accessPolicy === 'paid' && !whole && !owned.includes(episode.id)" class="detail__lock">需解锁</text>
+  <view class="page detail">
+    <view class="detail__frame">
+      <scroll-view class="page-scroll" direction="vertical" :show-scrollbar="false" @scroll="updateScroll">
+        <Feedback :loading="loading" :error="error" @retry="load" />
+        <view v-if="showDetail" class="detail__loaded">
+          <view class="detail__hero">
+            <image class="detail__poster" :src="detail?.drama.coverUrl ?? ''" mode="aspectFill" />
+            <view class="detail__shade" />
+            <view class="detail__hero-copy">
+              <text class="detail__title" :max-lines="2">{{ detail?.drama.title }}</text>
+              <text class="detail__meta" :max-lines="1">{{ detail?.drama.categoryName || '精选短剧' }} / {{ progressLabel.replace(' · ', ' / ') }}</text>
             </view>
           </view>
-          <text class="muted-label">连播开启时，播完自动进入下一集</text>
-          <view v-if="wholePrice && !whole" class="detail__offer" role="button" @click="purchase()">
-            <text class="detail__offer-name">购买整剧</text>
-            <text class="detail__offer-copy">解锁全部分集</text>
-            <text class="detail__offer-price">{{ wholePrice }} ›</text>
+          <view class="detail__content">
+            <view class="detail__badge"><text class="detail__badge-label">编辑精选</text></view>
+            <text v-if="summary.lead.length > 0" class="detail__summary-title">{{ summary.lead }}</text>
+            <text class="detail__summary-body">{{ summary.body }}</text>
+            <text v-if="actionError.length > 0" class="error-copy">{{ actionError }}</text>
+            <view class="detail__episodes-heading" role="button" aria-label="全部选集" @click="viewEpisodes">
+              <text class="detail__episodes-title">选集</text>
+              <text class="detail__episodes-count">{{ episodeCountLabel }}</text>
+            </view>
+            <view class="detail__episode-grid">
+              <view v-for="(entry, index) in episodePreview" :key="entry.id"
+                :class="['detail__episode', index === 4 ? 'detail__episode-last' : '', entry.locked ? 'detail__episode-locked' : '', index === 0 && entry.locked === false ? 'detail__episode-first' : '']"
+                :style="{ width: episodeWidth + 'px' }" role="button" :aria-label="entry.accessibleLabel" @click="selectEpisode(entry.id)">
+                <text :class="['detail__episode-number', index === 0 || entry.locked ? 'detail__episode-number-bold' : '']">{{ entry.label }}</text>
+                <text v-if="entry.locked === true" class="detail__lock">需解锁</text>
+              </view>
+            </view>
+            <text v-if="canPlay" class="detail__autoplay">连播开启 · 播完自动进入下一集</text>
+            <view v-if="showOffer" class="detail__offer" role="button" @click="purchase()">
+              <text class="detail__offer-name">购买整剧</text>
+              <text class="detail__offer-copy">{{ offerDescription }}</text>
+              <text class="detail__offer-price">{{ wholePrice }} ›</text>
+            </view>
           </view>
         </view>
-      </template>
-    </scroll-view>
-    <view class="detail__navigation">
-      <view class="safe-top" />
-      <view class="tap-icon" role="button" aria-label="返回" @click="back"><image class="icon" :src="detail ? '/static/glyphs/chevron-left-light.png' : '/static/glyphs/chevron-left.png'" /></view>
-    </view>
-    <view v-if="detail && !loading && !error" class="detail__footer">
-      <view class="detail__actions">
-        <button class="secondary-button detail__favorite" :disabled="favoriteBusy" @click="toggleFavorite">{{ favorite ? '已追剧' : '+　追剧' }}</button>
-        <button class="primary-button detail__play" :disabled="detail.episodes.length === 0" @click="play('')">开始观看{{ detail.episodes[0] ? ' · 第 ' + detail.episodes[0].episodeNo + ' 集' : '' }}</button>
+      </scroll-view>
+      <view class="detail__navigation">
+        <view class="safe-top detail__top-inset" />
+        <view class="detail__toolbar">
+          <view class="tap-icon" role="button" aria-label="返回" @click="back">
+            <image class="icon" :src="darkToolbar ? '/static/glyphs/chevron-left-light.png' : '/static/glyphs/chevron-left.png'" mode="aspectFit" />
+          </view>
+          <view v-if="showDetail" class="tap-icon" role="button" aria-label="分享剧目" @click="copyShareLink">
+            <image class="detail__share-icon" :src="darkToolbar ? '/static/glyphs/detail-share-light.png' : '/static/glyphs/detail-share.png'" mode="aspectFit" />
+          </view>
+        </view>
       </view>
-      <view class="detail__safe" />
+      <view v-if="showDetail" class="detail__footer">
+        <view class="detail__actions">
+          <button class="secondary-button detail__favorite" :disabled="favoriteBusy" @click="toggleFavorite">{{ favorite ? '已追剧' : '+ 追剧' }}</button>
+          <view :class="['detail__play', canPlay ? '' : 'detail__play-disabled']" role="button"
+            :aria-label="playLabel" :aria-disabled="!canPlay" @click="startWatching">
+            <image class="detail__play-icon" src="/static/glyphs/detail-play.png" mode="aspectFit" />
+            <text class="detail__play-label">{{ playLabel }}</text>
+          </view>
+        </view>
+        <view class="detail__safe" />
+      </view>
+      <SupportBubble :default-top="516" />
     </view>
-    <SupportBubble />
   </view>
 </template>
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { onLoad, onShow } from '@dcloudio/uni-app';
+import { onLoad, onResize, onShow } from '@dcloudio/uni-app';
 import SupportBubble from '../../components/support-bubble.uvue';
 import Feedback from '../../components/feedback.uvue';
 import { dramaProgress } from '../../common/drama';
@@ -69,7 +82,8 @@ import { formatPurchaseAmount } from '../../common/money';
 import type { Detail, Episode } from '../../common/types';
 const viewEpisodes = () => uni.navigateTo({ url: '/pages/episodes/index?id=' + (detail.value?.drama.id ?? '') });
 const whole = ref(false),
-  owned = ref<string[]>([]);
+  owned = ref<string[]>([]),
+  wholePrice = ref('');
 const id = ref(''),
   detail = ref<Detail | null>(null),
   loading = ref(true),
@@ -77,6 +91,66 @@ const id = ref(''),
   favorite = ref(false),
   favoriteBusy = ref(false),
   actionError = ref('');
+const scrollTop = ref(0);
+const viewportWidth = ref(uni.getWindowInfo().windowWidth);
+onResize(() => { viewportWidth.value = uni.getWindowInfo().windowWidth; });
+const detailWidth = computed(() => {
+  // #ifdef WEB
+  return Math.min(560, viewportWidth.value);
+  // #endif
+  // #ifndef WEB
+  return viewportWidth.value;
+  // #endif
+});
+// Include the two content insets and the four gaps between five tiles.
+const episodeWidth = computed(() => Math.floor((detailWidth.value - 40 - 36) / 5 * 10) / 10);
+const showDetail = computed(() => detail.value !== null && !loading.value && error.value.length === 0);
+const showOffer = computed(() => wholePrice.value.length > 0 && !whole.value);
+const darkToolbar = computed(() => showDetail.value && scrollTop.value < 320);
+const progressLabel = computed(() => detail.value ? dramaProgress(detail.value.drama, detail.value.episodes.length) : '');
+const episodeCountLabel = computed(() => progressLabel.value.split(' · ')[0] || '0 集');
+const offerDescription = computed(() => detail.value?.drama.seriesStatus === 'completed' && detail.value.episodes.length === detail.value.drama.episodeCount
+  ? '解锁全 ' + detail.value.episodes.length + ' 集'
+  : '解锁全部分集');
+const canPlay = computed(() => (detail.value?.episodes.length ?? 0) > 0);
+const playLabel = computed(() => {
+  const first = detail.value?.episodes[0];
+  return first ? '开始观看 · 第 ' + first.episodeNo + ' 集' : '开始观看';
+});
+const summary = computed(() => {
+  const copy = detail.value?.drama.summary.trim() || '精彩故事，即刻开启。';
+  const separator = /\r?\n\s*\r?\n/.exec(copy);
+  if (!separator) return { lead: '', body: copy };
+  return {
+    lead: copy.slice(0, separator.index).trim(),
+    body: copy.slice(separator.index + separator[0].length).trim(),
+  };
+});
+function isLocked(episode: Episode) {
+  return episode.accessPolicy === 'paid' && !whole.value && !owned.value.includes(episode.id);
+}
+const episodePreview = computed(() => (detail.value?.episodes ?? []).slice(0, 5).map((episode) => {
+  const locked = isLocked(episode);
+  const episodeLabel = '第 ' + episode.episodeNo + ' 集';
+  return {
+    id: episode.id,
+    locked,
+    label: locked ? episodeLabel : (episode.episodeNo < 10 ? '0' : '') + episode.episodeNo,
+    accessibleLabel: locked ? episodeLabel + '，需解锁' : '播放' + episodeLabel,
+  };
+}));
+function updateScroll(event: { detail: { scrollTop: number } }) {
+  scrollTop.value = event.detail.scrollTop;
+}
+function copyShareLink() {
+  if (!id.value) return;
+  uni.setClipboardData({
+    data: 'https://app.hulaquan.tv/#/pages/detail/index?id=' + encodeURIComponent(id.value),
+    showToast: false,
+    success: () => uni.showToast({ title: '已复制剧目链接', icon: 'none' }),
+    fail: () => uni.showToast({ title: '复制失败，请重试', icon: 'none' }),
+  });
+}
 async function load() {
   if (!id.value) return;
   loading.value = true;
@@ -108,9 +182,11 @@ async function toggleFavorite() {
 }
 const purchase = (episodeId = '') =>
   uni.navigateTo({ url: '/pages/purchase/index?dramaId=' + id.value + (episodeId ? '&episodeId=' + episodeId : '&kind=drama') });
-function selectEpisode(episode: Episode) {
-  if (episode.accessPolicy === 'paid' && !whole.value && !owned.value.includes(episode.id)) purchase(episode.id);
-  else play(episode.id);
+function selectEpisode(episodeId: string) {
+  const episode = detail.value?.episodes.find((item) => item.id === episodeId);
+  if (!episode) return;
+  if (isLocked(episode)) purchase(episodeId);
+  else play(episodeId);
 }
 async function ownership() {
   whole.value = false;
@@ -118,13 +194,16 @@ async function ownership() {
   if (accountSession() && id.value) {
     try {
       const e = await shop.entitlements(id.value);
-      whole.value = e.wholeDrama;
-      owned.value = e.episodeIds;
+      whole.value = e.wholeDrama === true;
+      owned.value = e.episodeIds ?? [];
     } catch {}
   }
 }
 const back = backToDiscover;
-const play = (ep: string) => openPlayer(id.value, ep);
+const play = (ep: string) => openPlayer(id.value, ep, detail.value);
+function startWatching() {
+  if (canPlay.value) play('');
+}
 onLoad((options) => {
   id.value = options?.['id'] ?? '';
   void load();
@@ -139,26 +218,56 @@ onShow(() => {
 });
 </script>
 <style>
-.detail__navigation { position: absolute; top: 0; left: 10px; z-index: 2; }
+.detail { background-image: none; background-color: #fdf0f7; }
+.detail__frame { flex: 1; position: relative; background-color: #fffcfe; }
+.detail__navigation { position: absolute; top: 0; left: 10px; right: 15px; z-index: 2; pointer-events: none; }
+.detail__top-inset { min-height: 47px; }
+.detail__toolbar { flex-direction: row; justify-content: space-between; }
+.tap-icon { pointer-events: auto; }
+.detail__share-icon { width: 20px; height: 20px; }
 .detail__hero { height: 406px; position: relative; background-color: #251c24; }
 .detail__poster { width: 100%; height: 100%; }
-.detail__shade { position: absolute; left: 0; right: 0; bottom: 0; height: 210px; background-image: linear-gradient(to top, rgba(25, 14, 24, .83), transparent); }
-.detail__hero-copy { position: absolute; left: 20px; right: 20px; bottom: 24px; }
-.detail__title { font-size: 32px; line-height: 44px; font-family: HulaHoopUIBold; color: #fff; margin-bottom: 8px; }
-.detail__meta { color: #f7e3f0; font-size: 13px; }
-.detail__content { margin-top: -12px; padding: 18px 20px 15px; border-radius: 13px 13px 0 0; background-color: #fff9fc; }
-.detail__badge { font-size: 11px; align-self: flex-start; color: #ac2065; background-color: #fae9f3; border: 1px solid #fff; padding: 5px 16px; border-radius: 18px; margin-bottom: 8px; }
-.detail__summary-title { color: #201420; font-size: 15px; line-height: 23px; }
-.detail__episodes-heading { margin-top: 22px; margin-bottom: 8px; }
-.detail__lock { color: #695b69; font-size: 10px; }
-.detail__footer { padding: 0 20px; background-color: #fff; }
-.detail__actions { flex-direction: row; margin-top: 6px; }
-.detail__favorite { width: 30%; border-radius: 26px; margin-right: 12px; border: 1px solid #efdeea; line-height: 46px; }
-.detail__play { flex: 1; border-radius: 25px; }
-.detail__summary-body { color: #695b69; line-height: 20px; font-size: 13px; margin-bottom: 7px; }
-.detail__offer { flex-direction: row; align-items: center; margin-top: 11px; padding: 8px 12px; min-height: 44px; border-radius: 14px; background-color: #fbe1ee; }
-.detail__offer-name { color: #a81459; font-family: HulaHoopUIBold; font-size: 13px; }
-.detail__offer-copy { flex: 1; font-size: 11px; color: #695b69; margin-left: 9px; }
-.detail__offer-price { color: #a81459; font-family: HulaHoopUIBold; font-size: 13px; }
-.detail__safe { min-height: 15px; height: env(safe-area-inset-bottom); }
+.detail__shade { position: absolute; left: 0; right: 0; bottom: 0; height: 210px; background-image: linear-gradient(to top, rgba(7, 5, 7, 0.79), transparent); }
+.detail__hero-copy { position: absolute; left: 20px; right: 20px; bottom: 27px; }
+.detail__title { font-size: 30px; line-height: 40px; font-family: HulaHoopUIBold; color: #fff; margin-bottom: 10px; }
+.detail__meta { color: #f7e3f0; font-size: 12px; line-height: 18px; font-family: HulaHoopUIRegular; }
+.detail__content { margin-top: -12px; padding: 16px 20px 5px; border-radius: 15px 15px 0 0; background-image: linear-gradient(to bottom, #fdf0f7, #fff8fc); background-color: #fdf0f7; }
+.detail__badge { width: 86px; height: 36px; border-radius: 18px; margin-left: -4px; align-items: center; justify-content: center; background-color: #fae7f1; }
+.detail__badge-label { color: #c21866; font-size: 11px; line-height: 16px; font-family: HulaHoopUIRegular; }
+.detail__summary-title { color: #201420; font-size: 17px; line-height: 24px; font-family: HulaHoopUIBold; margin-bottom: 11px; }
+.detail__summary-body { max-width: 266px; color: #695b69; font-size: 13px; line-height: 20px; font-family: HulaHoopUIRegular; }
+.detail__episodes-heading { flex-direction: row; justify-content: space-between; align-items: center; height: 44px; margin-top: 26px; margin-bottom: 6px; }
+.detail__episodes-title { color: #201420; font-family: HulaHoopUIBold; font-size: 18px; line-height: 24px; }
+.detail__episodes-count { color: #695b69; font-family: HulaHoopUIRegular; font-size: 12px; line-height: 18px; }
+.detail__episode-grid { flex-direction: row; }
+.detail__episode { height: 47px; flex-shrink: 0; margin-right: 9px; align-items: center; justify-content: center; background-color: #fff9fc; border: 1px solid #ecdce8; border-radius: 11px; }
+.detail__episode-last { margin-right: 0; }
+.detail__episode-first { border-color: #ffd465; background-color: #fff8ca; background-image: linear-gradient(to bottom right, #fff8ca, #ffe177); }
+.detail__episode-locked { border-color: #ebdde8; background-color: #fce1ef; }
+.detail__episode-number { color: #201420; font-size: 13px; line-height: 18px; font-family: HulaHoopUIRegular; }
+.detail__episode-number-bold { font-family: HulaHoopUIBold; }
+.detail__lock { color: #bf216b; font-size: 10px; line-height: 14px; font-family: HulaHoopUIBold; }
+.detail__autoplay { color: #695b69; font-size: 12px; line-height: 18px; margin-top: 6px; font-family: HulaHoopUIRegular; }
+.detail__offer { flex-direction: row; align-items: center; margin-top: 7px; padding: 0 11px; height: 44px; border: 1px solid #ebdde8; border-radius: 13px; background-color: #fce1ef; }
+.detail__offer-name { color: #bf216b; font-family: HulaHoopUIBold; font-size: 14px; }
+.detail__offer-copy { flex: 1; font-family: HulaHoopUIRegular; font-size: 12px; color: #584858; margin-left: 21px; }
+.detail__offer-price { color: #bf216b; font-family: HulaHoopUIBold; font-size: 14px; }
+.detail__footer { flex-shrink: 0; padding: 18px 20px 0; background-color: #fff; }
+.detail__actions { flex-direction: row; }
+.detail__favorite { width: 29.3%; height: 48px; line-height: 48px; border-radius: 24px; margin-right: 12px; background-color: #fae7f1; font-family: HulaHoopUIBold; }
+.detail__play { flex: 1; flex-direction: row; align-items: center; justify-content: center; margin: 0; padding: 0 8px; height: 48px; border-radius: 24px; background-color: #f348a1; background-image: linear-gradient(to bottom right, #ffaed3, #f348a1); }
+.detail__play-disabled { opacity: 0.55; }
+.detail__play-icon { width: 20px; height: 20px; margin-right: 8px; }
+.detail__play-label { color: #fff; font-family: HulaHoopUIBold; font-size: 15px; line-height: 20px; }
+.detail__safe { min-height: 42px; height: env(safe-area-inset-bottom); }
+/* #ifdef APP-ANDROID */
+.detail__footer { padding-top: 10px; }
+.detail__safe { min-height: 6px; }
+/* #endif */
+/* #ifdef WEB */
+.detail__frame { width: 100%; max-width: 560px; margin: 0 auto; }
+.detail__episode, .detail__offer { box-sizing: border-box; }
+.detail__summary-body { white-space: pre-line; }
+.detail__favorite::after { border: 0; }
+/* #endif */
 </style>

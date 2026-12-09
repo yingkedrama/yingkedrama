@@ -10,11 +10,13 @@ import type {
   Page,
   PaymentMethod,
   CreatorOption,
+  DramaPricing,
 } from '@shortvideo/contracts';
 import { api, useResource, errorText, dateText } from '../../lib/client';
 import { Button, PageHeader, State, Notice, Modal, Field, Badge } from '../ui';
 import { money, ProductPriceForm } from '../product-price-form';
 import { ProductQuoteReview } from '../product-quote-review';
+import { DramaPricingPanel, dramaPricingPath } from '../drama-pricing';
 const methodNames: Record<PaymentMethod, string> = {
   app_store: 'App Store 内购',
   google_play: 'Google Play 内购',
@@ -41,6 +43,10 @@ export function CommerceProducts({ session }: { session: Session }) {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [message, setMessage] = useState('');
+  const [pricingRevision, setPricingRevision] = useState(0);
+  const rulePricing = useResource<DramaPricing>(
+    ruleDramaId ? dramaPricingPath(ruleDramaId) : null,
+  );
   const episodes = useResource<Episode[]>(
     dramaId ? '/episodes?dramaId=' + dramaId : null,
   );
@@ -64,14 +70,13 @@ export function CommerceProducts({ session }: { session: Session }) {
     <>
       <PageHeader
         title="商品与价格"
-        subtitle="管理单集与整剧购买，历史订单保留原价格。"
+        subtitle="按剧目设置付费起始集、单集统一价和整剧买断价。"
       >
         {session.actor.role === 'system_admin' && (
           <Link className="button secondary" href="/payment-settings">
             配置支付渠道
           </Link>
         )}
-        <Button onClick={() => open(null)}>新增商品</Button>
       </PageHeader>
       {!capabilities.data?.enabled && (
         <Notice>
@@ -85,16 +90,53 @@ export function CommerceProducts({ session }: { session: Session }) {
             '无'}
         </Notice>
       )}
+      <section className="panel">
+        <Field label="选择剧目">
+          <select
+            value={ruleDramaId}
+            onChange={(event) => setRuleDrama(event.target.value)}
+          >
+            <option value="">请选择要设置付费规则的剧目</option>
+            {dramas.data?.items.map((drama) => (
+              <option key={drama.id} value={drama.id}>
+                {drama.title}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {dramas.error && <Notice error>{dramas.error}</Notice>}
+      </section>
+      {ruleDramaId && (
+        <DramaPricingPanel
+          key={ruleDramaId + ':' + pricingRevision}
+          dramaId={ruleDramaId}
+          paymentsEnabled={Boolean(capabilities.data?.enabled)}
+          onSaved={() => {
+            list.reload();
+            ruleEpisodes.reload();
+            ruleProducts.reload();
+            rulePricing.reload();
+          }}
+        />
+      )}
       <ProductQuoteReview
         onApproved={() => {
           list.reload();
           ruleProducts.reload();
           ruleEpisodes.reload();
+          rulePricing.reload();
+          setPricingRevision((revision) => revision + 1);
         }}
       />
       {message && <Notice>{message}</Notice>}
       {error && editing === undefined && <Notice error>{error}</Notice>}
-      <section className="panel">
+      <details className="panel">
+        <summary>商品明细与历史商品</summary>
+        <div className="actions">
+          <Button variant="secondary" onClick={() => open(null)}>
+            新增历史模式商品
+          </Button>
+        </div>
         <State
           loading={list.loading}
           error={list.error}
@@ -131,9 +173,13 @@ export function CommerceProducts({ session }: { session: Session }) {
                       />
                     </td>
                     <td>
-                      <Button variant="ghost" onClick={() => open(p)}>
-                        编辑商品
-                      </Button>
+                      {p.managedPricing ? (
+                        '按剧目规则生成'
+                      ) : (
+                        <Button variant="ghost" onClick={() => open(p)}>
+                          编辑商品
+                        </Button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -141,7 +187,7 @@ export function CommerceProducts({ session }: { session: Session }) {
             </table>
           </div>
         </State>
-      </section>
+      </details>
       {editing !== undefined && (
         <Modal
           title={editing ? '编辑商品' : '新增商品'}
@@ -224,30 +270,22 @@ export function CommerceProducts({ session }: { session: Session }) {
           />
         </Modal>
       )}
-      <section className="panel">
-        <div className="panel-heading">
-          <h2>分集观看规则</h2>
-        </div>
-        <Field label="选择剧目">
-          <select
-            value={ruleDramaId}
-            onChange={(e) => setRuleDrama(e.target.value)}
-          >
-            <option value="">选择剧目</option>
-            {dramas.data?.items.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.title}
-              </option>
-            ))}
-          </select>
-        </Field>
-        {ruleDramaId && (
+      {ruleDramaId && (
+        <details className="panel">
+          <summary>分集观看明细</summary>
           <State
-            loading={ruleEpisodes.loading || ruleProducts.loading}
-            error={ruleEpisodes.error || ruleProducts.error}
+            loading={
+              ruleEpisodes.loading ||
+              ruleProducts.loading ||
+              rulePricing.loading
+            }
+            error={
+              ruleEpisodes.error || ruleProducts.error || rulePricing.error
+            }
             retry={() => {
               ruleEpisodes.reload();
               ruleProducts.reload();
+              rulePricing.reload();
             }}
           >
             <div className="table-wrap">
@@ -269,7 +307,9 @@ export function CommerceProducts({ session }: { session: Session }) {
                         </td>
                         <td>{ep.accessPolicy === 'paid' ? '付费' : '免费'}</td>
                         <td>
-                          {product?.status === 'active' ? (
+                          {rulePricing.data ? (
+                            '按剧目规则生效'
+                          ) : product?.status === 'active' ? (
                             ep.accessPolicy === 'paid' ? (
                               '随单集售卖生效'
                             ) : (
@@ -321,8 +361,8 @@ export function CommerceProducts({ session }: { session: Session }) {
               </table>
             </div>
           </State>
-        )}
-      </section>
+        </details>
+      )}
     </>
   );
 }

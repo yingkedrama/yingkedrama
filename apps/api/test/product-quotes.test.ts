@@ -5,6 +5,7 @@ import { pool, query, transaction } from '@shortvideo/database';
 import { closeRuntime, connectRuntime, digest, env } from '@shortvideo/runtime';
 import type {
   CreatorPricing,
+  DramaPricing,
   Page,
   ProductQuote,
   Session,
@@ -12,7 +13,7 @@ import type {
 import { createApp } from '../src/app';
 import { initializeAuth } from '../src/services/auth';
 
-test('creator quotes apply only once after authorized review, with safe withdrawal and price history', async () => {
+test('creator quotes and drama pricing apply only after authorized review and preserve price history', async () => {
   await connectRuntime();
   const noPayment = async () => {
     throw new Error('Quote review must not charge a payment');
@@ -61,11 +62,12 @@ test('creator quotes apply only once after authorized review, with safe withdraw
       csrf?: string;
       token?: string;
       key?: string;
+      method?: string;
     } = {},
   ) {
     return app.fetch(
       new Request('http://api.local' + path, {
-        method: options.body ? 'POST' : 'GET',
+        method: options.method ?? (options.body ? 'POST' : 'GET'),
         headers: {
           origin: env.ADMIN_ORIGIN,
           cookie: options.cookie ?? '',
@@ -411,6 +413,198 @@ test('creator quotes apply only once after authorized review, with safe withdraw
         'product_quote.withdraw',
       ],
     );
+
+    await query('UPDATE users SET creator_enabled=true WHERE id=$1', [owner]);
+    await query(
+      "INSERT INTO episodes (drama_id,episode_no,title) SELECT $1,n,'分集 '||n FROM generate_series(2,12) n",
+      [drama],
+    );
+    const pricesByEpisode = async () =>
+      query<{
+        id: string;
+        episodeNo: number;
+        policy: string;
+        status: string | null;
+        amount: number | null;
+      }>(
+        `SELECT e.id,e.episode_no AS "episodeNo",e.access_policy AS policy,p.status,r.amount_minor AS amount
+         FROM episodes e LEFT JOIN commerce_products p ON p.episode_id=e.id
+         LEFT JOIN product_prices r ON r.product_id=p.id AND r.active
+         WHERE e.drama_id=$1 AND e.deleted_at IS NULL ORDER BY e.episode_no`,
+        [drama],
+      );
+    const schedule = {
+      action: 'schedule',
+      pricing: {
+        paidFromEpisode: 11,
+        currency: 'CNY',
+        episodeAmountMinor: 199,
+        dramaAmountMinor: 2400,
+      },
+    };
+    const editPricing = products + '/dramas/' + drama + '/pricing';
+    const writePricing = (body: object) =>
+      call(editPricing, { ...reviewer, method: 'PUT', body });
+    assert.equal(await json(call(editPricing, reviewer)), null);
+    assert.equal((await call(editPricing, unprivileged)).status, 403);
+    assert.equal(
+      (await call(pricing, { body: schedule, token: otherToken })).status,
+      404,
+    );
+    assert.equal(
+      (
+        await call(pricing, {
+          body: {
+            ...schedule,
+            pricing: { ...schedule.pricing, paidFromEpisode: 0 },
+          },
+          token: ownerToken,
+        })
+      ).status,
+      400,
+    );
+    const submitted = await submit(schedule);
+    assert.equal((await status()).pricing, null);
+    assert.equal(
+      (await pricesByEpisode()).find((item) => item.episodeNo === 11)?.policy,
+      'free',
+    );
+    assert.deepEqual(
+      (await json<Page<ProductQuote>>(call(quotes, reviewer))).items.find(
+        (item) => item.id === submitted.id,
+      )?.pricing,
+      schedule.pricing,
+    );
+    await json(decide(submitted.id));
+    await json(decide(submitted.id));
+    const pricingState = await json<DramaPricing>(call(editPricing, reviewer));
+    assert.deepEqual(pricingState, { ...schedule.pricing, rowVersion: '1' });
+    const after = await pricesByEpisode();
+    assert.deepEqual(
+      after
+        .filter((item) => item.policy === 'paid')
+        .map((item) => [item.episodeNo, item.status, item.amount]),
+      [
+        [11, 'active', 199],
+        [12, 'active', 199],
+      ],
+    );
+    assert.equal(after[0]?.status, 'disabled');
+    const managed = await status();
+    assert.equal(
+      managed.products.find((item) => item.kind === 'drama')?.id,
+      initial.id,
+    );
+    assert.deepEqual(
+      managed.products
+        .find((item) => item.kind === 'drama')
+        ?.prices.map((item) => item.amountMinor),
+      [2400],
+    );
+    assert.deepEqual(
+      await query(
+        'SELECT amount_minor,price_id FROM purchase_orders WHERE product_id=$1',
+        [initial.id],
+      ),
+      [{ amount_minor: 1299, price_id: initialPrice.id }],
+    );
+    const future = await json<{ id: string; episodeNo: number }>(
+      call(studio + drama + '/episodes', {
+        token: ownerToken,
+        body: { title: '新增的第 13 集' },
+      }),
+      201,
+    );
+    assert.equal(future.episodeNo, 13);
+    assert.deepEqual((await pricesByEpisode()).at(-1), {
+      id: future.id,
+      episodeNo: 13,
+      policy: 'paid',
+      status: 'active',
+      amount: 199,
+    });
+    const legacyOverride = await json<{ error: { code: string } }>(
+      call(products + '/episodes/' + future.id, {
+        ...reviewer,
+        method: 'PUT',
+        body: { policy: 'free' },
+      }),
+      409,
+    );
+    assert.equal(legacyOverride.error.code, 'DRAMA_PRICING_MANAGED');
+
+    const next = { ...schedule.pricing, episodeAmountMinor: 299 };
+    const staleSchedule = await submit({ action: 'schedule', pricing: next });
+    const newRule = {
+      ...schedule.pricing,
+      paidFromEpisode: 12,
+      episodeAmountMinor: 350,
+    };
+    const updated = await json<DramaPricing>(
+      writePricing({ pricing: newRule, rowVersion: pricingState.rowVersion }),
+    );
+    assert.equal(updated.rowVersion, '2');
+    assert.equal((await decide(staleSchedule.id)).status, 409);
+    await json(withdraw(staleSchedule.id));
+    assert.deepEqual(
+      (await pricesByEpisode())
+        .slice(-3)
+        .map((item) => [item.episodeNo, item.policy, item.status]),
+      [
+        [11, 'free', 'disabled'],
+        [12, 'paid', 'active'],
+        [13, 'paid', 'active'],
+      ],
+    );
+    const editable = await query<{
+      id: string;
+      title: string;
+      rowVersion: string;
+    }>(
+      'SELECT id,title,row_version::text AS "rowVersion" FROM episodes WHERE drama_id=$1 ORDER BY episode_no',
+      [drama],
+    );
+    const firstEpisode = editable.shift();
+    const lastEpisode = editable.pop();
+    assert.ok(firstEpisode && lastEpisode);
+    await json(
+      call(api + '/dramas/' + drama + '/episodes', {
+        ...admin,
+        method: 'PATCH',
+        body: { episodes: [lastEpisode, ...editable, firstEpisode] },
+      }),
+    );
+    const reordered = await pricesByEpisode();
+    assert.deepEqual(reordered[0], {
+      id: future.id,
+      episodeNo: 1,
+      policy: 'free',
+      status: 'disabled',
+      amount: 350,
+    });
+    assert.deepEqual(reordered.at(-1), {
+      id: episode,
+      episodeNo: 13,
+      policy: 'paid',
+      status: 'active',
+      amount: 350,
+    });
+    const freeRule = {
+      paidFromEpisode: null,
+      currency: null,
+      episodeAmountMinor: null,
+      dramaAmountMinor: null,
+    };
+    const off = await submit({ action: 'schedule', pricing: freeRule });
+    await json(decide(off.id));
+    assert.ok(
+      (await pricesByEpisode()).every(
+        (item) => item.policy === 'free' && item.status !== 'active',
+      ),
+    );
+    assert.ok(
+      (await status()).products.every((item) => item.status === 'disabled'),
+    );
   } finally {
     await transaction(async (db) => {
       await db.query(
@@ -444,7 +638,7 @@ test('creator quotes apply only once after authorized review, with safe withdraw
         "DELETE FROM cache_generations WHERE domain='episodes' AND entity_key=$1",
         [drama],
       );
-      await db.query('DELETE FROM episodes WHERE id=$1', [episode]);
+      await db.query('DELETE FROM episodes WHERE drama_id=$1', [drama]);
       await db.query('DELETE FROM dramas WHERE id IN ($1,$2)', [
         drama,
         otherDrama,

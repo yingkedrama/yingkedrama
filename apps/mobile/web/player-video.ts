@@ -7,10 +7,17 @@ export function mountWebVideo(
     autoplay: boolean;
     loop: boolean;
     start: number;
+    startLow: boolean;
     fit: 'cover' | 'contain';
     onReady?: () => void;
-    onTime: (currentTime: number, duration: number) => void;
+    onTime: (
+      currentTime: number,
+      duration: number,
+      useProgressForFrame: boolean,
+    ) => void;
+    onFrame: () => void;
     onPlay: () => void;
+    onWaiting: () => void;
     onPause: () => void;
     onAutoplayBlocked: () => void;
     onEnded: () => void;
@@ -34,6 +41,9 @@ export function mountWebVideo(
   let disposed = false;
   let wantsPlay = options.autoplay;
   let pendingSeek = options.start;
+  let frameCallback: number | undefined;
+  const useProgressForFrame =
+    typeof video.requestVideoFrameCallback !== 'function';
   let requestedFit = options.fit;
   const applyFit = () => {
     video.style.objectFit =
@@ -73,10 +83,24 @@ export function mountWebVideo(
   video.addEventListener('resize', applyFit, events);
   video.addEventListener(
     'timeupdate',
-    () => options.onTime(video.currentTime, video.duration),
+    () =>
+      options.onTime(video.currentTime, video.duration, useProgressForFrame),
     events,
   );
   video.addEventListener('play', options.onPlay, events);
+  video.addEventListener(
+    'playing',
+    () => {
+      if (frameCallback === undefined && !useProgressForFrame) {
+        frameCallback = video.requestVideoFrameCallback(() => {
+          frameCallback = undefined;
+          if (!disposed) options.onFrame();
+        });
+      }
+    },
+    events,
+  );
+  video.addEventListener('waiting', options.onWaiting, events);
   video.addEventListener('pause', options.onPause, events);
   video.addEventListener('ended', options.onEnded, events);
   video.addEventListener('error', options.onError, events);
@@ -85,6 +109,7 @@ export function mountWebVideo(
   if (Hls.isSupported()) {
     hls = new Hls({
       startPosition: options.start,
+      startLevel: options.startLow ? 0 : -1,
       maxBufferLength: 45,
       maxMaxBufferLength: 60,
       maxBufferSize: 20 * 1024 * 1024,
@@ -116,6 +141,8 @@ export function mountWebVideo(
     dispose() {
       disposed = true;
       listeners.abort();
+      if (frameCallback !== undefined)
+        video.cancelVideoFrameCallback(frameCallback);
       video.pause();
       hls?.destroy();
       video.style.display = 'none';

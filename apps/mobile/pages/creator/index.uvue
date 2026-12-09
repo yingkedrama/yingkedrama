@@ -1,74 +1,140 @@
 <template>
-  <view class="page">
+  <view class="page creator-page">
     <view class="safe-top" />
-    <view class="page-content screen-inset">
-      <view class="screen-heading">
-        <view class="screen-back" role="button" aria-label="返回" @click="back"
-          ><image class="icon" src="/static/glyphs/chevron-left.png"
-        /></view>
-        <text class="screen-heading-text">创作者中心</text>
+    <view class="creator-header">
+      <view
+        class="creator-back"
+        role="button"
+        aria-label="返回"
+        tabindex="0"
+        @click="back"
+        @keydown.enter.prevent="back"
+        @keydown.space.prevent="back"
+      >
+        <image
+          class="creator-back-icon"
+          src="/static/glyphs/chevron-left.png"
+        />
       </view>
+      <text class="creator-heading">{{
+        worksView ? '作品管理' : '创作者中心'
+      }}</text>
     </view>
     <scroll-view class="page-scroll" direction="vertical">
-      <view class="page-content creator-content">
+      <view v-if="!worksView" class="creator-content">
         <Feedback
           :loading="dashboardLoading"
           :error="dashboardError"
           @retry="loadDashboard"
         />
-        <template v-if="dashboard">
-          <view class="creator-welcome row">
-            <image
-              class="creator-brand"
-              :src="avatarSource"
-              mode="aspectFill"
-              @error="failedAvatarId = dashboard.avatarId"
-            />
-            <view class="list-info">
+        <template v-if="dashboard !== null">
+          <view class="creator-welcome">
+            <view class="creator-avatar">
+              <image
+                class="creator-brand"
+                :src="avatarSource"
+                :mode="showAvatar ? 'aspectFill' : 'aspectFit'"
+                @error="markAvatarFailed"
+              />
+            </view>
+            <view class="creator-identity">
               <view class="creator-name-line">
-                <text class="section-title" :max-lines="1">{{
+                <text class="creator-name" :max-lines="1">{{
                   dashboard.name
                 }}</text>
                 <text class="creator-badge">已入驻</text>
               </view>
-              <text class="muted-label">管理你的剧集和创作者资料</text>
+              <text class="creator-description">管理你的剧集和创作者资料</text>
             </view>
           </view>
-          <view class="pink-card creator-totals">
-            <view class="creator-total"
-              ><text class="creator-number">{{ dashboard.workCount }}</text
-              ><text class="muted-label">已发布</text></view
-            >
-            <view class="creator-total creator-total-middle"
-              ><text class="creator-number">{{ dashboard.plays }}</text
-              ><text class="muted-label">近 30 天播放</text></view
-            >
-            <view class="creator-total"
-              ><text class="creator-number">{{ dashboard.followers }}</text
-              ><text class="muted-label">关注者</text></view
-            >
+          <view class="creator-totals">
+            <view class="creator-total">
+              <text class="creator-total-value">{{
+                compactCount(dashboard.publishedCount)
+              }}</text>
+              <text class="creator-total-label">已发布</text>
+            </view>
+            <view class="creator-total-divider" />
+            <view class="creator-total">
+              <text class="creator-total-value">{{
+                compactCount(dashboard.plays)
+              }}</text>
+              <text class="creator-total-label">近 30 天播放</text>
+            </view>
+            <view class="creator-total-divider" />
+            <view class="creator-total">
+              <text class="creator-total-value">{{
+                compactCount(dashboard.followers)
+              }}</text>
+              <text class="creator-total-label">关注者</text>
+            </view>
           </view>
-          <view class="pink-card creator-action-card">
-            <text class="section-title mb-5">发布新作品</text>
-            <text class="body-copy mb-16"
+          <view class="creator-action-card">
+            <text class="creator-card-title">发布新作品</text>
+            <text class="creator-card-description"
               >前往创作者工作台上传剧集、编辑分集。</text
             >
-            <button class="creator-primary" @click="workbench">
+            <button
+              class="creator-primary creator-publish-button"
+              @click="workbench"
+            >
               打开创作者工作台
             </button>
           </view>
-          <view
-            class="pink-card row creator-link"
-            role="button"
-            @click="publicProfile"
-          >
-            <text class="list-title">创作者公开主页</text>
-            <image
-              class="creator-chevron"
-              src="/static/glyphs/chevron-right.png"
-            />
+          <text class="creator-menu-heading">作品与账号</text>
+          <view class="creator-menu">
+            <view
+              class="creator-menu-row"
+              role="button"
+              tabindex="0"
+              @click="openWorks"
+              @keydown.enter.prevent="openWorks"
+              @keydown.space.prevent="openWorks"
+            >
+              <text class="creator-menu-label">作品管理</text>
+              <text class="creator-menu-note"
+                >{{ dashboard.workCount }} 部</text
+              >
+              <image
+                class="creator-chevron"
+                src="/static/glyphs/chevron-right.png"
+              />
+            </view>
+            <view
+              class="creator-menu-row"
+              role="button"
+              tabindex="0"
+              @click="publicProfile"
+              @keydown.enter.prevent="publicProfile"
+              @keydown.space.prevent="publicProfile"
+            >
+              <text class="creator-menu-label">创作者资料</text>
+              <image
+                class="creator-chevron"
+                src="/static/glyphs/chevron-right.png"
+              />
+            </view>
+            <view
+              class="creator-menu-row creator-menu-row-last"
+              role="button"
+              tabindex="0"
+              @click="account"
+              @keydown.enter.prevent="account"
+              @keydown.space.prevent="account"
+            >
+              <text class="creator-menu-label">账号与安全</text>
+              <image
+                class="creator-chevron"
+                src="/static/glyphs/chevron-right.png"
+              />
+            </view>
           </view>
         </template>
+      </view>
+      <view v-else class="creator-content">
+        <button class="creator-primary mb-24" @click="workbench">
+          打开创作者工作台
+        </button>
         <text class="section-title mb-16">作品数据</text>
         <view class="row mb-24">
           <button
@@ -87,8 +153,14 @@
         <text class="subtitle mb-24"
           >统计从剧目绑定后开始。净销售额按币种显示，已扣除成功退款。创作者分成与结算金额待确认。</text
         >
-        <text v-if="error" class="error-copy mb-24">{{ error }}</text>
-        <button v-if="error" class="secondary-button mb-24" @click="reload">
+        <text v-if="error.length > 0" class="error-copy mb-24">{{
+          error
+        }}</text>
+        <button
+          v-if="error.length > 0"
+          class="secondary-button mb-24"
+          @click="reload"
+        >
           重新加载
         </button>
         <text v-if="busy && items.length === 0" class="muted-label mb-24"
@@ -133,7 +205,7 @@
           >
         </view>
         <button
-          v-if="nextCursor && !error"
+          v-if="nextCursor.length > 0 && !error"
           class="secondary-button"
           :disabled="busy"
           @click="loadMore"
@@ -147,11 +219,9 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { onHide, onShow, onUnload } from '@dcloudio/uni-app';
+import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import Feedback from '../../components/feedback.uvue';
-// #ifdef APP
 import { openCreatorWorkbench } from '../../uni_modules/yingke-checkout';
-// #endif
 import {
   accountSession,
   avatarUrl,
@@ -166,15 +236,26 @@ type CreatorDashboard = {
   name: string;
   avatarId: string;
   followers: number;
+  publishedCount: number;
   workCount: number;
   plays: number;
 };
 const dashboard = ref<CreatorDashboard | null>(null);
 const failedAvatarId = ref('');
-const avatarSource = computed(() => {
+const showAvatar = computed(() => {
   const id = dashboard.value?.avatarId ?? '';
-  return id && id !== failedAvatarId.value ? avatarUrl(id) : '/static/brand/hulahoop.png';
+  return id.length > 0 && id !== failedAvatarId.value;
 });
+const avatarSource = computed(() =>
+  showAvatar.value && dashboard.value
+    ? avatarUrl(dashboard.value.avatarId)
+    : '/static/brand/creator-mascots.png',
+);
+function markAvatarFailed() {
+  if (showAvatar.value && dashboard.value)
+    failedAvatarId.value = dashboard.value.avatarId;
+}
+const worksView = ref(false);
 const dashboardLoading = ref(false);
 const dashboardError = ref('');
 let dashboardRequest = 0;
@@ -185,15 +266,22 @@ const busy = ref(false);
 const error = ref('');
 let requestId = 0;
 
-const back = () => uni.navigateBack();
+const back = () =>
+  uni.navigateBack({
+    fail: () => {
+      if (worksView.value) uni.redirectTo({ url: '/pages/creator/index' });
+      else uni.switchTab({ url: '/pages/profile/index' });
+    },
+  });
+const openWorks = () =>
+  uni.navigateTo({ url: '/pages/creator/index?view=works' });
+const account = () => uni.navigateTo({ url: '/pages/account/index' });
 function publicProfile() {
   const id = accountSession()?.user.id;
   if (id) openCreator(id);
 }
 function workbench() {
-  // #ifdef APP
   if (openCreatorWorkbench()) return;
-  // #endif
   uni.setClipboardData({
     data: 'https://hulaquan.tv',
     success: () => uni.showToast({ title: '已复制工作台地址', icon: 'none' }),
@@ -206,14 +294,17 @@ async function loadDashboard() {
   dashboardLoading.value = true;
   dashboardError.value = '';
   try {
-    const overview = await creator.overview(30);
-    const profile = await community.creatorProfile(id);
+    const [overview, profile] = await Promise.all([
+      creator.overview(30),
+      community.creatorProfile(id),
+    ]);
     if (current === dashboardRequest && accountSession()?.user.id === id) {
       dashboard.value = {
         name: profile.name,
         avatarId: profile.avatarId ?? '',
         followers: profile.followers,
-        workCount: profile.workCount,
+        publishedCount: profile.workCount,
+        workCount: overview.workCount,
         plays: overview.plays,
       };
     }
@@ -222,6 +313,13 @@ async function loadDashboard() {
   } finally {
     if (current === dashboardRequest) dashboardLoading.value = false;
   }
+}
+function compactCount(count: number) {
+  if (count >= 100000000)
+    return (count / 100000000).toFixed(1).replace(/\.0$/, '') + ' 亿';
+  if (count >= 10000)
+    return (count / 10000).toFixed(1).replace(/\.0$/, '') + ' 万';
+  return String(count);
 }
 function money(sale: CreatorSale) {
   if (sale.currency === 'JPY') return sale.currency + ' ' + sale.netMinor;
@@ -275,9 +373,16 @@ function changeDays(value: number) {
 function loadMore() {
   if (!busy.value && nextCursor.value) void load(nextCursor.value);
 }
+onLoad((options) => {
+  worksView.value = options?.['view'] === 'works';
+});
 onShow(() => {
-  reload();
-  void loadDashboard();
+  if (!accountSession()) {
+    uni.redirectTo({ url: '/pages/login/index' });
+    return;
+  }
+  if (worksView.value) reload();
+  else void loadDashboard();
 });
 function resetAll() {
   reset();
@@ -290,66 +395,227 @@ onUnload(resetAll);
 </script>
 
 <style>
+.creator-page {
+  background-color: #fff4f9;
+  background-image: linear-gradient(to bottom, #fff4f9, #fffbfd);
+}
+/* #ifdef WEB */
+.creator-page {
+  background-image: linear-gradient(to bottom, #fff4f9, #fbf6f9 47%, #fffbfd);
+}
+/* #endif */
+.creator-header,
 .creator-content {
-  padding-top: 12px;
+  width: 100%;
+  max-width: 536px;
+  align-self: center;
+  box-sizing: border-box;
+}
+.creator-header {
+  height: 56px;
+  padding: 0 12px;
+  flex-direction: row;
+  align-items: center;
+  flex-shrink: 0;
+}
+.creator-back {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0 1px 0 0;
+  padding: 0;
+  border-width: 0;
+  background-color: transparent;
+}
+.creator-back-icon {
+  width: 24px;
+  height: 24px;
+}
+.creator-heading {
+  color: #201420;
+  font-family: HulaHoopUIBold;
+  font-size: 18px;
+  line-height: 24px;
+}
+.creator-content {
+  padding: 16px 28px 28px;
 }
 .creator-welcome {
-  padding: 16px;
-  min-height: 96px;
-  border-radius: 19px;
-  background-color: #fae2f0;
-  margin-bottom: 16px;
+  box-sizing: border-box;
+  min-height: 101px;
+  padding: 0 16px;
+  border-radius: 22px;
+  background-color: #fce3ef;
+  flex-direction: row;
+  align-items: center;
+  margin-bottom: 21px;
 }
+.creator-avatar,
 .creator-brand {
-  width: 54px;
-  height: 54px;
-  border-radius: 14px;
-  margin-right: 12px;
+  width: 55px;
+  height: 55px;
+  border-radius: 15px;
+}
+.creator-avatar {
+  flex-shrink: 0;
+  margin-right: 11px;
+  background-color: #f550a5;
+  overflow: hidden;
+}
+.creator-identity {
+  flex: 1;
+  min-width: 0;
 }
 .creator-name-line {
   flex-direction: row;
   align-items: center;
-  margin-bottom: 4px;
+  margin-bottom: 8px;
+}
+.creator-name {
+  flex-shrink: 1;
+  min-width: 0;
+  color: #201420;
+  font-size: 20px;
+  line-height: 26px;
+  font-family: HulaHoopUIBold;
 }
 .creator-badge {
+  flex-shrink: 0;
   color: #a81459;
-  background-color: #fff9fc;
+  background-color: #ffffff;
   border-radius: 10px;
-  padding: 2px 7px;
-  margin-left: 8px;
-  font-size: 11px;
+  width: 45px;
+  height: 19px;
+  line-height: 19px;
+  text-align: center;
+  margin-left: 12px;
+  font-size: 9px;
+  font-family: HulaHoopUIBold;
+}
+.creator-description,
+.creator-card-description {
+  color: #695b69;
+  font-size: 13px;
+  line-height: 20px;
+  font-family: HulaHoopUIRegular;
+}
+.creator-totals,
+.creator-action-card,
+.creator-menu {
+  box-sizing: border-box;
+  background-color: #ffffff;
+  border: 1px solid #ebdde8;
 }
 .creator-totals {
+  min-height: 98px;
+  border-radius: 18px;
   flex-direction: row;
-  margin-bottom: 16px;
+  align-items: center;
+  margin-bottom: 21px;
 }
+/* #ifdef WEB */
+.creator-totals {
+  min-height: 100px;
+}
+/* #endif */
 .creator-total {
   flex: 1;
+  min-width: 0;
   align-items: center;
-  min-height: 60px;
   justify-content: center;
+  margin-bottom: 6px;
 }
-.creator-total-middle {
-  border-left-width: 1px;
-  border-right-width: 1px;
-  border-style: solid;
-  border-color: #eee1e9;
+.creator-total-value {
+  color: #201420;
+  font-family: HulaHoopUIBold;
+  font-size: 23px;
+  line-height: 30px;
 }
-.creator-action-card,
-.creator-link {
-  margin-bottom: 16px;
+.creator-total-label {
+  color: #695b69;
+  font-family: HulaHoopUIRegular;
+  font-size: 12px;
+  line-height: 18px;
+  margin-top: 4px;
 }
-.creator-chevron {
-  width: 16px;
-  height: 16px;
+.creator-total-divider {
+  width: 1px;
+  height: 47px;
+  background-color: #ebdde8;
+  margin-bottom: 4px;
+}
+.creator-action-card {
+  padding: 14px 14px 16px 16px;
+  border-radius: 20px;
+  margin-bottom: 20px;
+}
+.creator-card-title {
+  color: #201420;
+  font-family: HulaHoopUIBold;
+  font-size: 17px;
+  line-height: 24px;
+  margin-bottom: 8px;
+}
+.creator-publish-button {
+  margin-top: 10px;
 }
 .creator-primary {
-  height: 44px;
-  line-height: 44px;
-  border-radius: 22px;
+  height: 42px;
+  line-height: 42px;
+  border-radius: 21px;
+  border-width: 0;
+  padding: 0 14px;
+  margin-left: 0;
+  margin-right: 0;
   color: #ffffff;
-  background-color: #e32983;
+  background-color: #f54fa4;
+  font-size: 14px;
   font-family: HulaHoopUIBold;
+}
+.creator-menu-heading {
+  color: #695b69;
+  font-family: HulaHoopUIBold;
+  font-size: 14px;
+  line-height: 20px;
+  margin-bottom: 7px;
+}
+.creator-menu {
+  background-color: #fbf6f9;
+  border-radius: 17px;
+  overflow: hidden;
+}
+.creator-menu-row {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-height: 60px;
+  margin-bottom: 1px;
+  padding: 0 8px 0 16px;
+  border-radius: 14px;
+  background-color: #ffffff;
+}
+.creator-menu-row-last {
+  margin-bottom: 0;
+}
+.creator-menu-label {
+  flex: 1;
+  color: #201420;
+  font-size: 15px;
+  font-family: HulaHoopUIBold;
+  text-align: left;
+}
+.creator-menu-note {
+  color: #695b69;
+  font-size: 13px;
+  font-family: HulaHoopUIRegular;
+  margin-right: 7px;
+}
+.creator-chevron {
+  width: 14px;
+  height: 14px;
 }
 .creator-card {
   background-color: #fae9f3;

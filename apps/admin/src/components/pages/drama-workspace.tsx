@@ -28,7 +28,8 @@ import {
   EpisodeUploadForm,
   needsReview,
 } from '../episode-media';
-import { money, ProductPriceForm } from '../product-price-form';
+import { money } from '../product-price-form';
+import { DramaPricingPanel } from '../drama-pricing';
 import {
   Badge,
   Button,
@@ -51,8 +52,7 @@ type WorkspaceDialog =
     }
   | { type: 'upload'; episodeId: string }
   | { type: 'review'; episodeId: string; versionId: string }
-  | { type: 'return'; episode: Episode; versionId: string }
-  | { type: 'price'; episodeId: string | null };
+  | { type: 'return'; episode: Episode; versionId: string };
 
 export function DramaEditor({ id, session }: { id: string; session: Session }) {
   const canEdit = can(session, 'content:write');
@@ -97,7 +97,6 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
   const productsByEpisode = new Map(
     products.data?.map((product) => [product.episodeId, product]),
   );
-  const dramaProduct = productsByEpisode.get(null);
 
   useEffect(() => {
     if (
@@ -185,51 +184,15 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
             </section>
 
             {canPrice && (
-              <section className="panel drama-pricing">
-                <div className="panel-heading">
-                  <div>
-                    <h2>整剧定价</h2>
-                    <p className="muted">
-                      整剧商品包含本剧后续发布的分集。单集定价和观看规则在分集行设置。
-                    </p>
-                  </div>
-                  <Button
-                    variant="secondary"
-                    disabled={!pricesLoaded}
-                    onClick={() => open({ type: 'price', episodeId: null })}
-                  >
-                    {dramaProduct ? '编辑整剧价格' : '设置整剧价格'}
-                  </Button>
-                </div>
-                <State
-                  loading={products.loading}
-                  error={products.error}
-                  retry={products.reload}
-                >
-                  <PriceSummary product={dramaProduct} />
-                </State>
-                {capabilities.error ? (
-                  <div className="actions">
-                    <span className="error-text">{capabilities.error}</span>
-                    <Button variant="ghost" onClick={capabilities.reload}>
-                      重试渠道查询
-                    </Button>
-                  </div>
-                ) : (
-                  capabilities.data &&
-                  !capabilities.data.enabled && (
-                    <p className="muted">
-                      可先保存价格，配置支付渠道后再启用付费观看。
-                      {session.actor.role === 'system_admin' && (
-                        <>
-                          {' '}
-                          <Link href="/payment-settings">支付渠道设置</Link>
-                        </>
-                      )}
-                    </p>
-                  )
-                )}
-              </section>
+              <DramaPricingPanel
+                key={id}
+                dramaId={id}
+                paymentsEnabled={Boolean(capabilities.data?.enabled)}
+                onSaved={() => {
+                  products.reload();
+                  episodes.reload();
+                }}
+              />
             )}
 
             <section className="panel">
@@ -348,7 +311,7 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
                         <th>内容状态</th>
                         <th>原片处理</th>
                         <th>观看与价格</th>
-                        {(canUpload || canPublish || canPrice) && <th>操作</th>}
+                        {(canUpload || canPublish) && <th>操作</th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -419,7 +382,7 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
                                 />
                               )}
                             </td>
-                            {(canUpload || canPublish || canPrice) && (
+                            {(canUpload || canPublish) && (
                               <td>
                                 <div className="actions episode-actions">
                                   {canUpload && (
@@ -474,22 +437,6 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
                                           : '重新处理'}
                                       </Button>
                                     )}
-                                  {canPrice && (
-                                    <Button
-                                      variant="ghost"
-                                      disabled={
-                                        !pricesLoaded || !!episodes.error
-                                      }
-                                      onClick={() =>
-                                        open({
-                                          type: 'price',
-                                          episodeId: episode.id,
-                                        })
-                                      }
-                                    >
-                                      定价与观看规则
-                                    </Button>
-                                  )}
                                   {canPublish &&
                                     episode.activeMediaVersionId && (
                                       <Button
@@ -636,19 +583,6 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
           />
         </Modal>
       )}
-      {dialog?.type === 'price' &&
-        (dialog.episodeId === null || selectedEpisode) && (
-          <PriceDialog
-            dramaId={id}
-            episode={selectedEpisode}
-            product={productsByEpisode.get(dialog.episodeId) ?? null}
-            paymentsEnabled={Boolean(capabilities.data?.enabled)}
-            productError={products.error}
-            reloadProducts={products.reload}
-            onPolicySaved={episodes.reload}
-            onClose={() => setDialog(null)}
-          />
-        )}
       {dialog?.type === 'return' && (
         <Modal
           title={`打回已发布成片 · 第 ${dialog.episode.episodeNo} 集`}
@@ -691,147 +625,6 @@ function PriceSummary({ product }: { product: Product | undefined }) {
         <span key={price.id}>{money(price.amountMinor, price.currency)}</span>
       ))}
     </div>
-  );
-}
-
-function PriceDialog({
-  dramaId,
-  episode,
-  product,
-  paymentsEnabled,
-  productError,
-  reloadProducts,
-  onPolicySaved,
-  onClose,
-}: {
-  dramaId: string;
-  episode: Episode | undefined;
-  product: Product | null;
-  paymentsEnabled: boolean;
-  productError: string;
-  reloadProducts: () => void;
-  onPolicySaved: () => void;
-  onClose: () => void;
-}) {
-  const [saving, setSaving] = useState(false);
-  const [savedCurrency, setSavedCurrency] = useState<string>();
-  const [policy, setPolicy] = useState(episode?.accessPolicy ?? 'free');
-  const [policySaved, setPolicySaved] = useState<
-    Episode['accessPolicy'] | null
-  >(null);
-  const [policyError, setPolicyError] = useState('');
-  const episodeId = episode?.id;
-  const effectivePolicy = policySaved ?? episode?.accessPolicy;
-
-  return (
-    <Modal
-      title={
-        episode ? `定价与观看规则 · 第 ${episode.episodeNo} 集` : '整剧定价'
-      }
-      onClose={() => {
-        if (!saving) onClose();
-      }}
-    >
-      <div className="form-stack price-dialog">
-        {savedCurrency && <Notice>价格已保存。</Notice>}
-        {productError && (
-          <div className="actions">
-            <Notice error>{productError}</Notice>
-            <Button variant="secondary" onClick={reloadProducts}>
-              重新加载价格
-            </Button>
-          </div>
-        )}
-        <ProductPriceForm
-          key={product?.rowVersion ?? 'new'}
-          product={product}
-          initialCurrency={savedCurrency}
-          target={{
-            kind: episode ? 'episode' : 'drama',
-            dramaId,
-            episodeId: episodeId ?? null,
-          }}
-          disabled={saving || Boolean(productError)}
-          onBusyChange={setSaving}
-          onSaved={(currency, status) => {
-            setSavedCurrency(currency);
-            reloadProducts();
-            if (episodeId && status === 'active') {
-              setPolicy('paid');
-              setPolicySaved('paid');
-              onPolicySaved();
-            }
-          }}
-        />
-        {episodeId && product?.status !== 'active' && (
-          <form
-            className="form-stack price-access"
-            onSubmit={async (event) => {
-              event.preventDefault();
-              if (
-                saving ||
-                policy === effectivePolicy ||
-                (policy === 'paid' && !paymentsEnabled)
-              )
-                return;
-              setSaving(true);
-              setPolicyError('');
-              try {
-                await api('/commerce/products/episodes/' + episodeId, {
-                  method: 'PUT',
-                  body: { policy },
-                });
-                setPolicySaved(policy);
-                onPolicySaved();
-              } catch (saveError) {
-                setPolicyError(errorText(saveError));
-              } finally {
-                setSaving(false);
-              }
-            }}
-          >
-            <Field label="观看规则">
-              <select
-                value={policy}
-                disabled={saving}
-                onChange={(event) =>
-                  setPolicy(event.target.value === 'paid' ? 'paid' : 'free')
-                }
-              >
-                <option value="free">免费观看</option>
-                <option
-                  value="paid"
-                  disabled={!paymentsEnabled && effectivePolicy !== 'paid'}
-                >
-                  付费观看
-                </option>
-              </select>
-            </Field>
-            {!paymentsEnabled && (
-              <p className="muted">付费观看需要配置可用支付渠道。</p>
-            )}
-            {policy === 'paid' && (
-              <p className="muted">如需单独售卖本集，请启用单集商品。</p>
-            )}
-            {policyError && <Notice error>{policyError}</Notice>}
-            {policySaved && <Notice>观看规则已保存。</Notice>}
-            <div className="actions">
-              <Button
-                type="submit"
-                variant="secondary"
-                disabled={
-                  saving ||
-                  policy === effectivePolicy ||
-                  (policy === 'paid' && !paymentsEnabled)
-                }
-              >
-                保存观看规则
-              </Button>
-            </div>
-          </form>
-        )}
-      </div>
-    </Modal>
   );
 }
 

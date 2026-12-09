@@ -15,6 +15,7 @@ import {
   verifyDeviceAction,
 } from './verified-devices';
 import type { DeviceActionProof, VerifiedDevice } from './verified-devices';
+import { hlsStartSegment } from '@shortvideo/runtime/hls';
 
 const objectPrefix = /^videos\/[a-f0-9-]{36}\/[a-f0-9-]{36}\/[a-f0-9-]{36}\/$/;
 function leaseSecret() {
@@ -47,6 +48,8 @@ interface PlaybackSource {
   wrappedKey: WrappedKey;
   segmentCount: number;
   lowSegmentCount: number | null;
+  lowPlaylist: string | null;
+  variantRates: number[] | null;
   width: number;
   height: number;
 }
@@ -55,7 +58,7 @@ async function source(db: Db, id: string, sessionId: string | null = null) {
     `SELECT d.id AS "dramaId",e.access_policy AS "accessPolicy",v.id AS "versionId",
        o.bucket,o.object_key AS "objectKey",o.duration_ms::float8 AS "durationMs",
        h.playlist,h.wrapped_key AS "wrappedKey",h.segment_count AS "segmentCount",
-       h.low_segment_count AS "lowSegmentCount",o.width,o.height
+       h.low_segment_count AS "lowSegmentCount",h.low_playlist AS "lowPlaylist",h.variant_rates AS "variantRates",o.width,o.height
      FROM episodes e JOIN dramas d ON d.id=e.drama_id AND d.status='published'
      JOIN media_versions v ON v.id=e.active_media_version_id AND v.status='ready'
      JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls'
@@ -92,6 +95,7 @@ function tokens(
   value: PlaybackSource,
   sessionId: string,
   expiresAt: Date,
+  positionMs: number,
 ) {
   const prefix = value.objectKey.slice(0, value.objectKey.lastIndexOf('/') + 1);
   const segmentNames = value.playlist
@@ -122,6 +126,11 @@ function tokens(
           exp: Math.floor(expiresAt.getTime() / 1000),
           prefix,
           count: value.segmentCount,
+          start: hlsStartSegment(value.playlist, positionMs),
+          ...(value.lowPlaylist
+            ? { lowStart: hlsStartSegment(value.lowPlaylist, positionMs) }
+            : {}),
+          ...(value.variantRates ? { rates: value.variantRates } : {}),
           ...(value.lowSegmentCount === null
             ? {}
             : { lowCount: value.lowSegmentCount }),
@@ -172,6 +181,12 @@ export async function protectedPlayback(
           '另一台设备正在播放，请稍等后重试',
         );
       const sessionId = randomUUID();
+      const [progress] = await query<{ position: number }>(
+        'SELECT position_ms::float8 AS position FROM watch_progress WHERE user_id=$1 AND episode_id=$2',
+        [identity.userId, episodeId],
+        db,
+      );
+      const positionMs = progress?.position ?? 0;
       await db.query(
         'UPDATE playback_sessions SET revoked_at=now() WHERE user_id=$1 AND (verified_device_id=$2 OR verified_device_id IS NULL) AND revoked_at IS NULL',
         [identity.userId, device.id],
@@ -179,8 +194,8 @@ export async function protectedPlayback(
       const lease = requireRow(
         (
           await query<{ expiresAt: Date }>(
-            `INSERT INTO playback_sessions(id,user_id,episode_id,identity_ref,media_version_id,expires_at,absolute_expires_at,verified_device_id,created_at)
-       VALUES($1,$2,$3,$4,$5,now()+interval '60 seconds',clock_timestamp()+interval '2 hours',$6,clock_timestamp())
+            `INSERT INTO playback_sessions(id,user_id,episode_id,identity_ref,media_version_id,expires_at,absolute_expires_at,verified_device_id,created_at,start_position_ms)
+       VALUES($1,$2,$3,$4,$5,now()+interval '60 seconds',clock_timestamp()+interval '2 hours',$6,clock_timestamp(),$7)
        RETURNING expires_at AS "expiresAt"`,
             [
               sessionId,
@@ -189,15 +204,11 @@ export async function protectedPlayback(
               'session:' + identity.sessionId,
               media.versionId,
               device.id,
+              positionMs,
             ],
             db,
           )
         )[0],
-      );
-      const [progress] = await query<{ position: number }>(
-        'SELECT position_ms::float8 AS position FROM watch_progress WHERE user_id=$1 AND episode_id=$2',
-        [identity.userId, episodeId],
-        db,
       );
       return {
         protocol: 'hls' as const,
@@ -213,10 +224,18 @@ export async function protectedPlayback(
           media.height,
           media.lowSegmentCount !== null,
         ),
-        positionMs: progress?.position ?? 0,
+        positionMs,
+        adaptive: media.variantRates !== null,
         expiresAt: lease.expiresAt.toISOString(),
         renewAfterSeconds: 45,
-        mediaLease: tokens(secret, device, media, sessionId, lease.expiresAt),
+        mediaLease: tokens(
+          secret,
+          device,
+          media,
+          sessionId,
+          lease.expiresAt,
+          positionMs,
+        ),
       };
     }),
   );
@@ -241,8 +260,9 @@ export async function renewProtectedPlayback(
       const [session] = await query<{
         episode_id: string;
         media_version_id: string;
+        position: number;
       }>(
-        `SELECT episode_id,media_version_id FROM playback_sessions WHERE id=$1 AND user_id=$2 AND verified_device_id=$3
+        `SELECT episode_id,media_version_id,start_position_ms::float8 AS position FROM playback_sessions WHERE id=$1 AND user_id=$2 AND verified_device_id=$3
        AND identity_ref=$4 AND revoked_at IS NULL AND expires_at>clock_timestamp()
        AND absolute_expires_at>clock_timestamp() FOR UPDATE`,
         [
@@ -275,7 +295,14 @@ export async function renewProtectedPlayback(
       );
       return {
         expiresAt: lease.expiresAt.toISOString(),
-        mediaLease: tokens(secret, device, media, sessionId, lease.expiresAt),
+        mediaLease: tokens(
+          secret,
+          device,
+          media,
+          sessionId,
+          lease.expiresAt,
+          session.position,
+        ),
       };
     }),
   );

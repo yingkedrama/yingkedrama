@@ -1,6 +1,7 @@
 import { query } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
 import type { Product, PurchaseOrder, Checkout } from '@shortvideo/contracts';
+import { maxDramaEpisodes } from '@shortvideo/contracts';
 export interface OrderRecord extends PurchaseOrder {
   provider: string | null;
   providerEnvironment: string | null;
@@ -24,11 +25,35 @@ export const order = async (id: string, db?: Db, lock = false) =>
       db,
     )
   )[0];
-export function products(dramaId?: string, db?: Db, forDramaWorkspace = false) {
+const productSelect = `SELECT p.id,p.kind,p.drama_id AS "dramaId",p.episode_id AS "episodeId",
+  d.title||CASE WHEN e.id IS NULL THEN ' · 整剧' ELSE ' · 第 '||e.episode_no||' 集' END AS title,
+  p.status,p.row_version::text AS "rowVersion",dp.drama_id IS NOT NULL AS "managedPricing",
+  COALESCE((SELECT json_agg(json_build_object('id',r.id,'amountMinor',r.amount_minor,'currency',r.currency) ORDER BY r.currency)
+            FROM product_prices r WHERE r.product_id=p.id AND r.active),'[]') AS prices
+  FROM commerce_products p JOIN dramas d ON d.id=p.drama_id
+  LEFT JOIN episodes e ON e.id=p.episode_id LEFT JOIN drama_pricing dp ON dp.drama_id=p.drama_id`;
+
+export const sellableProduct = `p.status='active' AND d.status='published' AND (
+  (p.kind='episode' AND e.deleted_at IS NULL AND e.status='published' AND e.access_policy='paid')
+  OR (p.kind='drama' AND EXISTS(SELECT 1 FROM episodes x
+      WHERE x.drama_id=d.id AND x.deleted_at IS NULL AND x.status='published' AND x.access_policy='paid'))
+)`;
+
+export function products(dramaId?: string, db?: Db) {
   return query<Product>(
-    `SELECT p.id,p.kind,p.drama_id AS "dramaId",p.episode_id AS "episodeId",d.title||CASE WHEN e.id IS NULL THEN ' · 整剧' ELSE ' · 第 '||e.episode_no||' 集' END AS title,p.status,p.row_version::text AS "rowVersion",COALESCE((SELECT json_agg(json_build_object('id',r.id,'amountMinor',r.amount_minor,'currency',r.currency) ORDER BY r.currency) FROM product_prices r WHERE r.product_id=p.id AND r.active),'[]') AS prices FROM commerce_products p JOIN dramas d ON d.id=p.drama_id LEFT JOIN episodes e ON e.id=p.episode_id WHERE e.deleted_at IS NULL ${dramaId ? 'AND p.drama_id=$1' : ''} ORDER BY ${forDramaWorkspace ? 'e.episode_no NULLS FIRST, p.id DESC LIMIT 501' : 'p.id DESC LIMIT 100'}`,
-    dramaId ? [dramaId] : [],
+    dramaId
+      ? `${productSelect} WHERE e.deleted_at IS NULL AND p.drama_id=$1 ORDER BY e.episode_no NULLS FIRST,p.id LIMIT $2`
+      : `${productSelect} WHERE e.deleted_at IS NULL ORDER BY p.id DESC LIMIT 100`,
+    dramaId ? [dramaId, maxDramaEpisodes + 1] : [],
     db,
+  );
+}
+
+export function buyableProducts(dramaId: string) {
+  return query<Product>(
+    `${productSelect} WHERE p.drama_id=$1 AND ${sellableProduct}
+     ORDER BY e.episode_no NULLS FIRST,p.id LIMIT $2`,
+    [dramaId, maxDramaEpisodes + 1],
   );
 }
 export async function hasEntitlement(
@@ -123,6 +148,15 @@ export async function episodeAccess(
     db,
   );
   return row;
+}
+
+export async function episodeDramaId(db: Db, episodeId: string) {
+  const [episode] = await query<{ dramaId: string }>(
+    'SELECT drama_id AS "dramaId" FROM episodes WHERE id=$1 AND deleted_at IS NULL',
+    [episodeId],
+    db,
+  );
+  return episode?.dramaId;
 }
 
 export async function updateEpisodeAccess(

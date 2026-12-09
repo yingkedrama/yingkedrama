@@ -1050,6 +1050,14 @@ td {
 .studio-form > .primary {
   justify-self: start;
 }
+.studio-pricing-form,
+.studio-pricing-fields {
+  display: grid;
+  gap: 14px;
+}
+.studio-pricing-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+}
 .studio-form fieldset {
   min-width: 0;
   display: grid;

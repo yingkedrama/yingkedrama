@@ -15,6 +15,7 @@ import {
   productInput,
   adminProductQuoteQuery,
   productQuoteDecision,
+  dramaPricingUpdate,
   zpaySettingsInput,
   paymentChannelInput,
   paymentChannelNames,
@@ -32,6 +33,7 @@ import {
   publicOrder,
 } from '../services/commerce';
 import { decideQuote, listQuotes } from '../services/product-quotes';
+import { adminDramaPricing, setDramaPricing } from '../services/drama-pricing';
 import * as repo from '../repositories/commerce';
 import { accounts } from '../repositories/creators';
 import { setCreatorEnabled } from '../services/creators';
@@ -80,9 +82,7 @@ export function commerceRoutes(
       [id],
     );
     if (!d) throw new ApiError(404, 'NOT_FOUND', '剧目不存在');
-    return c.json(
-      (await repo.products(id)).filter((p) => p.status === 'active'),
-    );
+    return c.json(await repo.buyableProducts(id));
   });
   api.use('*', async (c, next) => {
     c.set(
@@ -212,7 +212,7 @@ export function adminCommerceRoutes(gateways: GatewaySource) {
   });
   products.get('/', async (c) => {
     const dramaId = uuid.optional().parse(c.req.query('dramaId'));
-    return c.json(await repo.products(dramaId, undefined, Boolean(dramaId)));
+    return c.json(await repo.products(dramaId));
   });
   products.post('/', async (c) =>
     c.json(
@@ -252,6 +252,24 @@ export function adminCommerceRoutes(gateways: GatewaySource) {
       ),
     ),
   );
+  products.get('/dramas/:id/pricing', async (c) =>
+    c.json(
+      await adminDramaPricing(uuid.parse(c.req.param('id')).toLowerCase()),
+    ),
+  );
+  products.put('/dramas/:id/pricing', async (c) => {
+    const input = dramaPricingUpdate.parse(await c.req.json());
+    return c.json(
+      await setDramaPricing(
+        c.get('session').actor,
+        c.get('requestId'),
+        uuid.parse(c.req.param('id')).toLowerCase(),
+        input.pricing,
+        input.rowVersion,
+        () => service.methods(),
+      ),
+    );
+  });
   products.get('/capabilities', async (c) => c.json(await service.methods()));
   api.route('/products', products);
   const settings = new Hono<{ Variables: Variables }>();

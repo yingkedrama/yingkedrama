@@ -57,7 +57,9 @@ export async function prepareLeaseSmoke({
     : Buffer.from('local ciphertext fixture');
   const playlist =
     '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="key"\n#EXTINF:4,\nseg00000.ts\n#EXT-X-ENDLIST\n';
-  const lowPlaylist = playlist.replace('seg00000.ts', 'seg10000.ts');
+  const lowPlaylist = playlist
+    .replace('seg00000.ts', 'seg10000.ts')
+    .replace('#EXT-X-ENDLIST', '#EXTINF:4,\nseg10001.ts\n#EXT-X-ENDLIST');
   let running = false;
   const files = new Set();
   async function clean() {
@@ -133,6 +135,7 @@ http {
     for (const [file, body, type] of [
       ['seg00000.ts', segment, 'video/mp2t'],
       ['seg10000.ts', segment, 'video/mp2t'],
+      ['seg10001.ts', segment, 'video/mp2t'],
       ['480p.m3u8', lowPlaylist, 'application/vnd.apple.mpegurl'],
       ['index.m3u8', playlist, 'application/vnd.apple.mpegurl'],
     ]) {
@@ -232,6 +235,12 @@ http {
             prefix,
             count: 1,
             lowCount,
+            ...(lowCount
+              ? {
+                  lowStart: 'seg10000.ts',
+                  rates: [1800000, 1200000, 700000, 500000],
+                }
+              : {}),
             publicKey: device.publicKey
               .export({ format: 'der', type: 'spki' })
               .toString('base64url'),
@@ -296,17 +305,41 @@ http {
     assert.equal(await index.text(), playlist);
     await reject('480p.m3u8', headers('480p.m3u8'));
     await reject('seg10000.ts', headers('seg10000.ts'));
-    const dual = issue(now() + 60, keys, undefined, 1);
+    const dual = issue(now() + 60, keys, undefined, 2);
+    await reject('master-low.m3u8', {});
+    const master = await fetchFile(
+      'master-low.m3u8',
+      headers('master-low.m3u8', dual),
+    );
+    assert.equal(master.status, 200);
+    assert.match(
+      await master.text(),
+      /BANDWIDTH=700000,AVERAGE-BANDWIDTH=500000\n480p.m3u8\n.*\nindex.m3u8/,
+    );
     const low = await fetchFile('480p.m3u8', headers('480p.m3u8', dual));
     assert.equal(low.status, 200);
     assert.equal(await low.text(), lowPlaylist);
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    await storage.send(
+      new DeleteObjectCommand({ Bucket: bucket, Key: prefix + 'seg10000.ts' }),
+    );
     const lowSegment = await fetchFile(
       'seg10000.ts',
       headers('seg10000.ts', dual),
     );
     assert.equal(lowSegment.status, 200);
+    assert.equal(lowSegment.headers.get('x-media-cache'), 'HIT');
     assert.deepEqual(Buffer.from(await lowSegment.arrayBuffer()), segment);
-    await reject('seg10001.ts', headers('seg10001.ts', dual));
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    await storage.send(
+      new DeleteObjectCommand({ Bucket: bucket, Key: prefix + 'seg10001.ts' }),
+    );
+    const warmed = await fetchFile('seg10001.ts', headers('seg10001.ts', dual));
+    assert.equal(warmed.status, 200);
+    assert.equal(warmed.headers.get('x-media-cache'), 'HIT');
+    assert.deepEqual(Buffer.from(await warmed.arrayBuffer()), segment);
+    await reject('seg10001.ts', headers('seg10001.ts'));
+    await reject('seg10002.ts', headers('seg10002.ts', dual));
     const keyHeaders = headers('key');
     const key = await fetchFile('key', keyHeaders);
     assert.equal(key.status, 200);

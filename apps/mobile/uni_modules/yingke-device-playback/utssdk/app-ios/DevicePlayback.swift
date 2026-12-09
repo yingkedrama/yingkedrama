@@ -254,7 +254,7 @@ private final class EncryptedMediaSession: NSObject, URLSessionTaskDelegate {
             send(connection, status: "403 Forbidden"); return
         }
         let file = String(first[1].dropFirst(secret.count))
-        guard file.range(of: "^((?:index|480p)\\.m3u8|key|seg[0-9]{5}\\.ts)$", options: .regularExpression) != nil else {
+        guard file.range(of: "^((?:index|480p|master(?:-low)?)\\.m3u8|key|seg[0-9]{5}\\.ts)$", options: .regularExpression) != nil else {
             send(connection, status: "404 Not Found"); return
         }
         let range = lines.first { $0.lowercased().hasPrefix("range:") }?.dropFirst(6).trimmingCharacters(in: .whitespaces)

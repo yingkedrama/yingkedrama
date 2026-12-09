@@ -1,48 +1,50 @@
 <template>
-  <scroll-view class="page-scroll" direction="vertical" @scrolltolower="more">
-      <view class="page-content theater-content"
-        ><scroll-view class="theater-filters" direction="horizontal">
-          <view class="theater-filters__row">
-            <view :class="['theater-filter', category === '' ? 'theater-filter-active' : '']" role="button" @click="select('')">
-              <text :class="['theater-filter-label', category === '' ? 'theater-filter-label-active' : '']">全部</text>
-            </view>
-            <view v-for="c in categories" :key="c.id" :class="['theater-filter', category === c.id ? 'theater-filter-active' : '']" role="button" @click="select(c.id)">
-              <text :class="['theater-filter-label', category === c.id ? 'theater-filter-label-active' : '']">{{ c.name }}</text>
-            </view>
+  <scroll-view class="page-scroll" direction="vertical" :show-scrollbar="false" @scrolltolower="more">
+    <view class="theater-content" :style="{ width: contentWidth + 'px' }">
+      <scroll-view class="theater-filters" direction="horizontal" :show-scrollbar="false">
+        <view class="theater-filters__row">
+          <view :class="['theater-filter', category === '' ? 'theater-filter-active' : '']" role="button" @click="select('')">
+            <text :class="['theater-filter-label', category === '' ? 'theater-filter-label-active' : '']">全部</text>
           </view>
-        </scroll-view>
-        <view v-if="loading || error || dramas.length > 0" class="row theater-heading">
-          <view>
-            <text class="section-title">热门推荐</text>
-            <image class="theater-heading__rule" src="/static/brand/featured-underline.png" mode="scaleToFill" />
+          <view v-for="c in categories" :key="c.id" :class="['theater-filter', category === c.id ? 'theater-filter-active' : '']" role="button" @click="select(c.id)">
+            <text :class="['theater-filter-label', category === c.id ? 'theater-filter-label-active' : '']">{{ c.name }}</text>
           </view>
-          <text class="muted-label">最近上新</text>
         </view>
-        <Feedback
-          class="mb-24"
-          :loading="loading"
-          :error="error"
-          :empty="!loading && !error && dramas.length === 0"
-          :empty-title="category ? '这个分类暂时没有短剧' : '暂时没有短剧'"
-          :empty-description="category ? '换个题材看看，更多好故事等你发现。' : ''"
-          :empty-action="category ? '查看全部' : ''"
-          @empty-action="select('')"
-          @retry="load"
-        /><view v-if="!loading && !error" class="poster-grid mb-24"
-          ><view v-for="(d, index) in dramas" :key="d.id" :class="['poster-grid-item', index % 3 === 2 ? 'poster-grid-last' : '']"
-            ><PosterCard :drama="d" :tone="index % 3" tall @open="openDrama(d.id)" /></view></view
-        ><button
-          v-if="cursor"
-          class="secondary-button"
-          :disabled="loadingMore"
-          @click="more"
-        >
-          {{ loadingMore ? '加载中…' : '加载更多' }}
-        </button></view
-      ></scroll-view>
+      </scroll-view>
+      <view v-if="loading || error.length > 0 || dramas.length > 0" class="theater-heading">
+        <view class="theater-heading__copy">
+          <text class="theater-heading__title">热门推荐</text>
+          <image class="theater-heading__rule" src="/static/brand/featured-underline.png" mode="scaleToFill" />
+        </view>
+        <view class="theater-heading__new" role="button" @click="openNewRankings">
+          <text class="theater-heading__new-label">最近上新</text>
+          <image class="theater-heading__chevron" src="/static/glyphs/chevron-right.png" mode="aspectFit" />
+        </view>
+      </view>
+      <Feedback
+        :loading="loading"
+        :error="error"
+        :empty="!loading && !error && dramas.length === 0"
+        :empty-title="category ? '这个分类暂时没有短剧' : '暂时没有短剧'"
+        :empty-description="category ? '换个题材看看，更多好故事等你发现。' : ''"
+        :empty-action="category ? '查看全部' : ''"
+        @empty-action="select('')"
+        @retry="load"
+      />
+      <view v-if="!loading && error.length === 0" class="theater-grid">
+        <view v-for="(d, index) in dramas" :key="d.id" :class="['theater-grid-item', index % 3 === 2 ? 'theater-grid-last' : '']" :style="{ width: posterWidth + 'px' }">
+          <PosterCard :drama="d" :tone="index % 3" :theater-height="posterHeight" @open="openDrama(d.id)" />
+        </view>
+      </view>
+      <button v-if="cursor && !loading && error.length === 0" class="secondary-button" :disabled="loadingMore" @click="more">
+        {{ loadingMore ? '加载中…' : '加载更多' }}
+      </button>
+    </view>
+  </scroll-view>
 </template>
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
+import { onResize } from '@dcloudio/uni-app';
 import Feedback from './feedback.uvue';
 import PosterCard from './poster-card.uvue';
 import { service, message, openDrama } from '../common/api';
@@ -54,6 +56,13 @@ const dramas = ref<Drama[]>([]),
   loadingMore = ref(false),
   error = ref(''),
   cursor = ref<string | null>(null);
+const viewportWidth = ref(uni.getWindowInfo().windowWidth);
+onResize(() => { viewportWidth.value = uni.getWindowInfo().windowWidth; });
+const contentWidth = computed(() => Math.min(640, viewportWidth.value));
+// Resolve the dimensions before passing them to the native layout engine.
+const posterWidth = computed(() => Math.floor((contentWidth.value - 60) / 3));
+const posterHeight = computed(() => Math.round(posterWidth.value * 174 / 111));
+const openNewRankings = () => uni.navigateTo({ url: '/pages/rankings/index?kind=new' });
 let request = 0;
 async function load() {
   const n = ++request;
@@ -99,13 +108,25 @@ void load();
 
 <style>
 @import '../common/theme.css';
-.theater-content { padding-top: 10px; }
-.theater-filters { margin-bottom: 14px; }
+.theater-content { align-self: center; padding-top: 11px; padding-bottom: 20px; }
+.theater-filters { margin: 0 20px 10px; height: 36px; }
 .theater-filters__row { flex-direction: row; }
-.theater-filter { min-width: 64px; min-height: 36px; margin-right: 8px; padding: 4px 11px; border-radius: 3px; background-color: #f1eff3; justify-content: center; align-items: center; }
-.theater-filter-active { background-image: linear-gradient(to bottom right, #ffb4db, #f54fa4); }
-.theater-filter-label { color: #695b69; font-size: 13px; }
-.theater-filter-label-active { color: #fff; font-family: HulaHoopUIBold; }
-.theater-heading { min-height: 47px; }
-.theater-heading__rule { width: 36px; height: 7px; }
+.theater-filter { min-width: 64px; height: 36px; margin-right: 8px; flex-shrink: 0; border-radius: 18px; background-color: #f1f0f4; justify-content: center; align-items: center; }
+.theater-filter-active { background-color: #f4439c; background-image: linear-gradient(to bottom right, #ff9fca, #f4439c); }
+.theater-filter-label { padding: 0 11px; color: #584858; font-size: 13px; line-height: 18px; font-family: HulaHoopUIRegular; }
+.theater-filter-label-active { color: #fff9fc; font-family: HulaHoopUIBold; }
+.theater-heading { flex-direction: row; justify-content: space-between; align-items: center; height: 51px; margin: 0 20px; }
+.theater-heading__copy { transform: translateY(-4px); }
+.theater-heading__title { color: #201420; font-size: 18px; line-height: 24px; font-family: HulaHoopUIBold; }
+.theater-heading__rule { width: 32px; height: 6px; }
+.theater-heading__new { flex-direction: row; align-items: center; min-height: 44px; transform: translateY(-4px); }
+.theater-heading__new-label { color: #695b69; font-size: 12px; font-family: HulaHoopUIRegular; }
+.theater-heading__chevron { width: 12px; height: 12px; margin-left: 4px; transform: rotate(90deg); }
+.theater-grid { flex-direction: row; flex-wrap: wrap; margin: 0 20px; }
+.theater-grid-item { flex-shrink: 0; margin: 0 10px 18px 0; }
+.theater-grid-last { margin-right: 0; }
+.secondary-button { margin-left: 20px; margin-right: 20px; }
+/* #ifdef WEB */
+.theater-content { margin: 0 auto; }
+/* #endif */
 </style>
