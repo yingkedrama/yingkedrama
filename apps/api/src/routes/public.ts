@@ -382,17 +382,22 @@ publicApi.post('/me/playback/:id', async (c) => {
       c.get('identity'),
       c.req.header('authorization') ?? '',
       id,
+      c.req.query('peer') === 'android',
     ),
   );
 });
 publicApi.post('/me/protected-playback/:id', async (c) => {
   if (!(await rateLimit('play:' + c.get('userId'), 60, 60)))
     throw new ApiError(429, 'PLAY_LIMIT', '切集过于频繁');
+  const { strictBridge, ...proof } = actionProof
+    .extend({ strictBridge: z.literal(true).optional() })
+    .parse(await c.req.json());
   return c.json(
     await protectedPlayback(
       c.get('identity'),
       uuid.parse(c.req.param('id')),
-      actionProof.parse(await c.req.json()),
+      proof,
+      strictBridge,
     ),
   );
 });
@@ -403,12 +408,11 @@ publicApi.post('/me/protected-playback-sessions/:id/renew', async (c) => {
     Number(process.env.PLAYBACK_RENEW_PER_MINUTE ?? 6),
     60,
   );
+  const { strictBridge, ...proof } = actionProof
+    .extend({ strictBridge: z.literal(true).optional() })
+    .parse(await c.req.json());
   return c.json(
-    await renewProtectedPlayback(
-      c.get('identity'),
-      id,
-      actionProof.parse(await c.req.json()),
-    ),
+    await renewProtectedPlayback(c.get('identity'), id, proof, strictBridge),
   );
 });
 publicApi.post('/me/playback-sessions/:id/renew', async (c) => {

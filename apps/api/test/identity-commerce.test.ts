@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  createHash,
   generateKeyPairSync,
   randomBytes,
   randomUUID,
@@ -13,6 +14,8 @@ import {
   redis,
   key,
   digest,
+  env,
+  storage,
 } from '@shortvideo/runtime';
 import { createApp } from '../src/app';
 import { wrapMediaKey } from '@shortvideo/runtime/media-crypto';
@@ -46,6 +49,11 @@ import type { UserTokens, Actor } from '@shortvideo/contracts';
 import { permissions } from '@shortvideo/contracts';
 import { email } from '@shortvideo/contracts';
 import * as repo from '../src/repositories/commerce';
+import * as p2p from '../src/services/media-p2p';
+import {
+  confirmPaidTransition,
+  preparePaidTransition,
+} from '../src/services/paid-media-transition';
 const prefix = randomUUID(),
   codes = new Map<string, string>(),
   users: string[] = [],
@@ -126,7 +134,9 @@ test('registered identities, session security and purchase lifecycle', async (t)
     asset = '',
     upload = '',
     media = '',
-    version = '';
+    version = '',
+    paidChange = '',
+    paidOutput = '';
   try {
     await t.test(
       'retired phone endpoints reject old proof and email-only bind rejects it too',
@@ -287,7 +297,7 @@ test('registered identities, session security and purchase lifecycle', async (t)
     );
     await t.test(
       'enabling a single episode makes it paid atomically, with purchase ownership and idempotency',
-      async () => {
+      async (test) => {
         const [a] = await query<{ id: string }>(
           `INSERT INTO operation_assets(source,bucket,object_key,mime_type,size_bytes,width,height,created_by_actor,name) VALUES('generated','test',$1,'image/png',1,1,1,'system','test') RETURNING id`,
           ['commerce-' + prefix],
@@ -313,12 +323,110 @@ test('registered identities, session security and purchase lifecycle', async (t)
           [media],
         );
         version = v?.id ?? '';
+        const freePlaylist =
+          '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="key"\n#EXTINF:4,\nseg00000.ts\n#EXT-X-ENDLIST\n';
+        await query(
+          `INSERT INTO media_outputs(media_version_id,profile,format,bucket,object_key,size_bytes,duration_ms,width,height,video_codec)
+          VALUES($1,'test','hls',$2,$3,16,4000,640,360,'h264')`,
+          [
+            version,
+            env.S3_BUCKET_MEDIA,
+            'videos/' +
+              media +
+              '/' +
+              version +
+              '/' +
+              randomUUID() +
+              '/index.m3u8',
+          ],
+        );
+        await query(
+          'INSERT INTO media_hls(media_version_id,wrapped_key,playlist,segment_count) VALUES($1,$2,$3,1)',
+          [version, wrapMediaKey(randomBytes(16), version), freePlaylist],
+        );
+
         const [e] = await query<{ id: string }>(
           `INSERT INTO episodes(drama_id,episode_no,title,media_asset_id,active_media_version_id,status,published_at) VALUES($1,1,'test',$2,$3,'published',now()) RETURNING id`,
           [drama, media, version],
         );
         episode = e?.id ?? '';
         await playbackEntitlement(first.user.id, episode);
+        await test.test(
+          'production offers free peers by default; unavailable peers keep the HTTPS lease',
+          async () => {
+            const names = [
+              'VERCEL_TARGET_ENV',
+              'VERCEL_ENV',
+              'MEDIA_P2P_ENABLED',
+              'MEDIA_P2P_FREE_DRAMAS',
+              'MEDIA_P2P_SIGNING_KEY',
+            ] as const;
+            const previous = names.map((name) => process.env[name]);
+            const app = createApp();
+            const bearer = 'Bearer ' + first.accessToken;
+            const owner = await identify(bearer);
+            const open = () => createPlayback(owner, bearer, episode);
+            const join = (id: string) =>
+              app.request('/api/v1/media-p2p/join', {
+                method: 'POST',
+                headers: {
+                  Authorization: bearer,
+                  'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                  playback: id,
+                  quality: '720p',
+                  upload: false,
+                }),
+              });
+            try {
+              for (const name of names) delete process.env[name];
+              process.env.VERCEL_ENV = 'preview';
+              process.env.MEDIA_P2P_SIGNING_KEY = generateKeyPairSync('ec', {
+                namedCurve: 'prime256v1',
+              })
+                .privateKey.export({ type: 'pkcs8', format: 'der' })
+                .toString('base64');
+              assert.equal((await open()).p2p, undefined);
+              process.env.VERCEL_ENV = 'production';
+              const playback = await open();
+              assert.equal(playback.p2p, undefined);
+              assert.equal(
+                (await join(playback.playbackSessionId)).status,
+                404,
+              );
+              const token = new URL(playback.url).pathname.split('/')[2] ?? '';
+              assert.equal(
+                (await authorizeMedia(token, 'seg00000.ts')).versionId,
+                version,
+              );
+
+              await query(
+                'INSERT INTO media_segment_digests(media_version_id,segment,bytes,sha256) VALUES($1,$2,$3,$4)',
+                [version, 'seg00000.ts', 16, 'a'.repeat(64)],
+              );
+              process.env.MEDIA_P2P_FREE_DRAMAS = randomUUID(); // Legacy setting must no longer restrict titles.
+              const eligible = await open();
+              assert.equal(eligible.p2p, 'free');
+              const ready = await join(eligible.playbackSessionId);
+              assert.equal(ready.status, 200);
+              const { peer } = (await ready.json()) as { peer: string };
+              await p2p.leave(await p2p.connection(peer, owner, bearer));
+
+              process.env.MEDIA_P2P_ENABLED = '0';
+              assert.equal((await open()).p2p, undefined);
+              delete process.env.MEDIA_P2P_ENABLED;
+              process.env.MEDIA_P2P_SIGNING_KEY = 'invalid';
+              assert.equal((await open()).p2p, undefined);
+            } finally {
+              for (const [index, name] of names.entries()) {
+                const value = previous[index];
+                if (value === undefined) delete process.env[name];
+                else process.env[name] = value;
+              }
+            }
+          },
+        );
         const product = {
           kind: 'episode',
           dramaId: drama,
@@ -343,6 +451,88 @@ test('registered identities, session security and purchase lifecycle', async (t)
         );
         assert.deepEqual((await repo.products(drama))[0], draftProduct);
         await playbackEntitlement(first.user.id, episode);
+        await assert.rejects(commerce.setProduct(actor, prefix, activation), {
+          constraint: 'paid_media_transition_required',
+        });
+        await playbackEntitlement(first.user.id, episode);
+        const prepared = await preparePaidTransition(
+          actor,
+          prefix,
+          drama,
+          { kind: 'episode', episodeId: episode },
+          true,
+        );
+        assert.ok(prepared?.episodes[0]);
+        paidChange = prepared.id;
+        const candidate = prepared.episodes[0].versionId;
+        const preview = [{ id: episode, versionId: candidate }];
+        await assert.rejects(
+          confirmPaidTransition(
+            actor,
+            prefix,
+            drama,
+            paidChange,
+            preview,
+            true,
+          ),
+          { code: 'PAID_TRANSITION_NOT_READY' },
+        );
+        await playbackEntitlement(first.user.id, episode);
+        const playlist =
+          '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="key"\n#EXTINF:4,\nseg00000.ts\n#EXT-X-ENDLIST\n';
+        const ciphertext = Buffer.alloc(16, 123);
+        paidOutput =
+          'videos/' +
+          media +
+          '/' +
+          candidate +
+          '/' +
+          randomUUID() +
+          '/index.m3u8';
+        await storage.put(
+          env.S3_BUCKET_MEDIA,
+          paidOutput,
+          Buffer.from(playlist),
+          'application/vnd.apple.mpegurl',
+        );
+        await query("UPDATE media_versions SET status='ready' WHERE id=$1", [
+          candidate,
+        ]);
+        await query(
+          "UPDATE transcode_jobs SET status='succeeded',progress=100 WHERE media_version_id=$1",
+          [candidate],
+        );
+        await query(
+          `INSERT INTO media_outputs(media_version_id,profile,format,bucket,object_key,size_bytes,duration_ms,width,height,video_codec)
+          VALUES($1,'test','hls',$2,$3,16,4000,640,360,'h264')`,
+          [candidate, env.S3_BUCKET_MEDIA, paidOutput],
+        );
+        await query(
+          'INSERT INTO media_hls(media_version_id,wrapped_key,playlist,segment_count) VALUES($1,$2,$3,1)',
+          [candidate, wrapMediaKey(randomBytes(16), candidate), playlist],
+        );
+        await query(
+          "INSERT INTO media_segment_digests(media_version_id,segment,bytes,sha256) VALUES($1,'seg00000.ts',16,$2)",
+          [candidate, createHash('sha256').update(ciphertext).digest('hex')],
+        );
+        const before = await createPlayback(
+          await identify('Bearer ' + first.accessToken),
+          'Bearer ' + first.accessToken,
+          episode,
+        );
+        await confirmPaidTransition(
+          actor,
+          prefix,
+          drama,
+          paidChange,
+          preview,
+          true,
+        );
+        version = candidate;
+        await assert.rejects(
+          authorizeMedia(new URL(before.url).pathname.split('/')[2] ?? ''),
+          { code: 'MEDIA_UNAUTHORIZED' },
+        );
         await commerce.setProduct(actor, prefix, activation);
         await assert.rejects(playbackEntitlement(first.user.id, episode), {
           code: 'PURCHASE_REQUIRED',
@@ -648,22 +838,7 @@ test('registered identities, session security and purchase lifecycle', async (t)
           delivery: process.env.MEDIA_DEVICE_DELIVERY,
         };
         let deviceIds: string[] = [];
-        const playlist =
-          '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="key"\n#EXTINF:4,\nseg00000.ts\n#EXT-X-ENDLIST\n';
         try {
-          await query(
-            `INSERT INTO media_outputs(media_version_id,profile,format,bucket,object_key,size_bytes,duration_ms,width,height,video_codec)
-          VALUES($1,'test','hls',$2,$3,16,4000,640,360,'h264')`,
-            [
-              version,
-              process.env.S3_BUCKET_MEDIA,
-              `videos/${media}/${version}/${randomUUID()}/index.m3u8`,
-            ],
-          );
-          await query(
-            'INSERT INTO media_hls(media_version_id,wrapped_key,playlist,segment_count) VALUES($1,$2,$3,1)',
-            [version, wrapMediaKey(randomBytes(16), version), playlist],
-          );
           const [product] = (await repo.products(drama)).filter(
             (product) => product.kind === 'episode',
           );
@@ -904,12 +1079,304 @@ test('registered identities, session security and purchase lifecycle', async (t)
           await query('DELETE FROM verified_devices WHERE id=ANY($1::uuid[])', [
             deviceIds,
           ]);
-          await query('DELETE FROM media_hls WHERE media_version_id=$1', [
-            version,
+        }
+      },
+    );
+    await t.test(
+      'P2P requires both purchases, authenticates the device, and spends each validated ciphertext ticket once',
+      async () => {
+        const names = [
+          'MEDIA_P2P_ENABLED',
+          'MEDIA_P2P_PAID_DRAMAS',
+          'MEDIA_DEVICE_POLICY',
+          'MEDIA_DEVICE_LEASE_SECRET',
+          'MEDIA_P2P_SIGNING_KEY',
+        ] as const;
+        const previous = names.map((name) => process.env[name]);
+        const clients = await Promise.all(
+          [first, second].map(async (u) => {
+            const bearer = 'Bearer ' + u.accessToken;
+            return {
+              bearer,
+              owner: await identify(bearer),
+              key: generateKeyPairSync('ec', { namedCurve: 'prime256v1' }),
+            };
+          }),
+        );
+        const [product] = (await repo.products(drama)).filter(
+          (p) => p.kind === 'episode',
+        );
+        assert.ok(product?.prices[0]);
+        const devices: string[] = [];
+        const orders: string[] = [];
+        try {
+          process.env.MEDIA_P2P_ENABLED = '1';
+          process.env.MEDIA_P2P_PAID_DRAMAS = randomUUID(); // The retired allowlist is ignored.
+          process.env.MEDIA_DEVICE_POLICY = '';
+          process.env.MEDIA_DEVICE_LEASE_SECRET =
+            randomBytes(32).toString('hex');
+          process.env.MEDIA_P2P_SIGNING_KEY = clients[0]!.key.privateKey
+            .export({ format: 'der', type: 'pkcs8' })
+            .toString('base64');
+          for (const c of clients) {
+            assert.ok(c.owner.sessionId);
+            await query(
+              'UPDATE playback_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL',
+              [c.owner.userId],
+            );
+            const pub = c.key.publicKey
+              .export({ format: 'der', type: 'spki' })
+              .toString('base64url');
+            const [device] = await query<{ id: string }>(
+              "INSERT INTO verified_devices(user_id,slot,platform,public_key,media_public_key) VALUES($1,1,'android',$2,$2) RETURNING id",
+              [c.owner.userId, pub],
+            );
+            assert.ok(device);
+            devices.push(device.id);
+            await query(
+              'UPDATE user_sessions SET verified_device_id=$2 WHERE id=$1',
+              [c.owner.sessionId, device.id],
+            );
+          }
+          const proof = async (
+            index: number,
+            operation: 'play' | 'play-p2p' | 'renew' | 'renew-p2p' | 'p2p',
+            context: string,
+          ) => {
+            const c = clients[index]!;
+            const { challenge } = await issueDeviceChallenge(
+              operation,
+              c.owner.sessionId!,
+            );
+            return {
+              challenge,
+              deviceId: devices[index]!,
+              assertion: sign(
+                'sha256',
+                Buffer.from(
+                  ['yk-device-v1', operation, challenge, context].join('\n'),
+                ),
+                c.key.privateKey,
+              ).toString('base64url'),
+            };
+          };
+          const app = createApp();
+          const askPlayback = (bearer: string, offerPeers: boolean) =>
+            app.request(
+              '/api/v1/me/playback/' +
+                episode +
+                (offerPeers ? '?peer=android' : ''),
+              { method: 'POST', headers: { Authorization: bearer } },
+            );
+          const unpaid = await askPlayback(clients[0]!.bearer, true);
+          assert.equal(unpaid.status, 403);
+          assert.equal(
+            ((await unpaid.json()) as { error: { code: string } }).error.code,
+            'PURCHASE_REQUIRED',
+          );
+          for (const [i, c] of clients.entries()) {
+            const created = await commerce.create(
+              c.owner,
+              {
+                productId: product.id,
+                priceId: product.prices[0].id,
+                method: 'stripe',
+              },
+              randomUUID(),
+            );
+            state.set(created.order.id, {
+              state: 'paid',
+              transactionId: 'p2p-' + i + '-' + prefix,
+              amountMinor: 299,
+              currency: 'CNY',
+              fullyRefunded: false,
+            });
+            await commerce.reconcile(created.order.id);
+            orders.push(created.order.id);
+          }
+          const players = await Promise.all(
+            clients.map(async (c, i) => {
+              const ordinary = await askPlayback(c.bearer, false);
+              assert.equal(ordinary.status, 200);
+              const { p2p: hint, playbackSessionId: ordinaryId } =
+                (await ordinary.json()) as {
+                  p2p?: string;
+                  playbackSessionId: string;
+                };
+              assert.equal(hint, undefined);
+              await assert.rejects(
+                p2p.join(c.owner, c.bearer, {
+                  playback: ordinaryId,
+                  quality: '720p',
+                  upload: false,
+                }),
+                { code: 'P2P_DENIED' },
+              );
+              const challenge = await askPlayback(c.bearer, true);
+              assert.equal(challenge.status, 409);
+              assert.equal(
+                ((await challenge.json()) as { error: { code: string } }).error
+                  .code,
+                'PEER_DEVICE_PROOF_REQUIRED',
+              );
+              await assert.rejects(
+                protectedPlayback(
+                  c.owner,
+                  episode,
+                  await proof(i, 'play', episode),
+                ),
+                {
+                  code: 'PEER_PLAYBACK_UNAVAILABLE',
+                },
+              );
+              const lease = await protectedPlayback(
+                c.owner,
+                episode,
+                await proof(i, 'play-p2p', episode),
+                true,
+              );
+              assert.equal(lease.p2pStrict, true);
+              const playback = lease.playbackSessionId;
+              await assert.rejects(
+                p2p.join(c.owner, c.bearer, {
+                  playback,
+                  quality: '720p',
+                  upload: true,
+                }),
+                { code: 'P2P_DENIED' },
+              );
+              const joined = await p2p.join(c.owner, c.bearer, {
+                playback,
+                quality: '720p',
+                upload: true,
+                proof: await proof(i, 'p2p', playback + ':720p:1'),
+              });
+              assert.equal(joined.segments[0]?.bytes, 16);
+              assert.equal(JSON.stringify(joined).includes('videos/'), false);
+              return p2p.connection(joined.peer, c.owner, c.bearer);
+            }),
+          );
+          const [to, from] = players;
+          assert.ok(to && from);
+          await assert.rejects(
+            renewProtectedPlayback(
+              clients[0]!.owner,
+              to.playback,
+              await proof(0, 'renew', to.playback),
+            ),
+            {
+              code: 'PLAYBACK_UPGRADE_REQUIRED',
+            },
+          );
+          await renewProtectedPlayback(
+            clients[0]!.owner,
+            to.playback,
+            await proof(0, 'renew-p2p', to.playback),
+            true,
+          );
+          assert.deepEqual(await p2p.peerList(to), [
+            { peer: from.peer, upload: true },
           ]);
-          await query('DELETE FROM media_outputs WHERE media_version_id=$1', [
-            version,
-          ]);
+          const path = '/api/v1/media-p2p/';
+          const events = await app.request(path + to.peer + '/events', {
+            headers: { Authorization: clients[0]!.bearer },
+          });
+          assert.equal(events.status, 200);
+          assert.match(
+            events.headers.get('content-type') ?? '',
+            /text\/event-stream/,
+          );
+          const reader = events.body?.getReader();
+          assert.ok(reader);
+          const decoder = new TextDecoder();
+          try {
+            assert.match(
+              decoder.decode((await reader.read()).value),
+              /"type":"peers"/,
+            );
+            const offer =
+              'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n';
+            const response = await app.request(path + from.peer + '/signal', {
+              method: 'POST',
+              headers: {
+                Authorization: clients[1]!.bearer,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ to: to.peer, type: 'offer', data: offer }),
+            });
+            assert.equal(response.status, 204);
+            assert.match(
+              decoder.decode((await reader.read()).value),
+              /"type":"offer"/,
+            );
+          } finally {
+            await reader.cancel();
+          }
+          await assert.rejects(p2p.grant(to, from.peer, 'seg10000.ts'), {
+            code: 'P2P_UNAVAILABLE',
+          });
+          const { ticket } = await p2p.grant(to, from.peer, 'seg00000.ts');
+          const [, payload] = ticket.split('.');
+          assert.ok(payload);
+          const claims: p2p.Ticket = JSON.parse(
+            Buffer.from(payload, 'base64url').toString(),
+          );
+          await assert.rejects(
+            p2p.consume(
+              from,
+              p2p.signTicket({ ...claims, expires: Date.now() - 1 }),
+            ),
+            {
+              code: 'P2P_DENIED',
+            },
+          );
+          await assert.rejects(p2p.consume(to, ticket), { code: 'P2P_DENIED' });
+          await p2p.consume(from, ticket);
+          await assert.rejects(p2p.consume(from, ticket), {
+            code: 'P2P_DENIED',
+          });
+          await commerce.refund(actor, prefix, orders[0]!, 'p2p refund');
+          await assert.rejects(p2p.grant(to, from.peer, 'seg00000.ts'), {
+            code: 'P2P_REVOKED',
+          });
+          process.env.MEDIA_P2P_ENABLED = '0';
+          assert.equal(
+            (
+              await app.request(path + from.peer + '/events', {
+                headers: { Authorization: clients[1]!.bearer },
+              })
+            ).status,
+            404,
+          );
+          await revalidateProtectedPlayback(from.playback, version);
+          await assert.rejects(
+            revalidateProtectedPlayback(to.playback, version),
+            { code: 'MEDIA_UNAUTHORIZED' },
+          );
+          await Promise.all(players.map(p2p.leave));
+        } finally {
+          for (const order of orders)
+            if ((await repo.order(order))?.status === 'paid')
+              await commerce.refund(actor, prefix, order, 'end P2P test');
+          for (const [i, name] of names.entries()) {
+            const value = previous[i];
+            if (value === undefined) delete process.env[name];
+            else process.env[name] = value;
+          }
+          if (devices.length) {
+            await query(
+              'UPDATE user_sessions SET verified_device_id=NULL WHERE verified_device_id=ANY($1::uuid[])',
+              [devices],
+            );
+            await query(
+              'DELETE FROM playback_sessions WHERE verified_device_id=ANY($1::uuid[])',
+              [devices],
+            );
+            await query(
+              'DELETE FROM verified_devices WHERE id=ANY($1::uuid[])',
+              [devices],
+            );
+          }
         }
       },
     );
@@ -1186,9 +1653,40 @@ test('registered identities, session security and purchase lifecycle', async (t)
     await query('DELETE FROM commerce_products WHERE id=ANY($1::uuid[])', [
       resourceIds,
     ]);
-    if (episode) await query('DELETE FROM episodes WHERE id=$1', [episode]);
-    if (version)
-      await query('DELETE FROM media_versions WHERE id=$1', [version]);
+    if (paidChange) {
+      await query(
+        'DELETE FROM paid_media_transition_episodes WHERE transition_id=$1',
+        [paidChange],
+      );
+      await query('DELETE FROM paid_media_transitions WHERE id=$1', [
+        paidChange,
+      ]);
+    }
+    if (episode) {
+      await query('DELETE FROM playback_sessions WHERE episode_id=$1', [
+        episode,
+      ]);
+      await query('DELETE FROM episodes WHERE id=$1', [episode]);
+    }
+    if (paidOutput)
+      await storage.remove(env.S3_BUCKET_MEDIA, paidOutput).catch(() => {});
+    if (media) {
+      await query(
+        'DELETE FROM transcode_jobs WHERE media_version_id IN (SELECT id FROM media_versions WHERE media_asset_id=$1)',
+        [media],
+      );
+      await query(
+        'DELETE FROM media_hls WHERE media_version_id IN (SELECT id FROM media_versions WHERE media_asset_id=$1)',
+        [media],
+      );
+      await query(
+        'DELETE FROM media_outputs WHERE media_version_id IN (SELECT id FROM media_versions WHERE media_asset_id=$1)',
+        [media],
+      );
+      await query('DELETE FROM media_versions WHERE media_asset_id=$1', [
+        media,
+      ]);
+    }
     if (media) await query('DELETE FROM media_assets WHERE id=$1', [media]);
     if (upload)
       await query('DELETE FROM upload_sessions WHERE id=$1', [upload]);

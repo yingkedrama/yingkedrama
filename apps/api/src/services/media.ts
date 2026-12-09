@@ -1,5 +1,7 @@
+import { androidPeerAvailable, peerServiceEnabled } from './media-p2p-config';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { query, transaction } from '@shortvideo/database';
+import type { Db } from '@shortvideo/database';
 import { digest, storage } from '@shortvideo/runtime';
 import { budget } from '@shortvideo/runtime/security';
 import { unwrapMediaKey } from '@shortvideo/runtime/media-crypto';
@@ -33,6 +35,28 @@ const limit = (name: string, fallback: number) => {
     throw new Error('Invalid media limit');
   return value;
 };
+export async function playbackSlots(
+  db: Db,
+  userId: string,
+  identity: string,
+  episodeId: string,
+) {
+  const [{ count, position } = { count: 0, position: 0 }] = await query<{
+    count: number;
+    position: number;
+  }>(
+    `SELECT count(DISTINCT identity_ref)::int AS count,COALESCE((SELECT position_ms::float8 FROM watch_progress WHERE user_id=$1 AND episode_id=$3),0) AS position FROM playback_sessions s WHERE user_id=$1 AND identity_ref<>$2 AND revoked_at IS NULL AND expires_at>now() AND absolute_expires_at>now() AND ((identity_ref LIKE 'session:%' AND EXISTS(SELECT 1 FROM user_sessions a WHERE 'session:'||a.id=s.identity_ref AND a.user_id=s.user_id AND a.revoked_at IS NULL AND a.expires_at>now())) OR (identity_ref LIKE 'guest:%' AND EXISTS(SELECT 1 FROM user_devices a WHERE 'guest:'||a.token_hash=s.identity_ref AND a.user_id=s.user_id AND a.expires_at>now())))`,
+    [userId, identity, episodeId],
+    db,
+  );
+  if (count >= limit('PLAYBACK_MAX_DEVICES', 2))
+    throw new ApiError(
+      409,
+      'PLAYBACK_DEVICE_LIMIT',
+      '最多两台设备同时播放，请先停止其他设备',
+    );
+  return position;
+}
 export function playbackQualities(
   width: number,
   height: number,
@@ -50,6 +74,7 @@ export async function createPlayback(
   identity: Identity,
   bearer: string,
   episodeId: string,
+  preferAndroidPeer = false,
 ) {
   return budget('media', 4, async () => {
     const origin = mediaOrigin();
@@ -58,6 +83,9 @@ export async function createPlayback(
     const ref = identity.sessionId
       ? 'session:' + identity.sessionId
       : 'guest:' + digest(bearer.slice(7));
+    const checkPeers =
+      preferAndroidPeer && !!identity.sessionId && androidPeerAvailable();
+    const freePeers = peerServiceEnabled();
     const result = await transaction(async (db) => {
       const [user] = await query(
         "SELECT id FROM users WHERE id=$1 AND status='active' FOR UPDATE",
@@ -74,9 +102,25 @@ export async function createPlayback(
         height: number;
         hasLow: boolean;
         adaptive: boolean;
+        peerReady: boolean;
+        freePeerReady: boolean;
       }>(
-        `SELECT d.id AS "dramaId",v.id AS "versionId",o.duration_ms::float8 AS "durationMs",e.access_policy AS "accessPolicy",o.width,o.height,(h.low_segment_count IS NOT NULL) AS "hasLow",(h.variant_rates IS NOT NULL) AS adaptive FROM episodes e JOIN dramas d ON d.id=e.drama_id JOIN media_versions v ON v.id=e.active_media_version_id JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls' JOIN media_hls h ON h.media_version_id=v.id WHERE e.id=$1 AND e.status='published' AND d.status='published' AND v.status='ready' FOR SHARE OF e,d,v`,
-        [episodeId],
+        `SELECT d.id AS "dramaId",v.id AS "versionId",o.duration_ms::float8 AS "durationMs",e.access_policy AS "accessPolicy",o.width,o.height,(h.low_segment_count IS NOT NULL) AS "hasLow",(h.variant_rates IS NOT NULL) AS adaptive,
+         ($5::boolean AND e.access_policy='free' AND EXISTS (SELECT 1 FROM media_segment_digests f WHERE f.media_version_id=v.id)) AS "freePeerReady",
+         ($2::boolean AND e.access_policy='paid' AND NOT h.ever_free
+           AND EXISTS (SELECT 1 FROM media_segment_digests f WHERE f.media_version_id=v.id)
+           AND EXISTS (SELECT 1 FROM user_sessions a JOIN verified_devices vd
+             ON vd.id=a.verified_device_id AND vd.user_id=a.user_id AND vd.platform='android' AND vd.revoked_at IS NULL
+             WHERE a.id=$3 AND a.user_id=$4 AND a.revoked_at IS NULL AND a.access_expires_at>now()
+               AND a.expires_at>now())) AS "peerReady"
+         FROM episodes e JOIN dramas d ON d.id=e.drama_id JOIN media_versions v ON v.id=e.active_media_version_id JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls' JOIN media_hls h ON h.media_version_id=v.id WHERE e.id=$1 AND e.status='published' AND d.status='published' AND v.status='ready' FOR SHARE OF e,d,v`,
+        [
+          episodeId,
+          checkPeers,
+          identity.sessionId ?? null,
+          identity.userId,
+          freePeers,
+        ],
         db,
       );
       if (!media) {
@@ -102,20 +146,13 @@ export async function createPlayback(
       // The same transaction sees the content policy and entitlement; request-time reads check them again.
       if (media.accessPolicy !== 'free')
         await playbackEntitlement(identity.userId, episodeId, db);
-      const [{ count, position } = { count: 0, position: 0 }] = await query<{
-        count: number;
-        position: number;
-      }>(
-        `SELECT count(DISTINCT identity_ref)::int AS count,COALESCE((SELECT position_ms::float8 FROM watch_progress WHERE user_id=$1 AND episode_id=$3),0) AS position FROM playback_sessions s WHERE user_id=$1 AND identity_ref<>$2 AND revoked_at IS NULL AND expires_at>now() AND absolute_expires_at>now() AND ((identity_ref LIKE 'session:%' AND EXISTS(SELECT 1 FROM user_sessions a WHERE 'session:'||a.id=s.identity_ref AND a.user_id=s.user_id AND a.revoked_at IS NULL AND a.expires_at>now())) OR (identity_ref LIKE 'guest:%' AND EXISTS(SELECT 1 FROM user_devices a WHERE 'guest:'||a.token_hash=s.identity_ref AND a.user_id=s.user_id AND a.expires_at>now())))`,
-        [identity.userId, ref, episodeId],
-        db,
-      );
-      if (count >= limit('PLAYBACK_MAX_DEVICES', 2))
+      if (media.peerReady)
         throw new ApiError(
           409,
-          'PLAYBACK_DEVICE_LIMIT',
-          '最多两台设备同时播放，请先停止其他设备',
+          'PEER_DEVICE_PROOF_REQUIRED',
+          '请使用设备证明申请付费互传播放',
         );
+      const position = await playbackSlots(db, identity.userId, ref, episodeId);
       await db.query(
         'UPDATE playback_sessions SET revoked_at=now() WHERE user_id=$1 AND identity_ref=$2 AND revoked_at IS NULL',
         [identity.userId, ref],
@@ -140,6 +177,7 @@ export async function createPlayback(
         positionMs: position,
         adaptive: media.adaptive,
         qualities: playbackQualities(media.width, media.height, media.hasLow),
+        ...(media.freePeerReady ? { p2p: 'free' as const } : {}),
       };
     });
     return {

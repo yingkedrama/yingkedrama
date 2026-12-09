@@ -1,3 +1,4 @@
+import * as paidMedia from '../services/paid-media-transition';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { query, transaction } from '@shortvideo/database';
@@ -274,6 +275,75 @@ export function adminCommerceRoutes(gateways: GatewaySource) {
         () => service.methods(),
       ),
     );
+  });
+  const transition = '/dramas/:id/paid-media-transition';
+  products.get(transition, async (c) =>
+    c.json(await paidMedia.paidTransitionStatus(uuid.parse(c.req.param('id')))),
+  );
+  products.post(transition, async (c) => {
+    const actor = c.get('session').actor;
+    if (!actor.permissions.includes('content:publish'))
+      throw new ApiError(403, 'FORBIDDEN', '需要内容发布权限');
+    await rateLimit('paid-media:prepare:' + actor.id, 8, 60);
+    return c.json(
+      await paidMedia.preparePaidTransition(
+        actor,
+        c.get('requestId'),
+        uuid.parse(c.req.param('id')),
+        paidMedia.transitionInput.parse(await c.req.json()),
+        (await service.methods()).enabled,
+      ),
+      202,
+    );
+  });
+  products.post(transition + '/:transitionId/confirm', async (c) => {
+    const actor = c.get('session').actor;
+    if (!actor.permissions.includes('content:publish'))
+      throw new ApiError(403, 'FORBIDDEN', '需要内容发布权限');
+    await rateLimit('paid-media:confirm:' + actor.id, 8, 60);
+    const { reviews } = z
+      .object({
+        reviews: z
+          .array(
+            z
+              .object({
+                id: uuid,
+                versionId: uuid,
+                checks: z.tuple([
+                  z.literal(true),
+                  z.literal(true),
+                  z.literal(true),
+                  z.literal(true),
+                ]),
+              })
+              .strict(),
+          )
+          .min(1)
+          .max(100),
+      })
+      .strict()
+      .parse(await c.req.json());
+    await paidMedia.confirmPaidTransition(
+      actor,
+      c.get('requestId'),
+      uuid.parse(c.req.param('id')),
+      uuid.parse(c.req.param('transitionId')),
+      reviews,
+      (await service.methods()).enabled,
+    );
+    return c.json({ ok: true });
+  });
+  products.delete(transition + '/:transitionId', async (c) => {
+    const actor = c.get('session').actor;
+    if (!actor.permissions.includes('content:publish'))
+      throw new ApiError(403, 'FORBIDDEN', '需要内容发布权限');
+    await paidMedia.cancelPaidTransition(
+      actor,
+      c.get('requestId'),
+      uuid.parse(c.req.param('id')),
+      uuid.parse(c.req.param('transitionId')),
+    );
+    return c.json({ ok: true });
   });
   products.get('/capabilities', async (c) => c.json(await service.methods()));
   api.route('/products', products);

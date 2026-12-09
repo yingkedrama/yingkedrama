@@ -18,6 +18,7 @@ import type { Variables } from './routes/admin';
 import { mediaRoutes, internalMedia } from './routes/media';
 import { publicApi } from './routes/public';
 import { communityApi } from './routes/community';
+import { mediaP2p } from './routes/media-p2p';
 import { appUpdateRoutes } from './routes/app-releases';
 import { ApiError } from './errors';
 import { identityRoutes } from './routes/identity';
@@ -119,6 +120,7 @@ export function createApp(
   app.route('/payments/return', paymentReturn);
   app.route('/api/v1/app-updates', appUpdateRoutes);
   app.route('/api/v1/community', communityApi);
+  app.route('/api/v1/media-p2p', mediaP2p);
   app.route('/api/v1', publicApi);
   app.route('/media', mediaRoutes);
   app.route('/internal/media', internalMedia);
@@ -185,6 +187,20 @@ export function createApp(
       );
     }
     const code = Reflect.get(error, 'code');
+    if (
+      code === '23514' &&
+      Reflect.get(error, 'constraint') === 'paid_media_transition_required'
+    )
+      return c.json(
+        {
+          error: {
+            code: 'PAID_MEDIA_TRANSITION_REQUIRED',
+            message: '请先准备并验收付费成片，再确认切换',
+          },
+          requestId,
+        },
+        409,
+      );
     if (code === '23505')
       return c.json(
         {

@@ -271,6 +271,7 @@ export async function processTask(taskId: string) {
     await stageProgress(80);
     const segmentCount = main.segments.length + (low?.segments.length ?? 0);
     let uploadedSegments = 0;
+    const digests: { segment: string; bytes: number; sha256: string }[] = [];
     for (const rendition of low ? [main, low] : [main]) {
       for (const name of rendition.segments) {
         if (lost) throw new Error('Lease lost');
@@ -281,14 +282,38 @@ export async function processTask(taskId: string) {
         if (rendition === main) mainBytes += size;
         if (totalBytes > 2_147_483_648)
           throw new MediaError('OUTPUT_TOO_LARGE', true, '成片过大');
-        await storage.putStream(
-          env.S3_BUCKET_MEDIA,
-          prefix + '/' + name,
-          createReadStream(path),
-          size,
-          'video/mp2t',
-        );
+        const hash = createHash('sha256');
+        let hashedBytes = 0;
+        const input = createReadStream(path);
+        const ciphertext = new Transform({
+          transform(chunk: Buffer, _encoding, done) {
+            hashedBytes += chunk.byteLength;
+            hash.update(chunk);
+            done(null, chunk);
+          },
+        });
+        input.once('error', (error) => ciphertext.destroy(error));
+        input.pipe(ciphertext);
+        try {
+          await storage.putStream(
+            env.S3_BUCKET_MEDIA,
+            prefix + '/' + name,
+            ciphertext,
+            size,
+            'video/mp2t',
+          );
+        } finally {
+          input.destroy();
+          ciphertext.destroy();
+        }
+        if (hashedBytes !== size)
+          throw new Error('Incomplete ciphertext upload');
         await storage.head(env.S3_BUCKET_MEDIA, prefix + '/' + name);
+        digests.push({
+          segment: name,
+          bytes: size,
+          sha256: hash.digest('hex'),
+        });
         reportProgress(80 + (19 * ++uploadedSegments) / segmentCount);
       }
       // Store only encrypted segments and relative playlists in S3.
@@ -370,6 +395,16 @@ export async function processTask(taskId: string) {
           low?.segments.length ?? null,
           variantRates,
         ],
+      );
+      await db.query(
+        'DELETE FROM media_segment_digests WHERE media_version_id=$1',
+        [task.media_version_id],
+      );
+      await db.query(
+        `INSERT INTO media_segment_digests(media_version_id,segment,bytes,sha256)
+         SELECT $1,d.segment,d.bytes,d.sha256
+         FROM jsonb_to_recordset($2::jsonb) AS d(segment text,bytes integer,sha256 text)`,
+        [task.media_version_id, JSON.stringify(digests)],
       );
       await db.query(
         `UPDATE media_assets SET status='validated',duration_ms=$2,width=$3,height=$4,sha256=$5,updated_at=now() WHERE id=$1`,

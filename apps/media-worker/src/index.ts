@@ -101,6 +101,15 @@ async function maintain() {
       if (!claimed.length) continue;
       try {
         if (
+          /^media-p2p:(user|identity|drama|episode|playback)$/.test(
+            e.aggregate_type,
+          )
+        )
+          await redis.publish(
+            key('media-p2p:v1:revoke:' + e.aggregate_type.slice(10)),
+            e.aggregate_id,
+          );
+        else if (
           ['home', 'drama', 'episodes', 'categories'].includes(e.aggregate_type)
         )
           await advanceCacheRevision(

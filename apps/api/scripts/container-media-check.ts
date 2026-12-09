@@ -1,6 +1,6 @@
 // End-to-end check for the built Worker, using only the current checkout's infrastructure.
 import assert from 'node:assert/strict';
-import { randomUUID, createDecipheriv } from 'node:crypto';
+import { randomUUID, createDecipheriv, createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -96,6 +96,14 @@ try {
     [ids.version],
   );
   assert.ok(hls && hls.segment_count >= 3);
+  const digests = new Map(
+    (
+      await query<{ segment: string; bytes: number; sha256: string }>(
+        'SELECT segment,bytes,sha256 FROM media_segment_digests WHERE media_version_id=$1',
+        [ids.version],
+      )
+    ).map(({ segment, ...digest }) => [segment, digest]),
+  );
   const mediaKey = unwrapMediaKey(hls.wrapped_key, ids.version);
   try {
     let sequence = 0;
@@ -107,6 +115,10 @@ try {
       );
       const encrypted = await segment.Body?.transformToByteArray();
       assert.ok(encrypted);
+      assert.deepEqual(digests.get(line), {
+        bytes: encrypted.length,
+        sha256: createHash('sha256').update(encrypted).digest('hex'),
+      });
       const iv = Buffer.alloc(16);
       iv.writeUInt32BE(sequence++, 12);
       const decipher = createDecipheriv('aes-128-cbc', mediaKey, iv);
@@ -122,7 +134,7 @@ try {
     mediaKey.fill(0);
   }
   console.log(
-    'Container Worker passed: restricted identity, actual FFmpeg, encrypted HLS and every sequence IV decrypted.',
+    'Container Worker passed: restricted identity, actual FFmpeg, encrypted HLS, ciphertext digests and every sequence IV decrypted.',
   );
 } finally {
   if (!output)

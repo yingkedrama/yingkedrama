@@ -1,3 +1,4 @@
+import { androidPeerAvailable } from './media-p2p-config';
 import { createCipheriv, randomBytes, randomUUID } from 'node:crypto';
 import { query, transaction } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
@@ -7,7 +8,7 @@ import type { WrappedKey } from '@shortvideo/runtime/media-crypto';
 import { ApiError, requireRow } from '../errors';
 import { playbackEntitlement } from './commerce';
 import type { Identity } from './identity';
-import { mediaOrigin, playbackQualities } from './media';
+import { mediaOrigin, playbackQualities, playbackSlots } from './media';
 import {
   consumeDeviceChallenge,
   deviceForSession,
@@ -40,6 +41,7 @@ export function requiresProtectedPlayback(
 interface PlaybackSource {
   dramaId: string;
   accessPolicy: string;
+  peerReady: boolean;
   versionId: string;
   bucket: string;
   objectKey: string;
@@ -53,9 +55,15 @@ interface PlaybackSource {
   width: number;
   height: number;
 }
-async function source(db: Db, id: string, sessionId: string | null = null) {
+async function source(
+  db: Db,
+  id: string,
+  sessionId: string | null = null,
+  checkPeers = false,
+) {
   const [source] = await query<PlaybackSource>(
     `SELECT d.id AS "dramaId",e.access_policy AS "accessPolicy",v.id AS "versionId",
+       ($3::boolean AND NOT h.ever_free AND EXISTS(SELECT 1 FROM media_segment_digests f WHERE f.media_version_id=v.id)) AS "peerReady",
        o.bucket,o.object_key AS "objectKey",o.duration_ms::float8 AS "durationMs",
        h.playlist,h.wrapped_key AS "wrappedKey",h.segment_count AS "segmentCount",
        h.low_segment_count AS "lowSegmentCount",h.low_playlist AS "lowPlaylist",h.variant_rates AS "variantRates",o.width,o.height
@@ -63,19 +71,16 @@ async function source(db: Db, id: string, sessionId: string | null = null) {
      JOIN media_versions v ON v.id=e.active_media_version_id AND v.status='ready'
      JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls'
      JOIN media_hls h ON h.media_version_id=v.id
-     WHERE e.id=$1 AND e.status='published' AND (
+     WHERE e.id=$1 AND e.status='published' AND e.deleted_at IS NULL AND (
        $2::uuid IS NULL OR EXISTS (
          SELECT FROM playback_sessions s WHERE s.id=$2 AND s.episode_id=e.id
          AND (d.playback_revoked_at IS NULL OR s.created_at>d.playback_revoked_at)
        )
      ) FOR SHARE OF e,d,v`,
-    [id, sessionId],
+    [id, sessionId, checkPeers],
     db,
   );
-  if (
-    !source ||
-    !requiresProtectedPlayback(source.dramaId, source.accessPolicy)
-  )
+  if (!source || source.accessPolicy !== 'paid')
     throw new ApiError(
       403,
       'SECURE_PLAYBACK_UNAVAILABLE',
@@ -89,6 +94,15 @@ async function source(db: Db, id: string, sessionId: string | null = null) {
   return source;
 }
 
+function requireStrictBridge(peerStrict: boolean, strictBridge: boolean) {
+  if (peerStrict && !strictBridge)
+    throw new ApiError(
+      403,
+      'PLAYBACK_UPGRADE_REQUIRED',
+      '请更新呼拉圈 App 后重新打开本集',
+    );
+}
+
 function tokens(
   secret: Buffer,
   device: VerifiedDevice,
@@ -96,6 +110,7 @@ function tokens(
   sessionId: string,
   expiresAt: Date,
   positionMs: number,
+  peerStrict: boolean,
 ) {
   const prefix = value.objectKey.slice(0, value.objectKey.lastIndexOf('/') + 1);
   const segmentNames = value.playlist
@@ -122,7 +137,8 @@ function tokens(
         JSON.stringify({
           version: value.versionId,
           session: sessionId,
-          revalidate: process.env.MEDIA_DEVICE_DELIVERY === 'per-request',
+          revalidate:
+            process.env.MEDIA_DEVICE_DELIVERY === 'per-request' || peerStrict,
           exp: Math.floor(expiresAt.getTime() / 1000),
           prefix,
           count: value.segmentCount,
@@ -152,20 +168,35 @@ export async function protectedPlayback(
   identity: Identity,
   episodeId: string,
   proof: DeviceActionProof,
+  strictBridge = false,
 ) {
   const secret = leaseSecret();
   const origin = mediaOrigin();
+  const purpose = strictBridge ? 'play-p2p' : 'play';
   await consumeDeviceChallenge(
     proof.challenge,
-    'play',
+    purpose,
     identity.sessionId ?? undefined,
   );
   return budget('media:protected', 4, () =>
     transaction(async (db) => {
       await lockDeviceAccount(db, identity.userId);
       const device = await deviceForSession(db, identity, proof);
-      await verifyDeviceAction(db, device, proof, 'play', episodeId);
-      const media = await source(db, episodeId);
+      await verifyDeviceAction(db, device, proof, purpose, episodeId);
+      const canPeer =
+        strictBridge && device.platform === 'android' && androidPeerAvailable();
+      const media = await source(db, episodeId, null, canPeer);
+      const peerStrict = canPeer && media.peerReady;
+      const required = requiresProtectedPlayback(
+        media.dramaId,
+        media.accessPolicy,
+      );
+      if (!peerStrict && !required)
+        throw new ApiError(
+          409,
+          'PEER_PLAYBACK_UNAVAILABLE',
+          '本集继续使用普通授权播放',
+        );
       await playbackEntitlement(identity.userId, episodeId, db);
       // Locally verifiable credentials may outlive database revocation by up to 60s.
       // Keep the slot reserved until those credentials expire even after logout.
@@ -181,30 +212,35 @@ export async function protectedPlayback(
           '另一台设备正在播放，请稍等后重试',
         );
       const sessionId = randomUUID();
-      const [progress] = await query<{ position: number }>(
-        'SELECT position_ms::float8 AS position FROM watch_progress WHERE user_id=$1 AND episode_id=$2',
-        [identity.userId, episodeId],
-        db,
-      );
-      const positionMs = progress?.position ?? 0;
+      const ref = 'session:' + identity.sessionId;
+      const positionMs = required
+        ? ((
+            await query<{ position: number }>(
+              'SELECT position_ms::float8 AS position FROM watch_progress WHERE user_id=$1 AND episode_id=$2',
+              [identity.userId, episodeId],
+              db,
+            )
+          )[0]?.position ?? 0)
+        : await playbackSlots(db, identity.userId, ref, episodeId);
       await db.query(
-        'UPDATE playback_sessions SET revoked_at=now() WHERE user_id=$1 AND (verified_device_id=$2 OR verified_device_id IS NULL) AND revoked_at IS NULL',
-        [identity.userId, device.id],
+        'UPDATE playback_sessions SET revoked_at=now() WHERE user_id=$1 AND (verified_device_id=$2 OR (verified_device_id IS NULL AND ($4::boolean OR identity_ref=$3))) AND revoked_at IS NULL',
+        [identity.userId, device.id, ref, required],
       );
       const lease = requireRow(
         (
           await query<{ expiresAt: Date }>(
-            `INSERT INTO playback_sessions(id,user_id,episode_id,identity_ref,media_version_id,expires_at,absolute_expires_at,verified_device_id,created_at,start_position_ms)
-       VALUES($1,$2,$3,$4,$5,now()+interval '60 seconds',clock_timestamp()+interval '2 hours',$6,clock_timestamp(),$7)
+            `INSERT INTO playback_sessions(id,user_id,episode_id,identity_ref,media_version_id,expires_at,absolute_expires_at,verified_device_id,created_at,start_position_ms,peer_strict)
+       VALUES($1,$2,$3,$4,$5,now()+interval '60 seconds',clock_timestamp()+interval '2 hours',$6,clock_timestamp(),$7,$8)
        RETURNING expires_at AS "expiresAt"`,
             [
               sessionId,
               identity.userId,
               episodeId,
-              'session:' + identity.sessionId,
+              ref,
               media.versionId,
               device.id,
               positionMs,
+              peerStrict,
             ],
             db,
           )
@@ -228,6 +264,7 @@ export async function protectedPlayback(
         adaptive: media.variantRates !== null,
         expiresAt: lease.expiresAt.toISOString(),
         renewAfterSeconds: 45,
+        ...(peerStrict ? { p2pStrict: true, p2p: 'paid' as const } : {}),
         mediaLease: tokens(
           secret,
           device,
@@ -235,6 +272,7 @@ export async function protectedPlayback(
           sessionId,
           lease.expiresAt,
           positionMs,
+          peerStrict,
         ),
       };
     }),
@@ -245,24 +283,27 @@ export async function renewProtectedPlayback(
   identity: Identity,
   sessionId: string,
   proof: DeviceActionProof,
+  strictBridge = false,
 ) {
   const secret = leaseSecret();
+  const purpose = strictBridge ? 'renew-p2p' : 'renew';
   await consumeDeviceChallenge(
     proof.challenge,
-    'renew',
+    purpose,
     identity.sessionId ?? undefined,
   );
   return budget('media:protected', 4, () =>
     transaction(async (db) => {
       await lockDeviceAccount(db, identity.userId);
       const device = await deviceForSession(db, identity, proof);
-      await verifyDeviceAction(db, device, proof, 'renew', sessionId);
+      await verifyDeviceAction(db, device, proof, purpose, sessionId);
       const [session] = await query<{
         episode_id: string;
         media_version_id: string;
         position: number;
+        peer_strict: boolean;
       }>(
-        `SELECT episode_id,media_version_id,start_position_ms::float8 AS position FROM playback_sessions WHERE id=$1 AND user_id=$2 AND verified_device_id=$3
+        `SELECT episode_id,media_version_id,peer_strict,start_position_ms::float8 AS position FROM playback_sessions WHERE id=$1 AND user_id=$2 AND verified_device_id=$3
        AND identity_ref=$4 AND revoked_at IS NULL AND expires_at>clock_timestamp()
        AND absolute_expires_at>clock_timestamp() FOR UPDATE`,
         [
@@ -276,7 +317,12 @@ export async function renewProtectedPlayback(
       if (!session)
         throw new ApiError(401, 'MEDIA_UNAUTHORIZED', '播放会话已结束');
       const media = await source(db, session.episode_id, sessionId);
-      if (media.versionId !== session.media_version_id)
+      requireStrictBridge(session.peer_strict, strictBridge);
+      if (
+        media.versionId !== session.media_version_id ||
+        (!session.peer_strict &&
+          !requiresProtectedPlayback(media.dramaId, media.accessPolicy))
+      )
         throw new ApiError(
           401,
           'MEDIA_UNAUTHORIZED',
@@ -302,14 +348,14 @@ export async function renewProtectedPlayback(
           sessionId,
           lease.expiresAt,
           session.position,
+          session.peer_strict,
         ),
       };
     }),
   );
 }
 
-// Used only in the compatibility delivery mode, after the gateway validates
-// the encrypted lease and the device signature for this request.
+// Called after the gateway validates the encrypted lease and device signature.
 export async function revalidateProtectedPlayback(
   sessionId: string,
   versionId: string,
@@ -322,12 +368,12 @@ export async function revalidateProtectedPlayback(
      JOIN user_sessions a ON 'session:'||a.id=s.identity_ref AND a.user_id=s.user_id
        AND a.verified_device_id=vd.id AND a.revoked_at IS NULL
        AND a.access_expires_at>now() AND a.expires_at>now()
-     JOIN episodes e ON e.id=s.episode_id AND e.active_media_version_id=s.media_version_id AND e.status='published'
+     JOIN episodes e ON e.id=s.episode_id AND e.active_media_version_id=s.media_version_id AND e.status='published' AND e.deleted_at IS NULL
      JOIN dramas d ON d.id=e.drama_id AND d.status='published'
        AND (d.playback_revoked_at IS NULL OR s.created_at>d.playback_revoked_at)
      JOIN media_versions v ON v.id=s.media_version_id AND v.status='ready'
-     WHERE s.id=$1 AND s.media_version_id=$2 AND s.revoked_at IS NULL AND s.expires_at>now()
-       AND ($3='all' OR $3=d.id::text) AND e.access_policy='paid'
+     WHERE s.id=$1 AND s.media_version_id=$2 AND s.revoked_at IS NULL AND s.expires_at>now() AND s.absolute_expires_at>now()
+       AND (s.peer_strict OR $3='all' OR $3=d.id::text) AND e.access_policy='paid'
        AND EXISTS (
          SELECT 1 FROM entitlement_grants g JOIN commerce_products p ON p.id=g.product_id
          JOIN payment_transactions t ON t.id=g.transaction_id

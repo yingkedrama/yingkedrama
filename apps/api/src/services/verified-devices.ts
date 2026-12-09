@@ -42,6 +42,9 @@ export const deviceChallengePurpose = z.enum([
   'refresh',
   'play',
   'renew',
+  'play-p2p',
+  'renew-p2p',
+  'p2p',
 ]);
 type Purpose = z.infer<typeof deviceChallengePurpose>;
 export async function issueDeviceChallenge(

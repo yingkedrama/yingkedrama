@@ -935,7 +935,9 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
     assert.ok(firstPage.items.every((item) => item.id === ids.drama));
     assert.ok(firstPage.nextCursor);
     assert.equal(firstPage.nextCursor, sameDrama[11]);
-    await query("UPDATE episodes SET access_policy='paid' WHERE id=$1", [
+    // A removed item shouldn't make the cursor skip the next item. The
+    // separate paid-media suite validates the new-asset publication guard.
+    await query("UPDATE episodes SET status='offline' WHERE id=$1", [
       firstPage.nextCursor,
     ]);
     assert.deepEqual(

@@ -4,15 +4,29 @@ import { hlsSegments, hlsVariantRates } from '@shortvideo/runtime/hls';
 import { uuid } from '@shortvideo/contracts';
 const mode = process.argv[2] ?? '--check';
 if (
-  !['--check', '--enqueue', '--enqueue-quality', '--measure-rates'].includes(
-    mode,
-  )
+  ![
+    '--check',
+    '--enqueue',
+    '--enqueue-quality',
+    '--check-p2p',
+    '--enqueue-p2p',
+    '--measure-rates',
+  ].includes(mode)
 )
   throw new Error(
-    'Use --check, --enqueue, --enqueue-quality or --measure-rates <versionId> [--apply]',
+    'Use --check, --enqueue, --enqueue-quality, --check-p2p, --enqueue-p2p or --measure-rates <versionId> [--apply]',
   );
 const quality = mode === '--enqueue-quality';
-const template = quality ? 'vertical-hls-dual-v1' : 'vertical-hls-aes128-v1';
+const peers = mode === '--check-p2p' || mode === '--enqueue-p2p';
+const template = peers
+  ? 'vertical-hls-p2p-v1'
+  : quality
+    ? 'vertical-hls-dual-v1'
+    : 'vertical-hls-aes128-v1';
+// Safe legacy eligibility: published paid content with unknown exposure needs a new key.
+const needsPeers = `(h.media_version_id IS NULL OR (e.access_policy='paid' AND h.ever_free)
+  OR (SELECT count(*) FROM media_segment_digests f WHERE f.media_version_id=h.media_version_id)
+       <> h.segment_count+COALESCE(h.low_segment_count,0))`;
 try {
   if (mode === '--measure-rates') {
     const version = uuid.parse(process.argv[3]);
@@ -67,6 +81,21 @@ try {
     console.log(
       JSON.stringify({ version, rates, applied: updated.length === 1 }),
     );
+  } else if (mode === '--check-p2p') {
+    const coverage = await query<{
+      access: string;
+      published: number;
+      eligible: number;
+    }>(
+      `SELECT e.access_policy AS access,count(*)::int AS published,
+          count(*) FILTER (WHERE NOT ${needsPeers})::int AS eligible
+       FROM episodes e JOIN dramas d ON d.id=e.drama_id
+       LEFT JOIN media_versions v ON v.id=e.active_media_version_id AND v.status='ready'
+       LEFT JOIN media_hls h ON h.media_version_id=v.id
+       WHERE e.status='published' AND d.status='published' AND e.deleted_at IS NULL
+       GROUP BY e.access_policy ORDER BY e.access_policy`,
+    );
+    console.log(JSON.stringify({ coverage }));
   } else {
     const [coverage] = await query<{
       published: number;
@@ -90,17 +119,18 @@ try {
           `SELECT e.id,e.media_asset_id
          FROM episodes e JOIN dramas d ON d.id=e.drama_id
          JOIN media_assets a ON a.id=e.media_asset_id
-         LEFT JOIN media_hls h ON h.media_version_id=e.active_media_version_id
-         WHERE e.status='published' AND d.status='published'
+         LEFT JOIN media_versions active ON active.id=e.active_media_version_id AND active.status='ready'
+         LEFT JOIN media_hls h ON h.media_version_id=active.id
+         WHERE e.status='published' AND d.status='published' AND e.deleted_at IS NULL
            AND e.pending_media_asset_id IS NULL
-           AND (CASE WHEN $1 THEN h.media_version_id IS NOT NULL
+           AND (CASE WHEN $3 THEN ${needsPeers} WHEN $1 THEN h.media_version_id IS NOT NULL
                  AND h.low_segment_count IS NULL
                  AND (LEAST(a.width,a.height)>480 OR GREATEST(a.width,a.height)>854)
                 ELSE h.media_version_id IS NULL END)
            AND NOT EXISTS (SELECT 1 FROM media_versions v
                 WHERE v.media_asset_id=a.id AND v.template_version=$2)
          ORDER BY e.id LIMIT 20 FOR UPDATE OF e SKIP LOCKED`,
-          [quality, template],
+          [quality, template, peers],
           db,
         );
         const ids: string[] = [];
