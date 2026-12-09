@@ -84,6 +84,7 @@ const workerTables = [
   'media_assets',
   'media_outputs',
   'media_hls',
+  'media_segment_digests',
   'episodes',
   'upload_sessions',
   'outbox_events',
@@ -183,8 +184,15 @@ try {
       );
       await owner.query(`REVOKE ALL ON app.schema_migrations FROM ${role}`);
     }
+    if (name === 'worker')
+      await owner.query(
+        `GRANT SELECT ON app.paid_media_transition_episodes,app.paid_media_transitions TO ${role}`,
+      );
     if (name === 'payments') {
       await owner.query(`GRANT SELECT,INSERT ON app.product_prices TO ${role}`);
+      await owner.query(
+        `GRANT INSERT (event_type,aggregate_type,aggregate_id,aggregate_revision,payload) ON app.outbox_events TO ${role}`,
+      );
       await owner.query(
         `GRANT UPDATE(id) ON app.users,app.commerce_products,app.store_skus TO ${role}`,
       );

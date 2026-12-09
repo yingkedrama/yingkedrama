@@ -82,6 +82,7 @@ export function provisionSecurity({
     'media_assets',
     'media_outputs',
     'media_hls',
+    'media_segment_digests',
     'episodes',
     'upload_sessions',
     'outbox_events',
@@ -118,6 +119,10 @@ export function provisionSecurity({
     sql += tables
       ? `GRANT SELECT,INSERT,UPDATE,DELETE ON ${tables.map((t) => 'app.' + t).join(',')} TO ${role.db};\n`
       : `GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA app TO ${role.db}; REVOKE ALL ON app.schema_migrations FROM ${role.db};\n`;
+    if (name === 'worker')
+      sql += `GRANT SELECT ON app.paid_media_transition_episodes,app.paid_media_transitions TO ${role.db};\n`;
+    if (name === 'payments')
+      sql += `GRANT INSERT (event_type,aggregate_type,aggregate_id,aggregate_revision,payload) ON app.outbox_events TO ${role.db};\n`;
     if (name === 'payments')
       sql += `GRANT SELECT ON app.users,app.commerce_products,app.dramas,app.episodes,app.store_config_versions,app.store_settings,app.store_skus,app.store_accounts,app.store_intents,app.zpay_accounts,app.zpay_settings,app.payment_config_versions,app.payment_channel_settings TO ${role.db};GRANT SELECT,INSERT ON app.product_prices TO ${role.db};GRANT UPDATE(id) ON app.users TO ${role.db};GRANT UPDATE(id) ON app.commerce_products,app.store_skus TO ${role.db};GRANT SELECT,DELETE ON app.identity_challenges,app.user_sessions,app.media_preview_sessions TO ${role.db};\n`;
   }
