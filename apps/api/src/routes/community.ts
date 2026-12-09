@@ -116,13 +116,18 @@ communityApi.put('/posts/:id/like', async (c) =>
     ),
   ),
 );
-communityApi.get('/recommendations', async (c) =>
-  c.json(
-    await budget('community:feed', 3, () =>
-      community.feed(cursorFrom(c.req.query())),
-    ),
-  ),
-);
+communityApi.get('/recommendations', async (c) => {
+  const cursor = cursorFrom(c.req.query());
+  return c.json(
+    await budget('community:feed', 3, () => community.feed(cursor, 'dramas')),
+  );
+});
+communityApi.get('/recommendations/episodes', async (c) => {
+  const cursor = cursorFrom(c.req.query());
+  return c.json(
+    await budget('community:feed', 3, () => community.feed(cursor, 'episodes')),
+  );
+});
 communityApi.get('/purchased', async (c) => {
   const input = purchasePage.parse(c.req.query());
   return c.json(

@@ -13,6 +13,7 @@ import {
 } from '../common/api';
 import type { AccountSession } from '../common/api';
 import type { Detail } from '../common/types';
+import { checkPayment, retryPayment } from '../common/payment-order';
 const storage = new Map<string, unknown>();
 installCredentialStore({
   get: (key) => String(storage.get(key) ?? ''),
@@ -52,6 +53,68 @@ const session = (n: string): AccountSession => ({
     email: 'user@example.test',
     hasPassword: true,
   },
+});
+test('a cancelled checkout can reopen the same ZPAY order when its first lookup finds no transaction', async () => {
+  storage.set('yingke.session', JSON.stringify(session('checkout')));
+  const order = {
+    id: 'original-order',
+    status: 'pending',
+    method: 'zpay_alipay',
+  };
+  const path = '/commerce/orders/' + order.id;
+  const checkout = {
+    kind: 'redirect',
+    url: 'https://zpayz.cn/submit.php?fixture=1',
+  };
+  const calls: string[] = [];
+  handler = (request) => {
+    assert.equal(request.header.Authorization, 'Bearer access-checkout');
+    calls.push(request.method + ' ' + request.url.slice(apiBase().length));
+    if (request.url.endsWith(path))
+      request.success({ statusCode: 200, data: order });
+    else if (request.url.endsWith(path + '/reconcile'))
+      request.success({
+        statusCode: 502,
+        data: { error: { code: 'ZPAY_ORDER_NOT_FOUND' } },
+      });
+    else if (request.url.endsWith(path + '/checkout'))
+      request.success({ statusCode: 200, data: checkout });
+    else assert.fail('Unexpected payment request');
+  };
+  assert.deepEqual(await checkPayment(order.id), order);
+  assert.deepEqual(await retryPayment(order.id), { checkout, order: null });
+  assert.deepEqual(calls, [
+    'GET ' + path,
+    'POST ' + path + '/reconcile',
+    'POST ' + path + '/checkout',
+  ]);
+});
+test('checkout retry reads the latest order when resuming is rejected', async () => {
+  storage.set('yingke.session', JSON.stringify(session('checkout')));
+  let status = 'paid';
+  handler = (request) => {
+    if (request.url.endsWith('/commerce/orders/original-order/checkout'))
+      request.success({
+        statusCode: 409,
+        data: { error: { code: 'ORDER_EXPIRED' } },
+      });
+    else {
+      assert.ok(request.url.endsWith('/commerce/orders/original-order'));
+      assert.equal(request.method, 'GET');
+      request.success({
+        statusCode: 200,
+        data: { id: 'original-order', status },
+      });
+    }
+  };
+  assert.equal((await retryPayment('original-order')).order?.status, 'paid');
+  status = 'cancelled';
+  assert.equal(
+    (await retryPayment('original-order')).order?.status,
+    'cancelled',
+  );
+  status = 'pending';
+  assert.equal((await retryPayment('original-order')).order?.status, 'expired');
 });
 test('player gets the matching detail once without serializing it in navigation', () => {
   const detail: Detail = {

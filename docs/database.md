@@ -44,6 +44,8 @@
 
 [0038_drama_pricing.sql](../packages/database/migrations/0038_drama_pricing.sql) 增加每部剧的起始集、币种、两档价格及版本，并扩展创作者报价以保存整剧规则申请。分集和商品沿用现有权益模型，修改规则或集号时在同一事务同步，历史商品 ID、价格记录及订单引用保留。发布顺序为数据库迁移、刷新 API 角色表权限、发布 API 与两个网页端。此功能沿用现有支付配置，不新增环境变量。见[剧目付费设置](commerce.md#创作者报价与运营审核)。
 
+[0039_playback_performance_date.sql](../packages/database/migrations/0039_playback_performance_date.sql) 为带性能样本的起播、错误和卡顿事件建立 `occurred_at` 部分索引。日报查询使用北京时间自然日对应的时间范围。旧样本直接参与统计，沿用现有表权限，详见[播放性能说明](video-playback-performance.md#耗时与隐私)。
+
 ## 建模规则
 
 - 主键 UUID，默认 `gen_random_uuid()`；时间 `timestamptz`，数据库连接统一 UTC。

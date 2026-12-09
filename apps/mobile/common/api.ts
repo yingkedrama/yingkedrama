@@ -897,7 +897,7 @@ export const community = {
       enabled,
     }),
   feed: (cursor = '') =>
-    browse<CursorPage<FeedItem>>('/recommendations', cursor),
+    browse<CursorPage<FeedItem>>('/recommendations/episodes', cursor),
   rankings: (kind: RankingKind) =>
     request<RankingItem[]>(communityBase + '/rankings/' + kind, 'GET', null),
   checkin: (claim = false) =>

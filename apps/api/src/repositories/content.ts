@@ -14,6 +14,7 @@ import type {
   Overview,
   Recommendation,
   Analytics,
+  DailyPlaybackPerformance,
   PlaybackEvent,
   CreatedEpisode,
   EpisodeUploadTarget,
@@ -526,6 +527,45 @@ export async function recordPlaybackEvents(
   );
 }
 
+const playbackPerformanceQuery = (time: 'received_at' | 'occurred_at') => `
+   SELECT COALESCE(performance->>'network','other') AS network,
+         COALESCE(performance->>'quality','auto') AS quality,
+         count(*) FILTER(WHERE event_type='first_frame')::int AS started,
+         count(*) FILTER(WHERE event_type='error')::int AS failed,
+         round(percentile_cont(0.50) WITHIN GROUP(ORDER BY (performance->>'startupMs')::int)
+           FILTER(WHERE event_type='first_frame'))::int AS "startupP50Ms",
+         round(percentile_cont(0.95) WITHIN GROUP(ORDER BY (performance->>'startupMs')::int)
+           FILTER(WHERE event_type='first_frame'))::int AS "startupP95Ms",
+         round(percentile_cont(0.95) WITHIN GROUP(ORDER BY (performance->>'authorizationMs')::int)
+           FILTER(WHERE event_type='first_frame'))::int AS "authorizationP95Ms",
+         round(percentile_cont(0.95) WITHIN GROUP(ORDER BY (performance->>'sourceToFrameMs')::int)
+           FILTER(WHERE event_type='first_frame'))::int AS "sourceToFrameP95Ms",
+         count(*) FILTER(WHERE event_type='buffer')::int AS "bufferEvents",
+         COALESCE(sum((performance->>'bufferMs')::int) FILTER(WHERE event_type='buffer'),0)::float8 AS "bufferMs"
+       FROM playback_events CROSS JOIN period
+       WHERE ${time}>=first_day AND ${time}<next_day AND performance IS NOT NULL
+         AND event_type IN ('first_frame','error','buffer') GROUP BY 1,2`;
+
+export async function dailyPlaybackPerformance(
+  date?: string,
+): Promise<DailyPlaybackPerformance> {
+  const [report] = await query<DailyPlaybackPerformance>(
+    `WITH selected_day AS (
+       SELECT COALESCE($1::date,(now() AT TIME ZONE 'Asia/Shanghai')::date) AS day
+     ), period AS (
+       SELECT day::timestamp AT TIME ZONE 'Asia/Shanghai' AS first_day,
+         (day+1)::timestamp AT TIME ZONE 'Asia/Shanghai' AS next_day
+       FROM selected_day
+     ), playback_performance AS (${playbackPerformanceQuery('occurred_at')})
+     SELECT to_char(day,'YYYY-MM-DD') AS date,
+       COALESCE((SELECT json_agg(p ORDER BY p.network,p.quality) FROM playback_performance p),'[]') AS rows
+     FROM selected_day`,
+    [date ?? null],
+  );
+  if (!report) throw new Error('Missing daily playback performance report');
+  return report;
+}
+
 export async function analytics(days: number): Promise<Analytics> {
   const [report] = await query<Analytics>(
     `WITH period AS (
@@ -541,25 +581,7 @@ export async function analytics(days: number): Promise<Analytics> {
        SELECT d.id,d.title,count(*)::int AS plays,count(DISTINCT a.user_id)::int AS viewers
        FROM activity a JOIN dramas d ON d.id=a.drama_id
        WHERE a.event_type='start' GROUP BY d.id ORDER BY plays DESC,d.id LIMIT 10
-     ), playback_performance AS (
-       SELECT COALESCE(performance->>'network','other') AS network,
-         COALESCE(performance->>'quality','auto') AS quality,
-         count(*) FILTER(WHERE event_type='first_frame')::int AS started,
-         count(*) FILTER(WHERE event_type='error')::int AS failed,
-         round(percentile_cont(0.50) WITHIN GROUP(ORDER BY (performance->>'startupMs')::int)
-           FILTER(WHERE event_type='first_frame'))::int AS "startupP50Ms",
-         round(percentile_cont(0.95) WITHIN GROUP(ORDER BY (performance->>'startupMs')::int)
-           FILTER(WHERE event_type='first_frame'))::int AS "startupP95Ms",
-         round(percentile_cont(0.95) WITHIN GROUP(ORDER BY (performance->>'authorizationMs')::int)
-           FILTER(WHERE event_type='first_frame'))::int AS "authorizationP95Ms",
-         round(percentile_cont(0.95) WITHIN GROUP(ORDER BY (performance->>'sourceToFrameMs')::int)
-           FILTER(WHERE event_type='first_frame'))::int AS "sourceToFrameP95Ms",
-         count(*) FILTER(WHERE event_type='buffer')::int AS "bufferEvents",
-         COALESCE(sum((performance->>'bufferMs')::int) FILTER(WHERE event_type='buffer'),0)::float8 AS "bufferMs"
-       FROM playback_events CROSS JOIN period
-       WHERE received_at>=first_day AND received_at<next_day AND performance IS NOT NULL
-         AND event_type IN ('first_frame','error','buffer') GROUP BY 1,2
-     )
+     ), playback_performance AS (${playbackPerformanceQuery('received_at')})
      SELECT count(*) FILTER(WHERE event_type='start')::int AS plays,
        count(DISTINCT user_id) FILTER(WHERE event_type='start')::int AS viewers,
        count(*) FILTER(WHERE event_type='end')::int AS completions,

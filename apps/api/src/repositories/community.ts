@@ -19,20 +19,22 @@ export interface Cover {
 }
 
 const playable = `JOIN media_versions v ON v.id=e.active_media_version_id AND v.status='ready'
-  JOIN media_outputs o ON o.media_version_id=v.id AND o.format='hls'
-  JOIN media_hls h ON h.media_version_id=v.id`;
+  JOIN media_hls h ON h.media_version_id=v.id
+  AND EXISTS (
+    SELECT FROM media_outputs o WHERE o.media_version_id=v.id AND o.format='hls'
+  )`;
+
+type FeedRow = Cover & {
+  id: string;
+  episodeId: string;
+  episodeNo: number;
+  title: string;
+  summary: string;
+  categoryName: string | null;
+};
 
 export function feed(cursor: string | null) {
-  return query<
-    Cover & {
-      id: string;
-      episodeId: string;
-      episodeNo: number;
-      title: string;
-      summary: string;
-      categoryName: string | null;
-    }
-  >(
+  return query<FeedRow>(
     `SELECT d.id,d.title,d.summary,c.name AS "categoryName",
       sample.id AS "episodeId",sample.episode_no AS "episodeNo",${cover}
      FROM dramas d
@@ -45,6 +47,22 @@ export function feed(cursor: string | null) {
      LEFT JOIN operation_assets a ON a.id=d.cover_asset_id
      WHERE d.status='published' AND ($1::uuid IS NULL OR d.id<$1)
      ORDER BY d.id DESC LIMIT 13`,
+    [cursor],
+  );
+}
+
+export function feedEpisodes(cursor: string | null) {
+  return query<FeedRow>(
+    `SELECT d.id,d.title,d.summary,c.name AS "categoryName",
+      e.id AS "episodeId",e.episode_no AS "episodeNo",${cover}
+     FROM episodes e
+     JOIN dramas d ON d.id=e.drama_id AND d.status='published'
+     ${playable}
+     LEFT JOIN categories c ON c.id=d.category_id
+     LEFT JOIN operation_assets a ON a.id=d.cover_asset_id
+     WHERE e.status='published' AND e.deleted_at IS NULL AND e.access_policy='free'
+       AND ($1::uuid IS NULL OR e.id<$1)
+     ORDER BY e.id DESC LIMIT 13`,
     [cursor],
   );
 }

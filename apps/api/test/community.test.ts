@@ -45,11 +45,14 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
       'creator',
       'applicant',
       'drama',
+      'otherDrama',
+      'offlineDrama',
       'cover',
       'cpCover',
       'upload',
       'media',
       'version',
+      'versionWithoutHls',
       'free',
       'paid',
       'product',
@@ -349,14 +352,6 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
       ),
     );
     assert.ok(!completed.items.some((item) => item.id === ids.drama));
-
-    const feed = await json<{ items: { id: string; episodeId: string }[] }>(
-      await request(p + '/recommendations'),
-    );
-    assert.equal(
-      feed.items.find((item) => item.id === ids.drama)?.episodeId,
-      ids.free,
-    );
 
     const paidList = () => request(p + '/purchased', 'GET', undefined, bearer);
     const owned = async () =>
@@ -821,6 +816,137 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
       ).status,
       409,
     );
+
+    // Put the fixtures ahead of ordinary UUIDs so they cross a known page boundary.
+    const feedPrefix =
+      'ffffffff-ffff-4fff-bfff-' + randomBytes(5).toString('hex');
+    const feedEpisodeId = (n: number) =>
+      feedPrefix + n.toString(16).padStart(2, '0');
+    const sameDrama = Array.from({ length: 13 }, (_, i) =>
+      feedEpisodeId(13 - i),
+    );
+    const otherDrama = feedEpisodeId(0);
+    await transaction(async (db) => {
+      await db.query(
+        "INSERT INTO dramas(id,title,status,published_at,cover_asset_id) VALUES($1,'另一部剧','published',now(),$3),($2,'已下架剧','offline',now(),$3)",
+        [ids.otherDrama, ids.offlineDrama, ids.cover],
+      );
+      await db.query(
+        "INSERT INTO media_versions(id,media_asset_id,version_no,template_version,status) VALUES($1,$2,2,'fixture','ready')",
+        [ids.versionWithoutHls, ids.media],
+      );
+      await db.query(
+        "INSERT INTO media_outputs(media_version_id,profile,format,bucket,object_key,size_bytes,duration_ms,width,height,video_codec) VALUES($1,'alternate','hls','fixture-output',$2,100,5000,80,128,'h264')",
+        [ids.version, prefix + '/alternate.m3u8'],
+      );
+      await db.query(
+        `INSERT INTO episodes(id,drama_id,episode_no,title,media_asset_id,active_media_version_id,status,published_at,access_policy)
+         SELECT id,$2,(ordinal+2)::int,'推荐样本',$3,$4,'published',now(),'free'
+         FROM unnest($1::uuid[]) WITH ORDINALITY AS input(id,ordinal)`,
+        [sameDrama, ids.drama, ids.media, ids.version],
+      );
+      for (const [id, drama, number, version, status, policy, deleted] of [
+        [
+          otherDrama,
+          ids.otherDrama,
+          1,
+          ids.version,
+          'published',
+          'free',
+          false,
+        ],
+        [
+          feedEpisodeId(14),
+          ids.drama,
+          16,
+          ids.version,
+          'published',
+          'paid',
+          false,
+        ],
+        [
+          feedEpisodeId(15),
+          ids.drama,
+          17,
+          ids.version,
+          'offline',
+          'free',
+          true,
+        ],
+        [
+          feedEpisodeId(16),
+          ids.offlineDrama,
+          1,
+          ids.version,
+          'published',
+          'free',
+          false,
+        ],
+        [
+          feedEpisodeId(17),
+          ids.drama,
+          18,
+          ids.versionWithoutHls,
+          'published',
+          'free',
+          false,
+        ],
+        [
+          feedEpisodeId(18),
+          ids.drama,
+          19,
+          ids.version,
+          'review',
+          'free',
+          false,
+        ],
+      ]) {
+        await db.query(
+          `INSERT INTO episodes(id,drama_id,episode_no,title,media_asset_id,active_media_version_id,status,published_at,access_policy,deleted_at)
+           VALUES($1,$2,$3,'推荐样本',$4,$5,$6,now(),$7,CASE WHEN $8 THEN now() END)`,
+          [id, drama, number, ids.media, version, status, policy, deleted],
+        );
+      }
+    });
+    const legacyFeed = await json<{
+      items: { id: string; episodeId: string }[];
+    }>(await request(p + '/recommendations'));
+    assert.deepEqual(
+      legacyFeed.items
+        .filter((item) => item.id === ids.drama)
+        .map((item) => item.episodeId),
+      [ids.free],
+    );
+
+    const episodeFeed = async (cursor?: string) =>
+      json<{
+        items: { id: string; episodeId: string }[];
+        nextCursor: string | null;
+      }>(
+        await request(
+          p + '/recommendations/episodes' + (cursor ? '?cursor=' + cursor : ''),
+        ),
+      );
+    const firstPage = await episodeFeed();
+    assert.deepEqual(
+      firstPage.items.map((item) => item.episodeId),
+      sameDrama.slice(0, 12),
+    );
+    assert.ok(firstPage.items.every((item) => item.id === ids.drama));
+    assert.ok(firstPage.nextCursor);
+    assert.equal(firstPage.nextCursor, sameDrama[11]);
+    await query("UPDATE episodes SET access_policy='paid' WHERE id=$1", [
+      firstPage.nextCursor,
+    ]);
+    assert.deepEqual(
+      (await episodeFeed(firstPage.nextCursor)).items
+        .slice(0, 2)
+        .map(({ id, episodeId }) => ({ id, episodeId })),
+      [
+        { id: ids.drama, episodeId: sameDrama[12] },
+        { id: ids.otherDrama, episodeId: otherDrama },
+      ],
+    );
   } finally {
     closeCommunityStreams();
     try {
@@ -846,15 +972,22 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
           ids.drama,
         ]);
         await db.query('DELETE FROM favorites WHERE drama_id=$1', [ids.drama]);
-        await db.query('DELETE FROM episodes WHERE drama_id=$1', [ids.drama]);
-        await db.query('DELETE FROM dramas WHERE id=$1', [ids.drama]);
+        const fixtureDramas = [ids.drama, ids.otherDrama, ids.offlineDrama];
+        await db.query('DELETE FROM episodes WHERE drama_id=ANY($1::uuid[])', [
+          fixtureDramas,
+        ]);
+        await db.query('DELETE FROM dramas WHERE id=ANY($1::uuid[])', [
+          fixtureDramas,
+        ]);
         await db.query('DELETE FROM media_hls WHERE media_version_id=$1', [
           ids.version,
         ]);
         await db.query('DELETE FROM media_outputs WHERE media_version_id=$1', [
           ids.version,
         ]);
-        await db.query('DELETE FROM media_versions WHERE id=$1', [ids.version]);
+        await db.query('DELETE FROM media_versions WHERE id=ANY($1::uuid[])', [
+          [ids.version, ids.versionWithoutHls],
+        ]);
         await db.query('DELETE FROM media_assets WHERE id=$1', [ids.media]);
         await db.query('DELETE FROM upload_sessions WHERE id=$1', [ids.upload]);
         await db.query(

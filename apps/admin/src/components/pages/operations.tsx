@@ -8,6 +8,7 @@ import type {
   Asset,
   Operator,
   Analytics as AnalyticsData,
+  DailyPlaybackPerformance,
   Page,
   Permission,
 } from '@shortvideo/contracts';
@@ -616,7 +617,6 @@ export function Analytics() {
   const [days, setDays] = useState(7);
   const report = useResource<AnalyticsData>('/analytics?days=' + days);
   const data = report.data;
-  const playbackPerformance = data?.playbackPerformance ?? [];
   const maximum = Math.max(1, ...(data?.trend.map((d) => d.plays) ?? []));
   const download = () => {
     if (!data) return;
@@ -719,97 +719,131 @@ export function Analytics() {
                 </p>
               )}
             </section>
-            <section className="panel">
-              <div className="panel-heading">
-                <h2>播放性能</h2>
-                <span className="muted">已授权起播样本 · 耗时单位 ms</span>
-              </div>
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>网络</th>
-                      <th>播放档位</th>
-                      <th>起播成功 / 失败</th>
-                      <th>首帧 P50</th>
-                      <th>首帧 P95</th>
-                      <th>授权 P95</th>
-                      <th>加载片源至首帧 P95</th>
-                      <th>卡顿次数</th>
-                      <th>累计卡顿</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {playbackPerformance.map((row) => (
-                      <tr key={`${row.network}/${row.quality}`}>
-                        <td>
-                          {row.network === 'wifi'
-                            ? 'Wi-Fi'
-                            : row.network === 'cellular'
-                              ? '蜂窝网络'
-                              : '其他 / 未知'}
-                        </td>
-                        <td>{row.quality === 'auto' ? '自动' : row.quality}</td>
-                        <td>
-                          {row.started.toLocaleString()} /{' '}
-                          {row.failed.toLocaleString()}
-                        </td>
-                        <td>{row.startupP50Ms?.toLocaleString() ?? '—'}</td>
-                        <td>{row.startupP95Ms?.toLocaleString() ?? '—'}</td>
-                        <td>
-                          {row.authorizationP95Ms?.toLocaleString() ?? '—'}
-                        </td>
-                        <td>
-                          {row.sourceToFrameP95Ms?.toLocaleString() ?? '—'}
-                        </td>
-                        <td>{row.bufferEvents.toLocaleString()}</td>
-                        <td>{row.bufferMs.toLocaleString()}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {!playbackPerformance.length && (
-                  <div className="empty compact">暂无播放性能样本</div>
-                )}
-              </div>
-            </section>
-            <section className="panel">
-              <h2>热门内容</h2>
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>排名</th>
-                      <th>剧目</th>
-                      <th>播放开始</th>
-                      <th>观看人数</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.ranking.map((r, i) => (
-                      <tr key={r.id}>
-                        <td>
-                          <span className={'rank ' + (i < 3 ? 'leading' : '')}>
-                            {i + 1}
-                          </span>
-                        </td>
-                        <td>
-                          <b>{r.title}</b>
-                        </td>
-                        <td>{r.plays.toLocaleString()}</td>
-                        <td>{r.viewers.toLocaleString()}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {!data.ranking.length && (
-                  <div className="empty compact">暂无播放排行</div>
-                )}
-              </div>
-            </section>
           </>
         )}
       </State>
+      <PlaybackPerformance />
+      {data && !report.loading && !report.error && (
+        <section className="panel">
+          <h2>热门内容</h2>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>排名</th>
+                  <th>剧目</th>
+                  <th>播放开始</th>
+                  <th>观看人数</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.ranking.map((r, i) => (
+                  <tr key={r.id}>
+                    <td>
+                      <span className={'rank ' + (i < 3 ? 'leading' : '')}>
+                        {i + 1}
+                      </span>
+                    </td>
+                    <td>
+                      <b>{r.title}</b>
+                    </td>
+                    <td>{r.plays.toLocaleString()}</td>
+                    <td>{r.viewers.toLocaleString()}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!data.ranking.length && (
+              <div className="empty compact">暂无播放排行</div>
+            )}
+          </div>
+        </section>
+      )}
     </>
+  );
+}
+
+function PlaybackPerformance() {
+  const [date, setDate] = useState('');
+  const report = useResource<DailyPlaybackPerformance>(
+    '/analytics/playback-performance' +
+      (date ? '?date=' + encodeURIComponent(date) : ''),
+  );
+  const day = date || report.data?.date || '';
+
+  return (
+    <section className="panel" aria-labelledby="playback-performance-heading">
+      <div className="panel-heading">
+        <div>
+          <h2 id="playback-performance-heading">播放性能</h2>
+          <p className="muted">北京时间 · 已授权起播样本 · 耗时单位 ms</p>
+        </div>
+        <div className="actions">
+          <input
+            type="date"
+            aria-label="播放性能日期（北京时间）"
+            value={day}
+            onChange={(event) => setDate(event.currentTarget.value)}
+          />
+          <Button
+            variant="secondary"
+            onClick={() => (date ? setDate('') : report.reload())}
+          >
+            今天
+          </Button>
+        </div>
+      </div>
+      <State
+        loading={report.loading}
+        error={report.error}
+        retry={report.reload}
+      >
+        {report.data?.rows.length ? (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>网络</th>
+                  <th>播放档位</th>
+                  <th>起播成功 / 失败</th>
+                  <th>首帧 P50</th>
+                  <th>首帧 P95</th>
+                  <th>授权 P95</th>
+                  <th>加载片源至首帧 P95</th>
+                  <th>卡顿次数</th>
+                  <th>累计卡顿</th>
+                </tr>
+              </thead>
+              <tbody>
+                {report.data.rows.map((row) => (
+                  <tr key={`${row.network}/${row.quality}`}>
+                    <td>
+                      {row.network === 'wifi'
+                        ? 'Wi-Fi'
+                        : row.network === 'cellular'
+                          ? '蜂窝网络'
+                          : '其他 / 未知'}
+                    </td>
+                    <td>{row.quality === 'auto' ? '自动' : row.quality}</td>
+                    <td>
+                      {row.started.toLocaleString()} /{' '}
+                      {row.failed.toLocaleString()}
+                    </td>
+                    <td>{row.startupP50Ms?.toLocaleString() ?? '—'}</td>
+                    <td>{row.startupP95Ms?.toLocaleString() ?? '—'}</td>
+                    <td>{row.authorizationP95Ms?.toLocaleString() ?? '—'}</td>
+                    <td>{row.sourceToFrameP95Ms?.toLocaleString() ?? '—'}</td>
+                    <td>{row.bufferEvents.toLocaleString()}</td>
+                    <td>{row.bufferMs.toLocaleString()}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="empty compact">当天暂无播放性能样本</div>
+        )}
+      </State>
+    </section>
   );
 }

@@ -448,7 +448,7 @@ function feedPage(cursor: string) {
 }
 function appendFeed(cursor: string, page: CursorPage<FeedItem>) {
   if (unloaded || feedCursor.value !== cursor) return;
-  feed.value = [...feed.value, ...page.items.filter((item) => !feed.value.some((row) => row.id === item.id))];
+  feed.value = [...feed.value, ...page.items.filter((item) => !feed.value.some((row) => row.episodeId === item.episodeId))];
   feedCursor.value = page.nextCursor ?? '';
 }
 function prefetchFeedPage() {

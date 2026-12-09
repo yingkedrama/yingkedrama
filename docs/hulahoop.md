@@ -14,7 +14,7 @@
 | ----------------------------------------------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------- |
 | [01 · 发现 / 推荐](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-8)         | 冷启动进入发现                        | `figma-discover.png`；精选卡、三列海报、四个底部入口                    |
 | [02 · 发现 / 剧场](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-126)       | 发现 → 剧场，切换题材后返回推荐再回来 | 选中态、搜索、分类和滚动位置                                            |
-| [03 · 沉浸推荐](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-343)          | 点顶部「推荐」或在发现内容区左滑      | 上滑下一条、下滑上一条，每剧首个可播免费集；可返回发现或进入剧场        |
+| [03 · 沉浸推荐](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-343)          | 点顶部「推荐」或在发现内容区左滑      | 上滑下一条、下滑上一条，可刷到所有已上线剧目的可播免费集                |
 | [04 · 剧目详情](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-413)          | 点击海报进入详情                      | 头图、简介、首屏选集和播放／购买入口                                    |
 | [05 · 沉浸播放](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-461)          | 点击观看，用手势切下一集              | 右侧操作、可播放状态和进度                                              |
 | [06 · 评论区](https://www.figma.com/design/rUWwp8vdWJN29GXwsx4YhF/呼啦圈?node-id=4010-516)            | 播放页 → 评论，发送后点进两类群       | `figma-comments.png`；缩略区、评论、键盘和暂停恢复                      |
@@ -50,6 +50,7 @@
 ## API、部署与权限
 
 - App 路由前缀为 `/api/v1/community`。公开读取 `/recommendations`、`/comments/:episodeId`、`/groups/:kind`、`/groups/:kind/:id` 及群消息。评论、喜欢、举报、群关注及入群由正式账号写入。群消息写入额外核验成员。剧集关注沿用 `favorites`；创作者关注独立记录。
+- 网页与 App 从 `GET /recommendations/episodes` 获取所有已上线剧目的已发布免费分集，要求活动成片已就绪，并具备 HLS 输出与加密元数据。从 PostgreSQL 读取，每页 12 条，按分集 UUID 倒序分页。条目中的 `id` 是剧目 ID，`episodeId` 标识分集，`nextCursor` 取该页最后一个分集 ID。播放器切集时仍单独申请播放授权。旧版继续使用 `/recommendations` 的剧目游标和每剧首个可播免费集。部署先更新 API，再发布网页和 App。
 - 播放侧栏显示整个剧目的 `likeCount` 和当前分集的 `commentCount`。评论数包含同集可见回复，排除已隐藏评论和非正常账号的内容，与分页长度无关。`GET /comments/:episodeId` 返回两项总数和各条评论的点赞数。`POST /comments/:episodeId` 保留原评论字段并返回更新后的 `commentCount`。`PUT /likes/:dramaId` 与 `PUT /posts/:id/like` 返回 `{ liked, likeCount }`。计数读取 PostgreSQL，评论读取使用并发上限 4 及既有 IP 限流。旧客户端可忽略新增字段，发布时先更新 API，再更新 App 和用户网页版。
 - `/purchased` 只查当前账号的有效权益来源，合并同剧记录。下架剧保留条目，播放候选为空。App 从已购入口限制续播和切集范围，HLS 接口继续独立核验发布、可用媒体和付费权益。
 - `/creator-application` 读写本人申请；首次查询无申请时返回对象 `{ status: "not_submitted" }`，已有申请保持原对象结构，不返回裸 `null`。旧 App 按既有状态分支直接显示申请表，新客户端将空状态归一为 `null`，并兼容尚未更新的旧 API。此调整避免原生 JSON 解析的空值兼容问题；身份失效和服务故障仍按错误返回，不伪装成尚未申请。`/support` 和 `/support/:id` 读写本人工单和对话。新申请与发送用客户端提交 ID 重试。账号注销清除新功能保存的本人资料和发言。

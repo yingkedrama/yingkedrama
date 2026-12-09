@@ -9,6 +9,7 @@ import {
   uuid,
   rowVersion,
   pageQuery,
+  playbackPerformanceDate,
   loginInput,
   operatorInput,
   operatorUpdate,
@@ -645,6 +646,16 @@ export function admin(gateways: GatewaySource) {
           .parse(c.req.query('days')),
       ),
     ),
+  );
+  admin.get(
+    '/analytics/playback-performance',
+    permit('analytics:read'),
+    async (c) =>
+      c.json(
+        await repo.dailyPlaybackPerformance(
+          playbackPerformanceDate.optional().parse(c.req.query('date')),
+        ),
+      ),
   );
   admin.get('/operators', async (c) => c.json(await operators.operators()));
   admin.post('/operators', async (c) => {

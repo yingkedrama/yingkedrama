@@ -101,6 +101,13 @@
             >
               继续付款</button
             ><button
+              v-if="o.dramaId && (o.status === 'expired' || o.status === 'cancelled')"
+              class="secondary-button mb-12"
+              :disabled="busy"
+              @click="buyAgain(o)"
+            >
+              重新购买</button
+            ><button
               v-if="
                 o.status === 'pending' &&
                 o.method !== 'app_store' &&
@@ -132,7 +139,7 @@ import EpisodePurchaseResult from '../../components/episode-purchase-result.uvue
 import { ref } from 'vue';
 import { formatPurchaseAmount } from '../../common/money';
 import { nativeStore } from '../../common/store';
-import { onLoad, onShow, onUnload } from '@dcloudio/uni-app';
+import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import { webBuild } from '../../common/build-config';
 import {
   shop, accountSession, message, NetworkError, openPlayerPurchased, service,
@@ -145,15 +152,15 @@ import { checkoutReturnLink } from '../../common/checkout-return';
 import { openCheckoutInApp, showCheckoutOrderInUrl } from '../../web-bridges';
 // #endif
 import {
-  launchCheckout,
+  createCheckoutLauncher,
   purchaseStatus,
   paymentLabels,
   browserCheckoutMethod,
   checkoutOrder,
-  checkPayment,
   rememberCheckout,
   forgetCheckout,
 } from '../../common/payment';
+import { checkPayment, retryPayment } from '../../common/payment-order';
 const expanded = ref('');
 const returning = ref(false);
 const episodeOrder = ref<ShopOrder | null>(null);
@@ -163,6 +170,9 @@ let episodeOrderUser = '';
 let returnedOrderId = '';
 let cancelled = false;
 let active = true;
+let launching = false;
+let loadOnReturn = false;
+const checkout = createCheckoutLauncher();
 const home = () => openDiscover();
 function openInApp() {
   // #ifdef WEB
@@ -202,8 +212,9 @@ const items = ref<ShopOrder[]>([]),
   loggedIn = ref(false);
 const back = () => returning.value ? home() : backToDiscover(),
   login = () => uni.navigateTo({ url: '/pages/login/index' });
-function showFailure(failure: unknown) {
-  if (!active) return;
+function showFailure(failure: unknown, user: string) {
+  const current = accountSession()?.user.id ?? '';
+  if (!active || (current && current !== user)) return;
   episodeOrder.value = null;
   if (!accountSession()) {
     items.value = [];
@@ -252,7 +263,7 @@ async function load(append = false) {
       notice.value = '请选择账单中的订单核对付款结果。';
     }
   } catch (e) {
-    showFailure(e);
+    showFailure(e, user);
   } finally {
     busy.value = false;
   }
@@ -262,6 +273,11 @@ const reload = () => void load();
 function watch(order: ShopOrder) {
   if (order.dramaId && order.status === 'paid')
     openPlayerPurchased(order.dramaId, order.episodeId ?? '');
+}
+function buyAgain(order: ShopOrder) {
+  if (busy.value || !accountSession() || !order.dramaId) return;
+  uni.navigateTo({ url: '/pages/purchase/index?dramaId=' + order.dramaId +
+    (order.episodeId ? '&episodeId=' + order.episodeId : '&kind=drama') });
 }
 function watchReturnedEpisode() {
   const order = episodeOrder.value;
@@ -303,7 +319,7 @@ function apply(order: ShopOrder, user: string) {
     notice.value = order.status === 'paid'
       ? '购买成功'
       : order.status === 'pending'
-        ? cancelled ? '已退出收银台，可继续付款或返回发现。' : '支付结果待确认，请稍后核对付款结果。'
+        ? cancelled ? '已退出收银台，可以继续付款。' : '付款尚未确认，可以继续付款或核对结果。'
         : purchaseStatus[order.status] ?? '';
   } else {
     const existing = items.value.some((item) => item.id === order.id);
@@ -313,42 +329,63 @@ function apply(order: ShopOrder, user: string) {
 }
 async function check(id: string) {
   const user = accountSession()?.user.id ?? '';
-  if (!user) return;
+  if (!user || busy.value) return;
   busy.value = true;
   error.value = '';
   try {
     apply(await shop.reconcile(id), user);
   } catch (e) {
-    showFailure(e);
+    showFailure(e, user);
   } finally {
     busy.value = false;
   }
 }
 async function resume(id: string) {
   const user = accountSession()?.user.id;
-  if (!user) return;
+  if (!user || busy.value) return;
   busy.value = true;
+  launching = true;
   error.value = '';
   try {
-    const checkout = await shop.checkout(id);
+    const result = await retryPayment(id);
     if (!active || accountSession()?.user.id !== user) return;
-    if (checkout.kind === 'redirect') rememberCheckout(user, id);
-    await launchCheckout(checkout);
-    if (checkout.kind !== 'redirect') await check(id);
+    if (result.order) {
+      apply(result.order, user);
+      return;
+    }
+    if (!result.checkout) return;
+    rememberCheckout(user, id);
+    cancelled = false;
+    const outcome = await checkout.launch(result.checkout);
+    if (!active || accountSession()?.user.id !== user) return;
+    if (outcome === 'opened') notice.value = '返回呼拉圈后可核对支付结果或继续付款。';
+    else {
+      cancelled = outcome === 'cancelled';
+      apply(await checkPayment(id), user);
+      if (cancelled && !returning.value && items.value.some((item) => item.id === id && item.status === 'pending'))
+        notice.value = '已退出收银台，可以继续付款。';
+    }
   } catch (e) {
-    showFailure(e);
+    showFailure(e, user);
   } finally {
     busy.value = false;
+    launching = false;
+    if (loadOnReturn) {
+      loadOnReturn = false;
+      if (active) void load();
+    }
   }
 }
 async function cancel(id: string) {
+  const user = accountSession()?.user.id;
+  if (!user || busy.value) return;
   busy.value = true;
+  error.value = '';
   try {
     await shop.cancel(id);
-    busy.value = false;
-    await load();
+    apply(await shop.order(id), user);
   } catch (e) {
-    error.value = message(e);
+    showFailure(e, user);
   } finally {
     busy.value = false;
   }
@@ -360,8 +397,13 @@ onLoad((query) => {
     cancelled = query?.cancelled === '1';
   }
 });
-onShow(() => void load());
-onUnload(() => { active = false; });
+onShow(() => {
+  if (checkout.show()) return;
+  if (launching) loadOnReturn = true;
+  else void load();
+});
+onHide(checkout.hide);
+onUnload(() => { active = false; checkout.dispose(); });
 </script>
 <style>
 .bills-heading {

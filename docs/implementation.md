@@ -114,6 +114,7 @@ pnpm seed:demo
 | `GET /recommendations`、`PATCH /recommendations/:id`                          | 精选内容与顺序                                                                                           |
 | `GET/POST /operators`、`PATCH /operators/:id`、`GET /audit`                   | 系统管理员专用账号与审计                                                                                 |
 | `GET /overview`、`GET /analytics?days=7`、`GET /categories`                   | 实际内容/播放统计与已启用题材                                                                            |
+| `GET /analytics/playback-performance?date=YYYY-MM-DD`                         | 指定北京时间自然日的播放性能，省略日期查看当天                                                           |
 | `GET /categories/manage`、`POST /categories`、`PATCH /categories/:id`         | 题材分页、新增、改名、排序、启停                                                                         |
 
 创建剧目/分集、申请/完成上传、发布请求携带 UUID `Idempotency-Key`；同一 actor/scope/key 在数据库 advisory lock 下合并，输入哈希变化返回 409。记录保留 7 天。账号/轮播创建仍依赖唯一约束或界面禁用重复提交，不能声称所有写操作都已通用幂等。
@@ -143,7 +144,7 @@ Next.js 同源 BFF `/api/admin/*` 只代理固定内部 Hono 路径，不接受�
 
 App 将播放事件序列化为 JSON 后发送。播放器首次报告有效进度时记录开播，每个播放会话只记录一次开始和播完。传输失败或服务端暂时不可用时使用同一事件 UUID 重试一次。切集或退出后，Hono 允许本人在 1 分钟内补交刚结束且尚未过期的会话事件，校验事件时间并按事件 UUID 去重。补交不影响播放权限。
 
-后台按 UTC 自然日统计收到的事件，时间范围包含当天。开播和播完次数按播放会话去重，观看人数按有开播记录的账号或游客身份去重。统计来自 App 上报，运营后台预览和仅取得播放授权不计入。缺少事件的历史时段没有精确的开播、完播数据可供回填。验证用例覆盖 App 请求格式、重试、切集后入库和后台汇总。
+播放趋势及热门排行按 UTC 自然日统计收到的事件，时间范围包含当天。开播和播完次数按播放会话去重，观看人数按有开播记录的账号或游客身份去重。统计来自 App 上报，运营后台预览和仅取得播放授权不计入。缺少事件的历史时段没有精确的开播、完播数据可供回填。[播放性能日报](video-playback-performance.md#耗时与隐私)按事件发生时间和北京时间自然日查询。验证用例覆盖 App 请求格式、重试、切集后入库、跨日隔离和后台汇总。
 
 ## 缓存、恢复与预算
 

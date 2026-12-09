@@ -480,24 +480,32 @@ export const playbackEventBatch = z
   .min(1)
   .max(20);
 export type PlaybackEvent = z.infer<typeof playbackEventBatch>[number];
+export const playbackPerformanceDate = z.iso
+  .date()
+  .refine((date) => !date.startsWith('0000-'));
+export interface PlaybackPerformanceRow {
+  network: string;
+  quality: string;
+  started: number;
+  failed: number;
+  startupP50Ms: number | null;
+  startupP95Ms: number | null;
+  authorizationP95Ms: number | null;
+  sourceToFrameP95Ms: number | null;
+  bufferEvents: number;
+  bufferMs: number;
+}
+export interface DailyPlaybackPerformance {
+  date: string;
+  rows: PlaybackPerformanceRow[];
+}
 export interface Analytics {
   plays: number;
   viewers: number;
   completions: number;
   trend: { date: string; plays: number }[];
   ranking: { id: string; title: string; plays: number; viewers: number }[];
-  playbackPerformance?: {
-    network: string;
-    quality: string;
-    started: number;
-    failed: number;
-    startupP50Ms: number | null;
-    startupP95Ms: number | null;
-    authorizationP95Ms: number | null;
-    sourceToFrameP95Ms: number | null;
-    bufferEvents: number;
-    bufferMs: number;
-  }[];
+  playbackPerformance?: PlaybackPerformanceRow[];
 }
 export interface UploadTicket {
   id: string;

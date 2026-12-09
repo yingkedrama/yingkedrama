@@ -24,10 +24,15 @@ export const groupRequired = () =>
 const changed = () =>
   new ApiError(409, 'IDEMPOTENCY_CONFLICT', '本次提交内容已改变，请重新提交');
 
-export function page<T extends { id: string }>(rows: T[], limit = 20) {
+export function page<T extends { id: string }>(
+  rows: T[],
+  limit = 20,
+  cursorOf = (row: T) => row.id,
+) {
+  const last = rows.length > limit ? rows[limit - 1] : undefined;
   return {
     items: rows.slice(0, limit),
-    nextCursor: rows.length > limit ? (rows[limit - 1]?.id ?? null) : null,
+    nextCursor: last ? cursorOf(last) : null,
   };
 }
 
@@ -42,8 +47,14 @@ export async function withCover<T extends Cover>(row: T) {
   };
 }
 
-export async function feed(cursor: string | null) {
-  const { items, nextCursor } = page(await repo.feed(cursor), 12);
+export async function feed(
+  cursor: string | null,
+  scope: 'dramas' | 'episodes',
+) {
+  const { items, nextCursor } =
+    scope === 'episodes'
+      ? page(await repo.feedEpisodes(cursor), 12, (row) => row.episodeId)
+      : page(await repo.feed(cursor), 12);
   return { items: await Promise.all(items.map(withCover)), nextCursor };
 }
 

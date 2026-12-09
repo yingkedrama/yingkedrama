@@ -1,8 +1,9 @@
 import type { PayCheckout } from './api';
-import { NetworkError, shop } from './api';
 import { webBuild } from './build-config';
 import { openCheckout } from '../uni_modules/yingke-checkout';
 import { checkoutOrderId } from './checkout-return';
+import { createNativePaymentResult } from './native-payment-result';
+import type { PaymentResult } from './native-payment-result';
 // #ifdef WEB
 import {
   clearWebCheckout,
@@ -73,41 +74,35 @@ export function forgetCheckout(user: string, id: string) {
   uni.removeStorageSync(checkoutOrderKey);
   // #endif
 }
-export async function checkPayment(id: string, recheckClosed = false) {
-  const current = await shop.order(id);
-  if (
-    current.status !== 'pending' &&
-    !(recheckClosed && ['cancelled', 'expired'].includes(current.status))
-  )
-    return current;
-  try {
-    return await shop.reconcile(id);
-  } catch (error) {
-    if (error instanceof NetworkError && error.code === 'ZPAY_ORDER_NOT_FOUND')
-      return current;
-    throw error;
-  }
-}
-export async function launchCheckout(checkout: PayCheckout): Promise<void> {
-  if (checkout.kind === 'redirect') {
-    if (!checkout.url || !openCheckout(checkout.url))
-      throw new Error('无法打开收银台，请从订单中重试');
-    return;
-  }
-  if (webBuild) throw new Error('此支付方式需要在呼拉圈 App 中使用');
-  const provider = checkout.kind === 'wechat_app' ? 'wxpay' : 'alipay';
-  const available = uni.getProviderSync({ service: 'payment' });
-  if (!available.provider.includes(provider))
-    throw new Error('当前安装包未配置对应支付模块，请使用正式签名包');
-  await new Promise<void>((resolve, reject) =>
-    uni.requestPayment({
-      provider,
-      orderInfo:
-        checkout.kind === 'wechat_app'
-          ? JSON.stringify(checkout.payload)
-          : (checkout.orderInfo ?? ''),
-      success: () => resolve(),
-      fail: () => reject(new Error('支付已取消或未完成，可在订单中核对结果')),
-    }),
-  );
+export function createCheckoutLauncher() {
+  const native = createNativePaymentResult();
+  return {
+    async launch(checkout: PayCheckout): Promise<PaymentResult> {
+      if (checkout.kind === 'redirect') {
+        if (!checkout.url || !openCheckout(checkout.url))
+          throw new Error('无法打开收银台，请重试');
+        return 'opened';
+      }
+      if (webBuild) throw new Error('此支付方式需要在呼拉圈 App 中使用');
+      const provider = checkout.kind === 'wechat_app' ? 'wxpay' : 'alipay';
+      const available = uni.getProviderSync({ service: 'payment' });
+      if (!available.provider.includes(provider))
+        throw new Error('当前安装包未配置对应支付模块，请使用正式签名包');
+      return native.wait((finish) =>
+        uni.requestPayment({
+          provider,
+          orderInfo:
+            checkout.kind === 'wechat_app'
+              ? JSON.stringify(checkout.payload)
+              : (checkout.orderInfo ?? ''),
+          success: () => finish('returned'),
+          fail: (error) =>
+            finish(error.errCode === 700601 ? 'cancelled' : 'unconfirmed'),
+        }),
+      );
+    },
+    hide: native.hide,
+    show: native.show,
+    dispose: native.dispose,
+  };
 }

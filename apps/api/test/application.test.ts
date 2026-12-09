@@ -32,6 +32,7 @@ import type {
   UploadTicket,
   Playback,
   Analytics,
+  DailyPlaybackPerformance,
   Product,
 } from '@shortvideo/contracts';
 const app = createApp(),
@@ -1228,6 +1229,105 @@ test('application authorization, transactions, upload verification and publicati
               );
             } finally {
               await query('DELETE FROM users WHERE id=$1', [other.userId]);
+            }
+          },
+        );
+        await t.test(
+          'daily playback performance isolates Beijing days by event time',
+          async () => {
+            const endpoint = '/admin/api/v1/analytics/playback-performance';
+            assert.equal(
+              (await call(endpoint, 'GET', undefined, { cookie: '' })).status,
+              401,
+            );
+            assert.equal(
+              (await call(endpoint + '?date=2020-02-30')).status,
+              400,
+            );
+            assert.equal(
+              (await call(endpoint + '?date=0000-01-01')).status,
+              400,
+            );
+            const [beijing] = await query<{ date: string }>(
+              "SELECT to_char(now() AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD') AS date",
+            );
+            assert.equal(
+              (await ok<DailyPlaybackPerformance>(await call(endpoint))).date,
+              beijing?.date,
+            );
+
+            const group = { network: 'cellular', quality: '480p' };
+            const events = [
+              {
+                kind: 'first_frame',
+                at: '2020-05-19T15:59:59.999Z',
+                performance: { ...group, startupMs: 8000 },
+              },
+              {
+                kind: 'first_frame',
+                at: '2020-05-19T16:00:00Z',
+                performance: {
+                  ...group,
+                  startupMs: 900,
+                  authorizationMs: 220,
+                  sourceToFrameMs: 680,
+                },
+              },
+              {
+                kind: 'buffer',
+                at: '2020-05-20T15:59:59.999Z',
+                performance: { ...group, bufferMs: 470 },
+              },
+              { kind: 'error', at: '2020-05-20T16:00:00Z', performance: group },
+            ].map((event) => ({ ...event, id: randomUUID() }));
+            try {
+              await query(
+                `INSERT INTO playback_events(id,playback_session_id,drama_id,episode_id,event_type,occurred_at,received_at,performance)
+               SELECT event.id,$2,$3,$4,event.kind,event.at,'2020-05-21T01:00:00Z',event.performance
+               FROM jsonb_to_recordset($1::jsonb) AS event(id uuid,kind text,at timestamptz,performance jsonb)`,
+                [
+                  JSON.stringify(events),
+                  b.playbackSessionId,
+                  ids.drama,
+                  ids.episode,
+                ],
+              );
+              const selectDay = async (date: string) =>
+                ok<DailyPlaybackPerformance>(
+                  await call(endpoint + '?date=' + date),
+                );
+              assert.deepEqual(await selectDay('2020-05-20'), {
+                date: '2020-05-20',
+                rows: [
+                  {
+                    ...group,
+                    started: 1,
+                    failed: 0,
+                    startupP50Ms: 900,
+                    startupP95Ms: 900,
+                    authorizationP95Ms: 220,
+                    sourceToFrameP95Ms: 680,
+                    bufferEvents: 1,
+                    bufferMs: 470,
+                  },
+                ],
+              });
+              assert.equal(
+                (await selectDay('2020-05-19')).rows[0]?.startupP95Ms,
+                8000,
+              );
+              const next = await selectDay('2020-05-21');
+              assert.equal(next.rows[0]?.failed, 1);
+              assert.equal(next.rows[0]?.started, 0);
+              assert.deepEqual(await selectDay('2020-05-22'), {
+                date: '2020-05-22',
+                rows: [],
+              });
+            } finally {
+              await query(
+                'DELETE FROM playback_events WHERE id=ANY($1::uuid[])',
+                [events.map((event) => event.id)],
+              );
             }
           },
         );
