@@ -19,7 +19,7 @@
 | [媒体流水线](media-pipeline.md)                       | 原片上传、转码队列、验收打回、剧目上下架与加密播放                |
 | [连续播放卡顿排查](video-playback-performance.md)     | 播放性能日报、双档自适应、首片和下一集预热                        |
 | [管理后台与权限](admin-security.md)                   | Next.js、环境变量管理员、运营账号、题材管理与资源控制             |
-| [单集与整剧购买](commerce.md)                         | 付费起始集、统一价格、订单、权益、收银台回跳与退款                |
+| [单集与整剧购买](commerce.md)                         | 统一价格、单集与整剧待付款恢复、权益、收银台回跳与退款            |
 | [后台支付渠道管理](payment-settings.md)               | 微信、支付宝、Stripe、钱包与 ZPAY 的统一配置和历史版本            |
 | [商店内购与恢复](store-purchases.md)                  | StoreKit / Play Billing、SKU、核验与恢复边界                      |
 | [ZPAY 与后台配置](zpay.md)                            | 商户密钥、收银台、未付款查单与退款恢复                            |

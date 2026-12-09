@@ -175,6 +175,19 @@ export function commerceService(source: GatewaySource) {
     title: order.title,
     expiresAt: order.expiresAt,
   });
+  async function ensureCheckout(
+    order: repo.OrderRecord,
+    provider: NonNullable<Gateways[ProviderName]>,
+  ) {
+    if (!order.checkout) {
+      const checkout = await provider.create(gatewayOrder(order));
+      await query(
+        "UPDATE purchase_orders SET checkout=$2 WHERE id=$1 AND status='pending' AND expires_at>now() AND checkout IS NULL",
+        [order.id, JSON.stringify(checkout)],
+      );
+    }
+    return requireRow(await repo.order(order.id));
+  }
   async function grant(
     db: Db,
     order: repo.OrderRecord,
@@ -537,26 +550,26 @@ export function commerceService(source: GatewaySource) {
             'ALREADY_OWNED',
             '已拥有该内容，无需重复购买',
           );
-        const [pending] = await query<{
-          id: string;
-          method: string;
-          price_id: string;
-        }>(
-          `SELECT id,method,price_id FROM purchase_orders WHERE user_id=$1 AND product_id=$2 AND status='pending' AND expires_at>now() ORDER BY created_at DESC LIMIT 1`,
-          [actor.userId, input.productId],
+        const pending = await repo.pendingOrder(
+          actor.userId,
+          { dramaId: p.drama_id, episodeId: p.episode_id },
           db,
         );
         if (pending) {
           if (
+            pending.productId !== input.productId ||
             pending.method !== input.method ||
-            pending.price_id !== input.priceId
+            pending.priceId !== input.priceId ||
+            pending.configurationId !== (provider.configurationId ?? null) ||
+            pending.merchantId !== provider.merchantId ||
+            pending.providerEnvironment !== provider.environment
           )
             throw new ApiError(
               409,
               'ORDER_PENDING',
-              '已有待付款订单，请先取消或完成',
+              '已有相关待付款订单，请先完成或取消',
             );
-          return requireRow(await repo.order(pending.id, db));
+          return pending;
         }
         const [created] = await query<{ id: string }>(
           `INSERT INTO purchase_orders(user_id,product_id,price_id,method,amount_minor,currency,snapshot,idempotency_key,request_hash,provider,provider_environment,merchant_id,payment_config_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
@@ -589,16 +602,11 @@ export function commerceService(source: GatewaySource) {
         return { order: customerOrder(order), checkout: null };
       if (Date.parse(order.expiresAt) <= Date.now())
         throw new ApiError(409, 'ORDER_EXPIRED', '订单已过期，请重新下单');
-      if (order.checkout)
-        return { order: customerOrder(order), checkout: order.checkout };
-      const checkout = await provider.create(gatewayOrder(order));
-      await query(
-        "UPDATE purchase_orders SET checkout=$2 WHERE id=$1 AND status='pending' AND checkout IS NULL",
-        [order.id, JSON.stringify(checkout)],
-      );
+      const current = await ensureCheckout(order, provider);
+      const customer = customerOrder(current);
       return {
-        order: customerOrder(order),
-        checkout: requireRow(await repo.order(order.id)).checkout,
+        order: customer,
+        checkout: customer.status === 'pending' ? current.checkout : null,
       };
     },
     async resume(actor: Identity, id: string) {
@@ -609,11 +617,20 @@ export function commerceService(source: GatewaySource) {
           'STORE_RESTORE_REQUIRED',
           '请在 App 中恢复购买',
         );
-      if (
-        order.status !== 'pending' ||
-        Date.parse(order.expiresAt) <= Date.now()
-      )
+      if (customerOrder(order).status !== 'pending')
         throw new ApiError(409, 'ORDER_EXPIRED', '订单不可继续支付');
+      if (
+        await repo.hasEntitlement(
+          actor.userId,
+          order.snapshot.dramaId,
+          order.snapshot.episodeId,
+        )
+      )
+        throw new ApiError(
+          409,
+          'ALREADY_OWNED',
+          '已拥有该内容，请取消待付款订单',
+        );
       const provider = await gateway(order.method, {
         provider: providerFor(order.method),
         ...(order.merchantId ? { merchantId: order.merchantId } : {}),
@@ -625,13 +642,28 @@ export function commerceService(source: GatewaySource) {
           : {}),
       });
       verifySnapshot(order, provider);
-      if (order.checkout) return order.checkout;
-      const checkout = await provider.create(gatewayOrder(order));
-      await query(
-        "UPDATE purchase_orders SET checkout=COALESCE(checkout,$2::jsonb) WHERE id=$1 AND status='pending'",
-        [id, JSON.stringify(checkout)],
-      );
-      return requireRow((await repo.order(id))?.checkout);
+      const current = await ensureCheckout(order, provider);
+      if (customerOrder(current).status !== 'pending')
+        throw new ApiError(409, 'ORDER_EXPIRED', '订单不可继续支付');
+      return requireRow(current.checkout);
+    },
+    async cancel(actor: Identity, id: string) {
+      return transaction(async (db) => {
+        const order = await ownedOrder(id, actor, db);
+        const customer = customerOrder(order);
+        if (customer.status !== 'pending') return customer;
+        if (order.method === 'app_store' || order.method === 'google_play')
+          throw new ApiError(
+            409,
+            'STORE_RESTORE_REQUIRED',
+            '请在 App 中恢复购买',
+          );
+        await db.query(
+          "UPDATE purchase_orders SET status='cancelled' WHERE id=$1 AND status='pending' AND expires_at>now()",
+          [id],
+        );
+        return customerOrder(requireRow(await repo.order(id, db)));
+      });
     },
     reconcile,
     retryRefund,
@@ -827,12 +859,16 @@ export function publicOrder(order: repo.OrderRecord) {
 export function customerOrder(order: repo.OrderRecord): CustomerPurchaseOrder {
   return {
     ...publicOrder(order),
+    status:
+      order.status === 'pending' && Date.parse(order.expiresAt) <= Date.now()
+        ? 'expired'
+        : order.status,
     dramaId: order.snapshot.dramaId,
     episodeId: order.snapshot.episodeId,
   };
 }
-export const ownedOrder = async (id: string, identity: Identity) => {
-  const order = requireRow(await repo.order(id));
+export const ownedOrder = async (id: string, identity: Identity, db?: Db) => {
+  const order = requireRow(await repo.order(id, db));
   if (order.userId !== identity.userId)
     throw new ApiError(404, 'NOT_FOUND', '订单不存在');
   return order;

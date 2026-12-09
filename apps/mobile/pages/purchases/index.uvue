@@ -382,8 +382,8 @@ async function cancel(id: string) {
   busy.value = true;
   error.value = '';
   try {
-    await shop.cancel(id);
-    apply(await shop.order(id), user);
+    const { order } = await shop.cancel(id);
+    apply(order, user);
   } catch (e) {
     showFailure(e, user);
   } finally {

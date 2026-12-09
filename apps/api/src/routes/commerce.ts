@@ -170,6 +170,13 @@ export function commerceRoutes(
       nextCursor: rows.length > 20 ? rows[19]?.id : null,
     });
   });
+  api.get('/orders/pending', async (c) => {
+    const order = await repo.pendingOrder(c.get('identity').userId, {
+      dramaId: uuid.parse(c.req.query('dramaId')),
+      episodeId: uuid.optional().parse(c.req.query('episodeId')) ?? null,
+    });
+    return c.json({ order: order ? customerOrder(order) : null });
+  });
   api.get('/orders/:id', async (c) =>
     c.json(
       customerOrder(
@@ -191,12 +198,10 @@ export function commerceRoutes(
   );
   api.post('/orders/:id/cancel', async (c) => {
     const id = uuid.parse(c.req.param('id'));
-    await ownedOrder(id, c.get('identity'));
-    await query(
-      "UPDATE purchase_orders SET status='cancelled' WHERE id=$1 AND status='pending'",
-      [id],
-    );
-    return c.json({ ok: true });
+    return c.json({
+      ok: true,
+      order: await service.cancel(c.get('identity'), id),
+    });
   });
   return api;
 }

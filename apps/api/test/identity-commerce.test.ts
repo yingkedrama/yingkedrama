@@ -449,6 +449,175 @@ test('registered identities, session security and purchase lifecycle', async (t)
       },
     );
     await t.test(
+      'pending single-episode and whole-drama orders can be recovered, cancelled and replaced',
+      async () => {
+        const buyer = await register('pending-purchase');
+        const user = await identify('Bearer ' + buyer.accessToken);
+        const products = await repo.products(drama);
+        const single = products.find(
+          (product) => product.episodeId === episode,
+        );
+        const whole = products.find((product) => product.kind === 'drama');
+        assert.ok(single?.prices[0] && whole?.prices[0]);
+        const input = {
+          productId: single.id,
+          priceId: single.prices[0].id,
+          method: 'stripe' as const,
+        };
+        const bundle = {
+          ...input,
+          productId: whole.id,
+          priceId: whole.prices[0].id,
+        };
+        const unavailable = commerceService({
+          stripe: {
+            ...gateway,
+            create: async () => {
+              throw new Error('gateway did not return checkout');
+            },
+          },
+        });
+        await assert.rejects(
+          unavailable.create(user, input, randomUUID()),
+          /gateway did not return checkout/,
+        );
+
+        const app = createApp({ delivery, gateways: { stripe: gateway } });
+        const request = (
+          path: string,
+          method = 'GET',
+          token = buyer.accessToken,
+        ) =>
+          app.request('/api/v1/commerce/orders' + path, {
+            method,
+            headers: { Authorization: 'Bearer ' + token },
+          });
+        const pendingPath = '/pending?dramaId=' + drama;
+        const episodePath = pendingPath + '&episodeId=' + episode;
+        const recovered = await request(episodePath);
+        assert.equal(recovered.status, 200);
+        const { order } = await recovered.json();
+        assert.equal(order.episodeId, episode);
+        assert.equal(order.status, 'pending');
+        assert.equal(
+          (await (await request(pendingPath)).json()).order.id,
+          order.id,
+        );
+        assert.deepEqual(
+          await (await request(pendingPath, 'GET', first.accessToken)).json(),
+          { order: null },
+        );
+        assert.equal(
+          (await request('/' + order.id + '/cancel', 'POST', first.accessToken))
+            .status,
+          404,
+        );
+        await assert.rejects(commerce.create(user, bundle, randomUUID()), {
+          code: 'ORDER_PENDING',
+        });
+        await assert.rejects(
+          commerce.create(
+            user,
+            { ...input, method: 'apple_pay' },
+            randomUUID(),
+          ),
+          { code: 'ORDER_PENDING' },
+        );
+
+        const resumed = await request('/' + order.id + '/checkout', 'POST');
+        assert.equal(resumed.status, 200);
+        assert.equal((await resumed.json()).kind, 'redirect');
+        assert.ok(created.has(order.id));
+        for (const attempt of [1, 2]) {
+          const cancelled = await request('/' + order.id + '/cancel', 'POST');
+          assert.equal(cancelled.status, 200, 'cancel attempt ' + attempt);
+          assert.equal((await cancelled.json()).order.status, 'cancelled');
+        }
+        assert.deepEqual(await (await request(episodePath)).json(), {
+          order: null,
+        });
+
+        const [episodeAttempt, bundleAttempt] = await Promise.allSettled([
+          commerce.create(user, input, randomUUID()),
+          commerce.create(user, bundle, randomUUID()),
+        ]);
+        assert.ok(
+          episodeAttempt.status === 'fulfilled' ||
+            bundleAttempt.status === 'fulfilled',
+        );
+        const createdOrder =
+          episodeAttempt.status === 'fulfilled'
+            ? episodeAttempt
+            : bundleAttempt;
+        const blocked =
+          episodeAttempt.status === 'fulfilled'
+            ? bundleAttempt
+            : episodeAttempt;
+        assert.equal(blocked.status, 'rejected');
+        assert.equal(blocked.reason.code, 'ORDER_PENDING');
+        assert.equal(createdOrder.status, 'fulfilled');
+        await commerce.cancel(user, createdOrder.value.order.id);
+
+        const newWhole = await commerce.create(user, bundle, randomUUID());
+        assert.equal(
+          (await (await request(episodePath)).json()).order.id,
+          newWhole.order.id,
+        );
+        await assert.rejects(commerce.create(user, input, randomUUID()), {
+          code: 'ORDER_PENDING',
+        });
+        await query('UPDATE purchase_orders SET expires_at=now() WHERE id=$1', [
+          newWhole.order.id,
+        ]);
+        assert.equal(
+          (await (await request('/' + newWhole.order.id)).json()).status,
+          'expired',
+        );
+        assert.deepEqual(await (await request(episodePath)).json(), {
+          order: null,
+        });
+        assert.equal(
+          (await request('/' + newWhole.order.id + '/checkout', 'POST')).status,
+          409,
+        );
+        const newSingle = await commerce.create(user, input, randomUUID());
+        assert.notEqual(newSingle.order.id, order.id);
+        await commerce.cancel(user, newSingle.order.id);
+
+        let markCheckoutStarted: (id: string) => void = () => {};
+        let releaseCheckout: () => void = () => {};
+        const checkoutStarted = new Promise<string>((resolve) => {
+          markCheckoutStarted = resolve;
+        });
+        const waitForRelease = new Promise<void>((resolve) => {
+          releaseCheckout = resolve;
+        });
+        const delayed = commerceService({
+          stripe: {
+            ...gateway,
+            async create(order) {
+              markCheckoutStarted(order.id);
+              await waitForRelease;
+              return gateway.create(order);
+            },
+          },
+        });
+        const creatingOrder = delayed.create(user, bundle, randomUUID());
+        try {
+          const id = await Promise.race([
+            checkoutStarted,
+            creatingOrder.then(() => assert.fail('Expected delayed checkout')),
+          ]);
+          assert.equal((await commerce.cancel(user, id)).status, 'cancelled');
+        } finally {
+          releaseCheckout();
+        }
+        const cancelledDuringCheckout = await creatingOrder;
+        assert.equal(cancelledDuringCheckout.order.status, 'cancelled');
+        assert.equal(cancelledDuringCheckout.checkout, null);
+      },
+    );
+    await t.test(
       'device-bound paid playback verifies possession, serializes device switches, and rechecks revocations',
       async () => {
         const verified = [

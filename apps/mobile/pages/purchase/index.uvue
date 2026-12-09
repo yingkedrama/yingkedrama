@@ -38,7 +38,7 @@
           <view class="purchase-summary-copy">
             <text class="purchase-title">{{ dramaTitle }}</text>
             <text class="muted-label">{{ scope(kind, targetEpisode).scope }}</text>
-            <text v-if="pending?.amount || amount" class="purchase-money purchase-big-money">{{ pending?.amount || amount }}</text>
+            <text v-if="amount" class="purchase-money purchase-big-money">{{ amount }}</text>
             <text v-else-if="product && owned(product)" class="muted-label">已拥有，无需重复购买</text>
           </view>
         </view>
@@ -46,11 +46,19 @@
         <button v-if="detail && error && !ready" class="secondary-button purchase-button" @click="load">重新加载商品</button>
         <text v-if="notice" class="muted-label purchase-note" aria-live="polite">{{ notice }}</text>
         <button v-if="!loggedIn" class="primary-button purchase-button" @click="openLogin">登录后购买</button>
-        <template v-if="detail">
-          <view v-if="kind === 'episode' && episodeOptions.length > 1" class="purchase-options">
-            <button v-for="option in episodeOptions" :key="option.id" class="secondary-button purchase-small"
-              :disabled="busy || checking || pending !== null" @click="chooseEpisode(option.episodeId ?? '')">{{ option.title }}</button>
-          </view>
+        <view v-if="kind === 'episode' && episodeOptions.length > 1" class="purchase-options">
+          <button v-for="option in episodeOptions" :key="option.id" class="secondary-button purchase-small"
+            :disabled="busy || checking || pendingLoading || loading" @click="chooseEpisode(option.episodeId ?? '')">{{ option.title }}</button>
+        </view>
+        <view v-if="pending" class="purchase-card purchase-pending">
+          <text class="section-title">待付款订单</text>
+          <text class="list-title">{{ pending.title }}</text>
+          <text class="muted-label">{{ paymentLabels[pending.method] || pending.method }} · {{ pending.amount }}</text>
+          <button v-if="!webBuild || browserCheckoutMethod(pending.method)" class="purchase-cta purchase-button" :disabled="!canManagePending" @click="resumePayment">继续付款</button>
+          <button class="secondary-button purchase-button" :disabled="!canManagePending" @click="refreshPayment">刷新支付结果</button>
+          <button class="secondary-button purchase-button" :disabled="!canManagePending" @click="cancelPayment">取消待付款订单</button>
+        </view>
+        <template v-if="detail && !pending && !pendingLoading">
           <text class="section-title purchase-section">支付方式</text>
           <view v-if="availableStoreOffer" class="purchase-card purchase-method" role="button" @click="selectStore()">
             <text class="list-title">{{ distribution === 'app_store' ? 'App Store' : 'Google Play' }}</text>
@@ -70,19 +78,17 @@
               >{{ priceId === price.id ? '✓ ' : '' }}{{ formatPurchaseAmount(price.amountMinor, price.currency) }}</button>
           </view>
           <button v-if="storeMode && loggedIn" class="secondary-button purchase-button" :disabled="busy || checking || pending !== null" @click="restore">恢复商店购买</button>
-          <button v-if="loggedIn && (pending || notice || error)" class="secondary-button purchase-button" :disabled="busy" @click="orders">我的订单</button>
-          <button v-if="pending" class="secondary-button purchase-button" :disabled="checking || busy" @click="refreshPayment">刷新支付结果</button>
-          <button v-if="pending" class="secondary-button purchase-button" :disabled="checking || busy" @click="cancelPayment">取消待付款订单</button>
         </template>
+        <button v-if="loggedIn && (pending || notice || error)" class="secondary-button purchase-button" :disabled="busy" @click="orders">我的订单</button>
         <button class="secondary-button purchase-button" @click="home">返回发现</button>
       </view>
     </scroll-view>
-    <view v-if="!success && detail && loggedIn && (directMethods.length || availableStoreOffer || pending)" class="purchase-footer">
+    <view v-if="!success && !pending && detail && loggedIn && (directMethods.length || availableStoreOffer)" class="purchase-footer">
       <view class="row purchase-total">
         <text class="list-title">实付金额</text>
-        <text class="purchase-money purchase-big-money">{{ pending?.amount || amount || '—' }}</text>
+        <text class="purchase-money purchase-big-money">{{ amount || '—' }}</text>
       </view>
-      <button class="purchase-cta purchase-pay" :disabled="!canPay && !canResume" @click="pay">{{ busy || checking ? '处理中…' : pending ? '继续付款' : amount ? '支付 ' + amount : '暂不可购买' }}</button>
+      <button class="purchase-cta purchase-pay" :disabled="!canPay" @click="pay">{{ busy || checking || pendingLoading ? '处理中…' : amount ? '支付 ' + amount : '暂不可购买' }}</button>
       <view class="purchase-safe" />
     </view>
     </template>
@@ -107,7 +113,7 @@ import { backToDiscover, openDiscover } from '../../common/discover-navigation';
 
 type Kind = 'episode' | 'drama';
 type Selection = { kind: Kind; scope: string; label: string; episodeId: string; episodeNo: number };
-type Pending = { id: string; user: string; selection: Selection; amount: string };
+type Pending = { id: string; user: string; selection: Selection; amount: string; title: string; method: string };
 type Result = Selection & { amount: string };
 type Offer = { skuId: string; productId: string; displayPrice: string };
 const tabs: { kind: Kind; title: string }[] = [{ kind: 'episode', title: '单集购买' }, { kind: 'drama', title: '整剧购买' }];
@@ -128,6 +134,7 @@ const loggedIn = ref(false);
 const whole = ref(false);
 const episodeIds = ref<string[]>([]);
 const loading = ref(false);
+const pendingLoading = ref(false);
 const ready = ref(false);
 const busy = ref(false);
 const checking = ref(false);
@@ -164,10 +171,10 @@ const amount = computed(() => {
   return price ? formatPurchaseAmount(price.amountMinor, price.currency) : '';
 });
 const canPay = computed(() => ready.value && loggedIn.value && !!product.value && !owned(product.value) &&
-  !busy.value && !checking.value && !loading.value && !pending.value &&
+  !busy.value && !checking.value && !loading.value && !pendingLoading.value && !pending.value &&
   (usingStore.value ? !!availableStoreOffer.value : !!selectedPrice.value && directMethods.value.includes(method.value)));
-const canResume = computed(() => pending.value !== null && loggedIn.value &&
-  !busy.value && !checking.value && !loading.value);
+const canManagePending = computed(() => pending.value !== null && loggedIn.value &&
+  !busy.value && !checking.value && !loading.value && !pendingLoading.value);
 const back = backToDiscover;
 const home = () => openDiscover();
 const orders = () => uni.navigateTo({ url: '/pages/purchases/index' });
@@ -185,18 +192,26 @@ function resetChoice() {
   usingStore.value = !!availableStoreOffer.value;
   key = requestKey();
 }
+function changeSelection() {
+  notice.value = '';
+  error.value = '';
+  pending.value = null;
+  resetChoice();
+  const user = accountSession()?.user.id;
+  if (user) void refreshPending(user);
+}
 function selectAvailableMethod() {
   if (!directMethods.value.includes(method.value)) method.value = directMethods.value[0] ?? '';
 }
 function switchKind(next: Kind) {
-  if (busy.value || checking.value || pending.value || kind.value === next) return;
+  if (busy.value || checking.value || loading.value || pendingLoading.value || kind.value === next) return;
   kind.value = next;
-  resetChoice();
+  changeSelection();
 }
 function chooseEpisode(id: string) {
-  if (pending.value) return;
+  if (busy.value || checking.value || loading.value || pendingLoading.value || id === targetEpisode.value) return;
   episodeId.value = id;
-  resetChoice();
+  changeSelection();
 }
 function choosePrice(id: string) {
   if (pending.value) return;
@@ -216,7 +231,7 @@ function chooseMethod(value: string) {
   key = requestKey();
 }
 async function load() {
-  if (loading.value || busy.value || !dramaId.value || success.value) return;
+  if (loading.value || pendingLoading.value || busy.value || checking.value || !dramaId.value || success.value) return;
   const user = accountSession()?.user.id ?? '';
   if (user !== owner) {
     owner = user;
@@ -237,9 +252,6 @@ async function load() {
     if (!active || (accountSession()?.user.id ?? '') !== user) return;
     detail.value = currentDetail;
     products.value = catalog;
-    if (kind.value === 'episode' && requestedEpisode.value &&
-        !episodeOptions.value.length && catalog.some((item) => item.kind === 'drama'))
-      switchKind('drama');
     whole.value = false;
     episodeIds.value = [];
     const provider = nativeStore.provider();
@@ -275,37 +287,62 @@ async function load() {
       }
     }
     ready.value = true;
-    const id = checkoutOrder(user);
-    if (id) {
-      let order: ShopOrder;
-      try { order = await shop.order(id); }
-      catch (failure) {
-        if (failure instanceof NetworkError && failure.status === 404) {
-          forgetCheckout(user, id);
-          return;
-        }
-        throw failure;
-      }
-      if (!active || accountSession()?.user.id !== user || order.dramaId !== dramaId.value ||
-          (order.episodeId && requestedEpisode.value && order.episodeId !== requestedEpisode.value)) return;
-      const type: Kind = order.episodeId ? 'episode' : 'drama';
-      kind.value = type;
-      if (order.episodeId) episodeId.value = order.episodeId;
-      usingStore.value = false;
-      method.value = order.method;
-      const selection = scope(type, order.episodeId ?? targetEpisode.value);
-      const current = pendingOrder(order, user, selection);
-      pending.value = current;
-      if (order.status === 'pending') await check('已返回呼拉圈，可以继续付款。');
-      else applyOrder(current, order);
-    }
   } catch (failure) {
     loggedIn.value = !!accountSession();
     if (active) error.value = message(failure);
-  } finally { loading.value = false; }
+  } finally {
+    if (user && active && accountSession()?.user.id === user) {
+      await refreshPending(user, true);
+      if (!pending.value && !success.value && kind.value === 'episode' && requestedEpisode.value &&
+          !episodeOptions.value.length && products.value.some((item) => item.kind === 'drama')) {
+        kind.value = 'drama';
+        resetChoice();
+        await refreshPending(user, true);
+      }
+    }
+    loading.value = false;
+  }
 }
-function pendingOrder(order: ShopOrder, user: string, selection: Selection): Pending {
-  return { id: order.id, user, selection, amount: formatPurchaseAmount(order.amountMinor, order.currency) };
+async function refreshPending(user: string, recoverReturn = false) {
+  const target = kind.value === 'episode' ? targetEpisode.value : '';
+  if (pendingLoading.value || (kind.value === 'episode' && !target)) return;
+  pendingLoading.value = true;
+  try {
+    const { order } = await shop.pendingOrder(dramaId.value, target);
+    if (!active || accountSession()?.user.id !== user) return;
+    const remembered = recoverReturn ? checkoutOrder(user) : '';
+    pending.value = order?.status === 'pending' ? pendingOrder(order, user) : null;
+    if (!remembered) return;
+    if (order?.status === 'pending' && order.id === remembered && (order.episodeId ?? '') === target) {
+      await check('已返回呼拉圈，可以继续付款。');
+    } else if (!pending.value) {
+      let returned: ShopOrder;
+      try { returned = await shop.order(remembered); }
+      catch (failure) {
+        if (!(failure instanceof NetworkError) || failure.status !== 404) throw failure;
+        forgetCheckout(user, remembered);
+        return;
+      }
+      if (!active || accountSession()?.user.id !== user || returned.dramaId !== dramaId.value ||
+          (returned.episodeId ?? '') !== target) return;
+      const current = pendingOrder(returned, user);
+      pending.value = current;
+      if (returned.status === 'pending') await check();
+      else await applyOrder(current, returned);
+    }
+  } catch (failure) {
+    if (active && accountSession()?.user.id === user && !error.value) error.value = message(failure);
+  } finally { pendingLoading.value = false; }
+}
+function pendingOrder(order: ShopOrder, user: string): Pending {
+  return {
+    id: order.id,
+    user,
+    selection: scope(order.episodeId ? 'episode' : 'drama', order.episodeId ?? episodeId.value),
+    amount: formatPurchaseAmount(order.amountMinor, order.currency),
+    title: order.title,
+    method: order.method,
+  };
 }
 function isCurrent(current: Pending) {
   return active && pending.value?.id === current.id && accountSession()?.user.id === current.user;
@@ -336,10 +373,6 @@ async function restore() {
   finally { busy.value = false; await load(); }
 }
 async function pay() {
-  if (pending.value) {
-    await resumePayment();
-    return;
-  }
   const item = product.value;
   const user = accountSession()?.user.id;
   if (!canPay.value || !item || !user) return;
@@ -360,10 +393,10 @@ async function pay() {
     if (!price) return;
     const result = await shop.create(item.id, price.id, method.value, key);
     if (!active || accountSession()?.user.id !== user) return;
-    const current = pendingOrder(result.order, user, selection);
+    const current = pendingOrder(result.order, user);
     pending.value = current;
     if (result.order.status !== 'pending') {
-      applyOrder(current, result.order);
+      await applyOrder(current, result.order);
       return;
     }
     if (result.checkout) {
@@ -376,29 +409,33 @@ async function pay() {
     if (active && accountSession()?.user.id === user) {
       if (failure instanceof NetworkError && failure.code === 'ORDER_EXPIRED') key = requestKey();
       error.value = message(failure);
+      if (!pending.value && !usingStore.value) await refreshPending(user);
     }
   } finally { finishPaymentAction(); }
 }
-function applyOrder(current: Pending, order: ShopOrder, pendingNotice = '') {
+async function applyOrder(current: Pending, order: ShopOrder, pendingNotice = '') {
   if (order.status !== 'pending') forgetCheckout(current.user, current.id);
   if (order.status === 'paid') showResult(current.selection, order);
   else if (order.status === 'pending') notice.value = pendingNotice || '付款尚未确认，可以继续付款或刷新支付结果。';
   else {
     pending.value = null;
     key = requestKey();
-    notice.value = order.status === 'expired' ? '订单已过期，可以重新下单。'
-      : order.status === 'cancelled' ? '订单已取消，可以重新下单。' : '该订单已结束，请在我的订单查看。';
+    await refreshPending(current.user);
+    if (!active || accountSession()?.user.id !== current.user) return;
+    notice.value = order.status === 'expired' ? '订单已过期。'
+      : order.status === 'cancelled' ? '订单已取消。' : '该订单已结束，请在我的订单查看。';
+    if (pending.value) notice.value += '仍有相关待付款订单。';
   }
 }
 async function resumePayment() {
   const current = pending.value;
-  if (!current || !canResume.value || !isCurrent(current)) return;
+  if (!current || !canManagePending.value || !isCurrent(current)) return;
   busy.value = true;
   error.value = '';
   try {
     const result = await retryPayment(current.id);
     if (!isCurrent(current)) return;
-    if (result.order) applyOrder(current, result.order);
+    if (result.order) await applyOrder(current, result.order);
     else if (result.checkout) await openPayment(current, result.checkout);
   } catch (failure) {
     if (isCurrent(current)) error.value = message(failure);
@@ -406,13 +443,12 @@ async function resumePayment() {
 }
 async function cancelPayment() {
   const current = pending.value;
-  if (!current || !canResume.value || !isCurrent(current)) return;
+  if (!current || !canManagePending.value || !isCurrent(current)) return;
   busy.value = true;
   error.value = '';
   try {
-    await shop.cancel(current.id);
-    const order = await shop.order(current.id);
-    if (isCurrent(current)) applyOrder(current, order);
+    const { order } = await shop.cancel(current.id);
+    if (isCurrent(current)) await applyOrder(current, order);
   } catch (failure) {
     if (isCurrent(current)) error.value = message(failure);
   } finally { finishPaymentAction(); }
@@ -432,7 +468,7 @@ async function check(pendingNotice = '') {
   error.value = '';
   try {
     const order = await checkPayment(current.id);
-    if (isCurrent(current)) applyOrder(current, order, pendingNotice);
+    if (isCurrent(current)) await applyOrder(current, order, pendingNotice);
   } catch (failure) {
     if (active && (!accountSession() || isCurrent(current))) {
       loggedIn.value = !!accountSession();
@@ -455,7 +491,7 @@ onLoad((query) => {
 onShow(() => {
   const current = accountSession()?.user.id ?? '';
   if (owner !== current) success.value = null;
-  if (pending.value && current === pending.value.user) {
+  if (pending.value && current === pending.value.user && checkoutOrder(current) === pending.value.id) {
     if (checkout.show()) return;
     if (busy.value) checkOnReturn = true;
     else void check('已返回呼拉圈，可以继续付款。');
@@ -476,6 +512,7 @@ onUnload(() => { active = false; checkout.dispose(); });
 .purchase-tab-label { color: #584858; font-size: 13px; }
 .purchase-tab-selected { color: #f54fa4; font-family: HulaHoopUIBold; }
 .purchase-card { border-radius: 15px; border: 1px solid #ebdde8; background-color: #ffffff; }
+.purchase-pending { margin-top: 16px; padding: 13px; }
 .purchase-summary { flex-direction: row; align-items: center; min-height: 150px; padding: 13px; }
 .purchase-cover { width: 82px; height: 122px; margin-right: 14px; border-radius: 10px; }
 .purchase-summary-copy { flex: 1; }

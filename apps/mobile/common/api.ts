@@ -681,6 +681,12 @@ export const shop = {
     accountRequest<{ items: ShopOrder[]; nextCursor: string | null }>(
       '/commerce/orders' + (cursor ? '?cursor=' + cursor : ''),
     ),
+  pendingOrder: (dramaId: string, episodeId: string) =>
+    accountRequest<{ order: ShopOrder | null }>(
+      '/commerce/orders/pending?dramaId=' +
+        encodeURIComponent(dramaId) +
+        (episodeId ? '&episodeId=' + encodeURIComponent(episodeId) : ''),
+    ),
   order: (id: string) => accountRequest<ShopOrder>('/commerce/orders/' + id),
   checkout: (id: string) =>
     accountRequest<PayCheckout>(
@@ -695,7 +701,11 @@ export const shop = {
       {},
     ),
   cancel: (id: string) =>
-    accountRequest('/commerce/orders/' + id + '/cancel', 'POST', {}),
+    accountRequest<{ ok: boolean; order: ShopOrder }>(
+      '/commerce/orders/' + id + '/cancel',
+      'POST',
+      {},
+    ),
 };
 export const creator = {
   overview: (days: number) =>

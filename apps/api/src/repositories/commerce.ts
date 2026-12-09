@@ -25,6 +25,22 @@ export const order = async (id: string, db?: Db, lock = false) =>
       db,
     )
   )[0];
+
+export async function pendingOrder(
+  userId: string,
+  { dramaId, episodeId }: ProductTarget,
+  db?: Db,
+) {
+  const [pending] = await query<OrderRecord>(
+    `SELECT ${orderColumns} FROM purchase_orders o JOIN commerce_products p ON p.id=o.product_id
+     WHERE o.user_id=$1 AND p.drama_id=$2 AND o.status='pending' AND o.expires_at>now()
+       AND (p.episode_id IS NULL OR $3::uuid IS NULL OR p.episode_id=$3)
+     ORDER BY (p.episode_id IS NOT DISTINCT FROM $3) DESC,o.created_at DESC,o.id DESC LIMIT 1`,
+    [userId, dramaId, episodeId],
+    db,
+  );
+  return pending;
+}
 const productSelect = `SELECT p.id,p.kind,p.drama_id AS "dramaId",p.episode_id AS "episodeId",
   d.title||CASE WHEN e.id IS NULL THEN ' · 整剧' ELSE ' · 第 '||e.episode_no||' 集' END AS title,
   p.status,p.row_version::text AS "rowVersion",dp.drama_id IS NOT NULL AS "managedPricing",
