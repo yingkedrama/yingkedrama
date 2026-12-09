@@ -30,17 +30,20 @@ const scalar = z.union([
   z.string().min(1).max(200),
   z.number().int().safe().nonnegative().transform(String),
 ]);
-const orderSchema = z.object({
+const orderFields = z.object({
   code: successCode,
   pid: scalar,
   out_trade_no: z.string(),
-  trade_no: scalar,
   type: z.enum(['wxpay', 'alipay']),
   money: z.string(),
-  status: z
-    .union([z.literal(0), z.literal('0'), successCode])
-    .transform(Number),
 });
+const orderSchema = z.discriminatedUnion('status', [
+  orderFields.extend({
+    status: z.literal([0, '0']),
+    trade_no: scalar.nullable(),
+  }),
+  orderFields.extend({ status: successCode, trade_no: scalar }),
+]);
 export function zpaySign(values: Record<string, string>, key: string): string {
   const text = Object.keys(values)
     .filter((k) => k !== 'sign' && k !== 'sign_type' && values[k] !== '')
@@ -212,8 +215,8 @@ export function zpayGateway(
       const amountMinor = minorFromDecimal(data.money);
       if (amountMinor !== order.amountMinor) throw invalid();
       return {
-        state: data.status === 1 ? 'paid' : 'pending',
-        transactionId: data.trade_no,
+        state: data.status === 1 || data.status === '1' ? 'paid' : 'pending',
+        ...(data.trade_no === null ? {} : { transactionId: data.trade_no }),
         amountMinor,
         currency: 'CNY',
         fullyRefunded: false,

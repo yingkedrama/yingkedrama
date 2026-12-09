@@ -141,6 +141,20 @@ test('ZPAY decodes JSON strings once and rejects failed or malformed lookups', a
   let payload: unknown = JSON.stringify(response);
   const gateway = zpayGateway(config, async () => Response.json(payload));
   assert.equal((await gateway.lookup(order)).state, 'pending');
+  payload = JSON.stringify({ ...response, status: 0, trade_no: null });
+  assert.deepEqual(await gateway.lookup(order), {
+    state: 'pending',
+    amountMinor: 299,
+    currency: 'CNY',
+    fullyRefunded: false,
+  });
+  await assert.rejects(gateway.lookup({ ...order, amountMinor: 1 }), {
+    code: 'PAYMENT_INVALID',
+  });
+  payload = JSON.stringify({ ...response, status: 1, trade_no: null });
+  await assert.rejects(gateway.lookup(order), {
+    code: 'ZPAY_INVALID_RESPONSE',
+  });
   payload = JSON.stringify({ ...response, status: '1' });
   assert.equal((await gateway.lookup(order)).state, 'paid');
   payload = JSON.stringify({ code: 0, msg: '请传入订单号或者交易号' });
@@ -235,6 +249,7 @@ test('ZPAY admin configuration, durable notifications, merchant switching and re
   });
   let lookupMoney = '2.99';
   let lookupError = false;
+  let lookupPaid = true;
   let refundCalls = 0;
   let refundSucceeds = false;
   t.mock.method(
@@ -252,21 +267,23 @@ test('ZPAY admin configuration, durable notifications, merchant switching and re
         return Response.json(
           JSON.stringify({ code: 0, msg: '请传入订单号或者交易号' }),
         );
-      return Response.json({
+      const reply = {
         code: 1,
         pid: parsed.searchParams.get('pid'),
         type: 'alipay',
         money: lookupMoney,
         out_trade_no: parsed.searchParams.get('out_trade_no'),
-        trade_no:
-          'tx_' +
-          orders.find(
-            (id) =>
-              id.replaceAll('-', '') ===
-              parsed.searchParams.get('out_trade_no'),
-          ),
-        status: 1,
-      });
+        trade_no: lookupPaid
+          ? 'tx_' +
+            orders.find(
+              (id) =>
+                id.replaceAll('-', '') ===
+                parsed.searchParams.get('out_trade_no'),
+            )
+          : null,
+        status: lookupPaid ? 1 : 0,
+      };
+      return Response.json(JSON.stringify(reply));
     },
   );
   try {
@@ -406,6 +423,28 @@ test('ZPAY admin configuration, durable notifications, merchant switching and re
         assert.ok((await service.methods()).methods.includes('zpay_alipay'));
         assert.ok(!(await service.methods()).methods.includes('zpay_wechat'));
         const id = await newOrder();
+        lookupPaid = false;
+        const pending = await call(
+          '/admin/api/v1/commerce/orders/' + id + '/reconcile',
+          'POST',
+        );
+        assert.equal(pending.status, 200);
+        assert.equal((await pending.json()).status, 'pending');
+        const resumed = await service.resume(
+          { userId: ids.user, registered: true, sessionId: 'test' },
+          id,
+        );
+        assert.ok(resumed?.url);
+        assert.equal(
+          new URL(resumed.url).searchParams.get('out_trade_no'),
+          id.replaceAll('-', ''),
+        );
+        const [unsettled] = await query<{ n: number }>(
+          'SELECT count(*)::int AS n FROM payment_transactions WHERE order_id=$1',
+          [id],
+        );
+        assert.equal(unsettled?.n, 0);
+        lookupPaid = true;
         lookupError = true;
         const lookup = await call(
           '/admin/api/v1/commerce/orders/' + id + '/reconcile',

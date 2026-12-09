@@ -22,7 +22,7 @@
 | [单集与整剧购买](commerce.md)                         | 付费起始集、统一价格、订单、权益、收银台回跳与退款                |
 | [后台支付渠道管理](payment-settings.md)               | 微信、支付宝、Stripe、钱包与 ZPAY 的统一配置和历史版本            |
 | [商店内购与恢复](store-purchases.md)                  | StoreKit / Play Billing、SKU、核验与恢复边界                      |
-| [ZPAY 与后台配置](zpay.md)                            | 商户密钥、支付方式启用、收银台、查单与退款恢复                    |
+| [ZPAY 与后台配置](zpay.md)                            | 商户密钥、收银台、未付款查单与退款恢复                            |
 | [用户账号与登录](user-auth.md)                        | 邮箱登录、跨端头像、验证码渠道、会话、恢复与注销验收              |
 | [创作者平台与作品数据](creators.md)                   | 独立网页、剧目与连载、封面、CP 榜、逐集上传与断线恢复、报价与统计 |
 | [开发与 monorepo](development.md)                     | 工作区边界、接口约定、代码规范与实施顺序                          |
