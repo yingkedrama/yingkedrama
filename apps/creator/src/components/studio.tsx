@@ -822,6 +822,11 @@ function Episodes({
                 >
                   {episodeStatus(episode)}
                 </span>
+                {episode.sourceFilename && (
+                  <p className="muted studio-episode-name">
+                    当前原片：{episode.sourceFilename}
+                  </p>
+                )}
                 {episode.rejectionReason && (
                   <p className="muted studio-episode-name">
                     打回原因：{episode.rejectionReason}

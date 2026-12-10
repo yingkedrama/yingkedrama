@@ -183,3 +183,44 @@ test('returning after a lease expires requires fresh authorization', async (t) =
   assert.equal(controller.current(original.generation), false);
   controller.dispose();
 });
+
+test('a dropped next-episode authorization retries once and permission denials never retry', async () => {
+  let calls = 0;
+  const dropped = new Error('connection dropped');
+  const denied = new Error('purchase required');
+  const controller = new PlaybackController({
+    playback: async (id) => {
+      calls++;
+      if (id === 'paid') throw denied;
+      if (calls === 1) throw dropped;
+      return authorization(id);
+    },
+    retryPlayback: (error) => error === dropped,
+    progress: async () => {},
+  });
+  assert.equal((await controller.select('next'))?.episodeId, 'next');
+  assert.equal(calls, 2);
+  await assert.rejects(controller.select('paid'), /purchase required/);
+  assert.equal(calls, 3);
+  controller.dispose();
+});
+
+test('changing episode during a pending authorization retry never starts the old episode again', async () => {
+  const calls: string[] = [];
+  const controller = new PlaybackController({
+    playback: async (id) => {
+      calls.push(id);
+      if (id === 'old') throw new Error('dropped');
+      return authorization(id);
+    },
+    retryPlayback: () => true,
+    progress: async () => {},
+  });
+  const old = controller.select('old');
+  await Promise.resolve();
+  await controller.select('new');
+  assert.equal(await old, null);
+  assert.deepEqual(calls, ['old', 'new']);
+  assert.equal(controller.active?.episodeId, 'new');
+  controller.dispose();
+});

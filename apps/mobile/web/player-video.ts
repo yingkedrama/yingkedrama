@@ -2,11 +2,29 @@ import Hls from 'hls.js';
 import { peerLoader, WebPeers } from './media-p2p';
 import type { P2pOptions } from './media-p2p';
 
+export function keepWebPlaybackOnHide() {
+  const route = location.hash
+    ? location.hash.slice(1).split('?')[0]
+    : location.pathname;
+  return (
+    document.hidden &&
+    route === '/pages/player/index' &&
+    !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+  );
+}
+
+export function preferNativeHls(userAgent: string, nativeHls: boolean) {
+  return (
+    nativeHls && /iPhone|iPad|iPod|Version\/[\d.]+.*Safari/i.test(userAgent)
+  );
+}
+
 export function mountWebVideo(
   id: string,
   options: {
     url: string;
     autoplay: boolean;
+    rate?: number;
     loop: boolean;
     start: number;
     startLow: boolean;
@@ -35,6 +53,9 @@ export function mountWebVideo(
   video.crossOrigin = 'anonymous';
   video.preload = 'metadata';
   video.loop = options.loop;
+  let rate = options.rate ?? 1;
+  video.defaultPlaybackRate = rate;
+  video.playbackRate = rate;
   video.style.cssText =
     'display:block;width:100%;height:100%;object-fit:contain';
   if (!video.parentNode) host.append(video);
@@ -109,6 +130,7 @@ export function mountWebVideo(
     'loadedmetadata',
     () => {
       applyFit();
+      video.playbackRate = rate;
       if (pendingSeek > 0 && pendingSeek < video.duration) seek(pendingSeek);
       options.onReady?.();
       if (wantsPlay) play();
@@ -137,11 +159,30 @@ export function mountWebVideo(
   );
   video.addEventListener('waiting', options.onWaiting, events);
   video.addEventListener('pause', options.onPause, events);
-  video.addEventListener('ended', options.onEnded, events);
-  video.addEventListener('error', options.onError, events);
+  let completed = false;
+  const notifyEnded = () => {
+    if (disposed || completed) return;
+    completed = true;
+    options.onEnded();
+  };
+  const notifyError = () => {
+    if (!disposed && !completed) options.onError();
+  };
+  video.addEventListener('ended', notifyEnded, events);
+  video.addEventListener('error', notifyError, events);
+  video.addEventListener(
+    'seeking',
+    () => {
+      completed = false;
+    },
+    events,
+  );
   // Chromium also advertises native HLS. Prefer MSE so our bounded buffering
   // policy applies there; retain native playback where MSE is unavailable.
-  if (Hls.isSupported()) {
+  const nativeHls = !!video.canPlayType('application/vnd.apple.mpegurl');
+  if (preferNativeHls(navigator.userAgent, nativeHls)) {
+    video.src = options.url;
+  } else if (Hls.isSupported()) {
     hls = new Hls({
       ...(peers
         ? { fLoader: peerLoader(peers, options.url, hasPeerBuffer) }
@@ -154,11 +195,11 @@ export function mountWebVideo(
       backBufferLength: 15,
     });
     hls.on(Hls.Events.ERROR, (_event, data) => {
-      if (!disposed && data.fatal) options.onError();
+      if (!disposed && data.fatal) notifyError();
     });
     hls.loadSource(options.url);
     hls.attachMedia(video);
-  } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+  } else if (nativeHls) {
     video.src = options.url;
   } else {
     queueMicrotask(() => {
@@ -168,6 +209,11 @@ export function mountWebVideo(
   return {
     play,
     seek,
+    playbackRate(next: number) {
+      rate = next;
+      video.defaultPlaybackRate = next;
+      video.playbackRate = next;
+    },
     pause() {
       wantsPlay = false;
       video.pause();

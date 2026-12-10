@@ -1,7 +1,7 @@
 <template>
   <view class="checkin-overlay" @click.self="$emit('close')">
-    <scroll-view class="checkin-scroll" direction="vertical" :style="{ height: sheetHeight + 'px' }">
-      <view class="checkin-content">
+    <view class="checkin-fit" :style="{ width: 343 * sheetScale + 'px', height: 457 * sheetScale + 'px' }">
+      <view class="checkin-content" :style="{ transform: 'scale(' + sheetScale + ')' }">
         <view class="checkin-panel">
           <view class="checkin-frame-area">
             <image class="checkin-frame" src="/static/brand/checkin-frame.png" mode="scaleToFill" />
@@ -9,7 +9,10 @@
           <image class="checkin-mascots" src="/static/brand/checkin-mascots.png" mode="aspectFit" />
           <text class="checkin-title">连续签到</text>
           <view class="checkin-inner">
-            <Feedback v-if="!state" :loading="loading" :error="error" compact @retry="load(false)" />
+            <view v-if="!state" class="checkin-feedback">
+              <text class="checkin-hint">{{ loading ? '正在加载签到奖励…' : error }}</text>
+              <button v-if="!loading" class="checkin-retry" @click="load(false)">重新加载</button>
+            </view>
             <template v-else>
               <text class="checkin-streak">已连续签到 {{ completed }} 天</text>
               <text class="checkin-hint">{{ state.claimedToday ? '今日奖励已到账' : '签到后领取今日奖励' }}</text>
@@ -32,17 +35,26 @@
         </button>
         <button class="checkin-close" aria-label="关闭签到" @click="$emit('close')">×</button>
       </view>
-    </scroll-view>
+    </view>
   </view>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import Feedback from './feedback.uvue';
+import { onResize } from '@dcloudio/uni-app';
 import { accountSession, community, message } from '../common/api';
 import type { CheckinState } from '../common/types';
 
-const sheetHeight = Math.min(510, Math.floor(uni.getWindowInfo().windowHeight * 0.91));
+// Reserve the complete artwork, action and close button before fitting the viewport.
+const sheetScale = ref(1);
+function fitSheet() {
+  const viewport = uni.getWindowInfo();
+  const insets = viewport.safeAreaInsets;
+  const availableHeight = viewport.windowHeight - (insets?.top ?? 0) - (insets?.bottom ?? 0) - 32;
+  sheetScale.value = Math.max(0.1, Math.min(1, (viewport.windowWidth - 48) / 343, availableHeight / 457));
+}
+fitSheet();
+onResize(fitSheet);
 const emit = defineEmits(['close', 'state']);
 const state = ref<CheckinState | null>(null);
 const loading = ref(false);
@@ -83,24 +95,28 @@ onMounted(() => { void load(false); });
   padding: 0 24px;
   background-color: rgba(28, 16, 29, 0.64);
 }
-.checkin-scroll { width: 100%; max-width: 343px; }
-.checkin-content { padding: 12px 0 5px; align-items: center; }
-.checkin-panel { width: 100%; min-height: 352px; position: relative; padding: 12px 8% 46px; }
-.checkin-frame-area { position: absolute; top: 18px; left: 0; right: 0; bottom: 0; }
+.checkin-fit { position: relative; flex-shrink: 0; overflow: visible; }
+.checkin-content { position: absolute; top: 0; left: 0; width: 343px; height: 457px; align-items: center; transform-origin: top left; }
+.checkin-panel { width: 343px; height: 365px; flex-shrink: 0; position: relative; }
+.checkin-frame-area { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
 .checkin-frame { width: 100%; height: 100%; }
-.checkin-mascots { position: absolute; top: 0; right: 10%; width: 37%; height: 76px; }
+.checkin-mascots { position: absolute; top: 0; right: 54px; width: 103px; height: 73px; }
 .checkin-title, .checkin-streak { color: #32172c; font-family: HulaHoopUIBold; font-size: 21px; }
-.checkin-title { margin: 33px 0 22px 11%; }
-.checkin-inner { min-height: 217px; }
+.checkin-title { position: absolute; top: 34px; left: 63px; transform: rotate(-3deg); }
+.checkin-inner { position: absolute; top: 88px; left: 36px; right: 30px; }
+.checkin-feedback { height: 217px; justify-content: center; align-items: center; }
+.checkin-retry { margin-top: 12px; font-size: 14px; color: #a81459; }
 .checkin-streak { font-size: 16px; }
 .checkin-hint { margin: 4px 0 6px; font-size: 12px; color: #695b69; }
-.checkin-note { margin-left: 14%; }
+.checkin-note { margin-left: 50px; }
 .checkin-grid { flex-direction: row; flex-wrap: wrap; }
 .checkin-cell {
   width: 23.5%;
   margin-right: 2%;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
+  height: 72px;
   padding: 4px 1px 5px;
+  flex-shrink: 0;
   border: 1px solid #eddac9;
   border-radius: 13px;
   align-items: center;
@@ -114,10 +130,12 @@ onMounted(() => { void load(false); });
 .checkin-reward-done { opacity: .58; }
 .checkin-error { color: #a81459; font-size: 12px; }
 .checkin-claim {
-  width: 73%;
-  height: 46px;
-  line-height: 46px;
-  margin-top: 1px;
+  width: 234px;
+  height: 44px;
+  line-height: 44px;
+  flex-shrink: 0;
+  padding: 0;
+  margin: 0;
   border-radius: 23px;
   border: 1px solid #ffe2f1;
   box-shadow: 0 4px 11px rgba(172, 32, 101, .22);
@@ -132,10 +150,12 @@ onMounted(() => { void load(false); });
   width: 44px;
   height: 44px;
   line-height: 44px;
-  margin-top: 8px;
+  margin: 4px 0 0;
+  padding: 0;
+  flex-shrink: 0;
   border-radius: 22px;
   border: 1px solid #fff9fb;
-  background-color: #766471;
+  background-color: rgba(48, 24, 43, .35);
   color: #fff9fb;
   font-size: 20px;
   text-align: center;

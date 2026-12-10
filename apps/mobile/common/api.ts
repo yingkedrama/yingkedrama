@@ -783,6 +783,10 @@ export const service = {
   favorite: (id: string, favorite: boolean) =>
     personal('/favorites/' + id, 'PUT', { favorite }),
   playback: startPlayback,
+  retryPlayback: (failure: unknown) =>
+    failure instanceof NetworkError &&
+    failure.status === 0 &&
+    failure.code === '',
   prepareNext: (
     playback: Playback,
     episodeId: string,

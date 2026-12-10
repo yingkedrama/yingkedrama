@@ -16,7 +16,7 @@
         ><text class="poster__missing-text">呼拉圈</text></view
       ><view v-if="theaterHeight && drama.coverUrl" class="poster__shade" />
       <text v-if="badge || drama.publishedCount > 0" :class="['poster__count', tone === 1 ? 'poster__count-yellow' : tone === 2 ? 'poster__count-lilac' : '']"
-        >{{ badge || drama.publishedCount + ' 集' }}</text
+        >{{ badge || dramaEpisodeLabel(drama) }}</text
       ></view
     ><text :class="['poster__title', 'poster__text-space', theaterHeight ? 'poster__title-theater' : '']" :max-lines="1">{{ drama.title }}</text
     ><view :class="['poster__meta', theaterHeight ? 'poster__meta-theater' : '']">
@@ -26,6 +26,7 @@
   </view>
 </template>
 <script setup lang="ts">
+import { dramaEpisodeLabel } from '../common/drama';
 import type { Drama } from '../common/types';
 defineProps<{ drama: Drama; tone?: number; tall?: boolean; theaterHeight?: number; badge?: string; showStatus?: boolean }>();
 defineEmits(['open']);

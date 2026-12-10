@@ -362,6 +362,7 @@ export interface Episode {
   errorSummary: string | null;
   rejectionReason?: string | null;
   durationMs: number | null;
+  sourceFilename?: string | null;
   accessPolicy: 'free' | 'paid';
 }
 export interface CreatorDramaDetail {
@@ -377,6 +378,7 @@ export interface CreatorDramaDetail {
     | 'jobStatus'
     | 'progress'
     | 'rejectionReason'
+    | 'sourceFilename'
   > & { pendingReview: boolean; hasMedia: boolean })[];
 }
 export interface Asset {

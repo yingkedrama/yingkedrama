@@ -27,7 +27,7 @@
             <text class="player__feed-nav-link" role="button" @click="leaveFeed(false)">发现</text>
           </view>
           <text v-else class="player__heading" :max-lines="1">{{ detail?.drama.title || '正在加载' }}</text>
-          <text v-if="!feedMode && current" class="player__summary">第 {{ current?.episodeNo }} 集 / 共 {{ episodes.length }} 集</text>
+          <text v-if="!feedMode && current" class="player__summary">第 {{ current?.episodeNo }} 集 / 共 {{ Math.max(detail?.drama.episodeCount || 0, episodes.length) }} 集</text>
         </view>
       </view>
     </view>
@@ -36,7 +36,7 @@
       <view v-if="error" class="player__retry-icon"><image class="player__retry-mark" src="/static/glyphs/player-retry.png" /></view>
       <text class="player__feedback-title mb-20">{{ loading ? '好故事，马上开始' : feedEmpty ? '暂无推荐视频' : '播放暂时中断' }}</text>
       <text class="player__feedback-copy mb-20">{{ loading ? '正在获取安全播放地址…' : error }}</text>
-      <button v-if="error" class="primary-button player__retry-button mb-16" @click="retry">{{ feedMode && !feedItem ? '重新加载' : '重新播放' }}</button>
+      <button v-if="error" class="primary-button player__retry-button mb-16" @click="purchaseRequired ? openSheet() : retry()">{{ purchaseRequired ? '查看全部分集' : feedMode && !feedItem ? '重新加载' : '重新播放' }}</button>
       <button v-if="error && deviceSetup" class="secondary-button mb-20" @click="verifyPlaybackDevice">验证播放设备</button>
       <button v-if="error && purchaseRequired" class="secondary-button mb-20" @click="purchase">购买本集 / 整剧</button>
       <button v-if="error && !feedMode && !purchaseRequired" class="secondary-button player__return mb-16" @click="returnToDrama">返回剧目</button>
@@ -50,9 +50,9 @@
       <text v-if="!landscape" class="player__summary mb-6" :max-lines="2">{{ feedMode ? feedItem?.summary : '向上滑动，进入下一集' }}</text>
       <text v-if="feedMode && feedItem && !landscape" class="player__hint">上滑看下一条 · 下滑看上一条</text>
       <view v-if="playback && !error" class="player__position">
-        <view class="player__seek-area" @touchstart.stop="resetTouch" @touchend.stop @touchcancel.stop="cancelSeekPreview">
+        <view class="player__seek-area" @touchstart.stop="beginSeekPreview" @touchend.stop @touchcancel.stop="cancelSeekPreview" @click.stop @wheel.stop>
           <slider class="player__seek" :value="seekValue" :max="Math.max(1, durationMs)" :step="1" :disabled="durationMs <= 0"
-            aria-label="播放进度" background-color="#867c89" active-background-color="#f54fa4"
+            :block-size="28" aria-label="播放进度" background-color="#867c89" active-background-color="#f54fa4"
             track-class="player__seek-track" track-active-class="player__seek-fill" thumb-class="player__seek-handle"
             @changing="seekPreview" @change="seek" />
         </view>
@@ -61,6 +61,7 @@
             <image class="player__toggle-icon" :src="paused ? '/static/glyphs/play-light.png' : '/static/glyphs/pause-light.png'" />
             <text class="player__time">{{ clock(durationMs > 0 ? seekValue : positionMs) }} / {{ durationMs > 0 ? clock(durationMs) : '--:--' }}</text>
           </view>
+          <text class="player__quality player__speed" role="button" aria-label="播放倍速" @click="speed">{{ playbackRate }}×</text>
           <text v-if="qualities.length > 1" class="player__quality" role="button" @click="quality">清晰度 · {{ selectedQuality }}</text>
           <text v-else-if="selectedQuality" class="player__quality">{{ selectedQuality }}</text>
           <text v-if="playback?.authorization?.p2p" class="player__quality" role="button" @click="togglePeerUpload">{{ peerUpload ? '关闭分片互传' : '开启分片互传' }}</text>
@@ -68,7 +69,7 @@
       </view>
       <text v-if="notice" class="player__notice">{{ notice }}</text>
     </view>
-    <view v-if="playback && !error" :class="['player__actions', landscape ? 'player__actions-landscape' : '']">
+    <view v-if="playback && !error" :class="['player__actions', landscape ? 'player__actions-landscape' : '']" @touchstart.stop="resetTouch" @touchend.stop>
       <view class="player__episode-trigger" role="button" :aria-label="commentCount === null ? '评论' : '评论 ' + commentCount" @click="openComments">
         <view class="player__action-circle"><image class="player__action-icon" src="/static/glyphs/player-comment.png" /></view>
         <text class="player__episode-label">{{ commentCount ?? '评论' }}</text>
@@ -91,8 +92,9 @@
         <scroll-view class="player__episode-scroll" direction="vertical">
           <view class="episode-grid">
             <view v-for="(ep, index) in episodes" :key="ep.id" :class="['episode', 'episode-cell', 'player__episode-cell', index % 5 === 4 ? 'episode-cell-last' : '', ep.id === episodeId ? 'episode-selected' : '']"
-              @click="selectFromSheet(ep.id)" role="button" :aria-label="'播放第' + ep.episodeNo + '集'">
-              <text :class="['episode-text', ep.id === episodeId ? 'episode-selected-text' : '']">{{ ep.episodeNo < 10 ? '0' : '' }}{{ ep.episodeNo }}{{ ep.accessPolicy === 'paid' && !purchased ? ' ·' : '' }}</text>
+              @click="selectFromSheet(ep.id)" role="button" :aria-label="'播放第' + ep.episodeNo + '集' + (ep.accessPolicy === 'paid' && !isOwned(ep) ? '，需购买' : isOwned(ep) ? '，已购买' : '，免费')">
+              <text :class="['episode-text', ep.id === episodeId ? 'episode-selected-text' : '']">{{ ep.episodeNo < 10 ? '0' : '' }}{{ ep.episodeNo }}{{ !purchased && ep.accessPolicy === 'paid' ? ' ·' : '' }}</text>
+              <text v-if="purchased" class="player__episode-access">{{ ep.accessPolicy === 'free' ? '免费' : isOwned(ep) ? '已购' : '付费' }}</text>
             </view>
           </view>
         </scroll-view>
@@ -123,7 +125,7 @@ import type { ActivePlayback } from '../../common/playback-controller';
 import type { CursorPage, Detail, Episode, FeedItem, PlaybackPerformance, PlaybackQuality } from '../../common/types';
 // #ifdef WEB
 import { watch } from 'vue';
-import { mountWebVideo } from '../../web/player-video';
+import { keepWebPlaybackOnHide, mountWebVideo } from '../../web/player-video';
 import { playbackApiAccess } from '../../common/api';
 // #endif
 const controller = new PlaybackController(service, (generation, text) => {
@@ -173,15 +175,26 @@ let discussionDrama = '', discussionEpisode = '';
 let discussionUser: string | undefined;
 let likeRevision = 0, commentRevision = 0, favoriteRevision = 0;
 const entitled = ref<string[] | null>(null);
-const episodes = computed(() => {
-  const all = detail.value?.episodes ?? [];
-  return purchased.value && entitled.value !== null ? all.filter((item) => entitled.value?.includes(item.id)) : all;
-});
+const episodes = computed(() => detail.value?.episodes ?? []);
+const isOwned = (ep: Episode) => purchased.value && (entitled.value === null || entitled.value.includes(ep.id));
 const anySheet = () => sheet.value || commentOpen.value || supportOpen.value;
 let wasPlaying = false;
 let resumeOnShow = true;
 const paused = ref(true);
 const autoplay = ref(true);
+const playbackRate = ref(1);
+const playbackSpeeds = [0.5, 0.8, 1, 1.25, 1.5, 2];
+function speed() {
+  uni.showActionSheet({
+    itemList: playbackSpeeds.map((rate) => rate + '×' + (rate === playbackRate.value ? '（当前）' : '')),
+    success: ({ tapIndex }) => {
+      const rate = playbackSpeeds[tapIndex];
+      if (rate === undefined || !playback.value || error.value) return;
+      playbackRate.value = rate;
+      context()?.playbackRate(rate);
+    },
+  });
+}
 const frameVisible = ref(false);
 const buffering = ref(false);
 const sourceRevision = ref(0);
@@ -271,6 +284,7 @@ watch([playback, error, sourceRevision], ([active, failure, revision], _previous
       uploading: () => peerUpload.value && !hidden && network === 'wifi',
     } } : {}),
     autoplay: autoplay.value,
+    rate: playbackRate.value,
     loop: feedMode.value,
     fit: webFit(),
     start: startSeconds.value,
@@ -327,6 +341,10 @@ function togglePlayback() {
 }
 function canSeek(value: number) {
   return playback.value && !hidden && !error.value && !anySheet() && durationMs.value > 0 && Number.isFinite(value);
+}
+function beginSeekPreview() {
+  resetTouch();
+  if (canSeek(positionMs.value)) previewMs.value = positionMs.value;
 }
 function cancelSeekPreview() { previewMs.value = null; }
 function seekPreview(event: UniSliderChangeEvent) {
@@ -650,7 +668,7 @@ function onPause(generation: number) {
   void controller.flush().catch(() => {});
 }
 function onVideoError(generation: number) {
-  if (!matches(generation)) return;
+  if (!matches(generation) || ended) return;
   if (switching) {
     const previous = switching;
     switching = null;
@@ -796,6 +814,7 @@ async function toggleLike() {
   finally { likeBusy.value = false; }
 }
 function loadedSource(revision: number) {
+  if (revision === sourceRevision.value) context()?.playbackRate(playbackRate.value);
   if (revision === sourceRevision.value && switching && !switching.autoplay)
     switching = null;
 }
@@ -872,6 +891,10 @@ onLoad((options) => {
   void loadPlayback(!showComments);
 });
 onHide(() => {
+  // #ifdef WEB
+  // Browser visibility changes also emit onHide; navigation must still stop playback.
+  if (keepWebPlaybackOnHide()) return;
+  // #endif
   if (hidden || unloaded) return;
   hidden = true;
   ++request;
@@ -911,10 +934,10 @@ onUnmounted(() => {
 .player { flex: 1; background-color: #000; position: relative; }
 .player__video, .player__poster { position: absolute; width: 100%; height: 100%; top: 0; left: 0; }
 .player__top-fade { position: absolute; top: 0; left: 0; right: 0; height: 19%; background-image: linear-gradient(to bottom, rgba(0, 0, 0, .86), rgba(0, 0, 0, .43), rgba(0, 0, 0, 0)); }
-.player__top-fade-landscape { height: 31%; }
+.player__top-fade-landscape { height: 96px; background-image: linear-gradient(to bottom, rgba(0, 0, 0, .5), rgba(0, 0, 0, 0)); }
 .player__bottom-fade { position: absolute; bottom: 0; left: 0; right: 0; height: 34%; background-image: linear-gradient(to top, #000 12%, rgba(0, 0, 0, .91) 37%, rgba(0, 0, 0, .48) 68%, rgba(0, 0, 0, 0)); }
 .player__bottom-fade-feed { height: 39%; }
-.player__bottom-fade-landscape { height: 43%; }
+.player__bottom-fade-landscape { height: 120px; background-image: linear-gradient(to top, rgba(0, 0, 0, .64), rgba(0, 0, 0, 0)); }
 .player__top { margin-top: 6px; position: absolute; left: 0; right: 0; top: 0; padding: 0 12px 0 7px; z-index: 5; }
 .player__top-feed { margin-top: 0; padding: 0 16px 8px 20px; }
 .player__top-landscape { padding-left: calc(7px + env(safe-area-inset-left)); padding-right: calc(223px + env(safe-area-inset-right)); }
@@ -925,13 +948,13 @@ onUnmounted(() => {
 .player__buffering { position: absolute; top: 46%; left: 0; width: 100%; color: #fff; text-align: center; }
 .player__heading { color: #fff; font-size: 16px; font-family: HulaHoopUIBold; line-height: 22px; }
 .player__heading-feed { color: #ff8bc3; font-size: 25px; line-height: 32px; font-family: HulaHoopUIBold; margin-right: 4px; }
-.player__bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 20px 22px; padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
+.player__bottom { z-index: 5; position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 20px 22px; padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
 .player__bottom-feed { min-height: 0; padding-right: 78px; padding-top: 32px; }
 .player__bottom-landscape { min-height: 0; padding-top: 4px; padding-bottom: calc(4px + env(safe-area-inset-bottom)); padding-left: calc(20px + env(safe-area-inset-left)); padding-right: calc(20px + env(safe-area-inset-right)); }
 .player__title { color: #fff; font-size: 18px; font-family: HulaHoopUIBold; line-height: 31px; }
 .player__title-feed { font-size: 28px; line-height: 37px; margin-bottom: 7px; }
 .player__summary { color: #e4d8e0; font-size: 12px; line-height: 18px; }
-.player__actions { position: absolute; right: 13px; bottom: 19%; }
+.player__actions { z-index: 6; position: absolute; right: 13px; bottom: 19%; }
 .player__actions-landscape { flex-direction: row; top: 12px; bottom: auto; right: calc(13px + env(safe-area-inset-right)); }
 .player__episode-trigger { align-items: center; width: 50px; min-height: 76px; }
 .player__action-circle { width: 48px; height: 48px; border-radius: 24px; background-color: rgba(44, 17, 36, .63); align-items: center; justify-content: center; }
@@ -941,12 +964,27 @@ onUnmounted(() => {
 .player__hint, .player__quality { color: #ffb4db; font-size: 11px; line-height: 18px; }
 .player__quality { color: #e4d8e0; padding: 8px 0 8px 12px; }
 .player__position { margin-top: 6px; }
-.player__seek-area { min-height: 28px; justify-content: center; }
+.player__seek-area { min-height: 44px; justify-content: center; }
 .player__seek { margin: 0; width: 100%; }
 .player__seek-track, .player__seek-fill { height: 3px; border-radius: 2px; }
-.player__seek-handle { background-color: #f54fa4; width: 8px; height: 8px; border-radius: 4px; box-shadow: none; }
+.player__seek-handle { background-color: #f54fa4; width: 20px; height: 20px; border-radius: 10px; box-shadow: none; }
 /* #ifdef WEB */
-.player__seek :deep(.uni-slider-track) { height: 3px; border-radius: 2px; }
+.player__video, .player__poster, .player__top-fade, .player__bottom-fade { pointer-events: none; }
+.player__top, .player__bottom { pointer-events: none; }
+.player__top :deep([role=button]), .player__bottom :deep([role=button]), .player__seek-area { pointer-events: auto; }
+/* Keep a generous input target while the visible Web thumb stays compact. */
+.player__seek-area { touch-action: none; }
+.player__seek :deep(.uni-slider-browser-input-range) {
+  margin: 0; padding: 0; cursor: pointer; touch-action: none;
+  appearance: none; -webkit-appearance: none;
+  height: 44px; top: 50%; transform: translateY(-50%);
+}
+.player__seek :deep(.uni-slider-browser-input-range::-webkit-slider-thumb) { appearance: none; -webkit-appearance: none; width: 28px; height: 44px; }
+.player__seek :deep(.uni-slider-browser-input-range::-moz-range-thumb) { border: 0; width: 28px; height: 44px; }
+.player__speed { min-width: 44px; text-align: center; }
+/* Slider places its 28px thumb in a track shortened by 28px.
+   Inset the visible rail by half the thumb so its fill ends at the same center. */
+.player__seek :deep(.uni-slider-track) { left: 14px; right: 14px; height: 3px; border-radius: 2px; }
 .player__seek :deep(.uni-slider-thumb-value) {
   background-color: transparent !important;
   background-image: radial-gradient(circle, #f54fa4 4px, transparent 4.5px);
@@ -957,8 +995,8 @@ onUnmounted(() => {
 .player__toggle-icon { width: 19px; height: 19px; margin-right: 12px; }
 .player__time { color: #e4d8e0; font-size: 11px; font-family: HulaHoopUIRegular; }
 .player__notice { color: #ff9ccc; font-size: 12px; }
-.player__error-scrim { position: absolute; top: 0; bottom: 0; left: 0; right: 0; background-color: rgba(16, 11, 21, .48); z-index: 3; }
-.player__feedback { position: absolute; left: 20px; right: 20px; top: 30.6%; padding: 17px 18px 24px; border-radius: 28px; border: 1px solid rgba(255, 255, 255, .12); align-items: center; background-color: rgba(31, 22, 39, .96); z-index: 4; }
+.player__error-scrim { position: absolute; top: 0; bottom: 0; left: 0; right: 0; background-color: rgba(16, 11, 21, .48); z-index: 7; }
+.player__feedback { position: absolute; left: 20px; right: 20px; top: 30.6%; padding: 17px 18px 24px; border-radius: 28px; border: 1px solid rgba(255, 255, 255, .12); align-items: center; background-color: rgba(31, 22, 39, .96); z-index: 8; }
 .player__retry-icon { width: 64px; height: 64px; border-radius: 32px; background-color: #423545; align-items: center; justify-content: center; margin-bottom: 12px; }
 .player__retry-mark { width: 32px; height: 32px; }
 .player__feedback-title { color: #fff; font-size: 22px; font-family: HulaHoopUIBold; text-align: center; }
@@ -971,4 +1009,5 @@ onUnmounted(() => {
 .player__episode-scroll { flex: 1; }
 .player__sheet-note { margin-top: 8px; margin-bottom: 9px; }
 .player__episode-cell { height: 40px; margin-bottom: 8px; }
+.player__episode-access { color: #695b69; font-size: 9px; line-height: 12px; }
 </style>

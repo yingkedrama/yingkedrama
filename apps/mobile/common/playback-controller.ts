@@ -2,6 +2,7 @@ import type { Playback } from './types';
 export interface PlayerTransport {
   playback(id: string, deviceRequired?: boolean): Promise<Playback>;
   preparePlayback?(playback: Playback): Promise<Playback>;
+  retryPlayback?(failure: unknown): boolean;
   renew?(session: string): Promise<{ expiresAt: string }>;
   release?(session: string): Promise<unknown>;
   progress(
@@ -43,7 +44,19 @@ export class PlaybackController {
     this.active = null;
     this.leaseEnded = false;
     const authorizationStarted = Date.now();
-    let authorization = await this.transport.playback(id, deviceRequired);
+    let authorization: Playback;
+    try {
+      authorization = await this.transport.playback(id, deviceRequired);
+    } catch (failure) {
+      if (this.disposed || this.hidden || generation !== this.generation)
+        return null;
+      if (!this.transport.retryPlayback?.(failure)) throw failure;
+      // One bounded retry for a dropped authorization request at an episode boundary.
+      await new Promise<void>((resolve) => setTimeout(resolve, 300));
+      if (this.disposed || this.hidden || generation !== this.generation)
+        return null;
+      authorization = await this.transport.playback(id, deviceRequired);
+    }
     const authorizationMs = Math.max(
       0,
       Math.min(300000, Date.now() - authorizationStarted),

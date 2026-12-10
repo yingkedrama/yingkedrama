@@ -95,6 +95,7 @@ export async function dramaDetail(
         candidateVersionId,
         mediaAssetId,
         rejectionReason,
+        sourceFilename,
       }) => ({
         id,
         episodeNo,
@@ -105,6 +106,7 @@ export async function dramaDetail(
         jobStatus,
         progress,
         rejectionReason: rejectionReason ?? null,
+        sourceFilename: sourceFilename ?? null,
         hasMedia: Boolean(
           mediaAssetId || activeMediaVersionId || candidateVersionId,
         ),

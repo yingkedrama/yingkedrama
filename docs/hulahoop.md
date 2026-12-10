@@ -52,7 +52,7 @@
 - App 路由前缀为 `/api/v1/community`。公开读取 `/recommendations`、`/comments/:episodeId`、`/groups/:kind`、`/groups/:kind/:id` 及群消息。评论、喜欢、举报、群关注及入群由正式账号写入。群消息写入额外核验成员。剧集关注沿用 `favorites`；创作者关注独立记录。
 - 网页与 App 从 `GET /recommendations/episodes` 获取所有已上线剧目的已发布免费分集，要求活动成片已就绪，并具备 HLS 输出与加密元数据。从 PostgreSQL 读取，每页 12 条，按分集 UUID 倒序分页。条目中的 `id` 是剧目 ID，`episodeId` 标识分集，`nextCursor` 取该页最后一个分集 ID。播放器切集时仍单独申请播放授权。旧版继续使用 `/recommendations` 的剧目游标和每剧首个可播免费集。部署先更新 API，再发布网页和 App。
 - 播放侧栏显示整个剧目的 `likeCount` 和当前分集的 `commentCount`。评论数包含同集可见回复，排除已隐藏评论和非正常账号的内容，与分页长度无关。`GET /comments/:episodeId` 返回两项总数和各条评论的点赞数。`POST /comments/:episodeId` 保留原评论字段并返回更新后的 `commentCount`。`PUT /likes/:dramaId` 与 `PUT /posts/:id/like` 返回 `{ liked, likeCount }`。计数读取 PostgreSQL，评论读取使用并发上限 4 及既有 IP 限流。旧客户端可忽略新增字段，发布时先更新 API，再更新 App 和用户网页版。
-- `/purchased` 只查当前账号的有效权益来源，合并同剧记录。下架剧保留条目，播放候选为空。App 从已购入口限制续播和切集范围，HLS 接口继续独立核验发布、可用媒体和付费权益。
+- `/purchased` 只查当前账号的有效权益来源，合并同剧记录。下架剧保留条目，播放候选为空。App 从已购入口优先续播已购买的分集，选集仍展示全部已发布分集，并区分免费、已购和待购；HLS 接口继续独立核验发布、可用媒体和付费权益。
 - `/creator-application` 读写本人申请；首次查询无申请时返回对象 `{ status: "not_submitted" }`，已有申请保持原对象结构，不返回裸 `null`。旧 App 按既有状态分支直接显示申请表，新客户端将空状态归一为 `null`，并兼容尚未更新的旧 API。此调整避免原生 JSON 解析的空值兼容问题；身份失效和服务故障仍按错误返回，不伪装成尚未申请。`/support` 和 `/support/:id` 读写本人工单和对话。新申请与发送用客户端提交 ID 重试。账号注销清除新功能保存的本人资料和发言。
 - 后台路由前缀为 `/admin/api/v1/community`。申请审批归 `users:write`，客服归 `support:write`，举报处理归 `community:moderate`。Hono 检查授权、来源和 CSRF。审批与身份开通同事务，运营写操作记录资源和动作，联系方式、发言和工单正文不写审计。
 - 群消息提交后由 Redis 通知同频道。App 使用 Android 原生 HTTP 流和 iOS URLSession 读取 SSE，前台断开后按持久序号重连。在网络抖动或通知遗漏时，心跳补读数据库；服务端在 45 秒内主动关闭连接，匹配现有 60 秒部署限制。每实例使用一个 Redis 订阅连接，通过 `COMMUNITY_MAX_STREAMS` 限制并发流，重读和账号复核有独立预算。监控首条消息延迟、重连、503 及 Redis 连接数。

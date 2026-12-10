@@ -324,6 +324,11 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
                             <td>
                               <b>第 {episode.episodeNo} 集</b>
                               <p className="muted">{episode.title}</p>
+                              {episode.sourceFilename && (
+                                <p className="muted">
+                                  当前原片：{episode.sourceFilename}
+                                </p>
+                              )}
                             </td>
                             <td>
                               <Badge status={episode.status} />
