@@ -1,3 +1,5 @@
+import { saveDramaCovers } from '../services/drama-covers';
+import { dramaCoverSetInput } from '@shortvideo/contracts';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { digest, rateLimit } from '@shortvideo/runtime';
@@ -64,6 +66,17 @@ export function creatorStudioRoutes() {
   api.get('/dramas/:id', async (c) =>
     c.json(
       await studio.dramaDetail(c.get('creator'), dramaId(c.req.param('id'))),
+    ),
+  );
+  api.post('/dramas/:id/covers', async (c) =>
+    c.json(
+      await saveDramaCovers(
+        c.get('creator'),
+        c.get('requestId'),
+        dramaId(c.req.param('id')),
+        uuid.parse(c.req.header('idempotency-key')),
+        dramaCoverSetInput.parse(await c.req.json()),
+      ),
     ),
   );
   api.patch('/dramas/:id', async (c) =>

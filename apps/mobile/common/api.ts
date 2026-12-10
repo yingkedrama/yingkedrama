@@ -780,6 +780,7 @@ export const service = {
       '/library' + (series === 'all' ? '' : '?series=' + series),
     ),
   history: () => personal<HistoryItem[]>('/history'),
+  removeHistory: (id: string) => personal('/history/' + id, 'DELETE', null),
   favorite: (id: string, favorite: boolean) =>
     personal('/favorites/' + id, 'PUT', { favorite }),
   playback: startPlayback,

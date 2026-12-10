@@ -318,6 +318,7 @@ export interface AdminCategory extends Category {
   rowVersion: string;
 }
 export interface Drama {
+  featuredCoverUrl?: string | null;
   id: string;
   title: string;
   summary: string;
@@ -334,7 +335,15 @@ export interface Drama {
   createdAt: string;
   updatedAt: string;
 }
-export interface DramaCpSettings {
+export interface DramaCoverSettings {
+  coverSourceAssetId?: string | null;
+  coverSourceUrl?: string | null;
+  rankingCoverAssetId?: string | null;
+  rankingCoverUrl?: string | null;
+  featuredCoverAssetId?: string | null;
+  featuredCoverUrl?: string | null;
+}
+export interface DramaCpSettings extends DramaCoverSettings {
   cpName: string | null;
   cpCoverAssetId: string | null;
   cpCoverUrl: string | null;
@@ -551,3 +560,23 @@ export * from './store';
 export * from './app-releases';
 export * from './verification-channels';
 export * from './media-p2p';
+
+export const dramaCoverSetInput = z
+  .object({
+    rowVersion,
+    sourceAssetId: uuid,
+    posterAssetId: uuid,
+    rankingAssetId: uuid,
+    featuredAssetId: uuid,
+  })
+  .strict()
+  .refine(
+    (v) =>
+      new Set([
+        v.sourceAssetId,
+        v.posterAssetId,
+        v.rankingAssetId,
+        v.featuredAssetId,
+      ]).size === 4,
+    { message: '原图与三张裁剪图须分别保存' },
+  );

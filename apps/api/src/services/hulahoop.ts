@@ -47,6 +47,10 @@ const ranks = new Map<
   }
 >();
 
+export function invalidateRankings() {
+  ranks.clear();
+}
+
 export function invalidateCpRanking() {
   ranks.delete('cp');
 }

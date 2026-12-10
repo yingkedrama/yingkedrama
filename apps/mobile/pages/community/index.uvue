@@ -1,9 +1,9 @@
 <template>
-  <view class="page">
-    <view class="safe-top" />
+  <view class="page visual-page">
+    <view class="safe-top visual-safe-top" />
     <view class="page-content community-header">
       <view class="row community-heading">
-        <text class="title community-title">社区</text>
+        <text class="title visual-title community-title">社区</text>
         <view
           class="tap-icon notice-button"
           role="button"
@@ -23,14 +23,14 @@
           @click="openInbox(kind)"
         >
           <view :class="['inbox-symbol', 'inbox-symbol-' + kind]">
-            <image class="icon" :src="inboxIcon(kind)" />
+            <image class="icon" :src="kind === 'comment' ? '/static/glyphs/community-comment.png' : kind === 'like' ? '/static/glyphs/community-like.png' : '/static/glyphs/community-follow.png'" />
           </view>
           <text v-if="badge(kind)" class="inbox-badge">{{ badge(kind) }}</text>
           <text class="inbox-label">{{ inboxTitle(kind) }}</text>
         </view>
       </view>
       <view v-else class="community-intro">
-        <image class="icon mr-16" src="/static/glyphs/community-banner.png" />
+        <image class="community-intro-icon" src="/static/glyphs/community-comment.png" />
         <view class="list-info">
           <text class="list-title mb-5">找到一起追剧的人</text>
           <text class="muted-label">进群聊剧情，也能关注喜欢的创作者。</text>
@@ -69,9 +69,9 @@
           @retry="load"
         />
         <view
-          v-for="group in items"
+          v-for="(group, index) in items"
           :key="group.id"
-          class="pink-card fan-list-row"
+          :class="['pink-card', 'fan-list-row', selected === 'creator' && index === 4 ? 'community-creator-tail' : '']"
           @click="openSubject(group)"
         >
           <image
@@ -90,7 +90,7 @@
             <text class="muted-label" :max-lines="1">{{
               group.kind === 'creator' && group.representativeTitle
                 ? '代表作《' + group.representativeTitle + '》'
-                : group.memberCount + ' 人' + (group.joined ? ' · 已加入' : '')
+                : (group.categoryName ? group.categoryName + ' · ' : '') + group.memberCount + ' 人' + (group.joined ? ' · 已加入' : '')
             }}</text>
           </view>
           <text
@@ -129,7 +129,7 @@ import {
   openGroup,
   openLogin,
 } from '../../common/api';
-import { inboxIcon, inboxTitle } from '../../common/inbox';
+import { inboxTitle } from '../../common/inbox';
 import type {
   FanKind,
   FanSubject,
@@ -229,6 +229,7 @@ onShow(() => {
 </script>
 
 <style>
+@import '../../common/account-visual.css';
 .community-heading {
   min-height: 48px;
   margin-bottom: 18px;
@@ -255,7 +256,6 @@ onShow(() => {
 }
 .inbox-shortcut {
   position: relative;
-  flex: 1;
   padding-top: 5px;
   align-items: center;
 }
@@ -379,4 +379,24 @@ onShow(() => {
   border-radius: 18px;
   background-color: #fae9f3;
 }
+
+.community-heading { margin-bottom: 20px; }
+.community-title { line-height: 32px; align-self: flex-start; margin-top: 3px; }
+.notice-button { width: 36px; height: 36px; margin-right: 12px; }
+.inbox-shortcuts { height: 100px; margin-bottom: 16px; }
+.inbox-symbol { width: 46px; height: 46px; }
+.inbox-shortcut { padding-top: 5px; }
+.community-header { padding-bottom: 15px; }
+.community-intro { height: 74px; background-image: none; background-color: #ffffff; border-width: 0; padding: 12px 14px; }
+.community-intro-icon { width: 42px; height: 42px; padding: 11px; margin-right: 14px; border-radius: 15px; background-color: #fae3ee; }
+.fan-list-row { height: 80px; min-height: 80px; margin-bottom: 10px; }
+.fan-list-title { margin-bottom: 3px; }
+.fan-list-link { padding: 7px 8px; font-family: HulaHoopUIRegular; }
+
+
+/* The supplied creator list leaves 90px before its fifth card. */
+.community-creator-tail { margin-top: 90px; }
+
+.inbox-shortcut { flex-grow: 0; flex-shrink: 0; width: calc((100vw - 54px) / 3); margin-right: 9px; }
+.inbox-symbol { width: 47px; height: 47px; }
 </style>

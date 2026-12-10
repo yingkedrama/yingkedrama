@@ -82,4 +82,8 @@ function open(tab: Tab) {
   height: env(safe-area-inset-bottom);
   min-height: 22px;
 }
+
+.app-tabs__row { min-height: 71px; }
+.app-tabs__icon { width: 22px; height: 22px; }
+
 </style>

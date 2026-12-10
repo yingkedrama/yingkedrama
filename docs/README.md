@@ -7,6 +7,8 @@
 | [项目开发、部署与支付运维手册](project-handbook.md)   | 全项目交接入口、七个云项目、发布回滚、支付配置、记账退款与排障    |
 | [呼拉圈 App 与社区验收](hulahoop.md)                  | 免费分集推荐、CP 榜、播放互动计数、社区与账号安全                 |
 | [2026-12-10 问题调整与验收](feedback-2026-12-10.md)   | 八项反馈的代码调整、本地验收和待真机复测                          |
+| [呼拉圈 (7) 页面与截图验收](visual-v7-acceptance.md)  | 13 个状态、原尺寸叠图、接口与交互验证、原生边界                   |
+| [签到弹窗 (8)/(9) 新稿验收](checkin-v8-acceptance.md) | 双状态、原尺寸叠图、无滚动适配及失败重试                          |
 | [呼拉圈 App 逐页验收](hulahoop-page-acceptance.md)    | 设计附件、签到弹窗适配、页面验收与彩虹圈改名                      |
 | [GitHub 与 Vercel 部署](vercel-deployment.md)         | App 网页版、自有域名、新加坡计算服务、数据区域与大陆拨测          |
 | [香港入口代理](edge-proxy.md)                         | 野草云入口、域名连接池隔离、真实 IP、续期回滚与外站连接检查       |
@@ -17,6 +19,7 @@
 | [系统架构](architecture.md)                           | 技术选型、组件关系、业务边界、部署与演进                          |
 | [数据库规范](database.md)                             | 关系模型、约束、事务、索引、迁移与连接预算                        |
 | [缓存与高并发](cache.md)                              | 防穿透、防击穿、防雪崩、失效与受控回源                            |
+| [三种用途封面裁剪](cover-cropping.md)                 | 运营与创作者固定比例裁剪、整组保存、兼容与验收                    |
 | [媒体流水线](media-pipeline.md)                       | 原片上传、转码队列、验收打回、剧目上下架与加密播放                |
 | [连续播放卡顿排查](video-playback-performance.md)     | 播放性能日报、双档自适应、首片和下一集预热                        |
 | [管理后台与权限](admin-security.md)                   | Next.js、环境变量管理员、运营账号、题材管理与资源控制             |
@@ -30,7 +33,7 @@
 | [基础设施手册](infrastructure.md)                     | Docker 隔离、MinIO、PostgreSQL、Redis 与运维                      |
 | [产品界面设计](design.md)                             | Figma、后台与 App 视图、视觉规范与设计源稿                        |
 | [开发实现与验证](implementation.md)                   | 分集管理与批量删除、播放统计、连载状态与接口                      |
-| [App 运行与验收](mobile.md)                           | 云打包、签名校验、推荐流画面比例与真机验收                        |
+| [App 运行与验收](mobile.md)                           | 云打包、签名校验、iOS 网页轻提示与真机验收                        |
 | [应用更新](app-updates.md)                            | APK 发布校验、香港鉴权缓存、安装授权、锁屏下载与续传              |
 | [APK 下载链路与性能排查](apk-download-performance.md) | Cloudflare 免费备用分发、精确代理放行、下载对照与回滚             |
 | [新加坡单区与付费播放试点](protected-playback.md)     | 设备绑定、播放租约、带宽预算和验收门槛                            |

@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./blob-multipart-upload": "./src/blob-multipart-upload.ts"
+    "./blob-multipart-upload": "./src/blob-multipart-upload.ts",
+    "./cover-profiles": "./src/cover-profiles.ts"
   },
   "dependencies": {
     "zod": "4.6.7"

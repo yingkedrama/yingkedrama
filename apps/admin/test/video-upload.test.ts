@@ -603,3 +603,52 @@ test('whole-file recovery does not retry a storage permission denial', async (t)
   );
   assert.equal(puts, 1);
 });
+
+test('leaving an image crop aborts its transfer without completing or attaching the upload', async (t) => {
+  let started = () => {};
+  const ready = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let completions = 0;
+  t.mock.method(globalThis, 'fetch', async (path: string) => {
+    if (path.endsWith('/complete')) completions++;
+    return Response.json({
+      id: 'crop-upload',
+      method: 'PUT',
+      url: 'https://storage.example/image',
+    });
+  });
+  class PendingImageXhr {
+    upload = {};
+    onabort = () => {};
+    onloadend = () => {};
+    open() {}
+    setRequestHeader() {}
+    send() {
+      started();
+    }
+    abort() {
+      this.onabort();
+      this.onloadend();
+    }
+  }
+  const previous = globalThis.XMLHttpRequest;
+  globalThis.XMLHttpRequest =
+    PendingImageXhr as unknown as typeof XMLHttpRequest;
+  t.after(() => {
+    globalThis.XMLHttpRequest = previous;
+  });
+  const controller = new AbortController();
+  const upload = createFileUpload(
+    new File([new Uint8Array(4)], 'crop.jpg', { type: 'image/jpeg' }),
+    'image',
+  );
+  const pending = upload(() => {}, controller.signal);
+  await ready;
+  controller.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(completions, 0);
+  assert.throws(() => upload(() => {}, controller.signal), {
+    name: 'AbortError',
+  });
+});

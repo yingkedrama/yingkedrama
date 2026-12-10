@@ -13,10 +13,10 @@
       </view>
       <scroll-view class="page-scroll" direction="vertical">
         <view class="support-greeting">
-          <view class="support-avatar"><image class="support-icon" src="/static/glyphs/support.png" /></view>
+          <view class="support-avatar" role="button" aria-label="我的反馈与回复" @click="history"><text class="support-avatar-label">操</text></view>
           <view class="list-info">
-            <text class="message-author">智能客服</text>
-            <text class="message-body">你好～有什么可以帮你，试试下方常见问题。</text>
+            <text class="message-author">操作引导</text>
+            <text class="message-body">选择一个常见问题，或在下方填写反馈。</text>
           </view>
         </view>
         <view class="support-guide-list">
@@ -24,19 +24,18 @@
         </view>
         <text v-if="guide >= 0" class="message-body mb-10">{{ guideAnswer }}</text>
         <text v-if="error" class="error-copy mb-10">{{ error }}</text>
-        <text class="text-button" role="button" @click="history">我的反馈与回复 ›</text>
       </scroll-view>
       <view class="compose-row">
         <input class="form-input compose-input" :value="draft" maxlength="1000" placeholder="描述遇到的问题" @input="edit" />
         <button :class="['primary-button', 'compose-button', busy || !draft.trim() ? 'button-inactive' : '']" :disabled="busy || !draft.trim()" @click="send">发送</button>
       </view>
-      <view class="sheet-safe" />
+      <view class="sheet-safe support-safe" />
     </view>
   </view>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { onPageShow } from '@dcloudio/uni-app';
 import { accountSession, clientId, community, message, openLogin } from '../common/api';
 
@@ -133,6 +132,7 @@ async function send() {
   finally { busy.value = false; }
 }
 refresh();
+watch(() => props.always, refresh);
 onPageShow(refresh);
 </script>
 <style>
@@ -169,4 +169,12 @@ onPageShow(refresh);
 .support-avatar { width: 30px; height: 30px; margin-right: 10px; border-radius: 15px; background-color: #fae9f3; align-items: center; justify-content: center; }
 .support-guide-list { flex-direction: row; flex-wrap: wrap; margin-bottom: 8px; }
 .support-guide { margin-right: 6px; margin-bottom: 6px; border: 1px solid #efdeea; border-radius: 12px; background-color: #fae9f3; color: #ac2065; font-size: 12px; font-family: HulaHoopUIBold; padding: 6px 8px; }
+
+.support-greeting { margin: 9px 0 20px; }
+.support-avatar-label { font-size: 12px; font-family: HulaHoopUIBold; color: #d51b69; }
+.support-guide { font-family: HulaHoopUIBold; padding: 6px 8px; font-size: 12px; }
+
+
+.support-greeting { margin-top: 7px; margin-bottom: 19px; }
+.support-safe { min-height: 21px; }
 </style>

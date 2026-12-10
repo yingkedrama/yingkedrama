@@ -7,6 +7,7 @@ import {
   readInboxThrough,
 } from '../repositories/mobile-social';
 import { page, unavailable, withCover } from './community';
+import { assetUrl } from './asset-delivery';
 
 export async function inboxSummary(user: string) {
   const counts = { comment: 0, like: 0, follow: 0, notice: 0 };
@@ -50,7 +51,26 @@ export async function creatorPage(
   const { items, nextCursor } = page(await publicWorks(id, cursor), 12);
   return {
     ...profile,
-    works: await Promise.all(items.map(withCover)),
+    works: await Promise.all(
+      items.map(
+        async ({
+          featuredAssetId,
+          featuredBucket,
+          featuredObjectKey,
+          ...work
+        }) => ({
+          ...(await withCover(work)),
+          featuredCoverUrl:
+            featuredAssetId && featuredBucket && featuredObjectKey
+              ? await assetUrl(
+                  featuredAssetId,
+                  featuredBucket,
+                  featuredObjectKey,
+                )
+              : null,
+        }),
+      ),
+    ),
     nextCursor,
   };
 }

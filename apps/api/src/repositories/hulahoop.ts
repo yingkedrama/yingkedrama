@@ -71,7 +71,7 @@ export function ranking(kind: RankingKind) {
        (SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND e.status='published') AS "publishedCount",
        COALESCE(r.score,0) AS score,a.id AS "assetId",a.bucket,a.object_key AS "objectKey"
      FROM dramas d
-     JOIN operation_assets a ON a.id=CASE WHEN $1='cp' THEN COALESCE(d.cp_cover_asset_id,d.cover_asset_id) ELSE d.cover_asset_id END
+     JOIN operation_assets a ON a.id=CASE WHEN $1='cp' THEN COALESCE(d.cp_cover_asset_id,d.ranking_cover_asset_id,d.cover_asset_id) ELSE COALESCE(d.ranking_cover_asset_id,d.cover_asset_id) END
      LEFT JOIN categories c ON c.id=d.category_id
      LEFT JOIN activity r ON r.drama_id=d.id
      WHERE d.status='published' AND a.status='ready' AND ($1<>'cp' OR d.cp_name IS NOT NULL)

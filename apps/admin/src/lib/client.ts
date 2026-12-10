@@ -163,7 +163,8 @@ export function createFileUpload(
   let directFailed = false;
   let blobTransfer: ReturnType<typeof createBlobMultipartTransfer> | undefined;
 
-  async function upload(onProgress: (n: number) => void) {
+  async function upload(onProgress: (n: number) => void, signal?: AbortSignal) {
+    signal?.throwIfAborted();
     if (!file.size) throw new Error('文件为空，请重新选择。');
     const mimeType =
       kind === 'video'
@@ -177,6 +178,7 @@ export function createFileUpload(
         {
           method: 'POST',
           key: createKey,
+          ...(signal ? { signal } : {}),
           body: {
             kind,
             name: file.name,
@@ -191,6 +193,7 @@ export function createFileUpload(
       api<{ assetId: string }>(`/uploads/${current.id}/complete`, {
         method: 'POST',
         key: completeKey,
+        ...(signal ? { signal } : {}),
         body: {
           episodeRowVersion,
           parts: [...parts]
@@ -241,6 +244,7 @@ export function createFileUpload(
           false,
           !current.directFile,
           current.directFile,
+          signal,
         );
         fileUploaded = true;
       }
@@ -267,11 +271,15 @@ export function createFileUpload(
     return assetId;
   }
 
-  async function uploadWithRecovery(onProgress: (n: number) => void) {
+  async function uploadWithRecovery(
+    onProgress: (n: number) => void,
+    signal?: AbortSignal,
+  ) {
     for (let attempt = 0; ; attempt++) {
       try {
-        return await upload(onProgress);
+        return await upload(onProgress, signal);
       } catch (error) {
+        signal?.throwIfAborted();
         if (!ticket?.directFile) throw error;
         const seconds =
           error instanceof UploadTransferError || error instanceof RequestError
@@ -289,12 +297,13 @@ export function createFileUpload(
     }
   }
 
-  return (onProgress: (n: number) => void) => {
+  return (onProgress: (n: number) => void, signal?: AbortSignal) => {
+    signal?.throwIfAborted();
     if (assetId) {
       onProgress(100);
       return Promise.resolve(assetId);
     }
-    return (inFlight ??= uploadWithRecovery(onProgress)
+    return (inFlight ??= uploadWithRecovery(onProgress, signal)
       .catch((error: unknown) => {
         if (
           (kind === 'image' || ticket?.fileGrant) &&
@@ -471,8 +480,10 @@ async function sendUpload(
   direct = false,
   readEtag = true,
   wholeFile = false,
+  signal?: AbortSignal,
 ) {
   async function send() {
+    signal?.throwIfAborted();
     onProgress(0);
     return new Promise<string>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
@@ -507,6 +518,11 @@ async function sendUpload(
         reject(new UploadTransferError(0, '网络中断，请重试上传'));
       xhr.ontimeout = () =>
         reject(new UploadTransferError(408, '上传超时，请重试'));
+      const abort = () => xhr.abort();
+      xhr.onabort = () =>
+        reject(signal?.reason ?? new DOMException('已取消', 'AbortError'));
+      xhr.onloadend = () => signal?.removeEventListener('abort', abort);
+      signal?.addEventListener('abort', abort, { once: true });
       xhr.send(blob);
     });
   }

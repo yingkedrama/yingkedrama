@@ -1,16 +1,16 @@
 <template>
-  <view class="page">
-    <view class="safe-top" />
+  <view class="page visual-page">
+    <view class="safe-top visual-safe-top" />
     <view class="page-content screen-inset">
-      <view class="screen-heading">
-        <view class="screen-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view>
-        <text class="screen-heading-text">{{ ticketId ? '工单对话' : ticketsView ? '我的反馈' : '问题与反馈' }}</text>
+      <view class="screen-heading visual-heading">
+        <view class="screen-back visual-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view>
+        <text class="screen-heading-text visual-heading-text">{{ ticketId ? '工单对话' : ticketsView ? '我的反馈' : '问题与反馈' }}</text>
       </view>
     </view>
     <scroll-view class="page-scroll" direction="vertical">
       <view v-if="!ticketsView" class="page-content support-content">
         <view class="pink-card row support-entry mb-10">
-          <image class="support-entry-icon" src="/static/glyphs/chat.png" />
+          <image class="support-entry-icon" src="/static/glyphs/support-chat.png" />
           <view class="list-info"><text class="support-entry-title">客服悬浮气泡</text><text class="support-entry-copy">开启后，可拖动气泡调整位置</text></view>
           <view role="switch" aria-label="客服悬浮气泡" :aria-checked="enabled" :class="['support-switch', enabled ? 'support-switch-active' : '']" @click="toggle">
             <view class="support-switch-knob" />
@@ -119,6 +119,7 @@ onShow(() => {
 });
 </script>
 <style>
+@import '../../common/account-visual.css';
 .support-content { padding-top: 21px; }
 .support-entry { min-height: 62px; padding: 10px 13px; }
 .support-entry-icon { width: 21px; height: 21px; margin-right: 14px; }
@@ -129,4 +130,8 @@ onShow(() => {
 .support-switch-active { background-color: #f54fa4; align-items: flex-end; }
 .support-switch-knob { width: 18px; height: 18px; border-radius: 9px; background-color: #fff; }
 .support-heading { padding-top: 0; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+
+.support-content { padding-top: 25px; }
+.support-entry { border-radius: 16px; }
+
 </style>

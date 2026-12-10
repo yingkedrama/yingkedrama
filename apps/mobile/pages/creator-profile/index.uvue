@@ -1,5 +1,5 @@
 <template>
-  <view class="page">
+  <view class="page visual-page creator-page">
     <scroll-view class="page-scroll" direction="vertical" @scrolltolower="more">
       <view class="creator-hero">
         <image
@@ -32,12 +32,12 @@
               mode="aspectFill"
               @error="failedAvatarId = profile.avatarId ?? ''"
             />
-            <view class="list-info">
-              <text class="section-title" :max-lines="1">{{
+            <view class="list-info creator-details">
+              <text class="section-title creator-name" :max-lines="1">{{
                 profile.name
               }}</text>
               <view class="creator-stats">
-                <text class="muted-label creator-stat">{{ profile.followers }} 位关注者</text>
+                <text class="muted-label creator-stat">{{ profile.followers }} 位关注者 ·</text>
                 <text class="muted-label creator-stat">{{ profile.workCount }} 部作品</text>
               </view>
             </view>
@@ -61,21 +61,21 @@
             @click="fanGroup"
           >
             <view class="creator-room-icon"
-              ><image class="icon" src="/static/glyphs/community-banner.png"
+              ><image class="icon" src="/static/glyphs/community-comment.png"
             /></view>
-            <view class="list-info">
-              <text class="list-title" :max-lines="1"
+            <view class="list-info creator-room-info">
+              <text class="list-title creator-room-title" :max-lines="1"
                 >{{ profile.name }} · 粉丝群</text
               >
-              <text class="muted-label">聊聊作品和最新一集</text>
+              <text class="muted-label">{{ profile.works.length ? '聊聊《' + profile.works[0].title + '》的最新一集' : '聊聊作品和最新一集' }}</text>
             </view>
             <image
               class="creator-chevron"
               src="/static/glyphs/chevron-right.png"
             />
           </view>
-          <view class="row mb-16">
-            <text class="section-title">已发布作品</text>
+          <view class="row creator-works-heading">
+            <text class="creator-works-title">已发布作品</text>
             <text class="muted-label">共 {{ profile.workCount }} 部</text>
           </view>
           <Feedback
@@ -88,8 +88,8 @@
               v-for="(work, index) in profile.works"
               :key="work.id"
               :class="[
-                'poster-grid-item',
-                (index + 1) % 3 === 0 ? 'poster-grid-last' : '',
+                'poster-grid-item', 'creator-work',
+                (index + 1) % 3 === 0 ? 'poster-grid-last creator-work-last' : '',
               ]"
               role="button"
               @click="openDrama(work.id)"
@@ -105,7 +105,7 @@
                   work.title.slice(0, 1)
                 }}</text></view
               >
-              <text class="list-title" :max-lines="1">{{ work.title }}</text>
+              <text class="creator-work-title" :max-lines="1">{{ work.title }}</text>
               <text class="muted-label">{{ work.publishedCount }} 集</text>
             </view>
           </view>
@@ -142,7 +142,7 @@ const profile = ref<PublicCreator | null>(null);
 const failedAvatarId = ref('');
 const avatarSource = computed(() => {
   const id = profile.value?.avatarId ?? '';
-  return id && id !== failedAvatarId.value ? avatarUrl(id) : '/static/brand/hulahoop.png';
+  return id && id !== failedAvatarId.value ? avatarUrl(id) : '/static/brand/creator-avatar.png';
 });
 const loading = ref(false);
 const saving = ref(false);
@@ -185,7 +185,7 @@ async function load(cursor: string) {
         ? { ...next, works: [...initial.works, ...next.works] }
         : next;
     if (!cursor)
-      cover.value = next.works.find((work) => work.coverUrl)?.coverUrl ?? '';
+      cover.value = next.works.find((work) => work.featuredCoverUrl)?.featuredCoverUrl ?? next.works.find((work) => work.coverUrl)?.coverUrl ?? '';
   } catch (e) {
     if (request === current) {
       failed = cursor;
@@ -221,6 +221,7 @@ async function follow() {
 </script>
 
 <style>
+@import '../../common/account-visual.css';
 .creator-hero {
   height: 295px;
   background-color: #f7e2ef;
@@ -321,4 +322,37 @@ async function follow() {
   align-items: center;
   justify-content: center;
 }
+
+.creator-hero, .creator-hero-image, .creator-hero-shade { height: 302px; }
+.creator-hero-shade { background-image: linear-gradient(to bottom, rgba(255,249,252,0), rgba(255,249,252,0), #fff9fc); }
+.creator-back { margin: 10px 20px; width: 36px; height: 36px; }
+.creator-profile-content { padding: 0 28px 28px; margin-top: -38px; }
+.creator-avatar { width: 72px; height: 72px; border-radius: 36px; margin-right: 10px; }
+.creator-name { font-size: 20px; line-height: 28px; margin-bottom: 4px; }
+.creator-stat { margin-right: 8px; }
+.creator-follow { height: 28px; line-height: 28px; padding: 0 14px; margin-left: 4px; }
+.creator-intro { font-size: 13px; line-height: 24px; margin: 2px 0 14px; }
+.creator-room { height: 84px; min-height: 84px; padding: 16px 12px; border-radius: 18px; margin-bottom: 20px; }
+.creator-room-icon { width: 49px; height: 49px; border-radius: 16px; }
+.creator-works-heading { min-height: 24px; margin-bottom: 12px; }
+.creator-works-title { font-size: 18px; font-family: HulaHoopUIBold; color: #201420; }
+.creator-work { width: calc((100vw - 66px) / 3); margin-right: 5px; }
+.creator-poster { height: calc((100vw - 66px) * 155 / 327); margin-bottom: 5px; }
+.creator-work-title { font-size: 14px; line-height: 20px; font-family: HulaHoopUIBold; color: #201420; margin-bottom: 3px; }
+
+
+.creator-work-last { margin-right: 0; }
+.creator-identity { margin-bottom: 8px; }
+.creator-intro { margin-bottom: 12px; }
+.creator-room { margin-bottom: 18px; }
+
+.creator-details { top: 8px; }
+.creator-follow { height: 26px; line-height: 26px; }
+
+.creator-page { background-image: linear-gradient(to bottom, #fff4f9, #fbf6f9, #fffbfd); }
+.creator-hero-shade { top: 245px; height: 57px; background-image: linear-gradient(to bottom, rgba(251, 245, 248, 0), #fbf5f8); }
+.creator-follow { min-width: 76px; }
+.creator-room-info { top: -5px; }
+.creator-room-title { margin-bottom: 5px; }
+.creator-works-title { top: -1px; }
 </style>

@@ -61,7 +61,7 @@ onResize(() => { viewportWidth.value = uni.getWindowInfo().windowWidth; });
 const contentWidth = computed(() => Math.min(640, viewportWidth.value));
 // Resolve the dimensions before passing them to the native layout engine.
 const posterWidth = computed(() => Math.floor((contentWidth.value - 60) / 3));
-const posterHeight = computed(() => Math.round(posterWidth.value * 174 / 111));
+const posterHeight = computed(() => Math.round(posterWidth.value * 3 / 2));
 const openNewRankings = () => uni.navigateTo({ url: '/pages/rankings/index?kind=new' });
 let request = 0;
 async function load() {

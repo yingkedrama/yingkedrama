@@ -1,0 +1,23 @@
+/* 呼拉圈 (7): shared account/community canvas, explicit simple Vapor selectors. */
+.visual-page {
+  background-color: #fff9fc;
+  background-image: linear-gradient(to bottom, #fbeaf4, #fffdfe);
+}
+.visual-title {
+  font-size: 26px;
+  line-height: 32px;
+}
+.visual-heading {
+  min-height: 36px;
+}
+.visual-back {
+  height: 36px;
+}
+.visual-heading-text {
+  font-size: 25px;
+  line-height: 32px;
+}
+
+.visual-safe-top {
+  min-height: 44px;
+}

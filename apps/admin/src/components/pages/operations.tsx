@@ -242,7 +242,10 @@ function BannerForm({
             defaultValue={banner?.title}
           />
         </Field>
-        <Field label="轮播图片">
+        <Field
+          label="轮播图片"
+          hint="关联剧目已裁剪 6:5 首页精选图时，首页优先展示精选图；此处图片作为备用。"
+        >
           <select
             name="imageAssetId"
             required

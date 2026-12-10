@@ -5,7 +5,7 @@ const config: NextConfig = {
   output: 'standalone',
   productionBrowserSourceMaps: false,
   agentRules: false,
-  transpilePackages: ['@shortvideo/contracts'],
+  transpilePackages: ['@shortvideo/cover-cropper', '@shortvideo/contracts'],
   poweredByHeader: false,
   async headers() {
     return [

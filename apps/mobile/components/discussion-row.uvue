@@ -1,5 +1,5 @@
 <template>
-  <view class="message-line discussion-row">
+  <view :class="['message-line', 'discussion-row', compact ? 'discussion-compact' : '']" @click="compact ? confirm() : undefined">
     <view class="discussion-avatar"
       ><text class="segment-active-text">{{
         post.displayName.slice(0, 1)
@@ -10,7 +10,7 @@
       <text class="message-body">{{ post.body }}</text>
     </view>
     <view
-      class="tap-icon discussion-like"
+      v-if="!compact" class="tap-icon discussion-like"
       role="button"
       :aria-label="(liked ? '取消点赞' : '点赞') + (likeCount === null ? '' : ' ' + likeCount)"
       @click="toggleLike"
@@ -24,7 +24,7 @@
       <text v-if="likeCount !== null" class="muted-label">{{ likeCount }}</text>
     </view>
     <view
-      class="tap-icon discussion-menu"
+      v-if="!compact" class="tap-icon discussion-menu"
       role="button"
       aria-label="更多操作"
       @click="confirm"
@@ -37,7 +37,7 @@
 import { ref, watch } from 'vue';
 import { accountSession, community, message, openLogin } from '../common/api';
 import type { DiscussionPost } from '../common/types';
-const props = defineProps<{ post: DiscussionPost; canReply?: boolean }>();
+const props = defineProps<{ post: DiscussionPost; canReply?: boolean; compact?: boolean }>();
 const emit = defineEmits(['reply']);
 const liked = ref(false);
 const likeCount = ref<number | null>(null);
@@ -78,14 +78,18 @@ function confirm() {
     return;
   }
   const reasons = ['不当内容', '垃圾信息', '骚扰或攻击'];
+  const actions = props.canReply ? ['回复', ...reasons] : reasons;
+  if (props.compact) actions.unshift(liked.value ? '取消点赞' : '点赞');
   uni.showActionSheet({
-    itemList: props.canReply ? ['回复', ...reasons] : reasons,
+    itemList: actions,
     success: (result) => {
-      if (props.canReply && result.tapIndex === 0) {
+      if (props.compact && result.tapIndex === 0) { void toggleLike(); return; }
+      const index = result.tapIndex - (props.compact ? 1 : 0);
+      if (props.canReply && index === 0) {
         emit('reply', props.post);
         return;
       }
-      const reason = reasons[result.tapIndex - (props.canReply ? 1 : 0)];
+      const reason = reasons[index - (props.canReply ? 1 : 0)];
       if (reason) void send(reason);
     },
   });
@@ -127,4 +131,6 @@ async function send(reason: string) {
   align-items: center;
   justify-content: center;
 }
+
+.discussion-compact { margin-bottom: 12px; }
 </style>

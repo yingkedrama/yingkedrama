@@ -1,11 +1,11 @@
 <template>
-  <view class="page">
-    <view class="safe-top" />
+  <view class="page visual-page">
+    <view class="safe-top visual-safe-top" />
     <scroll-view class="page-scroll" direction="vertical">
       <view class="page-content apply-content">
         <view class="apply-title">
           <view class="apply-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view>
-          <text class="title">创作者入驻</text>
+          <text class="title visual-title apply-heading-text">创作者入驻</text>
         </view>
         <view class="apply-intro">
           <image class="apply-mark" src="/static/glyphs/creator-application.png" />
@@ -107,6 +107,7 @@ const center = () => uni.navigateTo({ url: '/pages/creator/index' });
 onShow(load);
 </script>
 <style>
+@import '../../common/account-visual.css';
 .apply-content { padding-top: 0; padding-bottom: 26px; }
 .apply-title { flex-direction: row; min-height: 44px; align-items: center; margin: 0 0 27px -10px; }
 .apply-back { width: 40px; min-height: 44px; justify-content: center; align-items: center; margin-right: 3px; }
@@ -118,4 +119,12 @@ onShow(load);
 .apply-input { width: 100%; min-height: 41px; height: 41px; font-size: 13px; margin-bottom: 12px; }
 .apply-area { width: 100%; min-height: 100px; height: 100px; font-size: 13px; margin-bottom: 19px; }
 .apply-submit { height: 44px; line-height: 44px; font-size: 12px; }
+
+.apply-title { min-height: 36px; margin-bottom: 31px; }
+.apply-back { min-height: 36px; }
+.apply-intro { margin-bottom: 16px; }
+.apply-label { margin-bottom: 8px; }
+
+
+.apply-heading-text { font-size: 25px; }
 </style>

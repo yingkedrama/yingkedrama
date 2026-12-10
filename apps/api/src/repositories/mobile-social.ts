@@ -106,15 +106,26 @@ export async function publicCreator(id: string, viewer: string | null) {
 }
 
 export function publicWorks(creator: string, cursor: string | null) {
-  return query<Cover & { id: string; title: string; publishedCount: number }>(
+  return query<
+    Cover & {
+      id: string;
+      title: string;
+      publishedCount: number;
+      featuredAssetId: string | null;
+      featuredBucket: string | null;
+      featuredObjectKey: string | null;
+    }
+  >(
     `WITH page AS (
-      SELECT id,title,cover_asset_id FROM dramas
+      SELECT id,title,cover_asset_id,featured_cover_asset_id FROM dramas
       WHERE creator_user_id=$1 AND status='published' AND ($2::uuid IS NULL OR id<$2)
       ORDER BY id DESC LIMIT 13
     )
     SELECT p.id,p.title,a.id AS "assetId",a.bucket,a.object_key AS "objectKey",
+      fa.id AS "featuredAssetId",fa.bucket AS "featuredBucket",fa.object_key AS "featuredObjectKey",
       coalesce(counts.total,0)::int AS "publishedCount"
     FROM page p LEFT JOIN operation_assets a ON a.id=p.cover_asset_id
+    LEFT JOIN operation_assets fa ON fa.id=p.featured_cover_asset_id AND fa.status='ready'
     LEFT JOIN (
       SELECT drama_id,count(*) AS total FROM episodes WHERE status='published' AND drama_id IN (SELECT id FROM page)
       GROUP BY drama_id

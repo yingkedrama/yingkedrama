@@ -176,6 +176,7 @@ export interface PublicCreator {
     id: string;
     title: string;
     coverUrl: string | null;
+    featuredCoverUrl?: string | null;
     publishedCount: number;
   }[];
   nextCursor: string | null;

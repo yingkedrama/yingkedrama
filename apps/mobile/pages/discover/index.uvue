@@ -120,7 +120,7 @@ const loading = ref(true),
   slots = ref<Slot[]>([]);
 let request = 0;
 function featuredHeight() {
-  return Math.max(220, Math.min(298, uni.getWindowInfo().windowWidth - 73));
+  return Math.round((uni.getWindowInfo().windowWidth - 40) * 5 / 6);
 }
 const heroHeight = ref(featuredHeight());
 onResize(() => { heroHeight.value = featuredHeight(); });
@@ -130,7 +130,7 @@ const highlights = computed(() => {
   const banners = heroes.value.length || !fallback ? heroes.value : [{
     id: fallback.id,
     title: fallback.title,
-    imageUrl: fallback.coverUrl,
+    imageUrl: fallback.featuredCoverUrl ?? fallback.coverUrl,
     targetDramaId: fallback.id,
   }];
   return banners.map((banner) => {

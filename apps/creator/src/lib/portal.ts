@@ -31,7 +31,7 @@ const studioRoutes = [
   /^GET studio\/(categories|dramas)$/,
   /^POST studio\/dramas$/,
   /^(GET|PATCH) studio\/dramas\/[\da-f-]{36}$/i,
-  /^POST studio\/dramas\/[\da-f-]{36}\/(episodes(?:\/batch)?|uploads)$/i,
+  /^POST studio\/dramas\/[\da-f-]{36}\/(episodes(?:\/batch)?|uploads|covers)$/i,
   /^(GET|POST) studio\/dramas\/[\da-f-]{36}\/pricing$/i,
   /^POST studio\/dramas\/[\da-f-]{36}\/pricing\/[\da-f-]{36}\/withdraw$/i,
   /^GET studio\/dramas\/[\da-f-]{36}\/uploads\/[\da-f-]{36}\/parts\/\d{1,3}$/i,

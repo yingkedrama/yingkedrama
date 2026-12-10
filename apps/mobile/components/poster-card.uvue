@@ -1,10 +1,10 @@
 <template>
   <view
-    class="poster"
+    :class="['poster', presentation === 'purchased' ? 'poster-owned' : '']"
     @click="$emit('open')"
     role="button"
     :aria-label="drama.title"
-    ><view :class="['poster__picture', 'poster__image-space', tall || theaterHeight ? 'poster__picture-tall' : '']"
+    ><view :class="['poster__picture', 'poster__image-space', tall || theaterHeight ? 'poster__picture-tall' : '', presentation ? 'poster__picture-library' : '', presentation === 'purchased' ? 'poster__picture-owned' : '']"
       :style="theaterHeight ? { height: theaterHeight + 'px' } : {}"
       ><image
         v-if="drama.coverUrl"
@@ -16,10 +16,10 @@
         ><text class="poster__missing-text">呼拉圈</text></view
       ><view v-if="theaterHeight && drama.coverUrl" class="poster__shade" />
       <text v-if="badge || drama.publishedCount > 0" :class="['poster__count', tone === 1 ? 'poster__count-yellow' : tone === 2 ? 'poster__count-lilac' : '']"
-        >{{ badge || dramaEpisodeLabel(drama) }}</text
+        >{{ badge || (presentation ? drama.publishedCount + ' 集' : dramaEpisodeLabel(drama)) }}</text
       ></view
-    ><text :class="['poster__title', 'poster__text-space', theaterHeight ? 'poster__title-theater' : '']" :max-lines="1">{{ drama.title }}</text
-    ><view :class="['poster__meta', theaterHeight ? 'poster__meta-theater' : '']">
+    ><text :class="['poster__title', 'poster__text-space', presentation ? 'poster__title-library' : '', presentation === 'purchased' ? 'poster__title-owned' : '', theaterHeight ? 'poster__title-theater' : '']" :max-lines="1">{{ drama.title }}</text
+    ><view :class="['poster__meta', presentation ? 'poster__meta-library' : '', presentation === 'purchased' ? 'poster__meta-owned' : '', theaterHeight ? 'poster__meta-theater' : '']">
       <text :class="['poster__category', theaterHeight ? 'poster__category-theater' : '']" :max-lines="1">{{ drama.categoryName || '精选短剧' }}</text>
       <text v-if="showStatus && drama.seriesStatus" class="poster__status">{{ drama.seriesStatus === 'completed' ? '已完结' : '连载中' }}</text>
     </view>
@@ -28,7 +28,7 @@
 <script setup lang="ts">
 import { dramaEpisodeLabel } from '../common/drama';
 import type { Drama } from '../common/types';
-defineProps<{ drama: Drama; tone?: number; tall?: boolean; theaterHeight?: number; badge?: string; showStatus?: boolean }>();
+defineProps<{ drama: Drama; tone?: number; tall?: boolean; theaterHeight?: number; badge?: string; showStatus?: boolean; presentation?: 'library' | 'purchased' }>();
 defineEmits(['open']);
 </script>
 <style>
@@ -37,15 +37,14 @@ defineEmits(['open']);
 }
 .poster__picture {
   width: 100%;
-  height: calc((100vw - 60px) * 4 / 9);
-  max-height: 300px;
+  height: calc((100vw - 60px) / 2);
   border-radius: 10px 10px 3px 3px;
   overflow: hidden;
   position: relative;
   background: #fae9f3;
 }
 .poster__picture-tall {
-  height: calc((100vw - 60px) * 175 / 333);
+  height: calc((100vw - 60px) / 2);
   border-radius: 10px;
 }
 .poster__image {
@@ -118,4 +117,15 @@ defineEmits(['open']);
   white-space: nowrap;
 }
 /* #endif */
+
+.poster__picture-library { height: calc((100vw - 60px) * 142 / 333); border-radius: 10px; margin-bottom: 4px; }
+.poster-owned { padding-bottom: 8px; border: 1px solid #efdeea; border-radius: 12px; background-color: #ffffff; overflow: hidden; }
+.poster__title-library { font-size: 14px; line-height: 19px; margin-bottom: 4px; }
+.poster__meta-library { min-height: 16px; }
+
+
+.poster-owned { padding-bottom: 6px; }
+.poster__picture-owned { width: calc((100vw - 54px) / 3); height: calc((100vw - 54px) * 146 / 339); margin: -1px 0 6px -1px; }
+.poster__title-owned { padding: 0 7px; }
+.poster__meta-owned { padding: 0 7px; min-height: 14px; }
 </style>

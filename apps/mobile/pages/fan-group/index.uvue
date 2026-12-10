@@ -1,10 +1,10 @@
 <template>
-  <view class="page">
-    <view class="safe-top" />
+  <view class="page visual-page">
+    <view class="safe-top visual-safe-top" />
     <view class="page-content fan-head">
-      <view class="screen-heading fan-title">
-        <view class="screen-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view>
-        <text class="screen-heading-text">粉丝群</text>
+      <view class="screen-heading visual-heading fan-title">
+        <view class="screen-back visual-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view>
+        <text class="screen-heading-text visual-heading-text">粉丝群</text>
       </view>
       <Feedback :loading="loading" :error="error" @retry="load" />
       <template v-if="group">
@@ -26,8 +26,8 @@
     </view>
     <scroll-view v-if="group" class="page-scroll" direction="vertical">
       <view class="page-content fan-messages">
-        <view class="message-line"><text class="message-author">群公告</text><text class="message-body">欢迎新朋友！聊到后续剧情时，请先提醒大家有剧透。</text></view>
-        <DiscussionRow v-for="post in posts" :key="post.id" :post="post" />
+        <view class="message-line fan-announcement"><view class="fan-announcement-icon"><text class="fan-announcement-glyph">群</text></view><view class="list-info"><text class="message-author">群公告</text><text class="message-body">欢迎新朋友！聊到后续剧情时，请先提醒大家有剧透。</text></view></view>
+        <DiscussionRow v-for="post in posts" :key="post.id" :post="post" compact />
         <button v-if="cursor" class="secondary-button mb-10" @click="older">更早消息</button>
         <text v-if="!posts.length" class="muted-label">还没有群消息</text>
       </view>
@@ -191,6 +191,7 @@ onHide(() => { visible = false; stop(); });
 onUnload(() => { visible = false; stop(); });
 </script>
 <style>
+@import '../../common/account-visual.css';
 .fan-head { padding-top: 0; padding-bottom: 0; }
 .fan-title { margin-bottom: 18px; }
 .fan-subject { flex-direction: row; align-items: center; min-height: 96px; border-radius: 20px; }
@@ -201,4 +202,18 @@ onUnload(() => { visible = false; stop(); });
 .fan-chat-title { color: #251c24; font-size: 16px; font-family: HulaHoopUIBold; }
 .fan-messages { padding-top: 6px; }
 .fan-compose { padding: 12px 20px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+
+.fan-title { margin-bottom: 24px; }
+.fan-subject { min-height: 106px; padding: 14px; margin-bottom: 12px; }
+.fan-cover { width: 62px; height: 76px; }
+.fan-chat-title { margin-top: 8px; margin-bottom: 6px; }
+.fan-compose { padding-bottom: calc(38px + env(safe-area-inset-bottom)); }
+
+
+.fan-announcement { flex-direction: row; align-items: flex-start; margin-bottom: 12px; }
+.fan-announcement-icon { width: 30px; height: 30px; border-radius: 15px; margin-right: 10px; background-color: #fae9f3; align-items: center; justify-content: center; }
+.fan-announcement-glyph { color: #d51b69; font-size: 12px; font-family: HulaHoopUIBold; }
+
+.fan-action { color: #c91b6a; }
+.fan-action-last { color: #ffffff; }
 </style>

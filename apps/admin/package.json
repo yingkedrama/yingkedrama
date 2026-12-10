@@ -17,7 +17,8 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "@shortvideo/contracts": "workspace:*",
-    "hls.js": "1.6.15"
+    "hls.js": "1.6.15",
+    "@shortvideo/cover-cropper": "workspace:*"
   },
   "devDependencies": {
     "@types/react": "19.3.0",

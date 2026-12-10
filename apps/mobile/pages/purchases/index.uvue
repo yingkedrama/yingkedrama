@@ -1,5 +1,5 @@
 <template>
-  <view class="page">
+  <view class="page visual-page">
     <EpisodePurchaseResult
       v-if="episodeOrder"
       :drama-title="episodeDramaTitle"
@@ -11,19 +11,19 @@
       @open-app="openInApp"
     />
     <template v-else>
-      <view class="safe-top" /><scroll-view
+      <view class="safe-top visual-safe-top" /><scroll-view
       class="page-scroll"
       direction="vertical"
       ><view class="page-content screen-inset"
-        ><view class="screen-heading bills-heading">
+        ><view class="screen-heading visual-heading bills-heading">
           <view
-            class="screen-back"
+            class="screen-back visual-back"
             role="button"
             aria-label="返回"
             @click="back"
             ><image class="icon" src="/static/glyphs/chevron-left.png"
           /></view>
-          <text class="screen-heading-text">{{ returning ? '支付结果' : '账单' }}</text>
+          <text class="screen-heading-text visual-heading-text">{{ returning ? '支付结果' : '账单' }}</text>
         </view>
         <view v-if="!returning" class="bills-intro row">
           <image class="icon mr-12" src="/static/glyphs/receipt-pink.png" />
@@ -406,6 +406,7 @@ onHide(checkout.hide);
 onUnload(() => { active = false; checkout.dispose(); });
 </script>
 <style>
+@import '../../common/account-visual.css';
 .bills-heading {
   margin-bottom: 27px;
 }
@@ -441,4 +442,8 @@ onUnload(() => { active = false; checkout.dispose(); });
   color: #ac2065;
   font-size: 13px;
 }
+
+.bills-heading { margin-bottom: 31px; }
+.bills-order { min-height: 71px; }
+
 </style>

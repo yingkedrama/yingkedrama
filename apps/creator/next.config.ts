@@ -6,7 +6,11 @@ const config: NextConfig = {
   poweredByHeader: false,
   output: 'standalone',
   outputFileTracingRoot: fileURLToPath(new URL('../..', import.meta.url)),
-  transpilePackages: ['@shortvideo/contracts', '@shortvideo/runtime'],
+  transpilePackages: [
+    '@shortvideo/cover-cropper',
+    '@shortvideo/contracts',
+    '@shortvideo/runtime',
+  ],
   async headers() {
     return [
       {

@@ -1,23 +1,23 @@
 <template>
-  <view class="page library"
-    ><view class="safe-top" /><scroll-view
+  <view class="page visual-page library"
+    ><view class="safe-top visual-safe-top" /><scroll-view
       class="page-scroll"
       direction="vertical"
       ><view class="page-content library-content"
         ><view class="row library-title"
-          ><text class="title">我的追剧</text
+          ><text class="title visual-title">我的追剧</text
           ></view
         ><view class="library-segments" role="group" aria-label="我的追剧分类">
           <view class="library-segment" role="button" @click="show(false)">
-            <text :class="['segment-text', !purchased ? 'segment-active-text' : '']">追剧</text>
+            <text :class="['segment-text', 'library-segment-label', !purchased ? 'segment-active-text' : '']">追剧</text>
             <view v-if="!purchased" class="library-indicator" />
           </view>
           <view class="library-segment" role="button" @click="show(true)">
-            <text :class="['segment-text', purchased ? 'segment-active-text' : '']">已购买</text>
+            <text :class="['segment-text', 'library-segment-label', purchased ? 'segment-active-text' : '']">已购买</text>
             <view v-if="purchased" class="library-indicator" />
           </view>
         </view>
-        <view class="library-filters" role="group" aria-label="连载状态">
+        <view :class="['library-filters', purchased ? 'library-filters-owned' : '']" role="group" aria-label="连载状态">
           <view v-for="filter in filters" :key="filter.id" role="button"
             :class="['library-filter', series === filter.id ? 'library-filter-active' : '']" @click="setSeries(filter.id)">
             <text :class="['library-filter-label', series === filter.id ? 'library-filter-label-active' : '']">{{ filter.label }}</text>
@@ -31,9 +31,9 @@
               :empty-description="series === 'all' ? '购买的短剧会保存在这里，方便继续观看。' : '可切换到全部查看其他已购买剧集。'"
               :empty-action="series === 'all' ? '去剧场逛逛' : '查看全部'"
               @empty-action="leaveEmptyList" @retry="reloadOwned" />
-            <view class="poster-grid">
-              <view v-for="(item, index) in owned" :key="item.id" :class="['poster-grid-item', index % 3 === 2 ? 'poster-grid-last' : '']">
-                <PosterCard :drama="ownedPoster(item)" :tone="index % 3" show-status
+            <view class="poster-grid library-owned-grid">
+              <view v-for="(item, index) in owned" :key="item.id" :class="['poster-grid-item', 'library-owned-item', index % 3 === 2 ? 'poster-grid-last library-owned-last' : '']">
+                <PosterCard :drama="ownedPoster(item)" :tone="index % 3" presentation="purchased"
                   :badge="!item.episodeId ? '暂不可播放' : item.wholeDrama ? '已购整剧' : '已购 ' + item.episodeCount + ' 集'"
                   @open="playOwned(item)" />
               </view>
@@ -55,20 +55,21 @@
             @retry="load"
           />
           <view v-if="recent" class="library-resume" role="button" @click="openPlayer(recent.id, recent.episodeId)">
-            <image class="library-resume-cover" :src="recent.coverUrl || ''" mode="aspectFill" />
+            <view class="library-resume-frame"><image class="library-resume-cover" :src="recent.coverUrl || ''" mode="aspectFill" /></view>
             <view class="list-info">
               <text class="library-resume-label">上次看到这里</text>
               <text class="list-title mb-8">{{ recent.title }} · 第 {{ recent.episodeNo }} 集</text>
-              <text class="muted-label">看到 {{ clock(recent.positionMs) }}</text>
+              <text class="muted-label">{{ recent.durationMs ? '还剩 ' + clock(Math.max(0, recent.durationMs - recent.positionMs)) : '看到 ' + clock(recent.positionMs) }}</text>
             </view>
             <view class="library-resume-play"><image class="icon" src="/static/glyphs/design-play.png" /></view>
           </view>
           <view v-if="items.length" class="row library-heading">
             <view><text class="section-title">已追剧</text><image class="library-rule" src="/static/brand/featured-underline.png" /></view>
+            <text class="library-manage" role="button" @click="managing = !managing">{{ managing ? '完成' : '管理' }}</text>
           </view>
-          <view v-if="items.length" class="poster-grid">
+          <view v-if="items.length" class="poster-grid library-grid">
             <view v-for="(item, index) in items" :key="item.id" :class="['poster-grid-item', index % 3 === 2 ? 'poster-grid-last' : '']">
-              <PosterCard :drama="asPoster(item)" :tone="index % 3" @open="openDrama(item.id)" />
+              <PosterCard :drama="asPoster(item)" :tone="index % 3" presentation="library" @open="selectDrama(item)" />
             </view>
           </view>
         </template>
@@ -133,6 +134,19 @@ async function load() {
     if (request === libraryRequest) loading.value = false;
   }
 }
+const managing = ref(false);
+const removing = ref(false);
+function selectDrama(item: LibraryItem) {
+  if (!managing.value) { openDrama(item.id); return; }
+  if (removing.value) return;
+  uni.showModal({ title: '取消追剧', content: '将《' + item.title + '》移出追剧列表？', confirmText: '取消追剧', success: (result) => { if (result.confirm) void removeDrama(item.id); } });
+}
+async function removeDrama(id: string) {
+  removing.value = true;
+  try { await service.favorite(id, false); await load(); }
+  catch (e) { uni.showToast({ title: message(e), icon: 'none' }); }
+  finally { removing.value = false; }
+}
 const purchased = ref(false);
 const signedIn = ref(false);
 const owned = ref<PurchasedItem[]>([]);
@@ -160,6 +174,7 @@ function reloadOwned() { void loadOwned(); }
 function show(active: boolean) {
   if (active === purchased.value) return;
   purchased.value = active;
+  managing.value = false;
   series.value = 'all';
   if (active) { libraryRequest++; void loadOwned(); }
   else { ownedRequest++; void load(); }
@@ -191,6 +206,7 @@ onShow(() => {
 </script>
 
 <style>
+@import '../../common/account-visual.css';
 .library { background-image: linear-gradient(to bottom, #fdf0f7, #ffffff); }
 .library-content { padding-top: 0; }
 .library-title { min-height: 63px; }
@@ -204,9 +220,35 @@ onShow(() => {
 .library-filter-label { font-size: 12px; color: #695b69; }
 .library-filter-label-active { font-family: HulaHoopUIBold; color: #a81459; }
 .library-resume { flex-direction: row; align-items: center; min-height: 80px; padding: 8px; border-radius: 17px; margin-bottom: 14px; background-image: linear-gradient(to right, #ffe1ee, #fff9fc); }
-.library-resume-cover { width: 48px; height: 61px; margin-right: 16px; }
+.library-resume-cover { width: 48px; height: 72px; margin-right: 16px; }
 .library-resume-label { font-size: 12px; color: #ac2065; margin-bottom: 7px; }
 .library-resume-play { width: 40px; height: 40px; border-radius: 20px; align-items: center; justify-content: center; margin-right: 8px; background-image: linear-gradient(to bottom right, #fff5cb, #ffdd71); }
 .library-heading { min-height: 49px; }
 .library-rule { width: 36px; height: 7px; }
+
+.library { background-image: linear-gradient(to bottom, #fdf0f7, #fffbfd); }
+.library-title { min-height: 51px; }
+.library-filter { min-height: 24px; min-width: 68px; }
+.library-filters { margin-left: -2px; margin-bottom: 10px; }
+.library-resume { margin-left: -8px; margin-right: -8px; height: 86px; min-height: 86px; padding: 7px; border: 1px solid #efdeea; background-image: none; background-color: #ffffff; box-shadow: 0 6px 8px rgba(64, 30, 48, 0.07); margin-bottom: 0; }
+.library-resume-cover { width: 66px; height: 72px; border-radius: 10px; margin-right: 16px; }
+.library-resume-label { font-size: 11px; margin-bottom: 7px; }
+.library-resume-play { margin-right: 14px; }
+.library-heading { height: 48px; min-height: 48px; }
+.library-grid { padding: 7px; margin: 0 -8px; border-radius: 20px; border: 1px solid #efdeea; background-color: #ffffff; }
+
+
+.library-manage { font-size: 12px; color: #80717e; min-height: 44px; line-height: 44px; padding-left: 14px; font-family: HulaHoopUIRegular; }
+
+.library-owned-grid { padding-top: 1px; }
+.library-owned-item { width: calc((100vw - 54px) / 3); margin-right: 7px; }
+.library-owned-last { margin-right: 0; }
+
+.library-segment-label { top: -4px; }
+.library-filter { min-width: 70px; margin-right: 9px; }
+.library-filters { margin-top: 1px; }
+.library-filters-owned { margin-left: 4px; }
+
+.library-resume-frame { width: 66px; height: 72px; margin-right: 16px; border-radius: 10px; overflow: hidden; flex-shrink: 0; }
+.library-resume-cover { position: absolute; width: 119px; height: 158px; left: -26px; top: -9px; margin-right: 0; border-radius: 0; }
 </style>

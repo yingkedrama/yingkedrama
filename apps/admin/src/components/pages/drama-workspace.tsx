@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { CoverCropper } from '@shortvideo/cover-cropper';
 import { useEffect, useState } from 'react';
 import { maxDramaEpisodes } from '@shortvideo/contracts';
 import type {
@@ -15,6 +16,7 @@ import {
   errorText,
   RequestError,
   useResource,
+  createFileUpload,
 } from '../../lib/client';
 import { can } from '../admin-app';
 import {
@@ -182,6 +184,40 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
                 </small>
               </div>
             </section>
+
+            {canEdit && can(session, 'asset:write') && (
+              <CoverCropper
+                key={dramaData.rowVersion}
+                rowVersion={dramaData.rowVersion}
+                images={{
+                  poster: dramaData.coverUrl,
+                  ranking: dramaData.rankingCoverUrl ?? dramaData.coverUrl,
+                  featured: dramaData.featuredCoverUrl ?? null,
+                  source: dramaData.coverSourceUrl ?? null,
+                }}
+                upload={async (file, signal, progress) => {
+                  signal.throwIfAborted();
+                  const id = await createFileUpload(file, 'image')(
+                    progress,
+                    signal,
+                  );
+                  signal.throwIfAborted();
+                  return id;
+                }}
+                save={(body, key, signal) =>
+                  api('/dramas/' + id + '/covers', {
+                    method: 'POST',
+                    body,
+                    key,
+                    signal,
+                  })
+                }
+                onSaved={() => {
+                  drama.reload();
+                  setFeedback({ text: '三种用途封面已保存' });
+                }}
+              />
+            )}
 
             {canPrice && (
               <DramaPricingPanel

@@ -269,6 +269,14 @@ test('Vercel API, admin and creator uploads isolate their source contexts', asyn
           (p) => !/(^|\/)(?:\.local|\.env[^/]*|test|tests)(?:\/|$)/.test(p),
         ),
       );
+      if (service !== 'api') {
+        assert.ok(
+          report.files.includes('packages/cover-cropper/src/index.tsx'),
+        );
+        assert.ok(
+          report.files.includes('packages/cover-cropper/src/styles.css'),
+        );
+      }
       if (service === 'api') {
         assert.ok(report.files.includes('apps/api/server.ts'));
         assert.ok(report.files.includes('apps/api/scripts/build-vercel.mjs'));

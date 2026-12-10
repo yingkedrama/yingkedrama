@@ -15,6 +15,7 @@ import {
   maxEpisodeNo,
 } from '@shortvideo/contracts';
 import { message, request } from '../lib/client';
+import { CoverCropper } from '@shortvideo/cover-cropper';
 import { prepareUpload } from '../lib/studio-upload';
 import { BatchUpload } from './batch-upload';
 import { CreatorPricingPanel } from './creator-pricing';
@@ -472,59 +473,86 @@ function DramaSettings({
     }
   }
   return (
-    <form className="panel studio-form" onSubmit={(event) => void save(event)}>
-      <h2>剧目资料</h2>
-      <ErrorNotice error={categories.error} retry={categories.refresh} />
-      <fieldset className="studio-metadata-editor" disabled={busy}>
-        <Metadata drama={drama} categories={categories.data} />
-        <ImagePicker
-          label="剧目封面"
-          url={drama.coverUrl}
-          image={cover}
-          onError={setError}
-        />
-      </fieldset>
-      <fieldset
-        className="studio-metadata-editor studio-cp-editor"
-        disabled={busy}
+    <>
+      <CoverCropper
+        key={drama.rowVersion}
+        rowVersion={drama.rowVersion}
+        images={{
+          poster: drama.coverUrl,
+          ranking: drama.rankingCoverUrl ?? drama.coverUrl,
+          featured: drama.featuredCoverUrl ?? null,
+          source: drama.coverSourceUrl ?? null,
+        }}
+        upload={(file, signal, progress) =>
+          prepareUpload(path, file)((value) => progress(value), signal)
+        }
+        save={(input, key, signal) =>
+          request(path + '/covers', input, signal, { key })
+        }
+        onSaved={onSaved}
+      />
+      <form
+        className="panel studio-form"
+        onSubmit={(event) => void save(event)}
       >
-        <div>
-          <label>
-            CP 名称
-            <input
-              name="cpName"
-              maxLength={80}
-              value={cpName}
-              onChange={(event) => setCpName(event.target.value)}
-            />
-          </label>
-          <p className="muted">
-            留空会移除 CP 榜条目。未设置专用图片时沿用剧目封面。
-          </p>
-          {(cpImage.file || (!useDramaCover && drama.cpCoverAssetId)) && (
-            <button className="secondary" type="button" onClick={resetCpImage}>
-              沿用剧目封面
-            </button>
-          )}
-        </div>
-        <ImagePicker
-          label="CP 榜图片"
-          url={useDramaCover ? null : drama.cpCoverUrl}
-          image={cpImage}
-          onError={setError}
-        />
-      </fieldset>
-      {cover.progress !== null && (
-        <UploadProgress label="剧目封面上传" value={cover.progress} />
-      )}
-      {cpImage.progress !== null && (
-        <UploadProgress label="CP 榜图片上传" value={cpImage.progress} />
-      )}
-      <ErrorNotice error={error} />
-      <button className="primary" disabled={busy || !categories.data}>
-        {busy ? '正在保存…' : '保存剧目资料'}
-      </button>
-    </form>
+        <h2>剧目资料</h2>
+        <ErrorNotice error={categories.error} retry={categories.refresh} />
+        <fieldset className="studio-metadata-editor" disabled={busy}>
+          <Metadata drama={drama} categories={categories.data} />
+          <ImagePicker
+            label="剧目封面"
+            url={drama.coverUrl}
+            image={cover}
+            onError={setError}
+          />
+        </fieldset>
+        <fieldset
+          className="studio-metadata-editor studio-cp-editor"
+          disabled={busy}
+        >
+          <div>
+            <label>
+              CP 名称
+              <input
+                name="cpName"
+                maxLength={80}
+                value={cpName}
+                onChange={(event) => setCpName(event.target.value)}
+              />
+            </label>
+            <p className="muted">
+              留空会移除 CP 榜条目。未设置专用图片时优先使用 4:5
+              榜单图，再沿用主海报。
+            </p>
+            {(cpImage.file || (!useDramaCover && drama.cpCoverAssetId)) && (
+              <button
+                className="secondary"
+                type="button"
+                onClick={resetCpImage}
+              >
+                沿用剧目封面
+              </button>
+            )}
+          </div>
+          <ImagePicker
+            label="CP 榜图片"
+            url={useDramaCover ? null : drama.cpCoverUrl}
+            image={cpImage}
+            onError={setError}
+          />
+        </fieldset>
+        {cover.progress !== null && (
+          <UploadProgress label="剧目封面上传" value={cover.progress} />
+        )}
+        {cpImage.progress !== null && (
+          <UploadProgress label="CP 榜图片上传" value={cpImage.progress} />
+        )}
+        <ErrorNotice error={error} />
+        <button className="primary" disabled={busy || !categories.data}>
+          {busy ? '正在保存…' : '保存剧目资料'}
+        </button>
+      </form>
+    </>
   );
 }
 

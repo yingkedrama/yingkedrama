@@ -751,6 +751,10 @@ progress::-webkit-progress-value {
 .drama-workspace.has-pricing {
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
 }
+.drama-workspace > .cover-kit {
+  grid-column: 1 / -1;
+  margin: 0;
+}
 .drama-workspace > .panel {
   margin-bottom: 0;
 }

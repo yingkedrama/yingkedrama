@@ -1,10 +1,11 @@
 <template>
-  <view class="page profile">
-    <view class="safe-top" />
+  <view class="page visual-page profile">
+    <image class="profile__backdrop" src="/static/brand/profile-background.png" mode="scaleToFill" />
+    <view class="safe-top visual-safe-top" />
     <scroll-view class="page-scroll profile__scroll" direction="vertical">
       <view class="page-content profile__content">
         <view class="row profile__heading">
-          <text class="title">我的</text>
+          <text class="title visual-title profile__page-title">我的</text>
           <view
             class="tap-icon"
             role="button"
@@ -13,11 +14,8 @@
             ><image class="icon" src="/static/glyphs/settings.png"
           /></view>
         </view>
-        <!-- #ifdef WEB -->
-        <HomeScreenInstall entry="profile" />
-        <!-- #endif -->
         <view class="profile__identity" role="button" @click="manageAccount">
-          <view class="row">
+          <view class="row profile__identity-row">
             <view class="profile__avatar"
               ><image
                 class="profile__avatar-icon"
@@ -25,7 +23,7 @@
                 :mode="showAvatar ? 'aspectFill' : 'aspectFit'"
                 @error="failedAvatarId = avatarId"
             /></view>
-            <view class="profile__intro">
+            <view class="profile__intro profile__identity-intro">
               <text class="profile__name" :max-lines="1">{{
                 displayName
               }}</text>
@@ -55,6 +53,7 @@
           </view>
         </view>
         <view class="profile__checkin" role="button" @click="openCheckin">
+          <image class="profile__checkin-trail" src="/static/brand/profile-checkin-trail.png" mode="scaleToFill" />
           <view class="profile__intro">
             <text class="profile__menu-label">签到有礼</text>
             <text class="profile__description">每日签到领彩虹圈</text>
@@ -63,12 +62,12 @@
           <image class="profile__checkin-coin" src="/static/brand/rainbow-circle.png" mode="aspectFit" />
         </view>
         <view class="profile__creator" role="button" @click="creatorEnabled ? creatorCenter() : apply()">
-          <image class="profile__entry-icon" src="/static/glyphs/creator-application.png" />
-          <view class="profile__intro">
-            <text class="profile__menu-label">{{ creatorEnabled ? '创作者中心' : '创作者入驻' }}</text>
-            <text class="profile__description">{{ creatorEnabled ? '管理作品与创作数据' : '提交资料，申请入驻' }}</text>
+          <text class="profile__creator-title">{{ creatorEnabled ? '创作者中心' : '创作者入驻' }}</text>
+          <view class="row profile__creator-row">
+            <image class="profile__entry-icon" src="/static/glyphs/creator-application.png" />
+            <text class="profile__description profile__intro">{{ creatorEnabled ? '管理作品与创作数据' : '提交资料，申请入驻' }}</text>
+            <text class="profile__checkin-action profile__creator-action">{{ creatorEnabled ? '进入中心' : '立即申请' }}</text>
           </view>
-          <text class="profile__checkin-action profile__creator-action">{{ creatorEnabled ? '进入中心' : '立即申请' }}</text>
         </view>
         <view class="profile__menu">
           <view class="profile__menu-row" role="button" @click="purchases">
@@ -77,7 +76,7 @@
               src="/static/glyphs/receipt.png"
             /><text class="profile__menu-label">账单</text
             ><text class="profile__menu-note">消费明细</text
-            ><image
+            ><view class="profile__menu-divider" /><image
               class="profile__chevron"
               src="/static/glyphs/chevron-right.png"
             />
@@ -88,7 +87,7 @@
               src="/static/glyphs/design-history.png"
             /><text class="profile__menu-label">观看记录</text
             ><text class="profile__menu-note">最近看过</text
-            ><image
+            ><view class="profile__menu-divider" /><image
               class="profile__chevron"
               src="/static/glyphs/chevron-right.png"
             />
@@ -99,25 +98,33 @@
               src="/static/glyphs/volume.png"
             /><text class="profile__menu-label">播放设置</text
             ><text class="profile__menu-note">自动连播</text
-            ><image
+            ><view class="profile__menu-divider" /><image
               class="profile__chevron"
               src="/static/glyphs/chevron-right.png"
             />
           </view>
           <view
-            class="profile__menu-row profile__menu-row-last"
+            class="profile__menu-row"
             role="button"
             @click="support"
           >
             <image
               class="profile__entry-icon"
-              src="/static/glyphs/support.png"
+              src="/static/glyphs/feedback-info.png"
             /><text class="profile__menu-label">问题与反馈</text
-            ><image
+            ><view class="profile__menu-divider" /><image
               class="profile__chevron"
               src="/static/glyphs/chevron-right.png"
             />
           </view>
+          <view class="profile__menu-row" role="button" @click="privacy">
+            <image class="profile__entry-icon" src="/static/glyphs/privacy-shield.png" />
+            <text class="profile__menu-label">隐私与条款</text>
+            <view class="profile__menu-divider" /><image class="profile__chevron" src="/static/glyphs/chevron-right.png" />
+          </view>
+          <!-- #ifdef WEB -->
+          <HomeScreenInstall entry="profile" variant="row" />
+          <!-- #endif -->
         </view>
       </view>
     </scroll-view>
@@ -154,6 +161,15 @@ const historyCount = ref(0);
 const followedCount = ref(0);
 const following = () => uni.switchTab({ url: '/pages/library/index' });
 const apply = () => uni.navigateTo({ url: '/pages/creator-application/index' });
+const privacy = () => {
+  uni.showModal({
+    title: '隐私与条款',
+    content: '正式隐私政策及用户协议尚未配置。你可以管理账号安全，或联系客服咨询隐私问题。',
+    confirmText: '联系客服',
+    cancelText: '账号安全',
+    success: (result) => { if (result.confirm) support(); else if (result.cancel) manageAccount(); },
+  });
+};
 const support = () => uni.navigateTo({ url: '/pages/support/index' });
 const history = () => uni.navigateTo({ url: '/pages/history/index' });
 const settings = () => uni.navigateTo({ url: '/pages/settings/index' });
@@ -222,6 +238,7 @@ onShow(() => {
 });
 </script>
 <style>
+@import '../../common/account-visual.css';
 .profile {
   background-image: linear-gradient(
     to bottom,
@@ -384,4 +401,45 @@ onShow(() => {
   text-overflow: ellipsis;
 }
 /* #endif */
+
+.profile { background-image: linear-gradient(to bottom, #fcf4fa, #fbedf5, #fff9fc, #fff9fc); }
+.profile__heading { min-height: 58px; margin-bottom: 4px; }
+.profile__identity { padding: 14px 15px 10px; height: 139px; margin-bottom: 12px; }
+.profile__identity-row { height: 58px; flex-shrink: 0; position: relative; }
+.profile__avatar { position: absolute; left: 0; top: -23px; width: 74px; height: 74px; border-radius: 37px; margin-right: 0; border-width: 3px; }
+.profile__intro { min-width: 0; }
+.profile__name { font-size: 19px; line-height: 25px; }
+.profile__stats { margin-top: 0; padding-top: 5px; }
+.profile__stat-item { min-height: 49px; }
+.profile__stat-divider { height: 33px; }
+.profile__checkin { height: 71px; min-height: 71px; margin-bottom: 12px; padding: 12px 17px; overflow: visible; background-image: linear-gradient(to bottom, #ffedb4, #fff3df); }
+.profile__checkin-trail { position: absolute; left: 95px; bottom: -8px; width: 246px; height: 59px; pointer-events: none; }
+.profile__checkin-action { height: 34px; line-height: 34px; padding: 0 18px; border-radius: 14px; font-family: HulaHoopUIBold; }
+.profile__checkin-coin { position: absolute; right: -13px; top: 23px; width: 45px; height: 45px; margin-left: 0; }
+.profile__creator { height: 92px; min-height: 92px; flex-direction: column; align-items: stretch; padding: 10px 16px 12px; margin-bottom: 12px; }
+.profile__creator-title { font-size: 16px; line-height: 22px; font-family: HulaHoopUIBold; color: #201420; margin-bottom: 8px; }
+.profile__creator-row { flex: 1; }
+.profile__creator-action { padding: 0 15px; }
+.profile__menu { padding: 0 13px; border-radius: 20px; }
+.profile__menu-row { padding: 8px 2px; height: 53px; border-bottom-width: 0; }
+.profile__entry-icon { width: 22px; height: 22px; margin-right: 14px; }
+.profile__menu-label { font-size: 14px; }
+.profile__chevron { width: 12px; height: 12px; margin-left: 6px; }
+.profile__identity-intro { padding-left: 88px; }
+.profile__menu-divider { position: absolute; left: 28px; right: 0; bottom: 0; height: 1px; background-color: #f1e4ed; }
+
+.profile__identity, .profile__identity-row { overflow: visible; }
+.profile__identity-row { align-items: flex-start; }
+.profile__identity-intro { padding-top: 1px; }
+.profile__account { margin-top: 8px; }
+.profile__heading { min-height: 54px; margin-bottom: 8px; }
+
+.profile__page-title { align-self: flex-start; margin-top: 8px; }
+.profile__identity-intro { margin-top: -3px; padding-top: 0; }
+
+.profile__creator { padding-top: 8px; padding-bottom: 14px; }
+.profile__creator-row { flex: 1; min-height: 34px; }
+.profile__creator-action { padding: 0 16px; }
+
+.profile__backdrop { position: absolute; top: -7px; left: 0; width: 100%; height: 331px; pointer-events: none; }
 </style>

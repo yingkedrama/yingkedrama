@@ -20,7 +20,14 @@ import type {
   EpisodeUploadTarget,
 } from '@shortvideo/contracts';
 
+export type FeaturedCover = {
+  id: string;
+  bucket: string;
+  objectKey: string;
+  hasDisplayImage: boolean | null;
+};
 export interface DramaRow extends Drama {
+  featuredCover?: FeaturedCover | null | undefined;
   coverBucket: string | null;
   coverKey: string | null;
   coverHasDisplayImage: boolean | null;
@@ -29,6 +36,8 @@ export interface DramaRow extends Drama {
 export interface DramaEditorRow
   extends DramaRow,
     Pick<DramaCpSettings, 'cpName' | 'cpCoverAssetId'> {
+  sourceCover: FeaturedCover | null;
+  rankingCover: FeaturedCover | null;
   cpCoverBucket: string | null;
   cpCoverKey: string | null;
 }
@@ -37,6 +46,7 @@ export interface AssetRow extends Asset {
   objectKey: string;
 }
 export interface BannerRow extends Banner {
+  featuredCover?: FeaturedCover | null | undefined;
   bucket: string;
   objectKey: string;
   hasDisplayImage: boolean | null;
@@ -92,8 +102,12 @@ export const enabledCategory = async (db: Db, id: string) =>
       db,
     )
   )[0];
-const dramaColumns = `d.id,d.title,d.summary,d.category_id AS "categoryId",c.name AS "categoryName",d.cover_asset_id AS "coverAssetId",a.bucket AS "coverBucket",a.object_key AS "coverKey",a.has_display_image AS "coverHasDisplayImage",a.has_card_image AS "coverHasCardImage",d.status,d.series_status AS "seriesStatus",d.row_version::text AS "rowVersion",(to_jsonb(d.created_at)#>>'{}') AS "createdAt",(to_jsonb(d.updated_at)#>>'{}') AS "updatedAt",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND e.deleted_at IS NULL) AS "episodeCount",(SELECT count(*)::int FROM episodes e JOIN media_versions v ON v.id=e.active_media_version_id WHERE e.drama_id=d.id AND e.deleted_at IS NULL AND v.status='ready') AS "readyCount",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND e.status='published') AS "publishedCount"`;
-const dramaCpColumns = `d.cp_name AS "cpName",d.cp_cover_asset_id AS "cpCoverAssetId",
+const featuredCoverColumn = `(SELECT jsonb_build_object('id',fa.id,'bucket',fa.bucket,'objectKey',fa.object_key,'hasDisplayImage',fa.has_display_image)
+  FROM operation_assets fa WHERE fa.id=d.featured_cover_asset_id AND fa.status='ready') AS "featuredCover"`;
+const dramaColumns = `${featuredCoverColumn},d.id,d.title,d.summary,d.category_id AS "categoryId",c.name AS "categoryName",d.cover_asset_id AS "coverAssetId",a.bucket AS "coverBucket",a.object_key AS "coverKey",a.has_display_image AS "coverHasDisplayImage",a.has_card_image AS "coverHasCardImage",d.status,d.series_status AS "seriesStatus",d.row_version::text AS "rowVersion",(to_jsonb(d.created_at)#>>'{}') AS "createdAt",(to_jsonb(d.updated_at)#>>'{}') AS "updatedAt",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND e.deleted_at IS NULL) AS "episodeCount",(SELECT count(*)::int FROM episodes e JOIN media_versions v ON v.id=e.active_media_version_id WHERE e.drama_id=d.id AND e.deleted_at IS NULL AND v.status='ready') AS "readyCount",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND e.status='published') AS "publishedCount"`;
+const editorCoverColumns = `(SELECT jsonb_build_object('id',ca.id,'bucket',ca.bucket,'objectKey',ca.object_key,'hasDisplayImage',ca.has_display_image) FROM operation_assets ca WHERE ca.id=d.cover_source_asset_id AND ca.status='ready') AS "sourceCover",
+  (SELECT jsonb_build_object('id',ra.id,'bucket',ra.bucket,'objectKey',ra.object_key,'hasDisplayImage',ra.has_display_image) FROM operation_assets ra WHERE ra.id=d.ranking_cover_asset_id AND ra.status='ready') AS "rankingCover"`;
+const dramaCpColumns = `${editorCoverColumns},d.cp_name AS "cpName",d.cp_cover_asset_id AS "cpCoverAssetId",
   cp.bucket AS "cpCoverBucket",cp.object_key AS "cpCoverKey"`;
 export async function updateDramaSeriesStatus(
   db: Db,
@@ -483,11 +497,11 @@ export async function episodes(
 }
 export const assets = () =>
   query<AssetRow>(
-    `SELECT a.id,a.name,a.bucket,a.object_key AS "objectKey",a.mime_type AS "mimeType",a.size_bytes::text AS "sizeBytes",a.width,a.height,a.status,a.row_version::text AS "rowVersion",(to_jsonb(a.created_at)#>>'{}') AS "createdAt",((SELECT count(*) FROM dramas WHERE cover_asset_id=a.id OR cp_cover_asset_id=a.id)+(SELECT count(*) FROM banners WHERE image_asset_id=a.id))::int AS "referenceCount" FROM operation_assets a ORDER BY a.id DESC LIMIT 100`,
+    `SELECT a.id,a.name,a.bucket,a.object_key AS "objectKey",a.mime_type AS "mimeType",a.size_bytes::text AS "sizeBytes",a.width,a.height,a.status,a.row_version::text AS "rowVersion",(to_jsonb(a.created_at)#>>'{}') AS "createdAt",((SELECT count(*) FROM dramas WHERE cover_asset_id=a.id OR cp_cover_asset_id=a.id OR cover_source_asset_id=a.id OR ranking_cover_asset_id=a.id OR featured_cover_asset_id=a.id)+(SELECT count(*) FROM banners WHERE image_asset_id=a.id))::int AS "referenceCount" FROM operation_assets a ORDER BY a.id DESC LIMIT 100`,
   );
 export const banners = async (db?: Db) =>
   query<BannerRow>(
-    `SELECT b.id,b.title,b.image_asset_id AS "imageAssetId",a.bucket,a.object_key AS "objectKey",a.has_display_image AS "hasDisplayImage",b.target_drama_id AS "targetDramaId",d.title AS "dramaTitle",b.sort_order AS "sortOrder",(to_jsonb(b.starts_at)#>>'{}') AS "startsAt",(to_jsonb(b.ends_at)#>>'{}') AS "endsAt",b.status,b.row_version::text AS "rowVersion" FROM banners b JOIN operation_assets a ON a.id=b.image_asset_id JOIN dramas d ON d.id=b.target_drama_id WHERE b.target_type='drama' ORDER BY b.sort_order,b.id LIMIT 100`,
+    `SELECT ${featuredCoverColumn},b.id,b.title,b.image_asset_id AS "imageAssetId",a.bucket,a.object_key AS "objectKey",a.has_display_image AS "hasDisplayImage",b.target_drama_id AS "targetDramaId",d.title AS "dramaTitle",b.sort_order AS "sortOrder",(to_jsonb(b.starts_at)#>>'{}') AS "startsAt",(to_jsonb(b.ends_at)#>>'{}') AS "endsAt",b.status,b.row_version::text AS "rowVersion" FROM banners b JOIN operation_assets a ON a.id=b.image_asset_id JOIN dramas d ON d.id=b.target_drama_id WHERE b.target_type='drama' ORDER BY b.sort_order,b.id LIMIT 100`,
     [],
     db,
   );

@@ -12,6 +12,7 @@ apps/api             @shortvideo/api
 apps/media-worker    @shortvideo/media-worker
 packages/database    @shortvideo/database
 packages/contracts   @shortvideo/contracts
+packages/cover-cropper @shortvideo/cover-cropper
 packages/config      @shortvideo/config
 packages/runtime     @shortvideo/runtime
 ```

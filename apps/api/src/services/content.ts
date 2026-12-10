@@ -47,11 +47,16 @@ export async function signDrama<T extends repo.DramaRow>(
 ): Promise<
   Omit<
     T,
-    'coverBucket' | 'coverKey' | 'coverHasDisplayImage' | 'coverHasCardImage'
+    | 'featuredCover'
+    | 'coverBucket'
+    | 'coverKey'
+    | 'coverHasDisplayImage'
+    | 'coverHasCardImage'
   > &
     Drama
 > {
   const {
+    featuredCover,
     coverBucket,
     coverKey,
     coverHasDisplayImage,
@@ -60,6 +65,14 @@ export async function signDrama<T extends repo.DramaRow>(
   } = row;
   return {
     ...rest,
+    featuredCoverUrl: featuredCover
+      ? await assetUrl(
+          featuredCover.id,
+          featuredCover.bucket,
+          featuredCover.objectKey,
+          display && featuredCover.hasDisplayImage === true,
+        )
+      : null,
     // Snapshots created before the migration can still be served until their TTL expires.
     seriesStatus:
       row.seriesStatus ??
@@ -88,9 +101,27 @@ export async function signAsset(row: repo.AssetRow): Promise<Asset> {
   };
 }
 export async function signDramaEditor<T extends repo.DramaEditorRow>(row: T) {
-  const { cpCoverBucket, cpCoverKey, ...drama } = row;
+  const { cpCoverBucket, cpCoverKey, sourceCover, rankingCover, ...drama } =
+    await signDrama(row);
   return {
-    ...(await signDrama(drama)),
+    ...drama,
+    coverSourceAssetId: sourceCover?.id ?? null,
+    rankingCoverAssetId: rankingCover?.id ?? null,
+    featuredCoverAssetId: row.featuredCover?.id ?? null,
+    coverSourceUrl: sourceCover
+      ? await assetUrl(
+          sourceCover.id,
+          sourceCover.bucket,
+          sourceCover.objectKey,
+        )
+      : null,
+    rankingCoverUrl: rankingCover
+      ? await assetUrl(
+          rankingCover.id,
+          rankingCover.bucket,
+          rankingCover.objectKey,
+        )
+      : null,
     cpCoverUrl:
       drama.cpCoverAssetId && cpCoverBucket && cpCoverKey
         ? await assetUrl(drama.cpCoverAssetId, cpCoverBucket, cpCoverKey)
@@ -101,7 +132,18 @@ export async function signBanner(
   row: repo.BannerRow,
   display = false,
 ): Promise<Banner> {
-  const { bucket, objectKey, hasDisplayImage, ...rest } = row;
+  const { featuredCover, bucket, objectKey, hasDisplayImage, ...rest } = row;
+  if (display && featuredCover)
+    return {
+      ...rest,
+      imageAssetId: featuredCover.id,
+      imageUrl: await assetUrl(
+        featuredCover.id,
+        featuredCover.bucket,
+        featuredCover.objectKey,
+        featuredCover.hasDisplayImage === true,
+      ),
+    };
   return {
     ...rest,
     imageUrl: await assetUrl(

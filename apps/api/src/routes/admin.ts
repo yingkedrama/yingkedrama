@@ -1,3 +1,5 @@
+import { saveDramaCovers } from '../services/drama-covers';
+import { dramaCoverSetInput } from '@shortvideo/contracts';
 import { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { z } from 'zod';
@@ -232,6 +234,21 @@ export function admin(gateways: GatewaySource) {
       ),
       201,
     ),
+  );
+  admin.post(
+    '/dramas/:id/covers',
+    permit('content:write'),
+    permit('asset:write'),
+    async (c) =>
+      c.json(
+        await saveDramaCovers(
+          c.get('session').actor,
+          c.get('requestId'),
+          id(c.req.param('id')),
+          id(c.req.header('idempotency-key') ?? ''),
+          dramaCoverSetInput.parse(await c.req.json()),
+        ),
+      ),
   );
   admin.patch('/dramas/:id', permit('content:write'), async (c) => {
     const { rowVersion: version, ...input } = dramaInput
@@ -564,7 +581,7 @@ export function admin(gateways: GatewaySource) {
         assetId,
       ]);
       const [a] = await query(
-        `UPDATE operation_assets a SET status='archived',row_version=row_version+1,updated_at=now() WHERE id=$1 AND row_version=$2 AND NOT EXISTS(SELECT 1 FROM dramas WHERE cover_asset_id=a.id OR cp_cover_asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM banners WHERE image_asset_id=a.id) RETURNING id`,
+        `UPDATE operation_assets a SET status='archived',row_version=row_version+1,updated_at=now() WHERE id=$1 AND row_version=$2 AND NOT EXISTS(SELECT 1 FROM dramas WHERE cover_asset_id=a.id OR cp_cover_asset_id=a.id OR cover_source_asset_id=a.id OR ranking_cover_asset_id=a.id OR featured_cover_asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM banners WHERE image_asset_id=a.id) RETURNING id`,
         [assetId, input.rowVersion],
         db,
       );

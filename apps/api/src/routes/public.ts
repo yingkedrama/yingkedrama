@@ -20,6 +20,7 @@ import type { Variables } from './admin';
 import { identify } from '../services/identity';
 import { createPlayback, renewPlayback } from '../services/media';
 import { readAvatar } from '../services/avatars';
+import { removeHistory } from '../services/watch-history';
 import type { Identity } from '../services/identity';
 import { actionProof } from '../services/verified-devices';
 import {
@@ -457,3 +458,7 @@ publicApi.post('/me/events', async (c) => {
   await repo.recordPlaybackEvents(c.get('userId'), events);
   return c.json({ ok: true });
 });
+
+publicApi.delete('/me/history/:id', async (c) =>
+  c.json(await removeHistory(c.get('userId'), uuid.parse(c.req.param('id')))),
+);

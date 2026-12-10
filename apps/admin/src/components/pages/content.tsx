@@ -609,7 +609,10 @@ export function DramaForm({
             onChange={(event) => setCpName(event.target.value)}
           />
         </Field>
-        <Field label="CP 榜图片" hint="未设置专用图片时沿用剧目封面。">
+        <Field
+          label="CP 榜图片"
+          hint="未设置专用图片时优先使用 4:5 榜单图，再沿用主海报。"
+        >
           <select
             value={cpCover}
             onChange={(event) => setCpCover(event.target.value)}
@@ -653,7 +656,10 @@ export function DramaForm({
             />
           </Field>
         )}
-        <Field label="封面素材" hint="可以先保存草稿，发布前须设置封面。">
+        <Field
+          label="封面素材"
+          hint="先保存剧目后，可在详情中用固定比例裁剪工具生成三张封面。"
+        >
           <select value={coverId} onChange={(e) => setCoverId(e.target.value)}>
             <option value="">暂不选择</option>
             {coverId &&

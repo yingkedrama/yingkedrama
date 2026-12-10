@@ -1,5 +1,6 @@
 // Native client DTOs remain free of Node.js and validation-library runtime dependencies.
 export type Drama = {
+  featuredCoverUrl?: string | null;
   id: string;
   title: string;
   summary: string;
@@ -211,6 +212,7 @@ export type PublicCreator = {
     id: string;
     title: string;
     coverUrl: string | null;
+    featuredCoverUrl?: string | null;
     publishedCount: number;
   }[];
   nextCursor: string | null;

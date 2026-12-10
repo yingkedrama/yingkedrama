@@ -570,11 +570,49 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
     assert.equal(commentInbox?.id, response.id);
     assert.equal((await inboxItems('comment', other)).length, 0);
 
+    const historyPath = '/api/v1/me/history/' + ids.drama;
+    await query(
+      'INSERT INTO watch_progress(user_id,drama_id,episode_id,position_ms,playback_session_id,event_sequence) VALUES($1,$2,$3,1200,gen_random_uuid(),1),($4,$2,$3,2400,gen_random_uuid(),1)',
+      [ids.first, ids.drama, ids.free, ids.second],
+    );
+    await json(await request(historyPath, 'DELETE'), 401);
+    await json(
+      await request('/api/v1/me/history/invalid', 'DELETE', undefined, bearer),
+      400,
+    );
+    await json(await request(historyPath, 'DELETE', undefined, bearer));
+    await json(await request(historyPath, 'DELETE', undefined, bearer));
+    const remaining = await query<{ user_id: string; position_ms: string }>(
+      'SELECT user_id,position_ms::text FROM watch_progress WHERE drama_id=$1',
+      [ids.drama],
+    );
+    assert.deepEqual(remaining, [{ user_id: ids.second, position_ms: '2400' }]);
+
     const publicPath = p + '/creators/' + ids.creator;
     const firstCreator = await json<PublicCreator>(await request(publicPath));
     assert.equal(firstCreator.works[0]?.id, ids.drama);
     assert.equal(firstCreator.works[0]?.publishedCount, 2);
     assert.equal(firstCreator.followers, 0);
+    assert.equal(firstCreator.works[0]?.featuredCoverUrl, null);
+    await query('UPDATE dramas SET featured_cover_asset_id=$2 WHERE id=$1', [
+      ids.drama,
+      ids.cpCover,
+    ]);
+    const featuredCreator = await json<PublicCreator>(
+      await request(publicPath),
+    );
+    assert.ok(featuredCreator.works[0]?.featuredCoverUrl);
+    assert.notEqual(
+      featuredCreator.works[0]?.featuredCoverUrl,
+      featuredCreator.works[0]?.coverUrl,
+    );
+    assert.equal(
+      'featuredObjectKey' in (featuredCreator.works[0] ?? {}),
+      false,
+    );
+    await query('UPDATE dramas SET featured_cover_asset_id=NULL WHERE id=$1', [
+      ids.drama,
+    ]);
     const followPath = p + '/groups/creator/' + ids.creator + '/follow';
     await json(await request(followPath, 'PUT', { enabled: true }, other));
     assert.equal(
@@ -951,6 +989,7 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
     );
   } finally {
     closeCommunityStreams();
+    await query('DELETE FROM watch_progress WHERE drama_id=$1', [ids.drama]);
     try {
       await transaction(async (db) => {
         await db.query(
