@@ -35,7 +35,9 @@ function record(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 async function receipt(response: Response) {
-  if (!response.ok || !response.body) throw failed();
+  // Getui returns an expired token as HTTP 401 with code 10001.
+  if ((!response.ok && response.status !== 401) || !response.body)
+    throw failed();
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let length = 0;
@@ -52,6 +54,7 @@ async function receipt(response: Response) {
   }
   const result = record(JSON.parse(Buffer.concat(chunks).toString('utf8')));
   if (typeof result.code !== 'number') throw failed();
+  if (!response.ok && result.code !== 10001) throw failed();
   return result;
 }
 

@@ -454,4 +454,6 @@ Android 最终为 `0.1.24` / `124`，`0.1.23` 候选因冷启动裁切未发布�
 
 ## 更新通知直连个推（2026-12-10）
 
-更新通知服务端改为原 Vercel Hono API 直接调用个推 REST V2，不经过 UniCloud。配置仅位于原 API 项目的 Production / Sensitive 环境变量：`GETUI_APP_ID`、`GETUI_APP_KEY`、`GETUI_MASTER_SECRET`；使用与既有 0.1.24 SDK 相同的个推应用身份。旧 `UPDATE_PUSH_ENDPOINT`、`UPDATE_PUSH_SECRET` 在新代码中不读取，切换完成后移除。没有给后台前端、网页、Worker 或支付服务增加密钥，也没有更换业务数据库或新建推送项目。部署和真实送达验收见[更新通知](app-update-notifications.md)。
+更新通知服务端改为原 Vercel Hono API 直接调用个推 REST V2，不经过 UniCloud。配置仅位于原 API 项目的 Production / Sensitive 环境变量：`GETUI_APP_ID`、`GETUI_APP_KEY`、`GETUI_MASTER_SECRET`；使用与既有 0.1.24 SDK 相同的个推应用身份。旧 `UPDATE_PUSH_ENDPOINT`、`UPDATE_PUSH_SECRET` 在新代码中不读取，已经从生产配置移除。没有给后台前端、网页、Worker 或支付服务增加密钥，也没有更换业务数据库或新建推送项目。部署和真实送达验收见[更新通知](app-update-notifications.md)。
+
+直连提交 `98cf8ef` 已触发 Git 自动部署，原 API `dpl_oMqf24U9P7PmQ88L8zMR2evM6bWm`、后台 `dpl_2psBtMt7Bpenbm3A5Uw6ma3F5viu` 和创作者服务均 Ready 并绑定生产域名。线上配置接口与工作台直连提示已核验；未重发历史版本通知，定向设备测试与生产配置核验分别记录。后续修正个推实际 HTTP 401 / code 10001 的 token 失效响应。

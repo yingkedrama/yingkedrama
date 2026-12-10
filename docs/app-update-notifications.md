@@ -4,7 +4,7 @@
 
 直接安装的 Android App 收到更新推送后，向原 Hono API 检查当前发布版本，再弹出更新提示。通知只携带版本提示，不携带下载地址，不决定最低支持版本。下载、签名验证、安装授权继续使用[应用更新](app-updates.md)的完整 APK 流程。
 
-2026-12-10 按账号持有人要求，将服务端传输改为 **运营工作台 → Vercel Hono API → 个推 REST V2 → Android App**，不经过 UniCloud 云函数，也没有向 UniCloud 回退的代码。使用当前应用在 DCloud 控制台中提供的个推 AppID、AppKey、MasterSecret；该个推 AppID 与 DCloud AppID `__UNI__117FC0E` 是不同标识，不能互换。直连鉴权已实际通过，生产切换及设备验证结果记录于下方验收段。
+2026-12-10 按账号持有人要求，将服务端传输改为 **运营工作台 → Vercel Hono API → 个推 REST V2 → Android App**，不经过 UniCloud 云函数，也没有向 UniCloud 回退的代码。使用当前应用在 DCloud 控制台中提供的个推 AppID、AppKey、MasterSecret；该个推 AppID 与 DCloud AppID `__UNI__117FC0E` 是不同标识，不能互换。直连鉴权、生产配置切换、Git 自动部署和在线模拟器接收/点击已通过，详情见下方验收段。
 
 此前 `0.1.24` 首次发布通过 UniCloud 中转取得受理，并在在线 Android 35 模拟器完成通知点击、弹窗、下载、校验、系统安装与摘要复验。这是历史链路验收，不代表新的直连已经送达。此前创建的免费空间 `hulahoop-updates` 到期时间为 2027-01-10 23:59:59；迁移后更新通知不再依赖该空间的可用性或续期。云空间和云函数没有自动删除，也没有关闭 UniPush 应用服务，避免影响现有客户端推送身份。
 
@@ -66,6 +66,10 @@ App 仅在 Android 的 `direct_android` 发行渠道注册 UniPush 客户端监�
 
 直连行为测试覆盖 SHA-256 鉴权、固定地址与固定 payload、并发 token 共享、凭证变化、过期 token 单次刷新且复用请求 ID、超大响应、HTTP 错误、解析错误、异常脱敏、鉴权失败冷却，以及只配置旧 UniCloud 变量时保持未配置且无网络请求。API 发布测试覆盖事务回滚、角色权限、乐观锁、只改说明不重发、失败不撤回发布、并发领取、租约恢复和旧令牌拒绝。
 
-2026-12-10 的直连个推鉴权已实际通过；定向验收报告在忽略目录 `.local/getui-direct/`，仅针对原签名 `0.1.24` 的 Android 35 验收模拟器。生产部署、配置切换与实际设备结果完成后追加，模拟或服务受理不得冒充设备送达。既有 124 的 UniCloud 中转验收记录保留在 `.local/release-0124/`，不能与本轮直连混用。
+2026-12-10 21:24（北京时间），本地验收脚本复用生产直连适配器，仅将群发路径和目标替换为 `/push/single/cid` 及原签名 `0.1.24` Android 35 模拟器的真实 CID。个推返回 `successed_online`，随后系统通知栏实际显示标题和版本；点击打开原 App，因已是最新版本，没有出现虚假的升级弹窗。首次测试设备处于空闲离线，服务受理为 `successed_offline`；重开 App 恢复在线后重新定向验证成功。未配置厂商通道，因此不能将离线受理当作离线送达。本轮没有重置生产已发送任务，也没有重新广播历史版本。
+
+直连功能提交 `98cf8ef` 经 Clash 推送触发原 API、后台和创作者 Git 自动部署，均 Ready 且生产别名已分配。API `dpl_oMqf24U9P7PmQ88L8zMR2evM6bWm`、后台 `dpl_2psBtMt7Bpenbm3A5Uw6ma3F5viu`；后续补齐真实 HTTP 401 / code 10001 的 token 刷新处理。三个新字段均为 API Production / Sensitive，旧中转地址和密钥已从生产配置移除。线上认证 BFF 返回 `{configured:true}`；工作台实见“已配置 Vercel 直连个推”。发布版本仍是 124、最低支持版本仍是 1；122 得到 124，124 无更新，API/后台/网页健康检查均为 200。以上配置和部署核验与本地定向送达验证分别记录，没有声称本次执行过 Vercel 生产群发。
+
+全工作区 224 项测试、类型检查、API/后台构建、`pnpm check` 和 966 文件发布审计通过；HTTP 401 修正后直连测试与 API 类型检查再通过。验收记录在忽略目录 `.local/getui-direct/`，截图在 `output/playwright/getui-direct/index.html`。既有 124 的 UniCloud 中转验收仍保留于 `.local/release-0124/`，不能与本轮直连混用。临时本地鉴权凭证在配置完成后清理，正式密钥仅留在服务端。
 
 参考官方文档：[UniPush 服务端可独立部署](https://doc.dcloud.net.cn/uni-app-x/api/uni-push.html)、[个推鉴权](https://docs.getui.com/getui/server/rest_v2/token/)、[个推推送](https://docs.getui.com/getui/server/rest_v2/push/)、[个推通知公共参数](https://docs.getui.com/getui/server/rest_v2/common_args/)。

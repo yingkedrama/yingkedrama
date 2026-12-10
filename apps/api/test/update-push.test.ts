@@ -101,7 +101,8 @@ test('expired token refreshes once with the same request ID; credential changes 
         message.requestId,
       );
       deliveries++;
-      if (deliveries === 1) return Response.json({ code: 10001 });
+      if (deliveries === 1)
+        return Response.json({ code: 10001 }, { status: 401 });
       return accepted();
     },
     () => current,
