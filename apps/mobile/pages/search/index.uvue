@@ -52,15 +52,17 @@
 <script setup lang="ts">
 import SupportBubble from '../../components/support-bubble.uvue';
 import { computed, ref } from 'vue';
-import { onResize, onUnload } from '@dcloudio/uni-app';
-import { posterColumnWidth } from '../../common/poster-layout';
+import { onResize, onUnload, onReady } from '@dcloudio/uni-app';
+import { layoutViewportWidth, posterColumnWidth } from '../../common/poster-layout';
 import PosterCard from '../../components/poster-card.uvue';
 import Feedback from '../../components/feedback.uvue';
 import { service, message, openDrama, openPlayer } from '../../common/api';
 import { dramaProgress } from '../../common/drama';
 import type { Drama } from '../../common/types';
-const viewportWidth = ref(uni.getWindowInfo().windowWidth);
-onResize(() => { viewportWidth.value = uni.getWindowInfo().windowWidth; });
+const viewportWidth = ref(layoutViewportWidth(uni.getWindowInfo().windowWidth));
+function measureViewport() { viewportWidth.value = layoutViewportWidth(uni.getWindowInfo().windowWidth); }
+onReady(measureViewport);
+onResize(measureViewport);
 const posterWidth = computed(() => posterColumnWidth(viewportWidth.value, 40, 10));
 const q = ref(''),
   submitted = ref(''),

@@ -81,8 +81,8 @@
 </template>
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { onResize, onShow } from '@dcloudio/uni-app';
-import { posterColumnWidth } from '../../common/poster-layout';
+import { onResize, onShow, onReady } from '@dcloudio/uni-app';
+import { layoutViewportWidth, posterColumnWidth } from '../../common/poster-layout';
 import AppTabBar from '../../components/app-tab-bar.uvue';
 import SupportBubble from '../../components/support-bubble.uvue';
 import PosterCard from '../../components/poster-card.uvue';
@@ -98,8 +98,10 @@ import {
   clock,
 } from '../../common/api';
 import type { Drama, HistoryItem, LibraryItem, PurchasedItem, SeriesFilter } from '../../common/types';
-const viewportWidth = ref(uni.getWindowInfo().windowWidth);
-onResize(() => { viewportWidth.value = uni.getWindowInfo().windowWidth; });
+const viewportWidth = ref(layoutViewportWidth(uni.getWindowInfo().windowWidth));
+function measureViewport() { viewportWidth.value = layoutViewportWidth(uni.getWindowInfo().windowWidth); }
+onReady(measureViewport);
+onResize(measureViewport);
 const posterWidth = computed(() => posterColumnWidth(viewportWidth.value));
 const ownedWidth = computed(() => posterColumnWidth(viewportWidth.value, 40, 7));
 const filters: { id: SeriesFilter; label: string }[] = [

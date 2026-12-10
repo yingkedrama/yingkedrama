@@ -126,8 +126,8 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { onLoad, onResize, onShow, onUnload } from '@dcloudio/uni-app';
-import { posterColumnWidth } from '../../common/poster-layout';
+import { onLoad, onResize, onShow, onUnload, onReady } from '@dcloudio/uni-app';
+import { layoutViewportWidth, posterColumnWidth } from '../../common/poster-layout';
 import Feedback from '../../components/feedback.uvue';
 import {
   accountSession,
@@ -139,8 +139,10 @@ import {
   openLogin,
 } from '../../common/api';
 import type { PublicCreator } from '../../common/types';
-const viewportWidth = ref(uni.getWindowInfo().windowWidth);
-onResize(() => { viewportWidth.value = uni.getWindowInfo().windowWidth; });
+const viewportWidth = ref(layoutViewportWidth(uni.getWindowInfo().windowWidth));
+function measureViewport() { viewportWidth.value = layoutViewportWidth(uni.getWindowInfo().windowWidth); }
+onReady(measureViewport);
+onResize(measureViewport);
 const posterWidth = computed(() => posterColumnWidth(viewportWidth.value, 56, 5));
 
 const profile = ref<PublicCreator | null>(null);

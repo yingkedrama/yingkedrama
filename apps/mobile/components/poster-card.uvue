@@ -26,15 +26,17 @@
   </view>
 </template>
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, onMounted } from 'vue';
 import { onResize } from '@dcloudio/uni-app';
-import { posterColumnWidth } from '../common/poster-layout';
+import { layoutViewportWidth, posterColumnWidth } from '../common/poster-layout';
 import { dramaEpisodeLabel } from '../common/drama';
 import type { Drama } from '../common/types';
 const props = defineProps<{ cardWidth?: number; drama: Drama; tone?: number; tall?: boolean; theaterHeight?: number; badge?: string; showStatus?: boolean; presentation?: 'library' | 'purchased' }>();
 defineEmits(['open']);
-const viewportWidth = ref(uni.getWindowInfo().windowWidth);
-onResize(() => { viewportWidth.value = uni.getWindowInfo().windowWidth; });
+const viewportWidth = ref(layoutViewportWidth(uni.getWindowInfo().windowWidth));
+function measureViewport() { viewportWidth.value = layoutViewportWidth(uni.getWindowInfo().windowWidth); }
+onMounted(measureViewport);
+onResize(measureViewport);
 const pictureHeight = computed(() => {
   if (props.theaterHeight) return props.theaterHeight;
   const width = props.cardWidth ?? posterColumnWidth(viewportWidth.value);

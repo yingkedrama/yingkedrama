@@ -65,8 +65,9 @@
   </view>
 </template>
 <script setup lang="ts">
+import { layoutViewportWidth } from '../../common/poster-layout';
 import { computed, ref } from 'vue';
-import { onLoad, onResize, onShow } from '@dcloudio/uni-app';
+import { onLoad, onResize, onShow, onReady } from '@dcloudio/uni-app';
 import SupportBubble from '../../components/support-bubble.uvue';
 import Feedback from '../../components/feedback.uvue';
 import { dramaProgress } from '../../common/drama';
@@ -92,8 +93,10 @@ const id = ref(''),
   favoriteBusy = ref(false),
   actionError = ref('');
 const scrollTop = ref(0);
-const viewportWidth = ref(uni.getWindowInfo().windowWidth);
-onResize(() => { viewportWidth.value = uni.getWindowInfo().windowWidth; });
+const viewportWidth = ref(layoutViewportWidth(uni.getWindowInfo().windowWidth));
+function measureViewport() { viewportWidth.value = layoutViewportWidth(uni.getWindowInfo().windowWidth); }
+onReady(measureViewport);
+onResize(measureViewport);
 const detailWidth = computed(() => {
   // #ifdef WEB
   return Math.min(560, viewportWidth.value);

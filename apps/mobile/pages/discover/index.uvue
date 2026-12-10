@@ -82,8 +82,8 @@
 </template>
 <script setup lang="ts">
 import { ref, computed } from 'vue';
-import { onBackPress, onShow, onResize } from '@dcloudio/uni-app';
-import { posterColumnWidth } from '../../common/poster-layout';
+import { onBackPress, onShow, onResize, onReady } from '@dcloudio/uni-app';
+import { layoutViewportWidth, posterColumnWidth } from '../../common/poster-layout';
 // #ifdef WEB
 import HomeScreenInstall from '../../web/home-screen-install.vue';
 // #endif
@@ -99,8 +99,10 @@ import PosterCard from '../../components/poster-card.uvue';
 import { service, message, openDrama, openPlayer, accountSession, openLogin } from '../../common/api';
 import { dramaProgress } from '../../common/drama';
 import type { Drama, Banner, Slot } from '../../common/types';
-const viewportWidth = ref(uni.getWindowInfo().windowWidth);
-onResize(() => { viewportWidth.value = uni.getWindowInfo().windowWidth; });
+const viewportWidth = ref(layoutViewportWidth(uni.getWindowInfo().windowWidth));
+function measureViewport() { viewportWidth.value = layoutViewportWidth(uni.getWindowInfo().windowWidth); }
+onReady(measureViewport);
+onResize(measureViewport);
 const posterWidth = computed(() => posterColumnWidth(viewportWidth.value, 40, 10));
 const checkinOpen = ref(false);
 onBackPress(() => {
@@ -123,11 +125,7 @@ const loading = ref(true),
   heroes = ref<Banner[]>([]),
   slots = ref<Slot[]>([]);
 let request = 0;
-function featuredHeight() {
-  return Math.round((uni.getWindowInfo().windowWidth - 40) * 5 / 6);
-}
-const heroHeight = ref(featuredHeight());
-onResize(() => { heroHeight.value = featuredHeight(); });
+const heroHeight = computed(() => Math.round((viewportWidth.value - 40) * 5 / 6));
 const slotTitle = computed(() => slots.value[0]?.title ?? '为你精选');
 const highlights = computed(() => {
   const fallback = dramas.value[0];

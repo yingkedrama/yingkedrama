@@ -43,7 +43,8 @@
   </scroll-view>
 </template>
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { layoutViewportWidth } from '../common/poster-layout';
+import { computed, ref, onMounted } from 'vue';
 import { onResize } from '@dcloudio/uni-app';
 import Feedback from './feedback.uvue';
 import PosterCard from './poster-card.uvue';
@@ -56,8 +57,10 @@ const dramas = ref<Drama[]>([]),
   loadingMore = ref(false),
   error = ref(''),
   cursor = ref<string | null>(null);
-const viewportWidth = ref(uni.getWindowInfo().windowWidth);
-onResize(() => { viewportWidth.value = uni.getWindowInfo().windowWidth; });
+const viewportWidth = ref(layoutViewportWidth(uni.getWindowInfo().windowWidth));
+function measureViewport() { viewportWidth.value = layoutViewportWidth(uni.getWindowInfo().windowWidth); }
+onMounted(measureViewport);
+onResize(measureViewport);
 const contentWidth = computed(() => Math.min(640, viewportWidth.value));
 // Resolve the dimensions before passing them to the native layout engine.
 const posterWidth = computed(() => Math.floor((contentWidth.value - 60) / 3));

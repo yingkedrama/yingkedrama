@@ -4,6 +4,10 @@
 
 本文件保留历次接入过程，2026-12-02 数据区域重建与切换以[新加坡迁移记录](cloud-data-migration.md)为准；早期美国数据服务、ALB/CORS 阻断记录为当时状态。
 
+## 部署目标校验
+
+`pnpm infra:cloud --service <service> --context <目录> deploy` 要求构建目录中的 `.vercel/project.json` 与该服务既有 `.local/cloud/<service>/.vercel/project.json` 的项目、团队 ID 一致；缺失或不一致会在调用 Vercel 前退出。新生成的构建目录须先显式关联正确项目，禁止依赖 CLI 根据目录名自动创建项目。首次配置服务通过受控 `link` 完成，部署命令不负责创建新项目。
+
 ## App 网页版
 
 2026-12-06 将呼拉圈 App 的 uni-app x 页面发布至独立 Vercel 项目 `yingkedrama/yingkedrama-app`。生产入口为 `https://app.hulaquan.tv`，平台域名为 `https://yingkedrama-app.vercel.app`。Cloudflare 在 `hulaquan.tv` 中配置 `app` 的 CNAME，目标为 Vercel 为该域名返回的 `ac33aa0d1bea58d1.vercel-dns-016.com`，代理状态为 DNS only。Vercel 管理 HTTPS 证书。

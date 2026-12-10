@@ -72,6 +72,26 @@ if (
   throw new Error('Unsupported cloud operation');
 if (command.some((arg) => /^(?:--cwd|--scope|-S)(?:=|$)/.test(arg)))
   throw new Error('Cloud scope and directory are fixed by this checkout');
+if (command[0] === 'deploy') {
+  const linked = JSON.parse(
+    await readFile(join(directory, '.vercel/project.json'), 'utf8'),
+  );
+  const expected = JSON.parse(
+    await readFile(
+      join(root, '.local/cloud', service, '.vercel/project.json'),
+      'utf8',
+    ),
+  );
+  if (
+    !expected.projectId ||
+    !expected.orgId ||
+    linked.projectId !== expected.projectId ||
+    linked.orgId !== expected.orgId
+  )
+    throw new Error(
+      'Deployment context must link to the existing service project',
+    );
+}
 if (
   command[0] === 'deploy' &&
   !directory.startsWith(join(root, '.local/vercel/'))
