@@ -88,7 +88,7 @@ export async function retryReleaseNotification(
     throw new ApiError(
       503,
       'UPDATE_PUSH_NOT_CONFIGURED',
-      '请先完成 UniPush 2.0 推送配置',
+      '请先完成个推直连服务端配置',
     );
   await transaction(async (db) => {
     await db.query(

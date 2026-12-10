@@ -451,3 +451,7 @@ API `dpl_HfE4RErF4qWinACxYAK7BZpwvYQt`、后台 `dpl_B2AZBdvs4NVvXjnKNBkUWmEZTHj
 账号持有人授权后，仅采用免费支付宝云空间和免费云函数，保存签名 HTTPS 中转入口及共享服务端密钥。原 API 项目的生产 Secret 环境变量 `UPDATE_PUSH_ENDPOINT`、`UPDATE_PUSH_SECRET` 已配置，重部署 `dpl_5WPPoUqovF2KKsYWYTqVCNLc9F7U` Ready 并完成别名分配。405 / 401 / 正确签名空结构 400 探测通过，没有利用探测发送广播；正式 124 发布的首个通知获受理并在在线模拟器收到。厂商账号尚未申请，免费空间到期和默认测试域名边界见[更新通知](app-update-notifications.md)。
 
 Android 最终为 `0.1.24` / `124`，`0.1.23` 候选因冷启动裁切未发布。安装包验签、工作台发布、完整下载摘要、模拟器与截图记录见[移动端发布记录](mobile.md#android-0124-与网页同步发布2026-12-10)。没有购买打包加速、升级套餐或改变业务服务区域。
+
+## 更新通知直连个推（2026-12-10）
+
+更新通知服务端改为原 Vercel Hono API 直接调用个推 REST V2，不经过 UniCloud。配置仅位于原 API 项目的 Production / Sensitive 环境变量：`GETUI_APP_ID`、`GETUI_APP_KEY`、`GETUI_MASTER_SECRET`；使用与既有 0.1.24 SDK 相同的个推应用身份。旧 `UPDATE_PUSH_ENDPOINT`、`UPDATE_PUSH_SECRET` 在新代码中不读取，切换完成后移除。没有给后台前端、网页、Worker 或支付服务增加密钥，也没有更换业务数据库或新建推送项目。部署和真实送达验收见[更新通知](app-update-notifications.md)。

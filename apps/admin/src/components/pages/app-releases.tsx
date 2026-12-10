@@ -100,8 +100,8 @@ export function AppReleases() {
           : configuration.loading
             ? '正在读取推送配置…'
             : configuration.data?.configured
-              ? '推送通道已配置。发布后查看通知受理结果；实际送达取决于设备通知权限和厂商通道。'
-              : 'UniPush 推送尚未配置。版本仍可发布，App 启动或回到前台时会检查更新。'}
+              ? '已配置 Vercel 直连个推。发布后查看通知受理结果；实际送达取决于设备通知权限和厂商通道。'
+              : '个推直连推送尚未配置。版本仍可发布，App 启动或回到前台时会检查更新。'}
       </Notice>
       {error && <Notice error>{error}</Notice>}
       {message && <Notice>{message}</Notice>}

@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHash } from 'node:crypto';
 
 export interface UpdatePushMessage {
   requestId: string;
@@ -6,51 +6,37 @@ export interface UpdatePushMessage {
   versionCode: number;
   versionName: string;
 }
+
 export function updatePushConfiguration() {
-  const endpoint = process.env.UPDATE_PUSH_ENDPOINT ?? '';
-  const secret = process.env.UPDATE_PUSH_SECRET ?? '';
-  try {
-    const url = new URL(endpoint);
-    if (
-      url.protocol === 'https:' &&
-      !url.username &&
-      !url.password &&
-      !url.hash &&
-      !url.search &&
-      secret.length >= 32 &&
-      secret.length <= 256
+  const appId = process.env.GETUI_APP_ID ?? '';
+  const appKey = process.env.GETUI_APP_KEY ?? '';
+  const masterSecret = process.env.GETUI_MASTER_SECRET ?? '';
+  if (
+    [appId, appKey, masterSecret].every((v) =>
+      /^[A-Za-z0-9_-]{10,128}$/.test(v),
     )
-      return { endpoint, secret };
-  } catch {
-    /* Push is unavailable until its transport is configured. */
-  }
+  )
+    return { appId, appKey, masterSecret };
   return null;
 }
-export async function sendUpdatePush(
-  message: UpdatePushMessage,
-  request: typeof fetch = fetch,
-): Promise<string> {
-  const config = updatePushConfiguration();
-  if (!config) throw new Error('UPDATE_PUSH_NOT_CONFIGURED');
-  const body = JSON.stringify(message);
-  const timestamp = String(Date.now());
-  const signature = createHmac('sha256', config.secret)
-    .update(timestamp + '.' + body)
-    .digest('hex');
-  const response = await request(config.endpoint, {
-    method: 'POST',
-    redirect: 'error',
-    signal: AbortSignal.timeout(6000),
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Hula-Update-Timestamp': timestamp,
-      'X-Hula-Update-Signature': signature,
-    },
-    body,
-  });
-  if (!response.ok) throw new Error('UPDATE_PUSH_DELIVERY_FAILED');
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error('UPDATE_PUSH_DELIVERY_FAILED');
+
+type Configuration = NonNullable<ReturnType<typeof updatePushConfiguration>>;
+type Token = { value: string; expiresAt: number };
+type Authentication = {
+  key: string;
+  token: Token | null;
+  pending: Promise<Token> | null;
+  retryAt: number;
+};
+const failed = () => new Error('UPDATE_PUSH_DELIVERY_FAILED');
+function record(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw failed();
+  return value as Record<string, unknown>;
+}
+async function receipt(response: Response) {
+  if (!response.ok || !response.body) throw failed();
+  const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let length = 0;
   try {
@@ -58,19 +44,158 @@ export async function sendUpdatePush(
       const chunk = await reader.read();
       if (chunk.done) break;
       length += chunk.value.byteLength;
-      if (length > 8192) throw new Error('UPDATE_PUSH_DELIVERY_FAILED');
+      if (length > 8192) throw failed();
       chunks.push(chunk.value);
     }
   } finally {
     await reader.cancel().catch(() => {});
   }
-  const text = Buffer.concat(chunks).toString('utf8');
-  const result = JSON.parse(text) as { ok?: unknown; taskId?: unknown };
-  if (
-    result.ok !== true ||
-    typeof result.taskId !== 'string' ||
-    !/^[A-Za-z0-9_-]{1,128}$/.test(result.taskId)
-  )
-    throw new Error('UPDATE_PUSH_DELIVERY_FAILED');
-  return result.taskId;
+  const result = record(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+  if (typeof result.code !== 'number') throw failed();
+  return result;
 }
+
+// One application/token per API instance; concurrent cold requests share auth.
+// Reconfiguring credentials invalidates the cache without retaining old secrets.
+export function createUpdatePushSender(
+  request: typeof fetch,
+  configuration = updatePushConfiguration,
+) {
+  let authentication: Authentication | null = null;
+  async function token(
+    config: Configuration,
+    state: Authentication,
+  ): Promise<Token> {
+    if (state.token && state.token.expiresAt > Date.now() + 60000)
+      return state.token;
+    if (state.pending) return state.pending;
+    if (state.retryAt > Date.now()) throw failed();
+    state.pending = (async () => {
+      try {
+        const timestamp = String(Date.now());
+        const result = await receipt(
+          await request(
+            'https://restapi.getui.com/v2/' + config.appId + '/auth',
+            {
+              method: 'POST',
+              redirect: 'error',
+              signal: AbortSignal.timeout(6000),
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                appkey: config.appKey,
+                timestamp,
+                sign: createHash('sha256')
+                  .update(config.appKey + timestamp + config.masterSecret)
+                  .digest('hex'),
+              }),
+            },
+          ),
+        );
+        if (result.code !== 0) throw failed();
+        const data = record(result.data);
+        const expiresAt = Number(data.expire_time);
+        if (
+          typeof data.token !== 'string' ||
+          !/^[A-Za-z0-9_-]{1,512}$/.test(data.token) ||
+          !Number.isSafeInteger(expiresAt) ||
+          expiresAt <= Date.now() + 60000
+        )
+          throw failed();
+        state.token = { value: data.token, expiresAt };
+        return state.token;
+      } catch {
+        state.retryAt = Date.now() + 5000;
+        throw failed();
+      } finally {
+        state.pending = null;
+      }
+    })();
+    return state.pending;
+  }
+  return async (message: UpdatePushMessage): Promise<string> => {
+    const config = configuration();
+    if (!config) throw new Error('UPDATE_PUSH_NOT_CONFIGURED');
+    if (
+      !/^[a-f0-9]{32}$/.test(message.requestId) ||
+      !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(
+        message.releaseId,
+      ) ||
+      !Number.isSafeInteger(message.versionCode) ||
+      message.versionCode < 1 ||
+      message.versionCode > 2147483647 ||
+      !/^\d+\.\d+\.\d+(?:[.-][A-Za-z0-9.-]+)?$/.test(message.versionName) ||
+      message.versionName.length > 40
+    )
+      throw failed();
+    const key = createHash('sha256')
+      .update(JSON.stringify(config))
+      .digest('hex');
+    if (authentication?.key !== key)
+      authentication = { key, token: null, pending: null, retryAt: 0 };
+    const state = authentication;
+    const body = JSON.stringify({
+      request_id: message.requestId,
+      group_name: 'HulaHoopAppUpdates',
+      audience: 'all',
+      settings: { ttl: 86400000 },
+      push_message: {
+        notification: {
+          title: '呼拉圈发现新版本',
+          body: (
+            '版本 ' +
+            message.versionName +
+            ' 已发布，点击查看更新。'
+          ).slice(0, 49),
+          click_type: 'payload',
+          payload: JSON.stringify({
+            type: 'app_update',
+            channel: 'direct_android',
+            releaseId: message.releaseId,
+            versionCode: message.versionCode,
+          }),
+        },
+      },
+    });
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const credential = await token(config, state);
+        const result = await receipt(
+          await request(
+            'https://restapi.getui.com/v2/' + config.appId + '/push/all',
+            {
+              method: 'POST',
+              redirect: 'error',
+              signal: AbortSignal.timeout(6000),
+              headers: {
+                'Content-Type': 'application/json',
+                token: credential.value,
+              },
+              body,
+            },
+          ),
+        );
+        // Only an explicit expired-token response retries inside this attempt.
+        // A timeout or unknown receipt must never be retried as a new task.
+        if (result.code === 10001 && attempt === 0) {
+          if (state.token === credential) state.token = null;
+          continue;
+        }
+        if (result.code !== 0) throw failed();
+        const taskId = record(result.data).taskid;
+        if (
+          typeof taskId !== 'string' ||
+          !/^[A-Za-z0-9_-]{1,128}$/.test(taskId)
+        )
+          throw failed();
+        return taskId;
+      }
+      throw failed();
+    } catch {
+      throw failed();
+    }
+  };
+}
+
+export const sendUpdatePush = createUpdatePushSender((url, init) =>
+  fetch(url, init),
+);

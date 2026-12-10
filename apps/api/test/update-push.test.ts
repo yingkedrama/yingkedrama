@@ -1,123 +1,216 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
-  sendUpdatePush,
+  createUpdatePushSender,
   updatePushConfiguration,
 } from '../src/adapters/update-push';
-const { handleUpdatePush } = createRequire(import.meta.url)(
-  '../../../infra/unipush/app-update-relay/index.js',
-) as {
-  handleUpdatePush(
-    event: Record<string, unknown>,
-    manager: { sendMessage(input: Record<string, unknown>): Promise<unknown> },
-    secret: string,
-    now?: number,
-  ): Promise<{ statusCode: number; body: string }>;
+
+const config = {
+  appId: 'test_getui_application',
+  appKey: 'test_getui_app_key',
+  masterSecret: 'test_server_secret_only',
 };
-const secret = 'test-secret-'.repeat(4);
 const message = {
   requestId: randomUUID().replaceAll('-', ''),
   releaseId: randomUUID(),
-  versionCode: 123,
-  versionName: '0.1.23',
+  versionCode: 124,
+  versionName: '0.1.24',
 };
-function event(input: unknown = message, now = Date.now()) {
-  const body = JSON.stringify(input),
-    timestamp = String(now);
-  return {
-    httpMethod: 'POST',
-    body,
-    headers: {
-      'X-Hula-Update-Timestamp': timestamp,
-      'X-Hula-Update-Signature': createHmac('sha256', secret)
-        .update(timestamp + '.' + body)
-        .digest('hex'),
+const auth = (value = 'test_token') =>
+  Response.json({
+    code: 0,
+    data: { token: value, expire_time: String(Date.now() + 3600000) },
+  });
+const accepted = () =>
+  Response.json({ code: 0, data: { taskid: 'RASA_test_124' } });
+
+test('Vercel directly authenticates and sends a fixed update notification; concurrent requests share auth', async () => {
+  let authentications = 0,
+    deliveries = 0;
+  const send = createUpdatePushSender(
+    async (url, init) => {
+      assert.equal(init?.redirect, 'error');
+      assert.equal(init?.method, 'POST');
+      assert.ok(init?.signal);
+      const body = JSON.parse(String(init?.body));
+      if (String(url).endsWith('/auth')) {
+        authentications++;
+        assert.equal(
+          url,
+          'https://restapi.getui.com/v2/' + config.appId + '/auth',
+        );
+        assert.equal(body.appkey, config.appKey);
+        assert.equal(
+          body.sign,
+          createHash('sha256')
+            .update(config.appKey + body.timestamp + config.masterSecret)
+            .digest('hex'),
+        );
+        return auth();
+      }
+      deliveries++;
+      assert.equal(
+        url,
+        'https://restapi.getui.com/v2/' + config.appId + '/push/all',
+      );
+      assert.equal(new Headers(init?.headers).get('token'), 'test_token');
+      assert.deepEqual(body, {
+        request_id: message.requestId,
+        group_name: 'HulaHoopAppUpdates',
+        audience: 'all',
+        settings: { ttl: 86400000 },
+        push_message: {
+          notification: {
+            title: '呼拉圈发现新版本',
+            body: '版本 0.1.24 已发布，点击查看更新。',
+            click_type: 'payload',
+            payload: JSON.stringify({
+              type: 'app_update',
+              channel: 'direct_android',
+              releaseId: message.releaseId,
+              versionCode: 124,
+            }),
+          },
+        },
+      });
+      assert.ok(!String(init?.body).includes(config.masterSecret));
+      return accepted();
     },
-  };
-}
-test('authenticated relay broadcasts fixed update hint and adapter validates receipt', async (t) => {
-  const old = {
-    endpoint: process.env.UPDATE_PUSH_ENDPOINT,
-    secret: process.env.UPDATE_PUSH_SECRET,
-  };
-  process.env.UPDATE_PUSH_ENDPOINT = 'https://relay.example.test/update';
-  process.env.UPDATE_PUSH_SECRET = secret;
+    () => config,
+  );
+  assert.deepEqual(
+    await Promise.all([send(message), send(message), send(message)]),
+    Array(3).fill('RASA_test_124'),
+  );
+  assert.equal(authentications, 1);
+  assert.equal(deliveries, 3);
+  await send(message);
+  assert.equal(authentications, 1);
+});
+
+test('expired token refreshes once with the same request ID; credential changes invalidate cache', async () => {
+  let current = config,
+    authCount = 0,
+    deliveries = 0;
+  const send = createUpdatePushSender(
+    async (url, init) => {
+      if (String(url).endsWith('/auth')) return auth('token_' + ++authCount);
+      assert.equal(
+        JSON.parse(String(init?.body)).request_id,
+        message.requestId,
+      );
+      deliveries++;
+      if (deliveries === 1) return Response.json({ code: 10001 });
+      return accepted();
+    },
+    () => current,
+  );
+  await send(message);
+  assert.equal(authCount, 2);
+  assert.equal(deliveries, 2);
+  current = { ...config, masterSecret: 'rotated_server_secret' };
+  await send(message);
+  assert.equal(authCount, 3);
+});
+
+test('ambiguous, failed and oversized responses do not retry or expose credentials', async () => {
+  for (const response of [
+    () => Response.json({ code: 500, msg: config.masterSecret }),
+    () => Response.json({ code: 0, data: { taskid: '../invalid' } }),
+    () => Response.json({ code: 0, data: { taskid: 'x'.repeat(9000) } }),
+    () => new Response('not json'),
+    () =>
+      new Response(null, {
+        status: 302,
+        headers: { Location: 'https://untrusted.test' },
+      }),
+    () => {
+      throw new Error(config.masterSecret);
+    },
+  ]) {
+    let deliveries = 0;
+    const send = createUpdatePushSender(
+      async (url) => {
+        if (String(url).endsWith('/auth')) return auth();
+        deliveries++;
+        return response();
+      },
+      () => config,
+    );
+    await assert.rejects(send(message), {
+      message: 'UPDATE_PUSH_DELIVERY_FAILED',
+    });
+    assert.equal(deliveries, 1);
+  }
+  let authCount = 0;
+  const unavailable = createUpdatePushSender(
+    async () => {
+      authCount++;
+      throw new Error(config.masterSecret);
+    },
+    () => config,
+  );
+  await Promise.all(
+    [1, 2, 3].map(() =>
+      assert.rejects(unavailable(message), {
+        message: 'UPDATE_PUSH_DELIVERY_FAILED',
+      }),
+    ),
+  );
+  await assert.rejects(unavailable(message));
+  assert.equal(authCount, 1);
+  let count = 0;
+  const invalidToken = createUpdatePushSender(
+    async () => {
+      count++;
+      return Response.json({
+        code: 0,
+        data: { token: 'bad\r\nheader', expire_time: Date.now() + 3600000 },
+      });
+    },
+    () => config,
+  );
+  await assert.rejects(invalidToken(message));
+  assert.equal(count, 1);
+  const invalidMessage = createUpdatePushSender(
+    async () => {
+      throw new Error('must not send');
+    },
+    () => config,
+  );
+  await assert.rejects(invalidMessage({ ...message, versionCode: -1 }));
+});
+
+test('legacy UniCloud configuration cannot activate or become a fallback transport', async (t) => {
+  const fields = [
+    'GETUI_APP_ID',
+    'GETUI_APP_KEY',
+    'GETUI_MASTER_SECRET',
+    'UPDATE_PUSH_ENDPOINT',
+    'UPDATE_PUSH_SECRET',
+  ];
+  const before = new Map(fields.map((k) => [k, process.env[k]]));
   t.after(() => {
-    for (const [key, value] of Object.entries({
-      UPDATE_PUSH_ENDPOINT: old.endpoint,
-      UPDATE_PUSH_SECRET: old.secret,
-    })) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
+    for (const [k, v] of before) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
     }
   });
-  let calls = 0;
-  const manager = {
-    sendMessage: async (input: Record<string, unknown>) => {
-      calls++;
-      assert.equal(input.request_id, message.requestId);
-      assert.equal(input.force_notification, true);
-      assert.equal(input.push_clientid, undefined);
-      assert.equal(input.open_url, undefined);
-      assert.deepEqual(input.payload, {
-        type: 'app_update',
-        channel: 'direct_android',
-        releaseId: message.releaseId,
-        versionCode: 123,
-      });
-      return { errCode: 0, data: { $taskid: 'RASA_test_123' } };
-    },
-  };
-  const request: typeof fetch = async (_url, init) => {
-    assert.equal(init?.redirect, 'error');
-    const result = await handleUpdatePush(
-      { httpMethod: init?.method, body: init?.body, headers: init?.headers },
-      manager,
-      secret,
-    );
-    return new Response(result.body, { status: result.statusCode });
-  };
-  assert.equal(await sendUpdatePush(message, request), 'RASA_test_123');
-  assert.equal(calls, 1);
-  const now = Date.now();
-  for (const input of [
-    { ...event(), httpMethod: 'GET' },
-    { ...event(), body: '{}' },
-    event(message, now - 300001),
-    event({ ...message, url: 'https://evil.test' }),
-    event({ ...message, push_clientid: 'victim' }),
-    event({ ...message, versionCode: -1 }),
-    { ...event(), isBase64Encoded: true },
-  ])
-    assert.notEqual(
-      (await handleUpdatePush(input, manager, secret, now)).statusCode,
-      200,
-    );
-  assert.equal(calls, 1);
-  const failed = await handleUpdatePush(
-    event(),
-    {
-      sendMessage: async () => {
-        throw new Error(secret);
-      },
-    },
-    secret,
-  );
-  assert.equal(failed.statusCode, 502);
-  assert.doesNotMatch(failed.body, /test-secret/);
-  for (const receipt of [
-    { ok: true, taskId: '../secret' },
-    { ok: false },
-    { ok: true, taskId: 'x'.repeat(9000) },
-  ]) {
-    await assert.rejects(
-      sendUpdatePush(message, async () => Response.json(receipt)),
-    );
-  }
-  process.env.UPDATE_PUSH_ENDPOINT = 'http://relay.example.test';
+  for (const key of fields) delete process.env[key];
+  process.env.UPDATE_PUSH_ENDPOINT = 'https://unicloud.example.test';
+  process.env.UPDATE_PUSH_SECRET = 'legacy-secret-'.repeat(4);
   assert.equal(updatePushConfiguration(), null);
-  await assert.rejects(sendUpdatePush(message, request));
-  assert.equal(calls, 1);
+  const send = createUpdatePushSender(async () => {
+    throw new Error('must not call any endpoint');
+  });
+  await assert.rejects(send(message), {
+    message: 'UPDATE_PUSH_NOT_CONFIGURED',
+  });
+  process.env.GETUI_APP_ID = config.appId;
+  process.env.GETUI_APP_KEY = config.appKey;
+  process.env.GETUI_MASTER_SECRET = config.masterSecret;
+  assert.deepEqual(updatePushConfiguration(), config);
+  process.env.GETUI_APP_ID = 'https://untrusted.test';
+  assert.equal(updatePushConfiguration(), null);
 });

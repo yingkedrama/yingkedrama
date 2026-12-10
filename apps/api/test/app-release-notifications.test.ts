@@ -24,8 +24,9 @@ const actor: Actor = {
 };
 test('publication has durable, bounded, leased notification recovery without duplicate broadcasts', async (t) => {
   const fields = [
-    'UPDATE_PUSH_ENDPOINT',
-    'UPDATE_PUSH_SECRET',
+    'GETUI_APP_ID',
+    'GETUI_APP_KEY',
+    'GETUI_MASTER_SECRET',
     'APP_ANDROID_CERT_SHA256',
   ];
   const old = new Map(fields.map((key) => [key, process.env[key]])),
@@ -33,8 +34,9 @@ test('publication has durable, bounded, leased notification recovery without dup
   const ids: string[] = [],
     cert = 'a'.repeat(64),
     packageName = 'com.test.notifications.x' + randomUUID().replaceAll('-', '');
-  delete process.env.UPDATE_PUSH_ENDPOINT;
-  delete process.env.UPDATE_PUSH_SECRET;
+  delete process.env.GETUI_APP_ID;
+  delete process.env.GETUI_APP_KEY;
+  delete process.env.GETUI_MASTER_SECRET;
   process.env.APP_ANDROID_CERT_SHA256 = cert;
   t.after(async () => {
     globalThis.fetch = originalFetch;
@@ -116,13 +118,22 @@ test('publication has durable, bounded, leased notification recovery without dup
     retryReleaseNotification(actor, randomUUID(), id, saved.rowVersion),
     { code: 'UPDATE_PUSH_NOT_CONFIGURED' },
   );
-  process.env.UPDATE_PUSH_ENDPOINT = 'https://relay.example.test/update';
-  process.env.UPDATE_PUSH_SECRET = 'test-secret-'.repeat(4);
+  process.env.GETUI_APP_ID = 'test_getui_application';
+  process.env.GETUI_APP_KEY = 'test_getui_app_key';
+  process.env.GETUI_MASTER_SECRET = 'test_getui_master_secret';
   globalThis.fetch = async (url, options) => {
-    assert.equal(String(url), 'https://relay.example.test/update');
+    if (String(url).endsWith('/auth'))
+      return Response.json({
+        code: 0,
+        data: { token: 'test_token', expire_time: Date.now() + 3600000 },
+      });
+    assert.equal(
+      String(url),
+      'https://restapi.getui.com/v2/test_getui_application/push/all',
+    );
     assert.equal(options?.method, 'POST');
     count++;
-    return Response.json({ ok: true, taskId: 'RASA_test_123' });
+    return Response.json({ code: 0, data: { taskid: 'RASA_test_123' } });
   };
   await assert.rejects(
     retryReleaseNotification(
@@ -196,7 +207,7 @@ test('publication has durable, bounded, leased notification recovery without dup
     'delivery_failed',
   );
   // New publication invalidates the earlier release and pending jobs are suppressed.
-  delete process.env.UPDATE_PUSH_ENDPOINT;
+  delete process.env.GETUI_APP_ID;
   const newerId = await ready(124);
   await publishRelease(actor, randomUUID(), newerId, {
     rowVersion: '1',
@@ -204,7 +215,7 @@ test('publication has durable, bounded, leased notification recovery without dup
     notes: '新版本',
     minSupportedVersionCode: 1,
   });
-  process.env.UPDATE_PUSH_ENDPOINT = 'https://relay.example.test/update';
+  process.env.GETUI_APP_ID = 'test_getui_application';
   const before = count;
   await query(
     "UPDATE app_release_notifications SET next_attempt_at=now() WHERE release_id=$1 AND status='failed'",
