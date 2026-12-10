@@ -441,3 +441,13 @@ API `dpl_HfE4RErF4qWinACxYAK7BZpwvYQt`、后台 `dpl_B2AZBdvs4NVvXjnKNBkUWmEZTHj
 ## 2026-12-10 视觉与封面功能同步发布
 
 功能提交 `0c6c70d` 已使用 Clash 本地代理推送到 `main`，触发 API、运营工作台和创作者网站的 Git 自动部署，三个生产域名均已切换 Ready 产物。部署前完成生产 0044 加密备份、迁移及受限 API 字段权限核验。网页 App 由同一冻结提交经 HBuilderX 构建，使用现有 Web 项目发布，HTML 和 90 个资源摘要与构建一致，同源分类接口为 200。Android 工作台发布、完整下载与原生边界见[移动端发布记录](mobile.md#android-0122-与网页同步发布2026-12-10)。没有升级套餐、启用付费打包加速或改变服务区域。
+
+## 2026-12-10 Android 布局、更新通知与 0.1.24 同步发布
+
+提交 `b74ef37`、`364a603` 使用 Clash 代理推送至 `main`，触发原 API、运营工作台、创作者 Git 自动部署。`364a603` 对应部署分别为 `dpl_83JxNJBq8meAK2zyrqbSmR3haypg`、`dpl_3zFPTu7DecaFQQvPzNmPGRuZDAKL`、`dpl_WpGGYYhiByBh7TFGW32LetrxcT8G`，均 Ready 并完成别名分配。生产 0045/0046 在加密备份及 77 表读回核验后应用，可重复迁移检查通过，API 受限角色权限已刷新，Worker 与支付角色未扩大权限。
+
+网页 App 按 `364a603` 冻结源码经 HBuilderX 构建并发布至原 Web 项目 `yingkedrama-app`，部署 `dpl_GibHFe7gcgGR5rdHg77JWZL4d8YF` Ready；HTML 与 91 个资源摘要匹配，同源分类和 API 首页为 200。云发布脚本新增 projectId/orgId 一致性检查，目标上下文不匹配会在网络部署前拒绝；不匹配用例已验证。
+
+账号持有人授权后，仅采用免费支付宝云空间和免费云函数，保存签名 HTTPS 中转入口及共享服务端密钥。原 API 项目的生产 Secret 环境变量 `UPDATE_PUSH_ENDPOINT`、`UPDATE_PUSH_SECRET` 已配置，重部署 `dpl_5WPPoUqovF2KKsYWYTqVCNLc9F7U` Ready 并完成别名分配。405 / 401 / 正确签名空结构 400 探测通过，没有利用探测发送广播；正式 124 发布的首个通知获受理并在在线模拟器收到。厂商账号尚未申请，免费空间到期和默认测试域名边界见[更新通知](app-update-notifications.md)。
+
+Android 最终为 `0.1.24` / `124`，`0.1.23` 候选因冷启动裁切未发布。安装包验签、工作台发布、完整下载摘要、模拟器与截图记录见[移动端发布记录](mobile.md#android-0124-与网页同步发布2026-12-10)。没有购买打包加速、升级套餐或改变业务服务区域。
