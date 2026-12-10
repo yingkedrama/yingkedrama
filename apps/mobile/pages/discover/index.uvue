@@ -66,8 +66,8 @@
             <text class="section-title">{{ slotTitle }}</text>
           </view>
           <view class="poster-grid">
-            <view v-for="(drama, index) in featured" :key="drama.id" :class="['poster-grid-item', index % 3 === 2 ? 'poster-grid-last' : '']">
-              <PosterCard :drama="drama" :tone="index % 3" show-status @open="openDrama(drama.id)" />
+            <view v-for="(drama, index) in featured" :key="drama.id" :class="['poster-grid-item', index % 3 === 2 ? 'poster-grid-last' : '']" :style="{ width: posterWidth + 'px' }">
+              <PosterCard :card-width="posterWidth" :drama="drama" :tone="index % 3" show-status @open="openDrama(drama.id)" />
             </view>
           </view>
           <text class="text-button discover__feed-link" role="button" @click="openFeed">沉浸推荐 ›</text>
@@ -83,6 +83,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { onBackPress, onShow, onResize } from '@dcloudio/uni-app';
+import { posterColumnWidth } from '../../common/poster-layout';
 // #ifdef WEB
 import HomeScreenInstall from '../../web/home-screen-install.vue';
 // #endif
@@ -98,6 +99,9 @@ import PosterCard from '../../components/poster-card.uvue';
 import { service, message, openDrama, openPlayer, accountSession, openLogin } from '../../common/api';
 import { dramaProgress } from '../../common/drama';
 import type { Drama, Banner, Slot } from '../../common/types';
+const viewportWidth = ref(uni.getWindowInfo().windowWidth);
+onResize(() => { viewportWidth.value = uni.getWindowInfo().windowWidth; });
+const posterWidth = computed(() => posterColumnWidth(viewportWidth.value, 40, 10));
 const checkinOpen = ref(false);
 onBackPress(() => {
   if (!checkinOpen.value) return false;

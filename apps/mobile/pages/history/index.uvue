@@ -26,7 +26,7 @@
             <image class="history-cover" :src="d.coverUrl || ''" mode="aspectFill" />
             <view class="history-card-content">
               <text class="list-title history-card-title" :max-lines="1">{{ d.title }}</text>
-              <text class="muted-label">看到第 {{ d.episodeNo }} 集 · {{ clock(d.positionMs) }}</text>
+              <text class="muted-label history-position">看到第 {{ d.episodeNo }} 集 · {{ clock(d.positionMs) }}</text>
               <view v-if="(d.durationMs ?? 0) > 0" class="history-progress" role="progressbar" :aria-valuenow="watched(d)">
                 <view class="history-progress-fill" :style="{ width: watched(d) + '%' }" />
               </view>
@@ -114,4 +114,11 @@ onShow(load);
 .history-heading { min-height: 56px; }
 .history-back { height: 56px; width: 37px; }
 .history-heading-label { font-size: 22px; }
+/* Allow the card to grow with native text, while keeping its action inside. */
+.history-card { height: auto; min-height: 154px; }
+.history-card-content { min-height: 128px; }
+.history-position { line-height: 18px; }
+.history-progress { flex-shrink: 0; }
+.history-resume { height: 31px; min-height: 31px; flex-shrink: 0; }
+.history-resume-text { height: 20px; line-height: 20px; }
 </style>

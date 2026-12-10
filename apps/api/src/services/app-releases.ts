@@ -17,6 +17,11 @@ import { mediaOrigin } from './media';
 import { appDownloadOrigin } from './app-download-origin';
 import { inspectApk } from '../security/apk';
 import { ApiError, requireRow } from '../errors';
+import {
+  enqueueReleaseNotification,
+  latestReleaseNotification,
+} from '../repositories/app-release-notifications';
+import { dispatchReleaseNotifications } from './app-release-notifications';
 export const RELEASE_CHUNK = 3 * 1024 * 1024;
 const packageName = () =>
   process.env.APP_ANDROID_PACKAGE_NAME ?? 'com.yingke.drama';
@@ -252,7 +257,7 @@ export async function publishRelease(
   input: z.infer<typeof appReleasePublishInput>,
 ) {
   requireReleaseAdmin(actor);
-  return transaction(async (db) => {
+  const published = await transaction(async (db) => {
     await db.query(
       "SELECT pg_advisory_xact_lock(hashtextextended('app-release:direct-android',0))",
     );
@@ -304,8 +309,25 @@ export async function publishRelease(
       id,
       { minSupportedVersionCode },
     );
-    return publicRow(requireRow(await repo.findRelease(id, db)));
+    const updated = publicRow(requireRow(await repo.findRelease(id, db)));
+    if (
+      input.status === 'published' &&
+      (r.status !== 'published' ||
+        input.minSupportedVersionCode > r.minSupportedVersionCode)
+    ) {
+      await enqueueReleaseNotification(db, id, updated.rowVersion);
+    }
+    return updated;
   });
+  // Publication and its durable notification commit together; provider calls happen afterwards.
+  if (input.status === 'published') {
+    try {
+      await dispatchReleaseNotifications(id);
+    } catch {
+      console.warn('应用更新通知等待重试');
+    }
+  }
+  return { ...published, notification: await latestReleaseNotification(id) };
 }
 const signature = (id: string, expires: number) =>
   digest(`app-download:v1:${id}:${expires}`);

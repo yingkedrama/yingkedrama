@@ -5,7 +5,7 @@
     role="button"
     :aria-label="drama.title"
     ><view :class="['poster__picture', 'poster__image-space', tall || theaterHeight ? 'poster__picture-tall' : '', presentation ? 'poster__picture-library' : '', presentation === 'purchased' ? 'poster__picture-owned' : '']"
-      :style="theaterHeight ? { height: theaterHeight + 'px' } : {}"
+      :style="{ height: pictureHeight + 'px' }"
       ><image
         v-if="drama.coverUrl"
         class="poster__image"
@@ -26,10 +26,20 @@
   </view>
 </template>
 <script setup lang="ts">
+import { computed, ref } from 'vue';
+import { onResize } from '@dcloudio/uni-app';
+import { posterColumnWidth } from '../common/poster-layout';
 import { dramaEpisodeLabel } from '../common/drama';
 import type { Drama } from '../common/types';
-defineProps<{ drama: Drama; tone?: number; tall?: boolean; theaterHeight?: number; badge?: string; showStatus?: boolean; presentation?: 'library' | 'purchased' }>();
+const props = defineProps<{ cardWidth?: number; drama: Drama; tone?: number; tall?: boolean; theaterHeight?: number; badge?: string; showStatus?: boolean; presentation?: 'library' | 'purchased' }>();
 defineEmits(['open']);
+const viewportWidth = ref(uni.getWindowInfo().windowWidth);
+onResize(() => { viewportWidth.value = uni.getWindowInfo().windowWidth; });
+const pictureHeight = computed(() => {
+  if (props.theaterHeight) return props.theaterHeight;
+  const width = props.cardWidth ?? posterColumnWidth(viewportWidth.value);
+  return Math.round(width * (props.presentation === 'purchased' ? 146 / 113 : props.presentation === 'library' ? 142 / 111 : 3 / 2));
+});
 </script>
 <style>
 .poster {
@@ -37,14 +47,12 @@ defineEmits(['open']);
 }
 .poster__picture {
   width: 100%;
-  height: calc((100vw - 60px) / 2);
   border-radius: 10px 10px 3px 3px;
   overflow: hidden;
   position: relative;
   background: #fae9f3;
 }
 .poster__picture-tall {
-  height: calc((100vw - 60px) / 2);
   border-radius: 10px;
 }
 .poster__image {
@@ -97,6 +105,8 @@ defineEmits(['open']);
   flex: 1; min-width: 0;
   color: #675864;
   font-size: 11px;
+  line-height: 16px;
+  height: 16px;
   font-family: HulaHoopUIRegular;
 }
 .poster__category-theater { height: 16px; line-height: 16px; }
@@ -118,14 +128,14 @@ defineEmits(['open']);
 }
 /* #endif */
 
-.poster__picture-library { height: calc((100vw - 60px) * 142 / 333); border-radius: 10px; margin-bottom: 4px; }
+.poster__picture-library { border-radius: 10px; margin-bottom: 4px; }
 .poster-owned { padding-bottom: 8px; border: 1px solid #efdeea; border-radius: 12px; background-color: #ffffff; overflow: hidden; }
 .poster__title-library { font-size: 14px; line-height: 19px; margin-bottom: 4px; }
 .poster__meta-library { min-height: 16px; }
 
 
 .poster-owned { padding-bottom: 6px; }
-.poster__picture-owned { width: calc((100vw - 54px) / 3); height: calc((100vw - 54px) * 146 / 339); margin: -1px 0 6px -1px; }
+.poster__picture-owned { margin-bottom: 6px; }
 .poster__title-owned { padding: 0 7px; }
 .poster__meta-owned { padding: 0 7px; min-height: 14px; }
 </style>

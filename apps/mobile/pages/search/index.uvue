@@ -39,8 +39,8 @@
         <view v-if="!error && !loading && suggested.length" class="search-suggested">
           <text class="section-title mb-16">大家都在看</text>
           <view class="poster-grid">
-            <view v-for="(d, index) in suggested" :key="d.id" :class="['poster-grid-item', index === 2 ? 'poster-grid-last' : '']">
-              <PosterCard :drama="d" :tone="index" tall @open="openDrama(d.id)" />
+            <view v-for="(d, index) in suggested" :key="d.id" :class="['poster-grid-item', index === 2 ? 'poster-grid-last' : '']" :style="{ width: posterWidth + 'px' }">
+              <PosterCard :card-width="posterWidth" :drama="d" :tone="index" tall @open="openDrama(d.id)" />
             </view>
           </view>
         </view>
@@ -52,12 +52,16 @@
 <script setup lang="ts">
 import SupportBubble from '../../components/support-bubble.uvue';
 import { computed, ref } from 'vue';
-import { onUnload } from '@dcloudio/uni-app';
+import { onResize, onUnload } from '@dcloudio/uni-app';
+import { posterColumnWidth } from '../../common/poster-layout';
 import PosterCard from '../../components/poster-card.uvue';
 import Feedback from '../../components/feedback.uvue';
 import { service, message, openDrama, openPlayer } from '../../common/api';
 import { dramaProgress } from '../../common/drama';
 import type { Drama } from '../../common/types';
+const viewportWidth = ref(uni.getWindowInfo().windowWidth);
+onResize(() => { viewportWidth.value = uni.getWindowInfo().windowWidth; });
+const posterWidth = computed(() => posterColumnWidth(viewportWidth.value, 40, 10));
 const q = ref(''),
   submitted = ref(''),
   results = ref<Drama[]>([]),

@@ -12,12 +12,32 @@ import * as release from '../services/app-releases';
 import { listReleases } from '../repositories/app-releases';
 import { uploadRelayUrl } from '../services/upload-relay';
 import { ApiError } from '../errors';
+import { retryReleaseNotification } from '../services/app-release-notifications';
+import { updatePushConfiguration } from '../adapters/update-push';
 export const adminAppReleases = new Hono<{ Variables: Variables }>();
 adminAppReleases.use('*', async (c, next) => {
   release.requireReleaseAdmin(c.get('session').actor);
   await next();
 });
 adminAppReleases.get('/', async (c) => c.json(await listReleases()));
+adminAppReleases.get('/notifications/configuration', (c) =>
+  c.json({ configured: updatePushConfiguration() !== null }),
+);
+adminAppReleases.post('/:id/notifications/retry', async (c) => {
+  await rateLimit('release:notification:' + c.get('session').actor.id, 5, 60);
+  const input = z
+    .object({ rowVersion: z.string().regex(/^[1-9]\d{0,17}$/) })
+    .strict()
+    .parse(await c.req.json());
+  return c.json(
+    await retryReleaseNotification(
+      c.get('session').actor,
+      c.get('requestId'),
+      uuid.parse(c.req.param('id')),
+      input.rowVersion,
+    ),
+  );
+});
 adminAppReleases.post('/', async (c) => {
   await rateLimit('release:create:' + c.get('session').actor.id, 5, 3600);
   return c.json(

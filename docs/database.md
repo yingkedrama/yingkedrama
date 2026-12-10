@@ -159,3 +159,7 @@ Redis 故障时的数据库回源受 [缓存规范](cache.md) 的并发和速率
 [`0033_episode_batch_delete.sql`](../packages/database/migrations/0033_episode_batch_delete.sql) 用 `deleted_at` 标记归档。活动分集的 `deleted_episode_id` 为空，归档分集取自身 ID，唯一约束仍在每条语句结束时检查活动集号。归档记录保留原集号及外键，数据库约束要求其为 `offline`。删除、剩余集号收拢、剧目版本、审计与缓存事件一起提交，媒体文件继续遵循引用核验和延迟清理规则。先迁移再部署 API 和 Worker，迁移会重写 `episodes`，在开发库复跑迁移并验证并发追加、幂等重试、已发布内容播放撤销。
 
 [0044_drama_cover_sets.sql](../packages/database/migrations/0044_drama_cover_sets.sql) 为剧目增加原图、榜单图、首页精选图的可空素材引用及索引，主海报沿用 `cover_asset_id`。四份图片通过同一版本化事务绑定，归档保护覆盖全部引用，历史剧目无需回填。接口、权限与验证见[三种用途封面裁剪](cover-cropping.md)。
+
+## 应用发布通知任务
+
+`0045_app_release_notifications.sql`、`0046_app_release_notification_leases.sql` 为原应用版本添加按发布修订唯一的通知任务，约束状态、尝试上限、租约字段成对存在及已发送时间。版本发布与通知任务同事务提交，提供商请求在事务外进行；按到期时间索引有界领取与恢复，随机令牌阻止旧请求结算。只有 API 角色需要该表权限，沿用现有角色刷新脚本。传输与验证见[App 更新通知](app-update-notifications.md)。

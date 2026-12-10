@@ -13,13 +13,19 @@ import {
 import { updateCall, updateSnapshot } from './uni_modules/yingke-update';
 import { devicePlaybackCall } from './uni_modules/yingke-device-playback';
 import { installDevicePlaybackBridge } from './common/device-playback';
-import { installUpdateBridge,checkUpdateOnResume } from './common/updates';
-import { onLaunch,onShow } from '@dcloudio/uni-app';
+import {
+  installUpdateBridge,
+  checkUpdateOnResume,
+  installUpdateNotifications,
+  pauseUpdateNotifications,
+} from './common/updates';
+import { onLaunch, onShow, onHide } from '@dcloudio/uni-app';
 // #ifndef WEB
 import { checkoutResultPage, parseCheckoutReturn } from './common/checkout-return';
 // #endif
 onLaunch(() => {
   installUpdateBridge(updateCall, updateSnapshot);
+  installUpdateNotifications();
   installDevicePlaybackBridge(devicePlaybackCall);
   installStoreBridge({ provider: storePlatform, call: storeCall });
   installCredentialStore({
@@ -37,7 +43,12 @@ onLaunch(() => {
   uni.removeStorageSync('yingke.session');
   uni.removeStorageSync('yingke.device');
 });
+let resumeUpdateTimer = 0;
 onShow((options) => {
+  clearTimeout(resumeUpdateTimer);
+  resumeUpdateTimer = setTimeout(() => {
+    void checkUpdateOnResume().catch(() => {});
+  }, 500);
   // #ifndef WEB
   const returned = parseCheckoutReturn(options.appScheme ?? '');
   if (returned) {
@@ -54,7 +65,10 @@ onShow((options) => {
     return;
   }
   // #endif
-  setTimeout(() => { void checkUpdateOnResume(); }, 500);
+});
+onHide(() => {
+  clearTimeout(resumeUpdateTimer);
+  pauseUpdateNotifications();
 });
 </script>
 <style>

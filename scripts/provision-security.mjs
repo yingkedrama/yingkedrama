@@ -253,6 +253,9 @@ export function provisionSecurity({
       values.ADMIN_USERNAME = config.ADMIN_USERNAME;
       values.APP_ANDROID_PACKAGE_NAME = process.env.APP_ANDROID_PACKAGE_NAME;
       values.APP_ANDROID_CERT_SHA256 = process.env.APP_ANDROID_CERT_SHA256;
+      values.UPDATE_PUSH_ENDPOINT = process.env.UPDATE_PUSH_ENDPOINT;
+      // API-only environment file is mode 0600; never pass the transport key to clients/workers.
+      values.UPDATE_PUSH_SECRET = process.env.UPDATE_PUSH_SECRET;
       for (const [key, value] of [
         ['admin-password', config.ADMIN_PASSWORD],
         ['session', process.env.SESSION_SECRET],

@@ -9,6 +9,9 @@ const hex = (b: ArrayBuffer) =>
     '',
   );
 export function AppReleases() {
+  const configuration = useResource<{ configured: boolean }>(
+    '/app-releases/notifications/configuration',
+  );
   const data = useResource<AppRelease[]>('/app-releases'),
     input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null),
@@ -89,8 +92,17 @@ export function AppReleases() {
     <>
       <PageHeader
         title="应用版本"
-        subtitle="管理 Android 安装包、更新说明和最低支持版本。发布后 App 自动检查更新。"
+        subtitle="管理 Android 安装包、更新说明和最低支持版本。发布后发送更新通知，App 收到后检查并提示升级。"
       />
+      <Notice error={!configuration.data?.configured}>
+        {configuration.error
+          ? '暂时无法读取推送配置，请刷新重试。'
+          : configuration.loading
+            ? '正在读取推送配置…'
+            : configuration.data?.configured
+              ? '推送通道已配置。发布后查看通知受理结果；实际送达取决于设备通知权限和厂商通道。'
+              : 'UniPush 推送尚未配置。版本仍可发布，App 启动或回到前台时会检查更新。'}
+      </Notice>
       {error && <Notice error>{error}</Notice>}
       {message && <Notice>{message}</Notice>}
       <form
@@ -176,6 +188,7 @@ export function AppReleases() {
             key={r.id + ':' + r.rowVersion}
             release={r}
             busy={busy}
+            pushConfigured={configuration.data?.configured === true}
             onChange={data.reload}
           />
         ))}
@@ -187,9 +200,11 @@ function ReleaseCard({
   release: r,
   busy,
   onChange,
+  pushConfigured,
 }: {
   release: AppRelease;
   busy: boolean;
+  pushConfigured: boolean;
   onChange: () => void;
 }) {
   const [notes, setNotes] = useState(r.notes),
@@ -200,7 +215,7 @@ function ReleaseCard({
     if (
       status === 'published' &&
       !window.confirm(
-        `发布 ${r.versionName}？低于 ${minimum} 的用户必须升级。若已启用强制最新版本，所有符合安装条件的旧版用户都必须升级。`,
+        `发布 ${r.versionName}？低于 ${minimum} 的用户必须升级。若已启用强制最新版本，所有符合安装条件的旧版用户都必须升级。新发布或提高最低版本时会发送通知。`,
       )
     )
       return;
@@ -219,6 +234,21 @@ function ReleaseCard({
       onChange();
     } catch (e) {
       setError(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+  async function retryNotification() {
+    setSaving(true);
+    setError('');
+    try {
+      await api(`/app-releases/${r.id}/notifications/retry`, {
+        method: 'POST',
+        body: { rowVersion: r.rowVersion },
+      });
+      onChange();
+    } catch (error) {
+      setError(errorText(error));
     } finally {
       setSaving(false);
     }
@@ -263,6 +293,40 @@ function ReleaseCard({
         {r.packageName}
       </p>
       {error && <Notice error>{error}</Notice>}
+      {r.status === 'published' && (
+        <div className="form-stack" role="status">
+          <p>
+            {!r.notification
+              ? '更新通知：尚未发送'
+              : {
+                  pending: '更新通知：等待发送',
+                  sending: '更新通知：正在发送',
+                  sent: '更新通知：推送服务已受理',
+                  failed: '更新通知：发送失败，可重试',
+                  skipped: '更新通知：已停止发送（版本失效或通知过期）',
+                }[r.notification.status]}
+            {r.notification?.sentAt
+              ? ' · ' + dateText(r.notification.sentAt)
+              : ''}
+          </p>
+          {r.notification?.status !== 'sent' &&
+            r.notification?.status !== 'sending' &&
+            r.notification?.status !== 'skipped' && (
+              <Button
+                variant="secondary"
+                disabled={
+                  saving ||
+                  busy ||
+                  !pushConfigured ||
+                  (r.notification?.attempts ?? 0) >= 8
+                }
+                onClick={() => void retryNotification()}
+              >
+                重试更新通知
+              </Button>
+            )}
+        </div>
+      )}
       <Field label="更新说明">
         <textarea
           value={notes}

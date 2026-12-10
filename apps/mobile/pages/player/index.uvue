@@ -32,7 +32,8 @@
       </view>
     </view>
     <view v-if="error" class="player__error-scrim" />
-    <view v-if="loading || error" class="player__feedback">
+    <scroll-view v-if="loading || error" class="player__feedback-scroll" direction="vertical">
+      <view class="player__feedback">
       <view v-if="error" class="player__retry-icon"><image class="player__retry-mark" src="/static/glyphs/player-retry.png" /></view>
       <text class="player__feedback-title mb-20">{{ loading ? '好故事，马上开始' : feedEmpty ? '暂无推荐视频' : '播放暂时中断' }}</text>
       <text class="player__feedback-copy mb-20">{{ loading ? '正在获取安全播放地址…' : error }}</text>
@@ -41,14 +42,17 @@
       <button v-if="error && purchaseRequired" class="secondary-button mb-20" @click="purchase">购买本集 / 整剧</button>
       <button v-if="error && !feedMode && !purchaseRequired" class="secondary-button player__return mb-16" @click="returnToDrama">返回剧目</button>
       <button v-if="error" class="secondary-button player__return" @click="goHome">返回发现</button>
-    </view>
+      </view>
+    </scroll-view>
     <button v-if="webBuild && autoplayBlocked && playback && !error && !anySheet()" class="primary-button player__start" @click="togglePlayback">点击播放</button>
     <text v-if="playback && !error && !autoplayBlocked && !anySheet() && (buffering || (!frameVisible && autoplay))" class="player__buffering">正在缓冲…</text>
     <view v-if="!loading" :class="['player__bottom', feedMode && !landscape ? 'player__bottom-feed' : '', landscape ? 'player__bottom-landscape' : '']">
+      <view :class="['player__caption', !feedMode && !landscape ? 'player__caption-portrait' : '']">
       <text v-if="feedMode && feedItem && !landscape" class="player__summary mb-6">{{ feedItem.categoryName }} · 第 {{ feedItem.episodeNo }} 集</text>
       <text :class="['player__title', feedMode && !landscape ? 'player__title-feed' : '']" :max-lines="landscape ? 1 : 2">{{ feedItem?.title || detail?.drama.title }}{{ !feedMode && current ? ' · 第 ' + current.episodeNo + ' 集' : '' }}</text>
       <text v-if="!landscape" class="player__summary mb-6" :max-lines="2">{{ feedMode ? feedItem?.summary : '向上滑动，进入下一集' }}</text>
       <text v-if="feedMode && feedItem && !landscape" class="player__hint">上滑看下一条 · 下滑看上一条</text>
+      </view>
       <view v-if="playback && !error" class="player__position">
         <view class="player__seek-area" @touchstart.stop="beginSeekPreview" @touchend.stop @touchcancel.stop="cancelSeekPreview" @click.stop @wheel.stop>
           <slider class="player__seek" :value="seekValue" :max="Math.max(1, durationMs)" :step="1" :disabled="durationMs <= 0"
@@ -951,6 +955,7 @@ onUnmounted(() => {
 .player__bottom { z-index: 5; position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 20px 22px; padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
 .player__bottom-feed { min-height: 0; padding-right: 78px; padding-top: 32px; }
 .player__bottom-landscape { min-height: 0; padding-top: 4px; padding-bottom: calc(4px + env(safe-area-inset-bottom)); padding-left: calc(20px + env(safe-area-inset-left)); padding-right: calc(20px + env(safe-area-inset-right)); }
+.player__caption-portrait { padding-right: 58px; }
 .player__title { color: #fff; font-size: 18px; font-family: HulaHoopUIBold; line-height: 31px; }
 .player__title-feed { font-size: 28px; line-height: 37px; margin-bottom: 7px; }
 .player__summary { color: #e4d8e0; font-size: 12px; line-height: 18px; }
@@ -996,10 +1001,11 @@ onUnmounted(() => {
 .player__time { color: #e4d8e0; font-size: 11px; font-family: HulaHoopUIRegular; }
 .player__notice { color: #ff9ccc; font-size: 12px; }
 .player__error-scrim { position: absolute; top: 0; bottom: 0; left: 0; right: 0; background-color: rgba(16, 11, 21, .48); z-index: 7; }
-.player__feedback { position: absolute; left: 20px; right: 20px; top: 30.6%; padding: 17px 18px 24px; border-radius: 28px; border: 1px solid rgba(255, 255, 255, .12); align-items: center; background-color: rgba(31, 22, 39, .96); z-index: 8; }
+.player__feedback-scroll { position: absolute; left: 20px; right: 20px; top: 30.6%; bottom: 24px; z-index: 8; }
+.player__feedback { padding: 17px 18px 24px; border-radius: 28px; border: 1px solid rgba(255, 255, 255, .12); align-items: center; background-color: rgba(31, 22, 39, .96); }
 .player__retry-icon { width: 64px; height: 64px; border-radius: 32px; background-color: #423545; align-items: center; justify-content: center; margin-bottom: 12px; }
 .player__retry-mark { width: 32px; height: 32px; }
-.player__feedback-title { color: #fff; font-size: 22px; font-family: HulaHoopUIBold; text-align: center; }
+.player__feedback-title { color: #fff; font-size: 22px; line-height: 30px; font-family: HulaHoopUIBold; text-align: center; }
 .player__feedback-copy { color: #e4d8e0; font-size: 13px; line-height: 19px; text-align: center; }
 .player__retry-button, .player__return { width: 201px; height: 44px; line-height: 44px; border-radius: 24px; }
 .player__return { background-color: #32243a; border: 1px solid #4b394f; line-height: 42px; color: #fff; font-size: 13px; font-family: HulaHoopUIBold; }

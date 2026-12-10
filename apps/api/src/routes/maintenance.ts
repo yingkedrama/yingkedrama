@@ -7,6 +7,7 @@ import { ApiError } from '../errors';
 import { cleanupAppReleases } from '../services/app-release-cleanup';
 import { cleanupExpiredUploads } from '../services/upload-cleanup';
 import { backfillAssetImages } from '../services/asset-image-backfill';
+import { dispatchReleaseNotifications } from '../services/app-release-notifications';
 
 export const maintenance = new Hono();
 maintenance.use('*', async (c, next) => {
@@ -43,8 +44,13 @@ maintenance.get('/uploads', async (c) => {
   await rateLimit('maintenance:uploads', 1, 3600);
   const report = await cleanupExpiredUploads();
   const releases = await cleanupAppReleases();
+  const notifications = await dispatchReleaseNotifications(null, 3);
   return c.json(
-    { ...report, releases },
+    { ...report, releases, notifications },
     report.pending || releases.pending ? 503 : 200,
   );
+});
+maintenance.on(['GET', 'POST'], '/app-update-notifications', async (c) => {
+  await rateLimit('maintenance:app-update-notifications', 1, 60);
+  return c.json(await dispatchReleaseNotifications(null, 3));
 });

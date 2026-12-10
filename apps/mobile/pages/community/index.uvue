@@ -397,6 +397,15 @@ onShow(() => {
 /* The supplied creator list leaves 90px before its fifth card. */
 .community-creator-tail { margin-top: 90px; }
 
-.inbox-shortcut { flex-grow: 0; flex-shrink: 0; width: calc((100vw - 54px) / 3); margin-right: 9px; }
+.inbox-shortcut { flex: 1; min-width: 0; }
 .inbox-symbol { width: 47px; height: 47px; }
+/* Fit the icon, badge and text inside the native 100px shortcut panel. */
+.inbox-shortcut { overflow: visible; }
+.inbox-label { height: 20px; line-height: 20px; flex-shrink: 0; }
+.inbox-symbol { flex-shrink: 0; }
+.inbox-shortcuts { flex-shrink: 0; }
+.fan-list-title { text-overflow: ellipsis; overflow: hidden; }
+.fan-list-link { line-height: 18px; }
+
+.community-intro-icon { flex-shrink: 0; }
 </style>

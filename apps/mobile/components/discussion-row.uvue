@@ -1,7 +1,7 @@
 <template>
   <view :class="['message-line', 'discussion-row', compact ? 'discussion-compact' : '']" @click="compact ? confirm() : undefined">
     <view class="discussion-avatar"
-      ><text class="segment-active-text">{{
+      ><text class="segment-active-text discussion-initial">{{
         post.displayName.slice(0, 1)
       }}</text></view
     >
@@ -130,6 +130,11 @@ async function send(reason: string) {
   background: #fae9f3;
   align-items: center;
   justify-content: center;
+}
+.discussion-initial {
+  font-size: 14px;
+  line-height: 20px;
+  height: 20px;
 }
 
 .discussion-compact { margin-bottom: 12px; }

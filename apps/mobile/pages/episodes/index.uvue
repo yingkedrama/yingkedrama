@@ -3,7 +3,7 @@
     <image class="episodes-mascot" src="/static/brand/episode-mascot.png" mode="aspectFit" />
     <view class="safe-top" />
     <view class="page-content screen-inset episodes-header">
-      <view class="screen-heading"><view class="screen-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view><text class="episodes-title">{{ detail?.drama.title ? detail?.drama.title + ' · 选集' : '全部选集' }}</text></view>
+      <view class="screen-heading"><view class="screen-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view><text class="episodes-title" :max-lines="1">{{ detail?.drama.title ? detail?.drama.title + ' · 选集' : '全部选集' }}</text></view>
     </view>
     <scroll-view class="page-scroll" direction="vertical">
       <view class="page-content">
@@ -61,10 +61,10 @@ const back = backToDiscover;
 onLoad((options) => { id = options?.['id'] ?? ''; void load(); });
 </script>
 <style>
-.episodes-title { color: #201420; font-family: HulaHoopUIBold; font-size: 20px; }
+.episodes-title { flex: 1; min-width: 0; color: #201420; font-family: HulaHoopUIBold; font-size: 20px; line-height: 28px; text-overflow: ellipsis; }
 .episodes-header { padding-top: 10px; }
 .episodes-mascot { position: absolute; width: 96%; height: 310px; bottom: -12px; left: 2%; opacity: 0.12; }
-.episode-section-title { font-size: 15px; color: #201420; font-family: HulaHoopUIBold; margin: 15px 0 12px; }
+.episode-section-title { font-size: 15px; line-height: 22px; color: #201420; font-family: HulaHoopUIBold; margin: 15px 0 12px; }
 .episodes-total { margin-bottom: 26px; }
-.episode-paid { font-size: 9px; color: #695b69; }
+.episode-paid { font-size: 9px; line-height: 13px; color: #695b69; }
 </style>

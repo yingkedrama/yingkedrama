@@ -32,8 +32,8 @@
               :empty-action="series === 'all' ? '去剧场逛逛' : '查看全部'"
               @empty-action="leaveEmptyList" @retry="reloadOwned" />
             <view class="poster-grid library-owned-grid">
-              <view v-for="(item, index) in owned" :key="item.id" :class="['poster-grid-item', 'library-owned-item', index % 3 === 2 ? 'poster-grid-last library-owned-last' : '']">
-                <PosterCard :drama="ownedPoster(item)" :tone="index % 3" presentation="purchased"
+              <view v-for="(item, index) in owned" :key="item.id" :class="['poster-grid-item', 'library-owned-item', index % 3 === 2 ? 'poster-grid-last library-owned-last' : '']" :style="{ width: ownedWidth + 'px' }">
+                <PosterCard :drama="ownedPoster(item)" :tone="index % 3" :card-width="ownedWidth" presentation="purchased"
                   :badge="!item.episodeId ? '暂不可播放' : item.wholeDrama ? '已购整剧' : '已购 ' + item.episodeCount + ' 集'"
                   @open="playOwned(item)" />
               </view>
@@ -56,9 +56,9 @@
           />
           <view v-if="recent" class="library-resume" role="button" @click="openPlayer(recent.id, recent.episodeId)">
             <view class="library-resume-frame"><image class="library-resume-cover" :src="recent.coverUrl || ''" mode="aspectFill" /></view>
-            <view class="list-info">
+            <view class="list-info library-resume-copy">
               <text class="library-resume-label">上次看到这里</text>
-              <text class="list-title mb-8">{{ recent.title }} · 第 {{ recent.episodeNo }} 集</text>
+              <text class="list-title library-resume-title" :max-lines="1">{{ recent.title }} · 第 {{ recent.episodeNo }} 集</text>
               <text class="muted-label">{{ recent.durationMs ? '还剩 ' + clock(Math.max(0, recent.durationMs - recent.positionMs)) : '看到 ' + clock(recent.positionMs) }}</text>
             </view>
             <view class="library-resume-play"><image class="icon" src="/static/glyphs/design-play.png" /></view>
@@ -68,8 +68,8 @@
             <text class="library-manage" role="button" @click="managing = !managing">{{ managing ? '完成' : '管理' }}</text>
           </view>
           <view v-if="items.length" class="poster-grid library-grid">
-            <view v-for="(item, index) in items" :key="item.id" :class="['poster-grid-item', index % 3 === 2 ? 'poster-grid-last' : '']">
-              <PosterCard :drama="asPoster(item)" :tone="index % 3" presentation="library" @open="selectDrama(item)" />
+            <view v-for="(item, index) in items" :key="item.id" :class="['poster-grid-item', index % 3 === 2 ? 'poster-grid-last' : '']" :style="{ width: posterWidth + 'px' }">
+              <PosterCard :drama="asPoster(item)" :tone="index % 3" :card-width="posterWidth" presentation="library" @open="selectDrama(item)" />
             </view>
           </view>
         </template>
@@ -80,8 +80,9 @@
   </view>
 </template>
 <script setup lang="ts">
-import { ref } from 'vue';
-import { onShow } from '@dcloudio/uni-app';
+import { computed, ref } from 'vue';
+import { onResize, onShow } from '@dcloudio/uni-app';
+import { posterColumnWidth } from '../../common/poster-layout';
 import AppTabBar from '../../components/app-tab-bar.uvue';
 import SupportBubble from '../../components/support-bubble.uvue';
 import PosterCard from '../../components/poster-card.uvue';
@@ -97,6 +98,10 @@ import {
   clock,
 } from '../../common/api';
 import type { Drama, HistoryItem, LibraryItem, PurchasedItem, SeriesFilter } from '../../common/types';
+const viewportWidth = ref(uni.getWindowInfo().windowWidth);
+onResize(() => { viewportWidth.value = uni.getWindowInfo().windowWidth; });
+const posterWidth = computed(() => posterColumnWidth(viewportWidth.value));
+const ownedWidth = computed(() => posterColumnWidth(viewportWidth.value, 40, 7));
 const filters: { id: SeriesFilter; label: string }[] = [
   { id: 'all', label: '全部' },
   { id: 'ongoing', label: '连载中' },
@@ -217,7 +222,7 @@ onShow(() => {
 .library-filters { flex-direction: row; margin-bottom: 12px; }
 .library-filter { min-width: 63px; min-height: 30px; margin-right: 8px; justify-content: center; align-items: center; border-radius: 17px; background-color: #fffdfd; }
 .library-filter-active { background-color: #f9dcea; }
-.library-filter-label { font-size: 12px; color: #695b69; }
+.library-filter-label { font-size: 12px; line-height: 18px; height: 18px; color: #695b69; }
 .library-filter-label-active { font-family: HulaHoopUIBold; color: #a81459; }
 .library-resume { flex-direction: row; align-items: center; min-height: 80px; padding: 8px; border-radius: 17px; margin-bottom: 14px; background-image: linear-gradient(to right, #ffe1ee, #fff9fc); }
 .library-resume-cover { width: 48px; height: 72px; margin-right: 16px; }
@@ -241,7 +246,7 @@ onShow(() => {
 .library-manage { font-size: 12px; color: #80717e; min-height: 44px; line-height: 44px; padding-left: 14px; font-family: HulaHoopUIRegular; }
 
 .library-owned-grid { padding-top: 1px; }
-.library-owned-item { width: calc((100vw - 54px) / 3); margin-right: 7px; }
+.library-owned-item { margin-right: 7px; }
 .library-owned-last { margin-right: 0; }
 
 .library-segment-label { top: -4px; }
@@ -251,4 +256,9 @@ onShow(() => {
 
 .library-resume-frame { width: 66px; height: 72px; margin-right: 16px; border-radius: 10px; overflow: hidden; flex-shrink: 0; }
 .library-resume-cover { position: absolute; width: 119px; height: 158px; left: -26px; top: -9px; margin-right: 0; border-radius: 0; }
+/* Native text must have an explicit line box inside the compact resume card. */
+.library-resume-copy { justify-content: center; overflow: hidden; }
+.library-resume-label { height: 16px; line-height: 16px; margin-bottom: 4px; }
+.library-resume-title { text-overflow: ellipsis; overflow: hidden; height: 22px; line-height: 22px; margin-bottom: 4px; }
+.library-resume-play { flex-shrink: 0; }
 </style>

@@ -1,6 +1,8 @@
 import { reactive } from 'vue';
 import { apiBase } from './api';
-import { mobileDistribution } from './build-config';
+import { mobileDistribution, webBuild } from './build-config';
+import { UpdateNoticeController, isUpdatePush } from './update-notice';
+import type { UpdateNotice } from './update-notice';
 import { UpdateController } from './update-controller';
 import type {
   AndroidInfo,
@@ -152,22 +154,129 @@ export const updater = new UpdateController(
   },
   (state) => Object.assign(updateState, state),
 );
-let checkingOnResume = false;
-export async function checkUpdateOnResume() {
-  if (checkingOnResume) return;
-  checkingOnResume = true;
-  try {
-    if (usesStoreUpdate()) await checkStoreUpdate();
-    else if (
-      !['downloading', 'downloaded', 'installing'].includes(updateState.phase)
-    )
-      await updater.check();
-    if (
-      (storeUpdate.release || updateState.update?.required) &&
-      getCurrentPages().at(-1)?.route !== 'pages/update/index'
-    )
-      uni.reLaunch({ url: '/pages/update/index' });
-  } finally {
-    checkingOnResume = false;
+function updateBusy() {
+  return (
+    getCurrentPages().at(-1)?.route === 'pages/update/index' ||
+    ['downloading', 'downloaded', 'installing'].includes(updateState.phase)
+  );
+}
+async function currentNotice(): Promise<UpdateNotice | null> {
+  if (usesStoreUpdate()) {
+    await checkStoreUpdate();
+    const release = storeUpdate.release;
+    return release
+      ? {
+          id: mobileDistribution + ':' + release.versionCode,
+          versionCode: release.versionCode,
+          versionName: '',
+          notes: '请前往应用商店升级后继续使用。',
+          required: release.required,
+        }
+      : null;
   }
+  await updater.check();
+  const release = updateState.update;
+  if (!release || (updateState.phase !== 'available' && !release.required))
+    return null;
+  return {
+    id: release.releaseId,
+    versionCode: release.versionCode,
+    versionName: release.versionName,
+    notes: release.notes,
+    required: release.required,
+  };
+}
+const noticeController = new UpdateNoticeController({
+  check: currentNotice,
+  busy: updateBusy,
+  prompt: (notice) =>
+    new Promise<boolean>((resolve, reject) => {
+      uni.showModal({
+        title: notice.versionName
+          ? '发现新版本 ' + notice.versionName
+          : '发现新版本',
+        content:
+          (notice.required ? '需要升级后继续使用。\n\n' : '') +
+          notice.notes.slice(0, 240),
+        confirmText: '立即更新',
+        cancelText: '稍后再说',
+        showCancel: !notice.required,
+        success: (result) => resolve(result.confirm),
+        fail: () => reject(new Error('更新提示暂不可用')),
+      });
+    }),
+  open: () => {
+    const url = '/pages/update/index';
+    if (storeUpdate.release?.required || updateState.update?.required)
+      uni.reLaunch({ url });
+    else uni.navigateTo({ url, fail: () => uni.reLaunch({ url }) });
+  },
+  postponedUntil: (id) => {
+    const value = uni.getStorageSync('hulahoop.update.postponed');
+    if (typeof value !== 'string') return 0;
+    try {
+      const saved = JSON.parse(value) as { id: string; until: number };
+      return saved.id === id && Number.isFinite(saved.until) ? saved.until : 0;
+    } catch {
+      return 0;
+    }
+  },
+  postpone: (id, until) =>
+    uni.setStorageSync(
+      'hulahoop.update.postponed',
+      JSON.stringify({ id, until }),
+    ),
+  now: () => Date.now(),
+});
+let updateTimer = 0;
+let listening = false;
+export function receiveUpdatePush(payload: unknown, clicked = false) {
+  if (
+    webBuild ||
+    mobileDistribution !== 'direct_android' ||
+    !isUpdatePush(payload)
+  )
+    return;
+  void noticeController.check(clicked).catch(() => {});
+}
+export function installUpdateNotifications() {
+  if (webBuild || listening) return;
+  listening = true;
+  // #ifdef APP-ANDROID
+  if (mobileDistribution === 'direct_android') {
+    try {
+      uni.onPushMessage(
+        (event) => {
+          receiveUpdatePush(
+            event.data['payload'] ?? event.data,
+            event.type === 'click',
+          );
+        },
+        { requestPermission: true },
+      );
+      uni.getPushClientId({ success: () => {}, fail: () => {} });
+    } catch {
+      listening = false; /* Old local test bases may lack the push module. */
+    }
+  }
+  // #endif
+}
+export function pauseUpdateNotifications() {
+  noticeController.hide();
+  clearInterval(updateTimer);
+  updateTimer = 0;
+}
+export async function checkUpdateOnResume() {
+  if (webBuild) return;
+  noticeController.show();
+  if (!updateTimer) {
+    // Push gives immediate hints; a bounded foreground check recovers missed hints.
+    updateTimer = setInterval(
+      () => {
+        void noticeController.check().catch(() => {});
+      },
+      300000 + Math.round(Math.random() * 30000),
+    );
+  }
+  await noticeController.check();
 }

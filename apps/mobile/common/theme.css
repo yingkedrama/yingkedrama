@@ -24,6 +24,7 @@
 .title {
   color: #201420;
   font-size: 26px;
+  line-height: 34px;
   font-family: HulaHoopUIBold;
 }
 .subtitle {
@@ -35,6 +36,7 @@
 .section-title {
   color: #201420;
   font-size: 20px;
+  line-height: 28px;
   font-family: HulaHoopUIBold;
 }
 .section-link {
@@ -107,8 +109,7 @@
   justify-content: flex-start;
 }
 .poster-grid-item {
-  /* Match the cover sizing: 40px page padding and two 10px column gaps. */
-  width: calc((100vw - 60px) / 3);
+  /* Consumers supply resolved pixel widths for the Android native renderer. */
   flex-grow: 0;
   flex-shrink: 0;
   margin: 0 10px 12px 0;
@@ -151,6 +152,7 @@
 .episode-text {
   color: #201420;
   font-size: 14px;
+  line-height: 20px;
   font-family: HulaHoopUIRegular;
 }
 .episode-selected {
@@ -161,6 +163,7 @@
   font-family: HulaHoopUIBold;
 }
 .muted-label {
+  line-height: 18px;
   color: #695b69;
   font-size: 12px;
   font-family: HulaHoopUIRegular;
@@ -206,6 +209,7 @@
   min-width: 0;
 }
 .list-title {
+  line-height: 22px;
   font-size: 16px;
   color: #201420;
   font-family: HulaHoopUIBold;
@@ -286,6 +290,7 @@
 .segment-text {
   color: #6d626b;
   font-size: 15px;
+  line-height: 22px;
   font-family: HulaHoopUIRegular;
 }
 .segment-indicator {
@@ -359,6 +364,7 @@
 .message-author {
   color: #695b69;
   font-size: 11px;
+  line-height: 16px;
   margin-bottom: 4px;
   font-family: HulaHoopUIBold;
 }

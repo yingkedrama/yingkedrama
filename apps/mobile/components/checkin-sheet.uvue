@@ -1,6 +1,6 @@
 <template>
-  <view class="checkin-overlay" :style="{ paddingTop: safeTop + 'px', paddingBottom: safeBottom + 'px' }" @click.self="$emit('close')">
-    <view class="checkin-fit" :style="{ width: 365 * sheetScale + 'px', height: 464 * sheetScale + 'px' }">
+  <view class="checkin-overlay" :style="{ paddingTop: safeTop + 'px', paddingBottom: safeBottom + 'px' }" @click="$emit('close')">
+    <view class="checkin-fit" :style="{ width: 365 * sheetScale + 'px', height: 464 * sheetScale + 'px' }" @click.stop>
       <view class="checkin-content" :style="{ transform: 'scale(' + sheetScale + ')' }">
         <image class="checkin-frame" src="/static/brand/checkin-frame-v8.png" mode="scaleToFill" />
         <image class="checkin-title" src="/static/brand/checkin-title-v8.png" mode="scaleToFill" aria-label="连续签到" />
@@ -31,9 +31,9 @@
             {{ state.claimedToday ? '今日已签到' : loading ? '领取中…' : '立即签到 · 领 ' + state.reward + ' 彩虹圈' }}
           </button>
         </template>
-        <button role="button" class="checkin-close" aria-label="关闭签到" @click="$emit('close')">
+        <view role="button" class="checkin-close" aria-label="关闭签到" @click="$emit('close')">
           <view class="checkin-close-circle"><view class="checkin-close-line" /><view class="checkin-close-line checkin-close-line-reverse" /></view>
-        </button>
+        </view>
       </view>
     </view>
   </view>

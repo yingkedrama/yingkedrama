@@ -171,7 +171,7 @@ onPageShow(refresh);
 .support-guide { margin-right: 6px; margin-bottom: 6px; border: 1px solid #efdeea; border-radius: 12px; background-color: #fae9f3; color: #ac2065; font-size: 12px; font-family: HulaHoopUIBold; padding: 6px 8px; }
 
 .support-greeting { margin: 9px 0 20px; }
-.support-avatar-label { font-size: 12px; font-family: HulaHoopUIBold; color: #d51b69; }
+.support-avatar-label { font-size: 12px; line-height: 18px; height: 18px; font-family: HulaHoopUIBold; color: #d51b69; }
 .support-guide { font-family: HulaHoopUIBold; padding: 6px 8px; font-size: 12px; }
 
 

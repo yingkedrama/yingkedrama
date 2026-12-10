@@ -39,6 +39,19 @@ export interface AppRelease {
     | 'cancelled';
   rowVersion: string;
   createdAt: string;
+  notification?: AppReleaseNotification | null;
+}
+export interface AppReleaseNotification {
+  status: 'pending' | 'sending' | 'sent' | 'failed' | 'skipped';
+  attempts: number;
+  error:
+    | 'not_configured'
+    | 'delivery_failed'
+    | 'release_inactive'
+    | 'expired'
+    | null;
+  taskId: string | null;
+  sentAt: string | null;
 }
 export interface AppUpdate {
   releaseId: string;

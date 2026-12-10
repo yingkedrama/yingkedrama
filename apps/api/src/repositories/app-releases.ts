@@ -18,7 +18,12 @@ export const findRelease = async (id: string, db?: Db) =>
   )[0];
 export const listReleases = () =>
   query<AppRelease>(
-    `SELECT id,package_name AS "packageName",version_code AS "versionCode",version_name AS "versionName",size_bytes AS "sizeBytes",sha256,certificate_sha256 AS "certificateSha256",min_sdk AS "minSdk",notes,min_supported_version_code AS "minSupportedVersionCode",status,row_version::text AS "rowVersion",(to_jsonb(created_at)#>>'{}') AS "createdAt" FROM app_releases ORDER BY created_at DESC,id DESC LIMIT 50`,
+    `SELECT id,package_name AS "packageName",version_code AS "versionCode",version_name AS "versionName",size_bytes AS "sizeBytes",sha256,certificate_sha256 AS "certificateSha256",min_sdk AS "minSdk",notes,min_supported_version_code AS "minSupportedVersionCode",status,row_version::text AS "rowVersion",(to_jsonb(created_at)#>>'{}') AS "createdAt",
+      (SELECT jsonb_build_object('status',n.status,'attempts',n.attempts,'error',n.last_error,
+        'taskId',n.provider_task_id,'sentAt',n.sent_at)
+       FROM app_release_notifications n WHERE n.release_id=app_releases.id
+       ORDER BY n.release_revision DESC LIMIT 1) AS notification
+      FROM app_releases ORDER BY created_at DESC,id DESC LIMIT 50`,
   );
 export const activeRelease = async (packageName: string) =>
   (
