@@ -35,7 +35,7 @@
 | [基础设施手册](infrastructure.md)                                                | Docker 隔离、MinIO、PostgreSQL、Redis 与运维                      |
 | [产品界面设计](design.md)                                                        | Figma、后台与 App 视图、视觉规范与设计源稿                        |
 | [开发实现与验证](implementation.md)                                              | 分集管理、运营资源可视化与推荐清理、播放统计及接口                |
-| [App 运行与验收](mobile.md)                                                      | 云打包、发现页叠卡轮播、iOS 网页提示与真机验收                    |
+| [App 运行与验收](mobile.md)                                                      | 云打包、叠卡轮播网页发布、iOS 网页提示与真机验收                  |
 | [Android 页面溢出修复](android-layout-overflow.md)                               | 四页原生复现、三列尺寸、文字行高与截图对比                        |
 | [Android 全页面模拟器验收](android-all-pages-audit.md)                           | 24 页面、三种屏宽、键盘、弹窗、滚动、返回与播放器操作             |
 | [App 更新推送配置与验收](app-update-notifications.md)                            | Vercel 直连个推、发布触发、弹窗、租约重试与真实投递边界           |
