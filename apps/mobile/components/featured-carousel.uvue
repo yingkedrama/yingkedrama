@@ -1,0 +1,369 @@
+<template>
+  <view class="featured-carousel">
+    <view
+      :class="[
+        'featured-carousel__deck',
+        items.length > 1 ? 'featured-carousel__deck-stacked' : '',
+      ]"
+      :style="{ height: height + 'px' }"
+      @touchstart.stop="startTouch"
+      @touchend.stop="endTouch"
+      @touchcancel.stop="cancelTouch"
+    >
+      <view
+        v-for="card in cards"
+        :key="card.hero.id"
+        :class="['featured-carousel__card', card.pose]"
+        :style="{
+          height: height + 'px',
+          transitionDuration:
+            (state.phase === 'lift' ? carouselLiftMs : carouselSettleMs) + 'ms',
+        }"
+        :aria-hidden="card.index !== state.current || state.phase !== 'idle'"
+        @click="open(card.index, false)"
+      >
+        <image
+          v-if="card.hero.imageUrl"
+          class="featured-carousel__image"
+          :src="card.hero.imageUrl"
+          mode="aspectFill"
+        />
+        <view class="featured-carousel__shade" />
+        <image
+          class="featured-carousel__badge-background"
+          src="/static/brand/featured-badge.png"
+          mode="scaleToFill"
+        />
+        <text class="featured-carousel__badge">本周精选</text>
+        <image
+          class="featured-carousel__badge-spark"
+          src="/static/brand/featured-spark.png"
+          mode="aspectFit"
+        />
+        <view class="featured-carousel__copy">
+          <text class="featured-carousel__title" :max-lines="1">{{
+            card.hero.title
+          }}</text>
+          <text class="featured-carousel__summary" :max-lines="1">{{
+            card.hero.summary
+          }}</text>
+          <view class="row featured-carousel__footer">
+            <text class="featured-carousel__meta" :max-lines="1">{{
+              card.hero.meta
+            }}</text>
+            <view
+              class="featured-carousel__play"
+              role="button"
+              :aria-label="'立即观看' + card.hero.title"
+              @click.stop="open(card.index, true)"
+            >
+              <image
+                class="featured-carousel__play-background"
+                src="/static/brand/featured-play.png"
+                mode="scaleToFill"
+              />
+              <text class="featured-carousel__button-text">立即观看</text>
+            </view>
+          </view>
+        </view>
+        <image
+          class="featured-carousel__sticker"
+          src="/static/brand/featured-sticker.png"
+          mode="aspectFit"
+        />
+      </view>
+    </view>
+    <view class="featured-carousel__dots">
+      <view
+        v-for="(hero, index) in items"
+        :key="hero.id"
+        class="featured-carousel__dot-button"
+        role="button"
+        :aria-label="'切换到' + hero.title"
+        @click="controller.select(index)"
+      >
+        <view
+          :class="[
+            'featured-carousel__dot',
+            state.current === index ? 'featured-carousel__dot-active' : '',
+          ]"
+        />
+      </view>
+    </view>
+  </view>
+</template>
+<script setup lang="ts">
+import { computed, onUnmounted, ref, watch } from 'vue';
+import {
+  FeaturedCarouselController,
+  carouselLiftMs,
+  carouselSettleMs,
+} from '../common/featured-carousel';
+import type { CarouselState, FeaturedCard } from '../common/featured-carousel';
+import type { Point } from '../common/gesture';
+
+const props = defineProps<{
+  items: FeaturedCard[];
+  height: number;
+  active: boolean;
+}>();
+const emit = defineEmits(['open', 'play', 'interact']);
+const state = ref<CarouselState>({ current: 0, target: 0, phase: 'idle' });
+const controller = new FeaturedCarouselController((next) => {
+  state.value = next;
+});
+watch(
+  () => props.items.map((hero) => hero.id).join(','),
+  () => controller.setItems(props.items.map((hero) => hero.id)),
+  { immediate: true },
+);
+watch(
+  () => props.active,
+  (active) => controller.setActive(active),
+  { immediate: true },
+);
+onUnmounted(() => controller.destroy());
+
+const cards = computed(() => {
+  if (!props.items.length) return [];
+  const current = state.value.current;
+  const target =
+    state.value.phase === 'idle'
+      ? (current + 1) % props.items.length
+      : state.value.target;
+  return props.items.flatMap((hero, index) => {
+    if (index !== current && index !== target) return [];
+    let pose =
+      index === current
+        ? 'featured-carousel__front'
+        : 'featured-carousel__back';
+    if (state.value.phase === 'lift')
+      pose =
+        index === current
+          ? 'featured-carousel__lowering'
+          : 'featured-carousel__lifting';
+    if (state.value.phase === 'settle')
+      pose =
+        index === current
+          ? 'featured-carousel__back'
+          : 'featured-carousel__landing';
+    return [{ hero, index, pose }];
+  });
+});
+
+let touchStart: Point | null = null;
+let suppressClick = false;
+function startTouch(event: {
+  touches: { clientX: number; clientY: number }[];
+}) {
+  emit('interact');
+  const touch = event.touches[0];
+  touchStart =
+    event.touches.length === 1 && touch
+      ? { x: touch.clientX, y: touch.clientY }
+      : null;
+  suppressClick = false;
+  controller.hold();
+}
+function endTouch(event: {
+  changedTouches: { clientX: number; clientY: number }[];
+}) {
+  emit('interact');
+  const start = touchStart;
+  touchStart = null;
+  controller.release();
+  const touch = event.changedTouches[0];
+  if (!start || !touch) return;
+  const horizontal = touch.clientX - start.x;
+  const vertical = Math.abs(touch.clientY - start.y);
+  suppressClick = Math.abs(horizontal) > 10 || vertical > 10;
+  if (Math.abs(horizontal) >= 48 && Math.abs(horizontal) > vertical * 1.5)
+    controller.step(horizontal < 0 ? 1 : -1);
+}
+function cancelTouch() {
+  emit('interact');
+  touchStart = null;
+  suppressClick = true;
+  controller.release();
+}
+function open(index: number, play: boolean) {
+  if (suppressClick) {
+    suppressClick = false;
+    return;
+  }
+  if (
+    !props.active ||
+    state.value.phase !== 'idle' ||
+    index !== state.value.current
+  )
+    return;
+  const hero = props.items[index];
+  if (hero) emit(play ? 'play' : 'open', hero.targetDramaId);
+}
+</script>
+<style>
+.featured-carousel__deck {
+  position: relative;
+  overflow: visible;
+}
+.featured-carousel__deck-stacked {
+  margin-top: 12px;
+}
+.featured-carousel__card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  border-radius: 20px;
+  overflow: hidden;
+  background-color: #f7c8e1;
+  transform-origin: 50% 100%;
+  transition-property: transform;
+  transition-timing-function: ease-in-out;
+}
+.featured-carousel__front {
+  z-index: 2;
+  opacity: 1;
+  transform: translateY(0px) rotate(0deg) rotateX(0deg) scale(1);
+}
+.featured-carousel__back {
+  z-index: 1;
+  opacity: 1;
+  transform: translateY(3px) rotate(4.49deg) rotateX(0deg) scale(0.97);
+  pointer-events: none;
+}
+.featured-carousel__lowering {
+  z-index: 2;
+  opacity: 1;
+  transform: translateY(8px) rotate(5deg) rotateX(68deg) scale(0.95);
+  pointer-events: none;
+}
+.featured-carousel__lifting {
+  z-index: 1;
+  opacity: 1;
+  transform: translateY(-8px) rotate(-2deg) rotateX(-8deg) scale(1);
+  pointer-events: none;
+}
+.featured-carousel__landing {
+  z-index: 3;
+  opacity: 1;
+  transform: translateY(0px) rotate(0deg) rotateX(0deg) scale(1);
+  pointer-events: none;
+}
+.featured-carousel__image {
+  width: 100%;
+  height: 100%;
+}
+.featured-carousel__shade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 155px;
+  background-image: linear-gradient(to top, rgba(25, 15, 25, 0.5), transparent);
+}
+.featured-carousel__badge-background {
+  position: absolute;
+  width: 90px;
+  height: 38px;
+  top: 12px;
+  left: 9px;
+}
+.featured-carousel__badge-spark {
+  position: absolute;
+  top: 7px;
+  left: 90px;
+  width: 21px;
+  height: 21px;
+}
+.featured-carousel__badge {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  width: 77px;
+  line-height: 24px;
+  text-align: center;
+  color: #26101f;
+  font-size: 11px;
+  font-family: HulaHoopUIBold;
+}
+.featured-carousel__copy {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  bottom: 20px;
+}
+.featured-carousel__title {
+  color: #ffffff;
+  font-size: 32px;
+  line-height: 42px;
+  margin-bottom: 8px;
+  font-family: HulaHoopUIBold;
+}
+.featured-carousel__summary {
+  color: #e5e7eb;
+  font-size: 13px;
+  line-height: 20px;
+  font-family: HulaHoopUIRegular;
+}
+.featured-carousel__footer {
+  align-items: flex-start;
+  margin-top: 8px;
+}
+.featured-carousel__meta {
+  flex: 1;
+  color: #f7e3f0;
+  font-size: 12px;
+  line-height: 19px;
+  font-family: HulaHoopUIRegular;
+}
+.featured-carousel__play {
+  width: 111px;
+  height: 40px;
+  justify-content: center;
+  align-items: center;
+}
+.featured-carousel__play-background {
+  position: absolute;
+  width: 135px;
+  height: 64px;
+  left: -12px;
+  top: -8px;
+}
+.featured-carousel__sticker {
+  position: absolute;
+  width: 64px;
+  height: 66px;
+  bottom: 9px;
+  right: 94px;
+  pointer-events: none;
+}
+.featured-carousel__button-text {
+  color: #fff9fc;
+  margin-left: 27px;
+  font-size: 14px;
+  font-family: HulaHoopUIBold;
+}
+.featured-carousel__dots {
+  flex-direction: row;
+  min-height: 31px;
+  align-items: center;
+  justify-content: center;
+}
+.featured-carousel__dot-button {
+  width: 30px;
+  height: 31px;
+  align-items: center;
+  justify-content: center;
+}
+.featured-carousel__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background-color: #efd3e2;
+}
+.featured-carousel__dot-active {
+  width: 20px;
+  background-color: #df2d82;
+}
+</style>

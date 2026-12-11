@@ -25,38 +25,8 @@
         <!-- #endif -->
         <Feedback :loading="loading" :error="error" :empty="!loading && !error && dramas.length === 0" @retry="load" />
         <template v-if="!loading && !error">
-          <template v-if="highlights.length">
-          <view class="discover__featured" :style="{ height: heroHeight + 'px' }">
-            <view class="discover__featured-back" :style="{ height: heroHeight + 'px' }" />
-            <swiper class="discover__swiper" :style="{ height: heroHeight + 'px' }" @touchstart.stop="cancelSwipe" @touchend.stop="cancelSwipe"
-              :autoplay="highlights.length > 1 && !checkinOpen" :circular="highlights.length > 1" :current="heroIndex" :interval="5000" @change="changeHero">
-              <swiper-item v-for="hero in highlights" :key="hero.id">
-                <view class="discover__hero" :style="{ height: heroHeight + 'px' }" @click="openDrama(hero.targetDramaId)">
-                  <image class="discover__hero-image" :src="hero.imageUrl || ''" mode="aspectFill" />
-                  <view class="discover__shade" />
-                  <image class="discover__badge-background" src="/static/brand/featured-badge.png" mode="scaleToFill" />
-                  <text class="discover__badge">本周精选</text>
-                  <image class="discover__badge-spark" src="/static/brand/featured-spark.png" mode="aspectFit" />
-                  <view class="discover__hero-copy">
-                    <text class="discover__hero-title" :max-lines="1">{{ hero.title }}</text>
-                    <text class="discover__hero-summary" :max-lines="1">{{ hero.summary }}</text>
-                    <view class="row discover__hero-footer">
-                      <text class="discover__hero-meta" :max-lines="1">{{ hero.meta }}</text>
-                      <view class="discover__play" role="button" aria-label="立即观看" @click.stop="play(hero.targetDramaId)">
-                        <image class="discover__play-background" src="/static/brand/featured-play.png" mode="scaleToFill" />
-                        <text class="discover__hero-button-text">立即观看</text>
-                      </view>
-                    </view>
-                  </view>
-                  <image class="discover__hero-sticker" src="/static/brand/featured-sticker.png" mode="aspectFit" />
-                </view>
-              </swiper-item>
-            </swiper>
-          </view>
-          <view class="discover__dots">
-            <view v-for="(hero, index) in highlights" :key="hero.id" :class="['discover__dot', heroIndex === index ? 'discover__dot-active' : '']" />
-          </view>
-          </template>
+          <FeaturedCarousel v-if="highlights.length" :items="highlights" :height="heroHeight"
+            :active="pageVisible && tab === 'recommend' && !checkinOpen" @open="openDrama" @play="play" @interact="cancelSwipe" />
           <view class="discover__shortcuts">
             <view class="discover__shortcut" role="button" @click="theater"><text class="discover__shortcut-label">全部剧集</text></view>
             <view class="discover__shortcut discover__shortcut-middle" role="button" @click="openRankings"><text class="discover__shortcut-label">榜单</text></view>
@@ -82,12 +52,13 @@
 </template>
 <script setup lang="ts">
 import { ref, computed } from 'vue';
-import { onBackPress, onShow, onResize, onReady } from '@dcloudio/uni-app';
+import { onBackPress, onShow, onHide, onResize, onReady } from '@dcloudio/uni-app';
 import { layoutViewportWidth, posterColumnWidth } from '../../common/poster-layout';
 // #ifdef WEB
 import HomeScreenInstall from '../../web/home-screen-install.vue';
 // #endif
 import CheckinSheet from '../../components/checkin-sheet.uvue';
+import FeaturedCarousel from '../../components/featured-carousel.uvue';
 import Theater from '../../components/theater.uvue';
 import { discoverTheaterKey } from '../../common/discover-navigation';
 import AppTabBar from '../../components/app-tab-bar.uvue';
@@ -110,10 +81,8 @@ onBackPress(() => {
   checkinOpen.value = false;
   return true;
 });
-const heroIndex = ref(0);
-function changeHero(event: { detail: { current: number } }) {
-  heroIndex.value = event.detail.current;
-}
+const pageVisible = ref(false);
+onHide(() => { pageVisible.value = false; });
 const openRankings = () => uni.navigateTo({ url: '/pages/rankings/index' });
 function openCheckin() {
   if (!accountSession()) { openLogin(); return; }
@@ -161,7 +130,6 @@ async function load() {
     if (n !== request) return;
     dramas.value = home.dramas;
     heroes.value = home.banners;
-    heroIndex.value = 0;
     slots.value = home.slots;
   } catch (e) {
     if (n === request) error.value = message(e);
@@ -189,6 +157,7 @@ function endSwipe(e: { changedTouches: { clientX: number; clientY: number }[] })
 }
 const play = (id: string) => openPlayer(id);
 onShow(() => {
+  pageVisible.value = true;
   const showTheater = uni.getStorageSync(discoverTheaterKey);
   if (showTheater === true || showTheater === false) {
     uni.removeStorageSync(discoverTheaterKey);
@@ -219,133 +188,11 @@ onShow(() => {
 .discover__search { width: 19px; height: 19px; margin-right: 3px; }
 .discover__search-theater { width: 22px; height: 22px; margin-right: 0; margin-top: 6px; }
 .discover__content { padding: 10px 20px 14px; }
-.discover__dots { flex-direction: row; min-height: 31px; align-items: center; justify-content: center; }
-.discover__dot { margin: 0 5px; width: 6px; height: 6px; border-radius: 3px; background-color: #efd3e2; }
-.discover__dot-active { width: 20px; background-color: #df2d82; }
 .discover__shortcuts { flex-direction: row; }
 .discover__shortcut { flex: 1; min-height: 42px; align-items: center; justify-content: center; border-radius: 16px; background-color: #ffffff; }
 .discover__shortcut-middle { margin: 0 8px; }
 .discover__shortcut-sign { background-color: #fae5f0; }
 .discover__shortcut-label { font-size: 12px; color: #695b69; }
-.discover__featured {
-  position: relative;
-  overflow: visible;
-  height: 320px;
-}
-.discover__featured-back {
-  position: absolute;
-  left: 0;
-  top: 0;
-  border-radius: 20px;
-  width: 100%;
-  background-image: linear-gradient(to bottom, #f54fa4, #fac8e2);
-  transform: rotate(4.49deg);
-  z-index: 1;
-}
-.discover__swiper, .discover__hero {
-  height: 320px;
-  border-radius: 20px;
-  overflow: hidden;
-}
-.discover__swiper { z-index: 2; }
-.discover__hero {
-  position: relative;
-  background-color: #201420;
-}
-.discover__hero-image {
-  width: 100%;
-  height: 100%;
-}
-.discover__shade {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 155px;
-  background-image: linear-gradient(to top, rgba(25, 15, 25, 0.50), transparent);
-}
-.discover__badge-background {
-  position: absolute;
-  width: 90px;
-  height: 38px;
-  top: 12px;
-  left: 9px;
-}
-.discover__badge-spark {
-  position: absolute;
-  top: 7px;
-  left: 90px;
-  width: 21px;
-  height: 21px;
-}
-.discover__badge {
-  position: absolute;
-  left: 16px;
-  top: 16px;
-  width: 77px;
-  line-height: 24px;
-  text-align: center;
-  color: #26101f;
-  font-size: 11px;
-  font-family: HulaHoopUIBold;
-}
-.discover__hero-copy {
-  position: absolute;
-  left: 20px;
-  right: 20px;
-  bottom: 20px;
-}
-.discover__hero-title {
-  color: #ffffff;
-  font-size: 32px;
-  line-height: 42px;
-  margin-bottom: 8px;
-  font-family: HulaHoopUIBold;
-}
-.discover__hero-summary {
-  color: #e5e7eb;
-  font-size: 13px;
-  line-height: 20px;
-  font-family: HulaHoopUIRegular;
-}
-.discover__hero-footer {
-  align-items: flex-start;
-  margin-top: 8px;
-}
-.discover__hero-meta {
-  flex: 1;
-  color: #f7e3f0;
-  font-size: 12px;
-  line-height: 19px;
-  font-family: HulaHoopUIRegular;
-}
-.discover__play {
-  width: 111px;
-  height: 40px;
-  justify-content: center;
-  align-items: center;
-}
-.discover__play-background {
-  position: absolute;
-  width: 135px;
-  height: 64px;
-  left: -12px;
-  top: -8px;
-}
-.discover__hero-sticker {
-  position: absolute;
-  width: 64px;
-  height: 66px;
-  bottom: 9px;
-  right: 94px;
-  pointer-events: none;
-}
-.discover__hero-button-text {
-  color: #fff9fc;
-  margin-left: 27px;
-  font-size: 14px;
-  font-family: HulaHoopUIBold;
-}
 .discover__section { min-height: 43px; }
 .discover__feed-link { margin-top: 15px; }
 /* #ifdef WEB */
