@@ -47,7 +47,7 @@
           <text class="featured-carousel__summary" :max-lines="1">{{
             card.hero.summary
           }}</text>
-          <view class="row featured-carousel__footer">
+          <view class="featured-carousel__footer">
             <text class="featured-carousel__meta" :max-lines="1">{{
               card.hero.meta
             }}</text>
@@ -307,6 +307,8 @@ function open(index: number, play: boolean) {
   font-family: HulaHoopUIRegular;
 }
 .featured-carousel__footer {
+  flex-direction: row;
+  justify-content: space-between;
   align-items: flex-start;
   margin-top: 8px;
 }
