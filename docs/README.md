@@ -34,7 +34,7 @@
 | [开发与 monorepo](development.md)                                                | 工作区边界、接口约定、代码规范与实施顺序                          |
 | [基础设施手册](infrastructure.md)                                                | Docker 隔离、MinIO、PostgreSQL、Redis 与运维                      |
 | [产品界面设计](design.md)                                                        | Figma、后台与 App 视图、视觉规范与设计源稿                        |
-| [开发实现与验证](implementation.md)                                              | 分集管理与批量删除、播放统计、连载状态与接口                      |
+| [开发实现与验证](implementation.md)                                              | 分集管理、运营资源可视化与推荐清理、播放统计及接口                |
 | [App 运行与验收](mobile.md)                                                      | 云打包、签名校验、iOS 网页轻提示与真机验收                        |
 | [Android 页面溢出修复](android-layout-overflow.md)                               | 四页原生复现、三列尺寸、文字行高与截图对比                        |
 | [Android 全页面模拟器验收](android-all-pages-audit.md)                           | 24 页面、三种屏宽、键盘、弹窗、滚动、返回与播放器操作             |

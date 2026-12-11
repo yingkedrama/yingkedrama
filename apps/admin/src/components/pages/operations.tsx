@@ -5,7 +5,6 @@ import type {
   Banner,
   Recommendation,
   Drama,
-  Asset,
   Operator,
   Analytics as AnalyticsData,
   DailyPlaybackPerformance,
@@ -26,6 +25,14 @@ import {
   State,
 } from '../ui';
 import { can } from '../admin-app';
+import {
+  BannerForm,
+  RecommendationForm,
+  useSavedDramas,
+} from '../operations-editor';
+import styles from '../operations.module.css';
+
+const emptyDramas: Drama[] = [];
 
 export function Operations({ session }: { session: Session }) {
   const banners = useResource<Banner[]>(
@@ -35,9 +42,24 @@ export function Operations({ session }: { session: Session }) {
       can(session, 'recommendation:write') ? '/recommendations' : null,
     ),
     dramas = useResource<Page<Drama>>('/dramas?limit=100');
+  const library = useSavedDramas(dramas.data?.items ?? emptyDramas, [
+    ...(banners.data?.map((banner) => banner.targetDramaId) ?? []),
+    ...(slots.data?.flatMap((slot) => slot.dramaIds) ?? []),
+  ]);
   const [edit, setEdit] = useState<Banner | 'new' | null>(null),
     [slot, setSlot] = useState<Recommendation | null>(null);
-  const preview = banners.data?.find((b) => b.status === 'enabled');
+  const [previewId, setPreviewId] = useState('');
+  const preview =
+    banners.data?.find((b) => b.id === previewId) ??
+    banners.data?.find((b) => b.status === 'enabled') ??
+    banners.data?.[0];
+  const previewDrama = library.items.find(
+    (d) => d.id === preview?.targetDramaId,
+  );
+  const previewSlot = slots.data?.find((s) => s.enabled);
+  const recommended = (previewSlot?.dramaIds ?? [])
+    .map((id) => library.items.find((d) => d.id === id))
+    .filter((d): d is Drama => d?.status === 'published');
   return (
     <>
       <PageHeader
@@ -50,7 +72,7 @@ export function Operations({ session }: { session: Session }) {
           </Button>
         )}
       </PageHeader>
-      <div className="operations-layout">
+      <div className={`operations-layout ${styles.page}`}>
         <div>
           {can(session, 'banner:write') && (
             <section className="panel">
@@ -69,19 +91,31 @@ export function Operations({ session }: { session: Session }) {
                 {banners.data?.map((b) => (
                   <article className="banner-row" key={b.id}>
                     <span className="order-number">{b.sortOrder}</span>
-                    <Cover url={b.imageUrl} title={b.title} />
+                    <Cover
+                      url={
+                        library.items.find((d) => d.id === b.targetDramaId)
+                          ?.featuredCoverUrl ?? b.imageUrl
+                      }
+                      title={b.title}
+                    />
                     <div className="banner-info">
                       <h3>{b.title}</h3>
                       <p>跳转至《{b.dramaTitle}》</p>
                       <small>
-                        {dateText(b.startsAt)} 至 {dateText(b.endsAt)}
-                        <br />
-                        {!b.startsAt && !b.endsAt ? '长期展示' : '按排期生效'}
+                        {!b.startsAt && !b.endsAt
+                          ? '长期展示'
+                          : `${b.startsAt ? dateText(b.startsAt) : '即刻开始'} 至 ${b.endsAt ? dateText(b.endsAt) : '长期有效'}`}
                       </small>
                     </div>
                     <div>
                       <Badge status={b.status} />
-                      <Button variant="ghost" onClick={() => setEdit(b)}>
+                      <Button
+                        variant="ghost"
+                        onClick={() => setPreviewId(b.id)}
+                      >
+                        预览
+                      </Button>
+                      <Button variant="secondary" onClick={() => setEdit(b)}>
                         编辑
                       </Button>
                     </div>
@@ -102,23 +136,62 @@ export function Operations({ session }: { session: Session }) {
                 retry={slots.reload}
               >
                 {slots.data?.map((s) => (
-                  <div className="slot-row" key={s.id}>
-                    <span>
-                      <b>{s.title}</b>
-                      <small>{s.dramaIds.length} 部精选内容</small>
-                    </span>
-                    <Badge status={s.enabled ? 'enabled' : 'disabled'} />
-                    <Button variant="secondary" onClick={() => setSlot(s)}>
-                      编辑推荐
-                    </Button>
-                  </div>
+                  <article className={styles.slot} key={s.id}>
+                    <div className="slot-row">
+                      <span>
+                        <b>{s.title}</b>
+                        <small>
+                          {
+                            s.dramaIds.filter((id) =>
+                              library.items.some(
+                                (d) => d.id === id && d.status === 'published',
+                              ),
+                            ).length
+                          }{' '}
+                          / 24 部可推荐剧目
+                        </small>
+                      </span>
+                      <Badge status={s.enabled ? 'enabled' : 'disabled'} />
+                      <Button variant="secondary" onClick={() => setSlot(s)}>
+                        编辑推荐
+                      </Button>
+                    </div>
+                    <div className={styles.slotPosters}>
+                      {s.dramaIds.map((id, index) => {
+                        const drama = library.items.find((d) => d.id === id);
+                        return (
+                          <div key={id}>
+                            <div className={styles.poster}>
+                              <Cover
+                                url={drama?.coverUrl ?? null}
+                                title={drama?.title ?? '待确认剧目'}
+                              />
+                              <span className={styles.position}>
+                                {index + 1}
+                              </span>
+                            </div>
+                            <b>{drama?.title ?? '待确认剧目'}</b>
+                            {drama && drama.status !== 'published' && (
+                              <Badge status={drama.status} />
+                            )}
+                          </div>
+                        );
+                      })}
+                      {!s.dramaIds.length && (
+                        <p className="muted">添加已发布剧目，组成首页推荐。</p>
+                      )}
+                    </div>
+                  </article>
                 ))}
               </State>
             </section>
           )}
         </div>
         <aside className="panel app-preview">
-          <span className="eyebrow">APP 首页预览</span>
+          <div className={styles.sectionHeading}>
+            <span className="eyebrow">APP 首页预览</span>
+            {preview && <Badge status={preview.status} />}
+          </div>
           <div className="phone-preview">
             <h2>
               呼拉圈 <Icon name="search" />
@@ -126,7 +199,10 @@ export function Operations({ session }: { session: Session }) {
             <p>推荐　 新剧　 都市　 甜宠</p>
             {preview ? (
               <div className="phone-hero">
-                <Cover url={preview.imageUrl} title={preview.title} />
+                <Cover
+                  url={previewDrama?.featuredCoverUrl ?? preview.imageUrl}
+                  title={preview.title}
+                />
                 <div>
                   <span>编辑精选</span>
                   <h3>{preview.title}</h3>
@@ -136,27 +212,28 @@ export function Operations({ session }: { session: Session }) {
             ) : (
               <div className="phone-empty">启用轮播后显示预览</div>
             )}
-            <h3>为你精选</h3>
+            <h3>{previewSlot?.title ?? '为你精选'}</h3>
             <div className="phone-posters">
-              {dramas.data?.items
-                .filter((d) => d.status === 'published')
-                .slice(0, 3)
-                .map((d) => (
-                  <div key={d.id}>
-                    <Cover url={d.coverUrl} title={d.title} />
-                    <small>{d.title}</small>
-                  </div>
-                ))}
+              {recommended.slice(0, 3).map((d) => (
+                <div key={d.id}>
+                  <Cover url={d.coverUrl} title={d.title} />
+                  <small>{d.title}</small>
+                </div>
+              ))}
+              {!recommended.length && (
+                <p className="muted">暂无可展示的推荐剧目</p>
+              )}
             </div>
           </div>
           <small>
-            此处仅预览已启用的首条轮播。实际上线仍按排期与内容状态判断。
+            点击轮播的“预览”切换画面。实际上线按排期与剧目发布状态生效。
           </small>
         </aside>
       </div>
       {edit && (
         <BannerForm
           banner={edit === 'new' ? null : edit}
+          dramas={library.items}
           onClose={() => setEdit(null)}
           onSaved={() => {
             setEdit(null);
@@ -167,7 +244,7 @@ export function Operations({ session }: { session: Session }) {
       {slot && (
         <RecommendationForm
           slot={slot}
-          dramas={dramas.data?.items ?? []}
+          dramas={library.items}
           onClose={() => setSlot(null)}
           onSaved={() => {
             setSlot(null);
@@ -176,244 +253,6 @@ export function Operations({ session }: { session: Session }) {
         />
       )}
     </>
-  );
-}
-const localDate = (s: string | null) =>
-  s
-    ? new Date(new Date(s).getTime() - new Date(s).getTimezoneOffset() * 60000)
-        .toISOString()
-        .slice(0, 16)
-    : '';
-function BannerForm({
-  banner,
-  onClose,
-  onSaved,
-}: {
-  banner: Banner | null;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const assets = useResource<Asset[]>('/assets'),
-    dramas = useResource<Page<Drama>>('/dramas?limit=100');
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState('');
-  return (
-    <Modal title={banner ? '编辑首页轮播' : '新建首页轮播'} onClose={onClose}>
-      <form
-        className="form-stack"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
-          setError('');
-          const f = new FormData(e.currentTarget);
-          try {
-            await api('/banners' + (banner ? '/' + banner.id : ''), {
-              method: banner ? 'PATCH' : 'POST',
-              body: {
-                title: f.get('title'),
-                imageAssetId: f.get('imageAssetId'),
-                targetDramaId: f.get('targetDramaId'),
-                placement: 'home',
-                sortOrder: Number(f.get('sortOrder')),
-                startsAt: f.get('startsAt')
-                  ? new Date(String(f.get('startsAt'))).toISOString()
-                  : null,
-                endsAt: f.get('endsAt')
-                  ? new Date(String(f.get('endsAt'))).toISOString()
-                  : null,
-                status: f.get('status'),
-                ...(banner ? { rowVersion: banner.rowVersion } : {}),
-              },
-            });
-            onSaved();
-          } catch (e) {
-            setError(errorText(e));
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        {error && <Notice error>{error}</Notice>}
-        <Field label="轮播标题">
-          <input
-            name="title"
-            required
-            maxLength={150}
-            defaultValue={banner?.title}
-          />
-        </Field>
-        <Field
-          label="轮播图片"
-          hint="关联剧目已裁剪 6:5 首页精选图时，首页优先展示精选图；此处图片作为备用。"
-        >
-          <select
-            name="imageAssetId"
-            required
-            defaultValue={banner?.imageAssetId ?? ''}
-          >
-            <option value="">选择已上传的图片</option>
-            {assets.data
-              ?.filter((a) => a.status === 'ready')
-              .map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name} · {a.width}×{a.height}
-                </option>
-              ))}
-          </select>
-        </Field>
-        <Field label="目标剧目" hint="轮播启用时，目标剧目必须已发布。">
-          <select
-            name="targetDramaId"
-            required
-            defaultValue={banner?.targetDramaId ?? ''}
-          >
-            <option value="">选择跳转剧目</option>
-            {dramas.data?.items.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.title} · {d.status === 'published' ? '已发布' : '未发布'}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <div className="form-row">
-          <Field label="展示顺序">
-            <input
-              name="sortOrder"
-              type="number"
-              min={0}
-              max={999}
-              defaultValue={banner?.sortOrder ?? 0}
-              required
-            />
-          </Field>
-          <Field label="状态">
-            <select name="status" defaultValue={banner?.status ?? 'draft'}>
-              <option value="draft">草稿</option>
-              <option value="enabled">启用</option>
-              <option value="disabled">停用</option>
-            </select>
-          </Field>
-        </div>
-        <div className="form-row">
-          <Field label="开始时间（本地时间）">
-            <input
-              name="startsAt"
-              type="datetime-local"
-              defaultValue={localDate(banner?.startsAt ?? null)}
-            />
-          </Field>
-          <Field label="结束时间（本地时间）">
-            <input
-              name="endsAt"
-              type="datetime-local"
-              defaultValue={localDate(banner?.endsAt ?? null)}
-            />
-          </Field>
-        </div>
-        {(assets.error || dramas.error) && (
-          <Notice error>{assets.error || dramas.error}</Notice>
-        )}
-        <div className="modal-actions">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            取消
-          </Button>
-          <Button type="submit" disabled={busy}>
-            保存轮播
-          </Button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-function RecommendationForm({
-  slot,
-  dramas,
-  onClose,
-  onSaved,
-}: {
-  slot: Recommendation;
-  dramas: Drama[];
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const [ids, setIds] = useState(slot.dramaIds),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState('');
-  return (
-    <Modal title="编辑精选推荐" onClose={onClose}>
-      <form
-        className="form-stack"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
-          setError('');
-          const f = new FormData(e.currentTarget);
-          try {
-            await api('/recommendations/' + slot.id, {
-              method: 'PATCH',
-              body: {
-                title: f.get('title'),
-                enabled: f.get('enabled') === 'on',
-                dramaIds: ids,
-                rowVersion: slot.rowVersion,
-              },
-            });
-            onSaved();
-          } catch (e) {
-            setError(errorText(e));
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        {error && <Notice error>{error}</Notice>}
-        <Field label="推荐位名称">
-          <input
-            name="title"
-            defaultValue={slot.title}
-            required
-            maxLength={150}
-          />
-        </Field>
-        <label className="checkbox-row">
-          <input type="checkbox" name="enabled" defaultChecked={slot.enabled} />
-          启用推荐位
-        </label>
-        <p className="muted">按勾选先后排序，取消勾选后重选可调整位置。</p>
-        <div className="selection-list">
-          {dramas
-            .filter((d) => d.status === 'published')
-            .map((d) => (
-              <label className="checkbox-row" key={d.id}>
-                <input
-                  type="checkbox"
-                  checked={ids.includes(d.id)}
-                  disabled={!ids.includes(d.id) && ids.length >= 24}
-                  onChange={(e) =>
-                    setIds((old) =>
-                      e.target.checked
-                        ? [...old, d.id]
-                        : old.filter((id) => id !== d.id),
-                    )
-                  }
-                />
-                <span>
-                  {ids.includes(d.id) ? `${ids.indexOf(d.id) + 1}. ` : ''}
-                  {d.title}
-                </span>
-              </label>
-            ))}
-        </div>
-        <div className="modal-actions">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            取消
-          </Button>
-          <Button type="submit" disabled={busy}>
-            保存推荐
-          </Button>
-        </div>
-      </form>
-    </Modal>
   );
 }
 export function Accounts() {
