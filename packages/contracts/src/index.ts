@@ -572,11 +572,9 @@ export const dramaCoverSetInput = z
   .strict()
   .refine(
     (v) =>
-      new Set([
-        v.sourceAssetId,
-        v.posterAssetId,
-        v.rankingAssetId,
-        v.featuredAssetId,
-      ]).size === 4,
-    { message: '原图与三张裁剪图须分别保存' },
+      new Set([v.sourceAssetId, v.posterAssetId, v.featuredAssetId]).size ===
+        3 &&
+      v.rankingAssetId !== v.sourceAssetId &&
+      v.rankingAssetId !== v.featuredAssetId,
+    { message: '仅竖版封面与榜单图片可共用同一素材' },
   );

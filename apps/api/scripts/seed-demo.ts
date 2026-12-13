@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
+import sharp from 'sharp';
 import { query, pool } from '@shortvideo/database';
 import { env, connectRuntime, closeRuntime } from '@shortvideo/runtime';
 import type { Actor } from '@shortvideo/contracts';
@@ -123,12 +124,17 @@ try {
     )[0];
     if (!drama) {
       const cover = await upload(
-        await readFile(
-          new URL(
-            '../../../docs/design/assets/' + d.asset + '.jpg',
-            import.meta.url,
+        await sharp(
+          await readFile(
+            new URL(
+              '../../../docs/design/assets/' + d.asset + '.jpg',
+              import.meta.url,
+            ),
           ),
-        ),
+        )
+          .resize(1080, 1440)
+          .jpeg()
+          .toBuffer(),
         d.title + '-封面.jpg',
         'image/jpeg',
       );

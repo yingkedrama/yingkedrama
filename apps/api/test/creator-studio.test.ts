@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import sharp from 'sharp';
 import { pool, query, transaction } from '@shortvideo/database';
 import {
   closeRuntime,
@@ -26,11 +27,6 @@ import {
 } from '@shortvideo/contracts';
 import { createApp } from '../src/app';
 import { authorizeUploadRelay } from '../src/services/upload-relay';
-
-const image = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWOUAAAAASUVORK5CYII=',
-  'base64',
-);
 
 test('batch file matching reserves named episodes and supports manual upload order', () => {
   const drama = '后会吾妻';
@@ -143,6 +139,11 @@ test('creator studio scopes drafts, covers and upload capabilities to the signed
     assert.equal(result.status, status, JSON.stringify(data));
     return data as T;
   }
+  const image = await sharp({
+    create: { width: 30, height: 40, channels: 3, background: '#fff' },
+  })
+    .png()
+    .toBuffer();
   const upload = {
     kind: 'image',
     name: 'cover.png',

@@ -1,4 +1,6 @@
 'use client';
+import { PortraitPicker } from '@shortvideo/cover-cropper';
+import { isPortraitCover } from '@shortvideo/contracts/cover-profiles';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
@@ -454,42 +456,32 @@ export function DramaForm({
   const [coverId, setCoverId] = useState(drama?.coverAssetId ?? '');
   const [cpName, setCpName] = useState(drama?.cpName ?? '');
   const [cpCover, setCpCover] = useState(drama?.cpCoverAssetId ?? '');
-  const [uploadedCover, setUploadedCover] = useState<{
-    id: string;
-    name: string;
-  } | null>(null);
+  const portraits = assets.data?.filter(
+    (asset) => asset.status === 'ready' && isPortraitCover(asset),
+  );
   const [uploadedCpCover, setUploadedCpCover] = useState<{
     id: string;
     name: string;
   } | null>(null);
-  const [coverUpload, setCoverUpload] = useState<{
-    target: 'drama' | 'cp';
-    progress: number;
-  } | null>(null);
+  const [coverProgress, setCoverProgress] = useState<number | null>(null);
+  const coverUpload = coverProgress !== null;
   const [coverError, setCoverError] = useState('');
   const cpCoverUrl =
     assets.data?.find((asset) => asset.id === cpCover)?.url ??
     (cpCover === drama?.cpCoverAssetId ? drama.cpCoverUrl : null);
-  async function uploadCover(file: File, target: 'drama' | 'cp') {
+  async function uploadCpCover(file: File) {
     if (busy || coverUpload) return;
-    const progress = (value: number) =>
-      setCoverUpload({ target, progress: value });
-    progress(0);
+    setCoverProgress(0);
     setCoverError('');
     try {
-      const id = await uploadFile(file, 'image', progress);
-      if (target === 'cp') {
-        setUploadedCpCover({ id, name: file.name });
-        setCpCover(id);
-      } else {
-        setUploadedCover({ id, name: file.name });
-        setCoverId(id);
-      }
+      const id = await uploadFile(file, 'image', setCoverProgress);
+      setUploadedCpCover({ id, name: file.name });
+      setCpCover(id);
       assets.reload();
     } catch (failure) {
       setCoverError(errorText(failure));
     } finally {
-      setCoverUpload(null);
+      setCoverProgress(null);
     }
   }
   const attempt = useRef<{ payload: string; key: string } | null>(null);
@@ -611,101 +603,63 @@ export function DramaForm({
         </Field>
         <Field
           label="CP 榜图片"
-          hint="未设置专用图片时优先使用 4:5 榜单图，再沿用主海报。"
+          hint="默认沿用 3:4 榜单封面。填写 CP 名称并保存后应用。"
         >
           <select
             value={cpCover}
             onChange={(event) => setCpCover(event.target.value)}
-            disabled={busy || !!coverUpload}
+            disabled={busy || coverUpload}
           >
             <option value="">沿用剧目封面</option>
-            {cpCover &&
-              !assets.data?.some(
-                (asset) => asset.id === cpCover && asset.status === 'ready',
-              ) && (
-                <option value={cpCover}>
-                  {uploadedCpCover?.id === cpCover
-                    ? uploadedCpCover.name
-                    : '当前 CP 榜图片'}
-                </option>
-              )}
-            {assets.data
-              ?.filter((asset) => asset.status === 'ready')
-              .map((asset) => (
-                <option key={asset.id} value={asset.id}>
-                  {asset.name}
-                </option>
-              ))}
+            {cpCover && !portraits?.some((asset) => asset.id === cpCover) && (
+              <option value={cpCover}>
+                {uploadedCpCover?.id === cpCover
+                  ? uploadedCpCover.name
+                  : '当前 CP 榜图片'}
+              </option>
+            )}
+            {portraits?.map((asset) => (
+              <option key={asset.id} value={asset.id}>
+                {asset.name}
+              </option>
+            ))}
           </select>
         </Field>
-        {cpCoverUrl && <Cover url={cpCoverUrl} title="CP 榜图片" />}
-        {canUploadCover && (
-          <Field
-            label="上传 CP 榜图片"
-            hint="支持 JPG、PNG、WebP。填写 CP 名称并保存后应用。"
-          >
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              disabled={busy || !!coverUpload}
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = '';
-                if (file) void uploadCover(file, 'cp');
-              }}
-            />
-          </Field>
+        {cpCoverUrl && (
+          <Cover url={cpCoverUrl} title="CP 榜图片" className="cp-cover" />
         )}
-        <Field
-          label="封面素材"
-          hint="先保存剧目后，可在详情中用固定比例裁剪工具生成三张封面。"
-        >
-          <select value={coverId} onChange={(e) => setCoverId(e.target.value)}>
-            <option value="">暂不选择</option>
-            {coverId &&
-              !assets.data?.some(
-                (asset) => asset.id === coverId && asset.status === 'ready',
-              ) && (
-                <option value={coverId}>
-                  {uploadedCover?.id === coverId
-                    ? uploadedCover.name
-                    : '当前封面'}
-                </option>
-              )}
-            {assets.data
-              ?.filter((a) => a.status === 'ready')
-              .map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name} · {a.width}×{a.height}
-                </option>
-              ))}
-          </select>
-        </Field>
         {canUploadCover && (
-          <Field label="上传新封面" hint="上传成功后自动选为本剧封面。">
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              disabled={busy || !!coverUpload}
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = '';
-                if (file) void uploadCover(file, 'drama');
-              }}
+          <div className="field">
+            <span>上传 CP 榜图片 · 3:4</span>
+            <PortraitPicker
+              disabled={busy || coverUpload}
+              onSelect={(file) => void uploadCpCover(file)}
             />
-          </Field>
+          </div>
         )}
-        {coverUpload && (
+        {coverProgress !== null && (
           <progress
-            aria-label={
-              coverUpload.target === 'cp'
-                ? 'CP 榜图片上传进度'
-                : '剧目封面上传进度'
-            }
-            value={coverUpload.progress}
+            aria-label="CP 榜图片上传进度"
+            value={coverProgress}
             max={100}
           />
         )}
+        <Field
+          label="封面素材 · 3:4"
+          hint="可选已有竖版素材。上传新图请保存剧目后，在详情的「封面裁剪与预览」中设置竖版封面和 4:3 精选图。"
+        >
+          <select value={coverId} onChange={(e) => setCoverId(e.target.value)}>
+            <option value="">暂不选择</option>
+            {coverId && !portraits?.some((asset) => asset.id === coverId) && (
+              <option value={coverId}>当前封面</option>
+            )}
+            {portraits?.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name} · {a.width}×{a.height}
+              </option>
+            ))}
+          </select>
+        </Field>
         {coverError && <Notice error>{coverError}</Notice>}
         <div className="form-stack">
           {drama?.creatorBindingLocked ? (
@@ -799,11 +753,11 @@ export function DramaForm({
             type="button"
             variant="secondary"
             onClick={close}
-            disabled={busy || !!coverUpload}
+            disabled={busy || coverUpload}
           >
             取消
           </Button>
-          <Button type="submit" disabled={busy || !!coverUpload}>
+          <Button type="submit" disabled={busy || coverUpload}>
             {busy ? '保存中…' : drama ? '保存剧目' : '创建并继续'}
           </Button>
         </div>

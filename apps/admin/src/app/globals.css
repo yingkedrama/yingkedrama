@@ -424,12 +424,14 @@ main {
   color: var(--text);
 }
 .cover {
+  aspect-ratio: 3 / 4;
+  height: auto;
   object-fit: cover;
   background: #f0f1f5;
 }
 .recent-drama > .cover {
+  align-self: flex-start;
   width: 76px;
-  height: 116px;
   border-radius: 8px;
   flex-shrink: 0;
 }
@@ -583,7 +585,7 @@ td p {
   color: var(--text);
 }
 .table-drama .cover {
-  height: 70px;
+  flex-shrink: 0;
   width: 48px;
   border-radius: 5px;
 }
@@ -729,9 +731,10 @@ progress::-webkit-progress-value {
   display: flex;
   gap: 24px;
 }
-.drama-summary > .cover {
+.drama-summary > .cover,
+.cp-cover {
+  align-self: flex-start;
   width: 88px;
-  height: 124px;
   border-radius: 10px;
   flex-shrink: 0;
 }
@@ -1091,8 +1094,8 @@ progress::-webkit-progress-value {
   margin: 0;
 }
 .asset-card > .cover {
+  display: block;
   width: 100%;
-  height: 210px;
 }
 .asset-card > div:last-child {
   padding: 16px;
@@ -1132,7 +1135,7 @@ progress::-webkit-progress-value {
 }
 .banner-row .cover {
   width: 110px;
-  height: 125px;
+  aspect-ratio: 4 / 3;
   border-radius: 9px;
 }
 .banner-info {
@@ -1180,7 +1183,7 @@ progress::-webkit-progress-value {
 }
 .phone-hero {
   position: relative;
-  height: 250px;
+  aspect-ratio: 4 / 3;
   overflow: hidden;
   border-radius: 16px;
 }
@@ -1229,7 +1232,7 @@ progress::-webkit-progress-value {
   min-width: 0;
 }
 .phone-posters .cover {
-  height: 110px;
+  display: block;
   width: 100%;
   border-radius: 8px;
 }
@@ -1441,7 +1444,6 @@ legend {
 @media (min-width: 1600px) {
   .recent-drama > .cover {
     width: 85px;
-    height: 125px;
   }
 }
 @media (max-width: 1280px) {
@@ -1483,7 +1485,6 @@ legend {
   }
   .banner-row .cover {
     width: 80px;
-    height: 110px;
   }
   .asset-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1606,9 +1607,6 @@ legend {
   .asset-card {
     padding: 0;
   }
-  .asset-card > .cover {
-    height: 180px;
-  }
   .recent-grid {
     gap: 20px;
     grid-template-columns: 1fr;
@@ -1646,7 +1644,6 @@ legend {
   }
   .banner-row .cover {
     width: 65px;
-    height: 90px;
   }
   .todo {
     gap: 10px;

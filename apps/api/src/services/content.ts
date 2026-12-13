@@ -16,6 +16,7 @@ import type {
   EpisodeUploadTarget,
   ReturnedEpisode,
 } from '@shortvideo/contracts';
+import { isPortraitCover } from '@shortvideo/contracts/cover-profiles';
 import type { z } from 'zod';
 import {
   dramaInput,
@@ -39,7 +40,7 @@ import { ApiError, conflict, requireRow } from '../errors';
 import { idempotent } from './idempotency';
 import { invalidateCatalog } from './catalog-snapshot';
 import { assetUrl } from './asset-delivery';
-import { invalidateCpRanking } from './hulahoop';
+import { invalidateCpRanking, invalidateRankings } from './hulahoop';
 
 export async function signDrama<T extends repo.DramaRow>(
   row: T,
@@ -154,14 +155,23 @@ export async function signBanner(
     ),
   };
 }
-async function verifyAssets(db: Db, coverId: string | null) {
+export function requirePortraitCover(asset: { width: number; height: number }) {
+  if (!isPortraitCover(asset))
+    throw new ApiError(400, 'INVALID_COVER_SIZE', '请使用 3:4 竖版封面');
+}
+async function verifyAssets(
+  db: Db,
+  coverId: string | null,
+  requirePortrait = false,
+) {
   if (coverId) {
-    const [a] = await query(
-      "SELECT id FROM operation_assets WHERE id=$1 AND status='ready' FOR SHARE",
+    const [a] = await query<{ width: number; height: number }>(
+      "SELECT width,height FROM operation_assets WHERE id=$1 AND status='ready' FOR SHARE",
       [coverId],
       db,
     );
     if (!a) throw new ApiError(400, 'INVALID_COVER', '请选择可用封面');
+    if (requirePortrait) requirePortraitCover(a);
   }
 }
 async function verifyCreator(db: Db, id: string | null) {
@@ -235,11 +245,11 @@ export async function createDrama(
 ) {
   return transaction((db) =>
     idempotent(db, actor.id, 'drama.create', key, input, async () => {
-      await verifyAssets(db, input.coverAssetId);
+      await verifyAssets(db, input.coverAssetId, true);
       await verifyCategory(db, input.categoryId);
       const creatorUserId = input.creatorUserId ?? null;
       const cpCover = input.cpName ? (input.cpCoverAssetId ?? null) : null;
-      await verifyAssets(db, cpCover);
+      await verifyAssets(db, cpCover, true);
       await verifyCreator(db, creatorUserId);
       const row = requireRow(
         (
@@ -273,7 +283,7 @@ export async function updateDrama(
   version: string,
   input: z.infer<typeof dramaInput>,
 ) {
-  const { row, cpChanged } = await transaction(async (db) => {
+  const result = await transaction(async (db) => {
     const binding = await repo.lockDramaBinding(db, id, version);
     if (!binding) throw conflict();
     const cpName = input.cpName === undefined ? binding.cpName : input.cpName;
@@ -282,7 +292,8 @@ export async function updateDrama(
         ? binding.cpCoverAssetId
         : input.cpCoverAssetId
       : null;
-    if (cpCover !== binding.cpCoverAssetId) await verifyAssets(db, cpCover);
+    if (cpCover !== binding.cpCoverAssetId)
+      await verifyAssets(db, cpCover, true);
     const cpChanged =
       cpName !== binding.cpName || cpCover !== binding.cpCoverAssetId;
     if (input.categoryId !== binding.categoryId)
@@ -301,12 +312,14 @@ export async function updateDrama(
         );
       await verifyCreator(db, creatorUserId);
     }
-    await verifyAssets(db, input.coverAssetId);
-    const [row] = await query<{ id: string }>(
+    const coverChanged = input.coverAssetId !== binding.coverAssetId;
+    await verifyAssets(db, input.coverAssetId, coverChanged);
+    const [row] = await query<{ id: string; rowVersion: string }>(
       `UPDATE dramas SET title=$2,summary=$3,category_id=$4,cover_asset_id=$5,
+       ranking_cover_asset_id=CASE WHEN cover_asset_id IS DISTINCT FROM $5 THEN NULL ELSE ranking_cover_asset_id END,
        creator_user_id=$6,creator_bound_at=CASE
          WHEN $6::uuid IS NULL THEN NULL WHEN $7 THEN clock_timestamp() ELSE creator_bound_at END,
-       cp_name=$8,cp_cover_asset_id=$9,row_version=row_version+1,updated_at=now() WHERE id=$1 RETURNING id`,
+       cp_name=$8,cp_cover_asset_id=$9,row_version=row_version+1,updated_at=now() WHERE id=$1 RETURNING id,row_version::text AS "rowVersion"`,
       [
         id,
         input.title,
@@ -321,17 +334,27 @@ export async function updateDrama(
       db,
     );
     if (!row) throw conflict();
-    await changed(db, 'home', 'default');
+    const homeRevision = await changed(db, 'home', 'default');
+    if (coverChanged)
+      await enqueueCacheInvalidation(db, 'drama', id, row.rowVersion);
     await audit(db, actor, requestId, 'drama.update', 'drama', id, {
       ...(creatorChanged
         ? { previousCreatorUserId: binding.creatorUserId, creatorUserId }
         : {}),
       ...(cpChanged ? { cpName, cpCoverAssetId: cpCover } : {}),
     });
-    return { row, cpChanged };
+    return { row, cpChanged, coverChanged, homeRevision };
   });
-  if (cpChanged) invalidateCpRanking();
-  return row;
+  const { row, cpChanged, coverChanged, homeRevision } = result;
+  if (coverChanged) {
+    invalidateRankings();
+    invalidateCatalog('home');
+    await Promise.allSettled([
+      advanceCacheRevision(redis, key('drama:' + id), row.rowVersion),
+      advanceCacheRevision(redis, key('home:default'), homeRevision),
+    ]);
+  } else if (cpChanged) invalidateCpRanking();
+  return { id: row.id };
 }
 export async function updateDramaSeriesStatus(
   actor: Actor,

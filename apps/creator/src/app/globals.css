@@ -651,7 +651,7 @@ img {
 }
 .poster {
   width: 100%;
-  aspect-ratio: 2 / 3;
+  aspect-ratio: 3 / 4;
   overflow: hidden;
   border-radius: 9px;
   background: var(--tint) url('/creator-mark.png') center / 28px no-repeat;

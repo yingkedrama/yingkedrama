@@ -159,8 +159,9 @@ export async function lockDramaBinding(db: Db, id: string, version: string) {
     categoryId: string | null;
     cpName: string | null;
     cpCoverAssetId: string | null;
+    coverAssetId: string | null;
   }>(
-    'SELECT cp_name AS "cpName",cp_cover_asset_id AS "cpCoverAssetId",creator_user_id AS "creatorUserId",category_id AS "categoryId" FROM dramas WHERE id=$1 AND row_version=$2 FOR UPDATE',
+    'SELECT cp_name AS "cpName",cp_cover_asset_id AS "cpCoverAssetId",cover_asset_id AS "coverAssetId",creator_user_id AS "creatorUserId",category_id AS "categoryId" FROM dramas WHERE id=$1 AND row_version=$2 FOR UPDATE',
     [id, version],
     db,
   );

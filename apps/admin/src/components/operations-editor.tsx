@@ -313,7 +313,7 @@ export function BannerForm({
                 </Button>
               </div>
               {imageId && (
-                <div className={styles.chosen}>
+                <div className={styles.chosen + ' ' + styles.chosenBanner}>
                   <Cover url={imageUrl} title={image?.name ?? '当前轮播图片'} />
                   <div>
                     <b>{image?.name ?? '当前轮播图片'}</b>
@@ -480,8 +480,8 @@ export function BannerForm({
             </div>
             <p>
               {drama?.featuredCoverUrl
-                ? '当前使用目标剧目的 6:5 首页精选图。'
-                : '当前使用所选轮播图片。'}
+                ? '当前使用目标剧目的 4:3 首页精选图。'
+                : '当前轮播图片按 4:3 居中展示。'}
             </p>
             <small>
               目标剧目有首页精选图时优先展示，所选轮播图片作为备用。

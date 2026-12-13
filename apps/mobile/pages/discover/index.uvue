@@ -53,7 +53,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { onBackPress, onShow, onHide, onResize, onReady } from '@dcloudio/uni-app';
-import { layoutViewportWidth, posterColumnWidth } from '../../common/poster-layout';
+import { featuredHeight, layoutViewportWidth, posterColumnWidth } from '../../common/poster-layout';
 // #ifdef WEB
 import HomeScreenInstall from '../../web/home-screen-install.vue';
 // #endif
@@ -94,7 +94,7 @@ const loading = ref(true),
   heroes = ref<Banner[]>([]),
   slots = ref<Slot[]>([]);
 let request = 0;
-const heroHeight = computed(() => Math.round((viewportWidth.value - 40) * 5 / 6));
+const heroHeight = computed(() => featuredHeight(viewportWidth.value - 40));
 const slotTitle = computed(() => slots.value[0]?.title ?? '为你精选');
 const highlights = computed(() => {
   const fallback = dramas.value[0];

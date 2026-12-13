@@ -33,7 +33,7 @@
       />
       <view v-if="!loading && error.length === 0" class="theater-grid">
         <view v-for="(d, index) in dramas" :key="d.id" :class="['theater-grid-item', index % 3 === 2 ? 'theater-grid-last' : '']" :style="{ width: posterWidth + 'px' }">
-          <PosterCard :drama="d" :tone="index % 3" :theater-height="posterHeight" @open="openDrama(d.id)" />
+          <PosterCard :drama="d" :tone="index % 3" :card-width="posterWidth" theater @open="openDrama(d.id)" />
         </view>
       </view>
       <button v-if="cursor && !loading && error.length === 0" class="secondary-button" :disabled="loadingMore" @click="more">
@@ -43,7 +43,7 @@
   </scroll-view>
 </template>
 <script setup lang="ts">
-import { layoutViewportWidth } from '../common/poster-layout';
+import { layoutViewportWidth, posterColumnWidth } from '../common/poster-layout';
 import { computed, ref, onMounted } from 'vue';
 import { onResize } from '@dcloudio/uni-app';
 import Feedback from './feedback.uvue';
@@ -63,8 +63,7 @@ onMounted(measureViewport);
 onResize(measureViewport);
 const contentWidth = computed(() => Math.min(640, viewportWidth.value));
 // Resolve the dimensions before passing them to the native layout engine.
-const posterWidth = computed(() => Math.floor((contentWidth.value - 60) / 3));
-const posterHeight = computed(() => Math.round(posterWidth.value * 3 / 2));
+const posterWidth = computed(() => posterColumnWidth(contentWidth.value));
 const openNewRankings = () => uni.navigateTo({ url: '/pages/rankings/index?kind=new' });
 let request = 0;
 async function load() {

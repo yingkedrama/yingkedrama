@@ -254,7 +254,7 @@ onUnmounted(() => {
 }
 .comment-cover {
   margin-right: 10px;
-  width: 44px;
+  width: 36px;
   height: 48px;
   flex-shrink: 0;
   border-radius: 11px;

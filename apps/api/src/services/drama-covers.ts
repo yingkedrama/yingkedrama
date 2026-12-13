@@ -69,14 +69,15 @@ export async function saveDramaCovers(
           [ids, creator ? dramaId : null, creator ? creatorKey(creator) : null],
           db,
         );
-        if (assets.length !== 4)
+        if (assets.length !== new Set(ids).size)
           throw new ApiError(
             400,
             'INVALID_COVER',
-            '请使用为当前剧目上传且已核验的原图及三张裁剪图',
+            '请使用为当前剧目上传且已核验的原图和裁剪图',
           );
-        for (const [index, profile] of coverProfiles.entries()) {
-          const asset = assets.find((a) => a.id === ids[index + 1]);
+        for (const profile of coverProfiles) {
+          const assetId = input[`${profile.key}AssetId`];
+          const asset = assets.find((a) => a.id === assetId);
           if (
             !asset ||
             asset.width !== profile.width ||

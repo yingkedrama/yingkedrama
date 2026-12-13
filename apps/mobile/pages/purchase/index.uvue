@@ -514,7 +514,7 @@ onUnload(() => { active = false; checkout.dispose(); });
 .purchase-card { border-radius: 15px; border: 1px solid #ebdde8; background-color: #ffffff; }
 .purchase-pending { margin-top: 16px; padding: 13px; }
 .purchase-summary { flex-direction: row; align-items: center; min-height: 150px; padding: 13px; }
-.purchase-cover { width: 82px; height: 122px; margin-right: 14px; border-radius: 10px; }
+.purchase-cover { width: 81px; height: 108px; flex-shrink: 0; margin-right: 14px; border-radius: 10px; }
 .purchase-summary-copy { flex: 1; }
 .purchase-title { color: #201420; font-size: 20px; font-family: HulaHoopUIBold; margin-bottom: 4px; }
 .purchase-money { font-family: HulaHoopUIBold; color: #f54fa4; font-size: 14px; }

@@ -4,7 +4,7 @@
     @click="$emit('open')"
     role="button"
     :aria-label="drama.title"
-    ><view :class="['poster__picture', 'poster__image-space', tall || theaterHeight ? 'poster__picture-tall' : '', presentation ? 'poster__picture-library' : '', presentation === 'purchased' ? 'poster__picture-owned' : '']"
+    ><view :class="['poster__picture', 'poster__image-space', tall || theater ? 'poster__picture-tall' : '', presentation ? 'poster__picture-library' : '', presentation === 'purchased' ? 'poster__picture-owned' : '']"
       :style="{ height: pictureHeight + 'px' }"
       ><image
         v-if="drama.coverUrl"
@@ -14,34 +14,26 @@
         mode="aspectFill"
       /><view v-else class="poster__missing"
         ><text class="poster__missing-text">呼拉圈</text></view
-      ><view v-if="theaterHeight && drama.coverUrl" class="poster__shade" />
+      ><view v-if="theater && drama.coverUrl" class="poster__shade" />
       <text v-if="badge || drama.publishedCount > 0" :class="['poster__count', tone === 1 ? 'poster__count-yellow' : tone === 2 ? 'poster__count-lilac' : '']"
         >{{ badge || (presentation ? drama.publishedCount + ' 集' : dramaEpisodeLabel(drama)) }}</text
       ></view
-    ><text :class="['poster__title', 'poster__text-space', presentation ? 'poster__title-library' : '', presentation === 'purchased' ? 'poster__title-owned' : '', theaterHeight ? 'poster__title-theater' : '']" :max-lines="1">{{ drama.title }}</text
-    ><view :class="['poster__meta', presentation ? 'poster__meta-library' : '', presentation === 'purchased' ? 'poster__meta-owned' : '', theaterHeight ? 'poster__meta-theater' : '']">
-      <text :class="['poster__category', theaterHeight ? 'poster__category-theater' : '']" :max-lines="1">{{ drama.categoryName || '精选短剧' }}</text>
+    ><text :class="['poster__title', 'poster__text-space', presentation ? 'poster__title-library' : '', presentation === 'purchased' ? 'poster__title-owned' : '', theater ? 'poster__title-theater' : '']" :max-lines="1">{{ drama.title }}</text
+    ><view :class="['poster__meta', presentation ? 'poster__meta-library' : '', presentation === 'purchased' ? 'poster__meta-owned' : '', theater ? 'poster__meta-theater' : '']">
+      <text :class="['poster__category', theater ? 'poster__category-theater' : '']" :max-lines="1">{{ drama.categoryName || '精选短剧' }}</text>
       <text v-if="showStatus && drama.seriesStatus" class="poster__status">{{ drama.seriesStatus === 'completed' ? '已完结' : '连载中' }}</text>
     </view>
   </view>
 </template>
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue';
-import { onResize } from '@dcloudio/uni-app';
-import { layoutViewportWidth, posterColumnWidth } from '../common/poster-layout';
+import { computed } from 'vue';
+import { posterHeight } from '../common/poster-layout';
 import { dramaEpisodeLabel } from '../common/drama';
 import type { Drama } from '../common/types';
-const props = defineProps<{ cardWidth?: number; drama: Drama; tone?: number; tall?: boolean; theaterHeight?: number; badge?: string; showStatus?: boolean; presentation?: 'library' | 'purchased' }>();
+const props = defineProps<{ cardWidth: number; drama: Drama; tone?: number; tall?: boolean; theater?: boolean; badge?: string; showStatus?: boolean; presentation?: 'library' | 'purchased' }>();
 defineEmits(['open']);
-const viewportWidth = ref(layoutViewportWidth(uni.getWindowInfo().windowWidth));
-function measureViewport() { viewportWidth.value = layoutViewportWidth(uni.getWindowInfo().windowWidth); }
-onMounted(measureViewport);
-onResize(measureViewport);
-const pictureHeight = computed(() => {
-  if (props.theaterHeight) return props.theaterHeight;
-  const width = props.cardWidth ?? posterColumnWidth(viewportWidth.value);
-  return Math.round(width * (props.presentation === 'purchased' ? 146 / 113 : props.presentation === 'library' ? 142 / 111 : 3 / 2));
-});
+// The purchased card has a 1px border on each side.
+const pictureHeight = computed(() => posterHeight(props.cardWidth - (props.presentation === 'purchased' ? 2 : 0)));
 </script>
 <style>
 .poster {

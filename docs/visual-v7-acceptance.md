@@ -24,7 +24,7 @@
 | 21 · 客服弹窗       | `components/support-bubble`       | 高度、快捷引导、关闭与输入区；引导头像可进入本人反馈     |
 | 03 · 创作者公开主页 | `pages/creator-profile/index`     | 302px 头图、资料、粉丝群与三列作品                       |
 
-`common/account-visual.css` 使用明确的简单 class，在本轮页面中复用安全区、背景和页头。签到横幅装饰、个人页背景和社区图标取自附件独立图层。`PosterCard` 的展示选项只改变追剧页容器，2:3、4:5、6:5 三份图片的保存规格见[封面裁剪](cover-cropping.md)。
+`common/account-visual.css` 使用明确的简单 class，在本轮页面中复用安全区、背景和页头。签到横幅装饰、个人页背景和社区图标取自附件独立图层。`PosterCard` 的展示选项只改变追剧页容器，当时的 2:3、4:5、6:5 规格已由双比例方案取代，现行规则见[封面裁剪](cover-cropping.md)。
 
 ## 操作、接口与失败处理
 

@@ -121,7 +121,7 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
           );
       }
       await db.query(
-        "INSERT INTO operation_assets(id,source,bucket,object_key,mime_type,size_bytes,width,height,sha256,created_by_actor) VALUES($1,'generated','fixture-covers',$2,'image/png',100,100,100,repeat('a',64),'test'),($3,'generated','fixture-covers',$4,'image/png',100,100,100,repeat('a',64),'test')",
+        "INSERT INTO operation_assets(id,source,bucket,object_key,mime_type,size_bytes,width,height,sha256,created_by_actor) VALUES($1,'generated','fixture-covers',$2,'image/png',100,100,100,repeat('a',64),'test'),($3,'generated','fixture-covers',$4,'image/png',100,90,120,repeat('a',64),'test')",
         [ids.cover, prefix + '.png', ids.cpCover, prefix + '-cp.png'],
       );
       await db.query(

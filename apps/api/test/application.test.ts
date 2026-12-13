@@ -536,6 +536,7 @@ test('application authorization, transactions, upload verification and publicati
             new URL('../../../docs/design/assets/night.jpg', import.meta.url),
           ),
         )
+          .resize(720, 960)
           .png()
           .toBuffer();
         const ticket = await ok<UploadTicket>(

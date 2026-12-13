@@ -47,8 +47,8 @@ export async function creatorCover(
   dramaId: string,
   uploader: string,
 ) {
-  const [row] = await query(
-    `SELECT a.id FROM operation_assets a JOIN upload_sessions s ON s.id=a.upload_session_id
+  const [row] = await query<{ width: number; height: number }>(
+    `SELECT a.width,a.height FROM operation_assets a JOIN upload_sessions s ON s.id=a.upload_session_id
      WHERE a.id=$1 AND a.status='ready' AND s.creator_drama_id=$2 AND s.created_by_actor=$3
      FOR SHARE OF a`,
     [assetId, dramaId, uploader],
@@ -97,6 +97,7 @@ export async function updateCreatorDrama(
 ) {
   const [row] = await query<Pick<Drama, 'id' | 'rowVersion' | 'seriesStatus'>>(
     `UPDATE dramas SET title=$2,summary=$3,category_id=$4,cover_asset_id=$5,
+       ranking_cover_asset_id=CASE WHEN cover_asset_id IS DISTINCT FROM $5 THEN NULL ELSE ranking_cover_asset_id END,
        series_status=COALESCE($6,series_status),cp_name=$7,cp_cover_asset_id=$8,
        row_version=row_version+1,updated_at=now()
        WHERE id=$1 RETURNING id,row_version::text AS "rowVersion",series_status AS "seriesStatus"`,

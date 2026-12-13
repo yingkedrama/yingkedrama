@@ -395,8 +395,9 @@ export function Assets() {
         </Notice>
       )}
       <p className="muted">
-        支持 JPG / PNG / WebP，建议压缩到 3 MB
-        以内以适配当前上传入口。仅未被引用的素材可归档。
+        支持 JPG / PNG / WebP，建议压缩到 3 MB 以内。剧目封面和榜单使用
+        3:4，首页精选使用
+        4:3。上传其他比例的原图请在剧目详情裁剪。仅未被引用的素材可归档。
       </p>
       <State
         loading={list.loading}

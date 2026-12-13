@@ -188,6 +188,9 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
             {canEdit && can(session, 'asset:write') && (
               <CoverCropper
                 key={dramaData.rowVersion}
+                title={dramaData.title}
+                publishedCount={dramaData.publishedCount}
+                summary={dramaData.summary}
                 rowVersion={dramaData.rowVersion}
                 images={{
                   poster: dramaData.coverUrl,
@@ -214,7 +217,7 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
                 }
                 onSaved={() => {
                   drama.reload();
-                  setFeedback({ text: '三种用途封面已保存' });
+                  setFeedback({ text: '竖版封面和精选图已保存' });
                 }}
               />
             )}

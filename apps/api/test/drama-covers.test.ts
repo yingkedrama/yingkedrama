@@ -10,7 +10,6 @@ import {
   redis,
   key as cacheKey,
 } from '@shortvideo/runtime';
-import { coverProfiles } from '@shortvideo/contracts/cover-profiles';
 import type { DramaCoverSet } from '@shortvideo/contracts/cover-profiles';
 import { saveDramaCovers } from '../src/services/drama-covers';
 import { createApp } from '../src/app';
@@ -78,12 +77,13 @@ test('cover sets are atomic, versioned, idempotent and scoped to the active crea
     return id;
   }
   async function body(rowVersion = '1'): Promise<DramaCoverSet> {
+    const posterAssetId = await asset(1080, 1440);
     return {
       rowVersion,
       sourceAssetId: await asset(2400, 2400),
-      posterAssetId: await asset(1080, 1620),
-      rankingAssetId: await asset(1080, 1350),
-      featuredAssetId: await asset(1440, 1200),
+      posterAssetId,
+      rankingAssetId: posterAssetId,
+      featuredAssetId: await asset(1440, 1080),
     };
   }
   function call(input: DramaCoverSet, key = randomUUID()) {
@@ -171,20 +171,26 @@ test('cover sets are atomic, versioned, idempotent and scoped to the active crea
       [operator],
     );
     const initial = await snapshot();
-    const foreign = await asset(1080, 1350, other);
+    const foreign = await asset(1080, 1440, other);
     assert.equal(
       (await call({ ...input, rankingAssetId: foreign })).status,
       400,
     );
-    const wrongDrama = await asset(1440, 1200, owner, sibling);
+    const wrongDrama = await asset(1440, 1080, owner, sibling);
     assert.equal(
       (await call({ ...input, featuredAssetId: wrongDrama })).status,
       400,
     );
-    const wrongSize = await asset(900, 1350);
-    const rejected = await call({ ...input, posterAssetId: wrongSize });
-    assert.equal(rejected.status, 400);
-    assert.equal((await rejected.json()).error.code, 'INVALID_COVER_SIZE');
+    for (const invalid of [
+      { posterAssetId: await asset(1080, 1620) },
+      { rankingAssetId: await asset(1080, 1350) },
+      { featuredAssetId: await asset(1440, 1200) },
+      { featuredAssetId: await asset(800, 600) },
+    ]) {
+      const rejected = await call({ ...input, ...invalid });
+      assert.equal(rejected.status, 400);
+      assert.equal((await rejected.json()).error.code, 'INVALID_COVER_SIZE');
+    }
     await query("UPDATE operation_assets SET status='archived' WHERE id=$1", [
       input.featuredAssetId,
     ]);
@@ -193,7 +199,7 @@ test('cover sets are atomic, versioned, idempotent and scoped to the active crea
       input.featuredAssetId,
     ]);
     assert.equal(
-      (await call({ ...input, rankingAssetId: input.posterAssetId })).status,
+      (await call({ ...input, rankingAssetId: input.sourceAssetId })).status,
       400,
     );
     assert.deepEqual(await snapshot(), initial);
@@ -207,6 +213,8 @@ test('cover sets are atomic, versioned, idempotent and scoped to the active crea
     assert.deepEqual(await first.json(), await replay.json());
     const committed = await snapshot();
     assert.equal(committed.row_version, '2');
+    assert.equal(committed.cover_asset_id, input.posterAssetId);
+    assert.equal(committed.ranking_cover_asset_id, input.posterAssetId);
     assert.equal((await call(input)).status, 409);
     assert.equal(
       (await call({ ...input, sourceAssetId: foreign }, key)).status,
@@ -224,7 +232,10 @@ test('cover sets are atomic, versioned, idempotent and scoped to the active crea
     await query('UPDATE users SET creator_enabled=false WHERE id=$1', [owner]);
     assert.equal((await call(input, key)).status, 403);
     await query('UPDATE users SET creator_enabled=true WHERE id=$1', [owner]);
-    const next = await body('2');
+    const next = {
+      ...(await body('2')),
+      rankingAssetId: await asset(1080, 1440),
+    };
     keys.push(randomUUID());
     // An exception after all references are written must roll back the set and idempotency record.
     const invalidActor = { id: randomUUID(), role: 'creator' } as const;
@@ -342,7 +353,40 @@ test('cover sets are atomic, versioned, idempotent and scoped to the active crea
       query('DELETE FROM operation_assets WHERE id=$1', [next.sourceAssetId]),
       { code: '23503' },
     );
-    assert.equal(coverProfiles.length, 3);
+    // Metadata updates must not be a way around either portrait check.
+    const edit = (coverAssetId: string, cpCoverAssetId: string | null = null) =>
+      app.request('/api/v1/creator/studio/dramas/' + drama, {
+        method: 'PATCH',
+        headers: {
+          authorization: 'Bearer ' + token,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          title: 'cover-test',
+          categoryId: null,
+          summary: '',
+          rowVersion: '3',
+          coverAssetId,
+          cpName: 'cover-cp',
+          cpCoverAssetId,
+        }),
+      });
+    assert.equal((await edit(next.featuredAssetId)).status, 400);
+    assert.equal(
+      (await edit(next.posterAssetId, next.featuredAssetId)).status,
+      400,
+    );
+    await query('UPDATE dramas SET ranking_cover_asset_id=$2 WHERE id=$1', [
+      drama,
+      next.rankingAssetId,
+    ]);
+    const replacement = await asset(600, 800);
+    assert.equal((await edit(replacement)).status, 200);
+    assert.equal(
+      requireRow((await ranks.ranking('new')).find((r) => r.id === drama))
+        .assetId,
+      replacement,
+    );
   } catch (error) {
     console.error(error);
     throw error;

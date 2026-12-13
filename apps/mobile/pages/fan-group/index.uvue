@@ -195,7 +195,7 @@ onUnload(() => { visible = false; stop(); });
 .fan-head { padding-top: 0; padding-bottom: 0; }
 .fan-title { margin-bottom: 18px; }
 .fan-subject { flex-direction: row; align-items: center; min-height: 96px; border-radius: 20px; }
-.fan-cover { margin-right: 13px; width: 60px; height: 66px; flex-shrink: 0; border-radius: 12px; }
+.fan-cover { margin-right: 13px; width: 57px; height: 76px; flex-shrink: 0; border-radius: 12px; }
 .fan-kind { color: #ac2065; font-size: 11px; font-family: HulaHoopUIBold; }
 .fan-action { margin-right: 8px; flex: 1; min-width: 0; height: 38px; line-height: 38px; font-size: 12px; font-family: HulaHoopUIBold; }
 .fan-action-last { margin-right: 0; }
@@ -205,7 +205,6 @@ onUnload(() => { visible = false; stop(); });
 
 .fan-title { margin-bottom: 24px; }
 .fan-subject { min-height: 106px; padding: 14px; margin-bottom: 12px; }
-.fan-cover { width: 62px; height: 76px; }
 .fan-chat-title { margin-top: 8px; margin-bottom: 6px; }
 .fan-compose { padding-bottom: calc(38px + env(safe-area-inset-bottom)); }
 

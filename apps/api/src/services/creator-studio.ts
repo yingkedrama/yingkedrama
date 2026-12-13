@@ -24,10 +24,11 @@ import {
   resolveEpisodeBatch,
   signDrama,
   signDramaEditor,
+  requirePortraitCover,
 } from './content';
 import { idempotent } from './idempotency';
 import { invalidateCatalog } from './catalog-snapshot';
-import { invalidateCpRanking } from './hulahoop';
+import { invalidateCpRanking, invalidateRankings } from './hulahoop';
 
 export const creatorKey = (actor: CreatorActor) => 'creator:' + actor.id;
 
@@ -151,7 +152,7 @@ export async function editDrama(
   dramaId: string,
   input: z.infer<typeof creatorDramaUpdate>,
 ) {
-  const { row, homeRevision, cpChanged } = await transaction(async (db) => {
+  const result = await transaction(async (db) => {
     await requireCreator(actor, db);
     const existing = await requireOwnedDrama(db, actor, dramaId, true);
     if (existing.rowVersion !== input.rowVersion) throw conflict();
@@ -159,38 +160,32 @@ export async function editDrama(
       throw new ApiError(409, 'COVER_REQUIRED', '已发布剧目必须保留封面');
     if (input.categoryId !== existing.categoryId)
       await requireCategory(db, input.categoryId);
-    if (
-      input.coverAssetId &&
-      input.coverAssetId !== existing.coverAssetId &&
-      !(await studio.creatorCover(
+    async function checkPortrait(assetId: string, label: string) {
+      const asset = await studio.creatorCover(
         db,
-        input.coverAssetId,
+        assetId,
         dramaId,
         creatorKey(actor),
-      ))
-    )
-      throw new ApiError(400, 'INVALID_COVER', '请选择为当前剧目上传的封面');
+      );
+      if (!asset)
+        throw new ApiError(
+          400,
+          'INVALID_COVER',
+          '请选择为当前剧目上传的' + label,
+        );
+      requirePortraitCover(asset);
+    }
+    const coverChanged = input.coverAssetId !== existing.coverAssetId;
+    if (coverChanged && input.coverAssetId)
+      await checkPortrait(input.coverAssetId, '封面');
     const cpName = input.cpName === undefined ? existing.cpName : input.cpName;
     const cpCoverAssetId = cpName
       ? input.cpCoverAssetId === undefined
         ? existing.cpCoverAssetId
         : input.cpCoverAssetId
       : null;
-    if (
-      cpCoverAssetId &&
-      cpCoverAssetId !== existing.cpCoverAssetId &&
-      !(await studio.creatorCover(
-        db,
-        cpCoverAssetId,
-        dramaId,
-        creatorKey(actor),
-      ))
-    )
-      throw new ApiError(
-        400,
-        'INVALID_COVER',
-        '请选择为当前剧目上传的 CP 榜图片',
-      );
+    if (cpCoverAssetId && cpCoverAssetId !== existing.cpCoverAssetId)
+      await checkPortrait(cpCoverAssetId, ' CP 榜图片');
     const cpChanged =
       cpName !== existing.cpName || cpCoverAssetId !== existing.cpCoverAssetId;
     const row = requireRow(
@@ -215,10 +210,12 @@ export async function editDrama(
         : {}),
       ...(cpChanged ? { cpName, cpCoverAssetId } : {}),
     });
-    return { row, homeRevision, cpChanged };
+    return { row, homeRevision, cpChanged, coverChanged };
   });
-  if (homeRevision && cpChanged) invalidateCpRanking();
+  const { row, homeRevision, cpChanged, coverChanged } = result;
   if (homeRevision) {
+    if (coverChanged) invalidateRankings();
+    else if (cpChanged) invalidateCpRanking();
     await Promise.allSettled([
       advanceCacheRevision(redis, key('drama:' + dramaId), row.rowVersion),
       advanceCacheRevision(redis, key('home:default'), homeRevision),

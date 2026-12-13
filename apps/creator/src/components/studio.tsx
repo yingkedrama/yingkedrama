@@ -15,7 +15,7 @@ import {
   maxEpisodeNo,
 } from '@shortvideo/contracts';
 import { message, request } from '../lib/client';
-import { CoverCropper } from '@shortvideo/cover-cropper';
+import { CoverCropper, PortraitPicker } from '@shortvideo/cover-cropper';
 import { prepareUpload } from '../lib/studio-upload';
 import { BatchUpload } from './batch-upload';
 import { CreatorPricingPanel } from './creator-pricing';
@@ -366,49 +366,6 @@ function useImageUpload(path: string) {
   return { file, preview, progress, select, upload };
 }
 
-function ImagePicker({
-  label,
-  url,
-  image,
-  onError,
-}: {
-  label: string;
-  url: string | null;
-  image: ReturnType<typeof useImageUpload>;
-  onError: (error: string) => void;
-}) {
-  return (
-    <div className="studio-cover-settings">
-      <strong>{label}</strong>
-      <Cover url={image.preview ?? url} label={label} />
-      <label className="secondary studio-picker">
-        {url || image.file ? '更换图片' : '选择图片'}
-        <input
-          type="file"
-          aria-label={'选择' + label}
-          accept=".jpg,.jpeg,.png,.webp"
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            event.target.value = '';
-            if (!file) return;
-            try {
-              image.select(file);
-              onError('');
-            } catch (failure) {
-              onError(message(failure));
-            }
-          }}
-        />
-      </label>
-      {image.file && (
-        <small className="muted" title={image.file.name}>
-          {image.file.name}
-        </small>
-      )}
-    </div>
-  );
-}
-
 function DramaSettings({
   drama,
   path,
@@ -421,7 +378,6 @@ function DramaSettings({
   onSaved: () => void;
 }) {
   const categories = useStudioData<Category[]>('studio/categories', onExit);
-  const cover = useImageUpload(path);
   const cpImage = useImageUpload(path);
   const [cpName, setCpName] = useState(drama.cpName ?? '');
   const [useDramaCover, setUseDramaCover] = useState(false);
@@ -448,7 +404,6 @@ function DramaSettings({
     const controller = new AbortController();
     operation.current = controller;
     try {
-      const coverAssetId = await cover.upload(controller.signal);
       const cpCoverAssetId = name
         ? ((await cpImage.upload(controller.signal)) ??
           (useDramaCover ? null : drama.cpCoverAssetId))
@@ -457,7 +412,7 @@ function DramaSettings({
         path,
         {
           ...input,
-          coverAssetId: coverAssetId ?? drama.coverAssetId,
+          coverAssetId: drama.coverAssetId,
           cpName: name || null,
           cpCoverAssetId,
           rowVersion: drama.rowVersion,
@@ -476,6 +431,9 @@ function DramaSettings({
     <>
       <CoverCropper
         key={drama.rowVersion}
+        title={drama.title}
+        publishedCount={drama.publishedCount}
+        summary={drama.summary}
         rowVersion={drama.rowVersion}
         images={{
           poster: drama.coverUrl,
@@ -497,14 +455,8 @@ function DramaSettings({
       >
         <h2>剧目资料</h2>
         <ErrorNotice error={categories.error} retry={categories.refresh} />
-        <fieldset className="studio-metadata-editor" disabled={busy}>
+        <fieldset disabled={busy}>
           <Metadata drama={drama} categories={categories.data} />
-          <ImagePicker
-            label="剧目封面"
-            url={drama.coverUrl}
-            image={cover}
-            onError={setError}
-          />
         </fieldset>
         <fieldset
           className="studio-metadata-editor studio-cp-editor"
@@ -521,8 +473,8 @@ function DramaSettings({
               />
             </label>
             <p className="muted">
-              留空会移除 CP 榜条目。未设置专用图片时优先使用 4:5
-              榜单图，再沿用主海报。
+              留空会移除 CP 榜条目。默认沿用 3:4 榜单封面，也可以单独裁剪 CP
+              榜图片。
             </p>
             {(cpImage.file || (!useDramaCover && drama.cpCoverAssetId)) && (
               <button
@@ -534,16 +486,29 @@ function DramaSettings({
               </button>
             )}
           </div>
-          <ImagePicker
-            label="CP 榜图片"
-            url={useDramaCover ? null : drama.cpCoverUrl}
-            image={cpImage}
-            onError={setError}
-          />
+          <div className="studio-cover-settings">
+            <strong>CP 榜图片 · 3:4</strong>
+            <Cover
+              url={
+                cpImage.preview ??
+                (useDramaCover ? null : drama.cpCoverUrl) ??
+                drama.rankingCoverUrl ??
+                drama.coverUrl
+              }
+              label="CP 榜图片"
+            />
+            <PortraitPicker
+              disabled={busy}
+              onSelect={(file) => {
+                cpImage.select(file);
+                setError('');
+              }}
+            />
+            {cpImage.file && (
+              <small className="muted">{cpImage.file.name}</small>
+            )}
+          </div>
         </fieldset>
-        {cover.progress !== null && (
-          <UploadProgress label="剧目封面上传" value={cover.progress} />
-        )}
         {cpImage.progress !== null && (
           <UploadProgress label="CP 榜图片上传" value={cpImage.progress} />
         )}

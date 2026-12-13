@@ -1,7 +1,7 @@
 <template>
   <view class="page visual-page creator-page">
     <scroll-view class="page-scroll" direction="vertical" @scrolltolower="more">
-      <view class="creator-hero">
+      <view class="creator-hero" :style="{ height: heroHeight + 'px' }">
         <image
           v-if="cover"
           class="creator-hero-image"
@@ -97,11 +97,11 @@
             >
               <image
                 v-if="work.coverUrl"
-                class="creator-poster" :style="{ height: Math.round(posterWidth * 155 / 109) + 'px' }"
+                class="creator-poster" :style="{ height: workHeight + 'px' }"
                 :src="work.coverUrl || ''"
                 mode="aspectFill"
               />
-              <view v-else class="creator-poster creator-poster-fallback" :style="{ height: Math.round(posterWidth * 155 / 109) + 'px' }"
+              <view v-else class="creator-poster creator-poster-fallback" :style="{ height: workHeight + 'px' }"
                 ><text class="muted-label">{{
                   work.title.slice(0, 1)
                 }}</text></view
@@ -127,7 +127,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { onLoad, onResize, onShow, onUnload, onReady } from '@dcloudio/uni-app';
-import { layoutViewportWidth, posterColumnWidth } from '../../common/poster-layout';
+import { featuredHeight, layoutViewportWidth, posterColumnWidth, posterHeight } from '../../common/poster-layout';
 import Feedback from '../../components/feedback.uvue';
 import {
   accountSession,
@@ -143,7 +143,9 @@ const viewportWidth = ref(layoutViewportWidth(uni.getWindowInfo().windowWidth));
 function measureViewport() { viewportWidth.value = layoutViewportWidth(uni.getWindowInfo().windowWidth); }
 onReady(measureViewport);
 onResize(measureViewport);
+const heroHeight = computed(() => featuredHeight(viewportWidth.value));
 const posterWidth = computed(() => posterColumnWidth(viewportWidth.value, 56, 5));
+const workHeight = computed(() => posterHeight(posterWidth.value));
 
 const profile = ref<PublicCreator | null>(null);
 const failedAvatarId = ref('');
@@ -230,24 +232,22 @@ async function follow() {
 <style>
 @import '../../common/account-visual.css';
 .creator-hero {
-  height: 295px;
   background-color: #f7e2ef;
 }
-.creator-hero-image,
-.creator-hero-shade {
+.creator-hero-image {
   position: absolute;
   left: 0;
   top: 0;
   width: 100%;
-  height: 295px;
+  height: 100%;
 }
 .creator-hero-shade {
-  background-image: linear-gradient(
-    to bottom,
-    rgba(32, 20, 32, 0.14),
-    rgba(255, 249, 252, 0),
-    #fff9fc
-  );
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 57px;
+  background-image: linear-gradient(to bottom, rgba(251, 245, 248, 0), #fbf5f8);
 }
 .creator-back {
   margin: 8px 20px;
@@ -329,8 +329,6 @@ async function follow() {
   justify-content: center;
 }
 
-.creator-hero, .creator-hero-image, .creator-hero-shade { height: 302px; }
-.creator-hero-shade { background-image: linear-gradient(to bottom, rgba(255,249,252,0), rgba(255,249,252,0), #fff9fc); }
 .creator-back { margin: 10px 20px; width: 36px; height: 36px; }
 .creator-profile-content { padding: 0 28px 28px; margin-top: -38px; }
 .creator-avatar { width: 72px; height: 72px; border-radius: 36px; margin-right: 10px; }
@@ -356,7 +354,6 @@ async function follow() {
 .creator-follow { height: 26px; line-height: 26px; }
 
 .creator-page { background-image: linear-gradient(to bottom, #fff4f9, #fbf6f9, #fffbfd); }
-.creator-hero-shade { top: 245px; height: 57px; background-image: linear-gradient(to bottom, rgba(251, 245, 248, 0), #fbf5f8); }
 .creator-follow { min-width: 76px; }
 .creator-room-info { top: -5px; }
 .creator-room-title { margin-bottom: 5px; }

@@ -314,11 +314,22 @@ function open(index: number, play: boolean) {
 }
 .featured-carousel__meta {
   flex: 1;
+  min-width: 0;
+  margin-right: 32px;
   color: #f7e3f0;
   font-size: 12px;
   line-height: 19px;
   font-family: HulaHoopUIRegular;
 }
+/* #ifdef WEB */
+.featured-carousel__title,
+.featured-carousel__summary,
+.featured-carousel__meta {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* #endif */
 .featured-carousel__play {
   width: 111px;
   height: 40px;

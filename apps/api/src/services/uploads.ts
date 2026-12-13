@@ -579,8 +579,8 @@ export async function complete(
     )
       throw new ApiError(400, 'INVALID_IMAGE', '图片格式或尺寸无效');
     meta = {
-      width: m.width,
-      height: m.height,
+      width: m.autoOrient.width,
+      height: m.autoOrient.height,
       sha256: createHash('sha256').update(bytes).digest('hex'),
     };
     verifiedKey = `assets/${id}/verified-${meta.sha256}`;
