@@ -37,4 +37,4 @@ App 与网页共享 uvue 布局。显示图只等比例缩小，历史图片在�
 - `pnpm --filter @shortvideo/cover-cropper test` 验证几何、默认取景、边界和素材复用规则；`pnpm --filter @shortvideo/mobile test` 验证视口与布局计算。
 - 在隔离开发环境运行 `pnpm --filter @shortvideo/api test`。`apps/api/test/drama-covers.test.ts` 覆盖权限和归属、精确尺寸、共用竖图、旧比例拒绝、单图绑定、事务回滚、版本冲突、幂等、归档保护与读取回退。
 - 本地浏览器通过共享组件与模拟上传回调验证拖动、缩放、切换、重置、导出、CP 裁剪与失败重试。HBuilderX 内置编译器的 Web 产物用本地数据验证 320、393、430px 下的发现页、剧场、榜单和详情海报。截图位于忽略目录 `output/playwright/cover-ratios/`。真实 API 联调和原生真机需另外验收。
-- 旧三比例版本随 Android `0.1.22` 上线，生产 0044 已应用，见[历史发布记录](mobile.md#android-0122-与网页同步发布2026-12-10)。本次双比例改动未发布。API 与两个工作台须协调切换，旧工作台生成的旧尺寸不能提交给新 API；网页 App 和原生端分别构建更新。
+- 旧三比例版本随 Android `0.1.22` 上线，生产 0044 已应用，见[历史发布记录](mobile.md#android-0122-与网页同步发布2026-12-10)。双比例版本已在 API、两个工作台、网页 App 和 Android 上线，见[0.1.25 发布记录](mobile.md#android-0125-与网页同步发布2026-12-13)。如旧工作台提交时提示图片尺寸不符，刷新页面后重新选取原图裁剪。

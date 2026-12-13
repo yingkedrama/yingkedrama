@@ -457,3 +457,9 @@ Android 最终为 `0.1.24` / `124`，`0.1.23` 候选因冷启动裁切未发布�
 更新通知服务端改为原 Vercel Hono API 直接调用个推 REST V2，不经过 UniCloud。配置仅位于原 API 项目的 Production / Sensitive 环境变量：`GETUI_APP_ID`、`GETUI_APP_KEY`、`GETUI_MASTER_SECRET`；使用与既有 0.1.24 SDK 相同的个推应用身份。旧 `UPDATE_PUSH_ENDPOINT`、`UPDATE_PUSH_SECRET` 在新代码中不读取，已经从生产配置移除。没有给后台前端、网页、Worker 或支付服务增加密钥，也没有更换业务数据库或新建推送项目。部署和真实送达验收见[更新通知](app-update-notifications.md)。
 
 直连提交 `98cf8ef` 已触发 Git 自动部署，原 API `dpl_oMqf24U9P7PmQ88L8zMR2evM6bWm`、后台 `dpl_2psBtMt7Bpenbm3A5Uw6ma3F5viu` 和创作者服务均 Ready 并绑定生产域名。线上配置接口与工作台直连提示已核验；未重发历史版本通知，定向设备测试与生产配置核验分别记录。后续修正个推实际 HTTP 401 / code 10001 的 token 失效响应。
+
+## 2026-12-13 双比例封面发布
+
+提交 `343751a` 经本机 Clash 代理推送到 `main`。Git 自动部署的 API、运营后台、创作者网站均为 Ready，生产域名分别为 `api.hulaquan.tv`、`admin.hulaquan.tv` 和 `hulaquan.tv`，已核对三者的生产提交。复用生产迁移 0044，无新增迁移。
+
+`pnpm mobile:web` 使用 HBuilderX 5.34 构建同一份移动源码，独立发布至 `yingkedrama-app`。`app.hulaquan.tv` 指向 Ready 部署 `dpl_7p3q6dqgNPfNiUGYXxpKHYS4hxkq`，根路径 HTML 和 263 个产物文件的摘要均匹配，同源首页与分类接口返回 200。移动视口与 Android 下载验收见[0.1.25 发布记录](mobile.md#android-0125-与网页同步发布2026-12-13)。
