@@ -215,9 +215,14 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
                     signal,
                   })
                 }
-                onSaved={() => {
+                onSaved={(purpose) => {
                   drama.reload();
-                  setFeedback({ text: '竖版封面和精选图已保存' });
+                  setFeedback({
+                    text:
+                      purpose === 'poster'
+                        ? '常规封面已保存'
+                        : '精选封面已保存',
+                  });
                 }}
               />
             )}

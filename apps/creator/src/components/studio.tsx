@@ -375,7 +375,7 @@ function DramaSettings({
   drama: CreatorDramaDetail['drama'];
   path: string;
   onExit: Exit;
-  onSaved: () => void;
+  onSaved: (message: string) => void;
 }) {
   const categories = useStudioData<Category[]>('studio/categories', onExit);
   const cpImage = useImageUpload(path);
@@ -420,7 +420,7 @@ function DramaSettings({
         controller.signal,
         { method: 'PATCH' },
       );
-      if (!controller.signal.aborted) onSaved();
+      if (!controller.signal.aborted) onSaved('剧目资料已保存。');
     } catch (failure) {
       if (!controller.signal.aborted) setError(studioError(failure, onExit));
     } finally {
@@ -447,7 +447,11 @@ function DramaSettings({
         save={(input, key, signal) =>
           request(path + '/covers', input, signal, { key })
         }
-        onSaved={onSaved}
+        onSaved={(purpose) =>
+          onSaved(
+            purpose === 'poster' ? '常规封面已保存。' : '精选封面已保存。',
+          )
+        }
       />
       <form
         className="panel studio-form"
@@ -869,7 +873,7 @@ function DramaEditor({
     path,
     onExit,
   );
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState('');
   const drama = data?.drama;
   const processing = data?.episodes.some(
     ({ jobStatus }) =>
@@ -905,7 +909,7 @@ function DramaEditor({
       )}
       {saved && (
         <p className="studio-success" role="status">
-          剧目资料已保存。
+          {saved}
         </p>
       )}
       {data && (
@@ -915,8 +919,8 @@ function DramaEditor({
             drama={data.drama}
             path={path}
             onExit={onExit}
-            onSaved={() => {
-              setSaved(true);
+            onSaved={(message) => {
+              setSaved(message);
               refresh();
             }}
           />

@@ -31,6 +31,15 @@ export function isPortraitCover({
 }) {
   return width > 0 && width * poster.height === height * poster.width;
 }
+export function isFeaturedCover({
+  width,
+  height,
+}: {
+  width: number;
+  height: number;
+}) {
+  return width > 0 && width * featured.height === height * featured.width;
+}
 export type DramaCoverSet = {
   sourceAssetId: string;
   posterAssetId: string;

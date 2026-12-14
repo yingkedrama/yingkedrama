@@ -4,6 +4,7 @@ import {
   coverProfiles,
   cropProfiles,
   isPortraitCover,
+  isFeaturedCover,
 } from '@shortvideo/contracts/cover-profiles';
 import { centerCrop, cropRect, panCrop } from '../src/geometry';
 
@@ -55,15 +56,17 @@ test('invalid source dimensions fail instead of generating empty images', () => 
     assert.throws(() => cropRect(n, 1200, 3 / 4, centerCrop()));
 });
 
-test('a portrait source fills both portrait placements; the featured preset centers on the original', () => {
-  const rects = coverProfiles.map((profile) =>
-    cropRect(1080, 1440, profile.width / profile.height, centerCrop()),
-  );
-  assert.deepEqual(rects, [
-    { x: 0, y: 0, width: 1080, height: 1440 },
-    { x: 0, y: 0, width: 1080, height: 1440 },
-    { x: 0, y: 315, width: 1080, height: 810 },
-  ]);
+test('matching source ratios preserve both complete designs at the default zoom', () => {
+  for (const { width, height } of coverProfiles) {
+    assert.deepEqual(cropRect(width, height, width / height, centerCrop()), {
+      x: 0,
+      y: 0,
+      width,
+      height,
+    });
+  }
+  assert.ok(isFeaturedCover({ width: 1600, height: 1200 }));
+  assert.ok(!isFeaturedCover({ width: 1200, height: 1600 }));
   assert.deepEqual(
     Object.values(cropProfiles).map((p) => [p.ratio, p.width, p.height]),
     [

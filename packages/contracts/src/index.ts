@@ -561,20 +561,27 @@ export * from './app-releases';
 export * from './verification-channels';
 export * from './media-p2p';
 
-export const dramaCoverSetInput = z
+// Legacy clients can still bind both images atomically. Omitted slots are never cleared.
+const posterUpdate = z
   .object({
     rowVersion,
     sourceAssetId: uuid,
     posterAssetId: uuid,
     rankingAssetId: uuid,
-    featuredAssetId: uuid,
+    featuredAssetId: uuid.optional(),
   })
   .strict()
   .refine(
     (v) =>
-      new Set([v.sourceAssetId, v.posterAssetId, v.featuredAssetId]).size ===
-        3 &&
+      v.posterAssetId !== v.sourceAssetId &&
+      v.posterAssetId !== v.featuredAssetId &&
+      v.sourceAssetId !== v.featuredAssetId &&
       v.rankingAssetId !== v.sourceAssetId &&
       v.rankingAssetId !== v.featuredAssetId,
     { message: '仅竖版封面与榜单图片可共用同一素材' },
   );
+export const dramaCoverSetInput = z.union([
+  posterUpdate,
+  z.object({ rowVersion, featuredAssetId: uuid }).strict(),
+]);
+export type DramaCoverUpdate = z.infer<typeof dramaCoverSetInput>;

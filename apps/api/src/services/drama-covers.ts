@@ -7,8 +7,7 @@ import {
 import { key, redis } from '@shortvideo/runtime';
 import { advanceCacheRevision } from '@shortvideo/runtime/cache';
 import { coverProfiles } from '@shortvideo/contracts/cover-profiles';
-import type { DramaCoverSet } from '@shortvideo/contracts/cover-profiles';
-import type { Actor } from '@shortvideo/contracts';
+import type { Actor, DramaCoverUpdate } from '@shortvideo/contracts';
 import { audit } from '../repositories/auth';
 import type { CreatorActor } from '../repositories/auth';
 import {
@@ -26,7 +25,7 @@ export async function saveDramaCovers(
   requestId: string,
   dramaId: string,
   requestKey: string,
-  input: DramaCoverSet,
+  input: DramaCoverUpdate,
 ) {
   const creator = actor.role === 'creator' ? actor : null;
   const result = await transaction(async (db) => {
@@ -50,11 +49,20 @@ export async function saveDramaCovers(
       input,
       async () => {
         if (drama.rowVersion !== input.rowVersion) throw conflict();
+        // Validate only the incoming assets. The untouched artwork may belong to
+        // a different uploader (e.g. an operator supplied the featured image).
+        const portrait = 'posterAssetId' in input ? input : null;
+        const covers = {
+          poster: portrait?.posterAssetId,
+          ranking: portrait?.rankingAssetId,
+          featured: input.featuredAssetId,
+        };
         const ids = [
-          input.sourceAssetId,
-          input.posterAssetId,
-          input.rankingAssetId,
-          input.featuredAssetId,
+          ...new Set(
+            [portrait?.sourceAssetId, ...Object.values(covers)].filter(
+              (id) => id !== undefined,
+            ),
+          ),
         ];
         const assets = await query<{
           id: string;
@@ -69,14 +77,15 @@ export async function saveDramaCovers(
           [ids, creator ? dramaId : null, creator ? creatorKey(creator) : null],
           db,
         );
-        if (assets.length !== new Set(ids).size)
+        if (assets.length !== ids.length)
           throw new ApiError(
             400,
             'INVALID_COVER',
-            '请使用为当前剧目上传且已核验的原图和裁剪图',
+            '请使用为当前剧目上传且已核验的图片',
           );
         for (const profile of coverProfiles) {
-          const assetId = input[`${profile.key}AssetId`];
+          const assetId = covers[profile.key];
+          if (!assetId) continue;
           const asset = assets.find((a) => a.id === assetId);
           if (
             !asset ||
@@ -89,18 +98,25 @@ export async function saveDramaCovers(
               profile.label + '须为 ' + profile.width + ' × ' + profile.height,
             );
         }
-        const row = requireRow(
-          (
-            await query<{ id: string; rowVersion: string }>(
-              `UPDATE dramas SET cover_source_asset_id=$2,cover_asset_id=$3,
-             ranking_cover_asset_id=$4,featured_cover_asset_id=$5,
+        const [row] = await query<{ id: string; rowVersion: string }>(
+          `UPDATE dramas SET cover_source_asset_id=COALESCE($2,cover_source_asset_id),
+             cover_asset_id=COALESCE($3,cover_asset_id),
+             ranking_cover_asset_id=COALESCE($4,ranking_cover_asset_id),
+             featured_cover_asset_id=COALESCE($5,featured_cover_asset_id),
              row_version=row_version+1,updated_at=now()
-           WHERE id=$1 RETURNING id,row_version::text AS "rowVersion"`,
-              [dramaId, ...ids],
-              db,
-            )
-          )[0],
+           WHERE id=$1 AND COALESCE($2,cover_source_asset_id) IS DISTINCT FROM COALESCE($5,featured_cover_asset_id)
+           RETURNING id,row_version::text AS "rowVersion"`,
+          [
+            dramaId,
+            portrait?.sourceAssetId ?? null,
+            covers.poster ?? null,
+            covers.ranking ?? null,
+            covers.featured ?? null,
+          ],
+          db,
         );
+        if (!row)
+          throw new ApiError(400, 'INVALID_COVER', '精选图不能复用竖版原图');
         const homeRevision = await changed(db, 'home', 'default');
         await enqueueCacheInvalidation(db, 'drama', dramaId, row.rowVersion);
         await audit(

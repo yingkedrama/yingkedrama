@@ -16,7 +16,10 @@ import type {
   EpisodeUploadTarget,
   ReturnedEpisode,
 } from '@shortvideo/contracts';
-import { isPortraitCover } from '@shortvideo/contracts/cover-profiles';
+import {
+  isFeaturedCover,
+  isPortraitCover,
+} from '@shortvideo/contracts/cover-profiles';
 import type { z } from 'zod';
 import {
   dramaInput,
@@ -172,7 +175,9 @@ async function verifyAssets(
     );
     if (!a) throw new ApiError(400, 'INVALID_COVER', '请选择可用封面');
     if (requirePortrait) requirePortraitCover(a);
+    return a;
   }
+  return null;
 }
 async function verifyCreator(db: Db, id: string | null) {
   if (id && !(await activeCreator(id, db)))
@@ -316,6 +321,7 @@ export async function updateDrama(
     await verifyAssets(db, input.coverAssetId, coverChanged);
     const [row] = await query<{ id: string; rowVersion: string }>(
       `UPDATE dramas SET title=$2,summary=$3,category_id=$4,cover_asset_id=$5,
+       cover_source_asset_id=CASE WHEN cover_asset_id IS DISTINCT FROM $5 THEN NULL ELSE cover_source_asset_id END,
        ranking_cover_asset_id=CASE WHEN cover_asset_id IS DISTINCT FROM $5 THEN NULL ELSE ranking_cover_asset_id END,
        creator_user_id=$6,creator_bound_at=CASE
          WHEN $6::uuid IS NULL THEN NULL WHEN $7 THEN clock_timestamp() ELSE creator_bound_at END,
@@ -875,7 +881,7 @@ export async function saveBanner(
   input: z.infer<typeof bannerInput>,
 ) {
   return transaction(async (db) => {
-    await verifyAssets(db, input.imageAssetId);
+    const fallback = await verifyAssets(db, input.imageAssetId);
     const d = requireRow(await repo.dramaById(input.targetDramaId, db));
     if (input.status === 'enabled' && d.status !== 'published')
       throw new ApiError(
@@ -883,6 +889,33 @@ export async function saveBanner(
         'TARGET_NOT_PUBLISHED',
         '启用轮播前请先发布目标剧目',
       );
+    if (input.status === 'enabled') {
+      const effective = d.featuredCover
+        ? await verifyAssets(db, d.featuredCover.id)
+        : fallback;
+      if (!effective || !isFeaturedCover(effective)) {
+        // Allow scheduling/title edits on existing live banners without forcing
+        // a historical asset replacement. A new placement needs landscape art.
+        const unchanged =
+          id &&
+          (
+            await query(
+              `SELECT 1 FROM banners WHERE id=$1 AND row_version=$2 AND status='enabled'
+             AND target_drama_id=$3 AND image_asset_id=$4`,
+              [id, rowVersion, input.targetDramaId, input.imageAssetId],
+              db,
+            )
+          )[0];
+        if (!unchanged)
+          throw new ApiError(
+            400,
+            'FEATURED_COVER_REQUIRED',
+            d.featuredCover
+              ? '请先将剧目的精选封面更换为 4:3 横图'
+              : '启用轮播前请为剧目上传精选封面，或选择 4:3 横版轮播图片',
+          );
+      }
+    }
     const values = [
       input.title,
       input.imageAssetId,

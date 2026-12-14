@@ -7,6 +7,7 @@ import type {
   Page,
   Recommendation,
 } from '@shortvideo/contracts';
+import { isFeaturedCover } from '@shortvideo/contracts/cover-profiles';
 import { api, errorText, RequestError, useResource } from '../lib/client';
 import { Badge, Button, Cover, Field, Icon, Modal, Notice, State } from './ui';
 import styles from './operations.module.css';
@@ -233,6 +234,17 @@ export function BannerForm({
     ) ?? [];
   const unpublished =
     status === 'enabled' && drama && drama.status !== 'published';
+  const missingLandscape =
+    status === 'enabled' &&
+    drama &&
+    !drama.featuredCoverUrl &&
+    image &&
+    !isFeaturedCover(image) &&
+    !(
+      banner?.status === 'enabled' &&
+      banner.targetDramaId === targetId &&
+      banner.imageAssetId === imageId
+    );
   return (
     <Modal
       title={banner ? '编辑首页轮播' : '新建首页轮播'}
@@ -249,6 +261,10 @@ export function BannerForm({
           }
           if (unpublished) {
             setError('启用轮播前请先发布目标剧目，或将轮播保存为草稿。');
+            return;
+          }
+          if (missingLandscape) {
+            setError('请先上传剧目的精选封面，或选择 4:3 横版轮播图片。');
             return;
           }
           const fields = new FormData(e.currentTarget);
@@ -481,10 +497,11 @@ export function BannerForm({
             <p>
               {drama?.featuredCoverUrl
                 ? '当前使用目标剧目的 4:3 首页精选图。'
-                : '当前轮播图片按 4:3 居中展示。'}
+                : '未设置精选封面，将使用轮播图片。'}
             </p>
             <small>
-              目标剧目有首页精选图时优先展示，所选轮播图片作为备用。
+              启用时优先使用剧目的精选封面；没有精选封面时，请选择 4:3
+              横版轮播图片。
             </small>
           </aside>
         </div>

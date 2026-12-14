@@ -97,6 +97,7 @@ export async function updateCreatorDrama(
 ) {
   const [row] = await query<Pick<Drama, 'id' | 'rowVersion' | 'seriesStatus'>>(
     `UPDATE dramas SET title=$2,summary=$3,category_id=$4,cover_asset_id=$5,
+       cover_source_asset_id=CASE WHEN cover_asset_id IS DISTINCT FROM $5 THEN NULL ELSE cover_source_asset_id END,
        ranking_cover_asset_id=CASE WHEN cover_asset_id IS DISTINCT FROM $5 THEN NULL ELSE ranking_cover_asset_id END,
        series_status=COALESCE($6,series_status),cp_name=$7,cp_cover_asset_id=$8,
        row_version=row_version+1,updated_at=now()

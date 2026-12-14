@@ -26,3 +26,29 @@ test('the poster may double as the ranking image, but no slot may reuse the sour
   ])
     assert.ok(!dramaCoverSetInput.safeParse({ ...set, ...invalid }).success);
 });
+
+test('independent updates accept just one complete placement, never empty or implicit clears', () => {
+  const posterAssetId = randomUUID();
+  const portrait = {
+    rowVersion: '8',
+    sourceAssetId: randomUUID(),
+    posterAssetId,
+    rankingAssetId: posterAssetId,
+  };
+  const featured = { rowVersion: '9', featuredAssetId: randomUUID() };
+  assert.deepEqual(dramaCoverSetInput.parse(portrait), portrait);
+  assert.deepEqual(dramaCoverSetInput.parse(featured), featured);
+  for (const invalid of [
+    {},
+    { rowVersion: '1' },
+    { rowVersion: '1', posterAssetId },
+    { rowVersion: '1', sourceAssetId: randomUUID() },
+    { ...portrait, featuredAssetId: null },
+    { ...featured, posterAssetId },
+    { ...featured, sourceAssetId: randomUUID() },
+    { ...featured, rankingAssetId: randomUUID() },
+    { ...portrait, sourceAssetId: posterAssetId },
+    { ...featured, featuredAssetId: null },
+  ])
+    assert.equal(dramaCoverSetInput.safeParse(invalid).success, false);
+});

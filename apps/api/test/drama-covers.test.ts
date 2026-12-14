@@ -10,6 +10,7 @@ import {
   redis,
   key as cacheKey,
 } from '@shortvideo/runtime';
+import type { DramaCoverUpdate } from '@shortvideo/contracts';
 import type { DramaCoverSet } from '@shortvideo/contracts/cover-profiles';
 import { saveDramaCovers } from '../src/services/drama-covers';
 import { createApp } from '../src/app';
@@ -22,7 +23,7 @@ import {
 } from '../src/services/content';
 import { requireRow } from '../src/errors';
 
-test('cover sets are atomic, versioned, idempotent and scoped to the active creator and drama', async () => {
+test('cover sets are atomic, versioned, idempotent and scoped to the active creator and drama', async (t) => {
   await connectRuntime();
   const app = createApp();
   const owner = randomUUID(),
@@ -86,7 +87,7 @@ test('cover sets are atomic, versioned, idempotent and scoped to the active crea
       featuredAssetId: await asset(1440, 1080),
     };
   }
-  function call(input: DramaCoverSet, key = randomUUID()) {
+  function call(input: DramaCoverUpdate, key = randomUUID()) {
     keys.push(key);
     return app.request('/api/v1/creator/studio/dramas/' + drama + '/covers', {
       method: 'POST',
@@ -141,9 +142,9 @@ test('cover sets are atomic, versioned, idempotent and scoped to the active crea
       60,
     );
     const input = await body();
-    const adminCall = (path: string, data: object) =>
+    const adminCall = (path: string, data: object, method = 'POST') =>
       app.request('/admin/api/v1' + path, {
-        method: 'POST',
+        method,
         headers: {
           cookie: 'yk_admin=' + adminToken,
           origin: env.ADMIN_ORIGIN,
@@ -387,6 +388,139 @@ test('cover sets are atomic, versioned, idempotent and scoped to the active crea
         .assetId,
       replacement,
     );
+
+    const onlyPoster = {
+      rowVersion: '4',
+      sourceAssetId: await asset(1440, 1080),
+      posterAssetId: input.posterAssetId,
+      rankingAssetId: input.posterAssetId,
+    };
+    const landscape = await asset(1440, 1080, other);
+    await t.test(
+      'portrait works without a featured cover; invalid or foreign landscape requests cannot change it',
+      async () => {
+        assert.equal((await snapshot()).cover_source_asset_id, null);
+        assert.equal((await call(onlyPoster)).status, 200);
+        const after = await snapshot();
+        assert.deepEqual(after, {
+          cover_asset_id: onlyPoster.posterAssetId,
+          cover_source_asset_id: onlyPoster.sourceAssetId,
+          ranking_cover_asset_id: onlyPoster.posterAssetId,
+          featured_cover_asset_id: null,
+          row_version: '5',
+        });
+        for (const featuredAssetId of [
+          landscape,
+          wrongDrama,
+          onlyPoster.posterAssetId,
+          onlyPoster.sourceAssetId,
+        ]) {
+          assert.equal(
+            (await call({ rowVersion: '5', featuredAssetId })).status,
+            400,
+          );
+        }
+        assert.deepEqual(await snapshot(), after);
+      },
+    );
+    await t.test(
+      'only new enabled carousel placements require effective 4:3 art, not drafts or existing live placements',
+      async () => {
+        await query(
+          "INSERT INTO admin_user_permissions(admin_user_id,permission) VALUES($1,'banner:write')",
+          [operator],
+        );
+        const save = (
+          rowVersion: string,
+          imageAssetId: string,
+          status = 'enabled',
+        ) =>
+          adminCall(
+            '/banners/' + banner,
+            {
+              rowVersion,
+              title: 'test',
+              imageAssetId,
+              targetDramaId: drama,
+              placement: 'home',
+              sortOrder: 0,
+              startsAt: null,
+              endsAt: null,
+              status,
+            },
+            'PATCH',
+          );
+        const portrait = input.posterAssetId;
+        assert.equal((await save('1', portrait, 'draft')).status, 200);
+        const missing = await save('2', portrait);
+        assert.equal(missing.status, 400);
+        assert.equal(
+          (await missing.json()).error.code,
+          'FEATURED_COVER_REQUIRED',
+        );
+        await query("UPDATE banners SET status='enabled' WHERE id=$1", [
+          banner,
+        ]);
+        assert.equal((await save('2', portrait)).status, 200);
+        assert.equal((await save('3', next.posterAssetId)).status, 400);
+        assert.equal((await save('3', landscape)).status, 200);
+      },
+    );
+    await t.test(
+      'operator landscape and creator portrait replacements keep each other and reject stale saves',
+      async () => {
+        const before = await snapshot();
+        const setFeatured = { rowVersion: '5', featuredAssetId: landscape };
+        assert.equal(
+          (await adminCall('/dramas/' + drama + '/covers', setFeatured)).status,
+          200,
+        );
+        assert.deepEqual(await snapshot(), {
+          ...before,
+          featured_cover_asset_id: landscape,
+          row_version: '6',
+        });
+        assert.equal(
+          (await call({ ...onlyPoster, rowVersion: '5' })).status,
+          409,
+        );
+        const portrait = {
+          rowVersion: '6',
+          sourceAssetId: next.sourceAssetId,
+          posterAssetId: next.posterAssetId,
+          rankingAssetId: next.posterAssetId,
+        };
+        const replayKey = randomUUID();
+        assert.equal((await call(portrait, replayKey)).status, 200);
+        assert.equal((await call(portrait, replayKey)).status, 200);
+        const current = await snapshot();
+        assert.deepEqual(current, {
+          cover_asset_id: next.posterAssetId,
+          cover_source_asset_id: next.sourceAssetId,
+          ranking_cover_asset_id: next.posterAssetId,
+          featured_cover_asset_id: landscape,
+          row_version: '7',
+        });
+        const update = {
+          rowVersion: '7',
+          featuredAssetId: input.featuredAssetId,
+        };
+        assert.equal((await call(update, replayKey)).status, 409);
+        assert.equal((await call(update)).status, 200);
+        assert.deepEqual(await snapshot(), {
+          ...current,
+          featured_cover_asset_id: input.featuredAssetId,
+          row_version: '8',
+        });
+        const selected = requireRow(
+          (await content.banners()).find((item) => item.id === banner),
+        );
+        assert.equal(
+          (await signBanner(selected, true)).imageAssetId,
+          input.featuredAssetId,
+        );
+      },
+    );
   } catch (error) {
     console.error(error);
     throw error;
@@ -409,7 +543,10 @@ test('cover sets are atomic, versioned, idempotent and scoped to the active crea
     await query('DELETE FROM dramas WHERE id=ANY($1::uuid[])', [
       [drama, sibling],
     ]);
-    await query('DELETE FROM admin_audit_logs WHERE resource_id=$1', [drama]);
+    await query(
+      'DELETE FROM admin_audit_logs WHERE resource_id=$1 OR resource_id=$2',
+      [drama, banner],
+    );
     await query('DELETE FROM idempotency_records WHERE scope=$1', [
       'drama.covers:' + drama,
     ]);

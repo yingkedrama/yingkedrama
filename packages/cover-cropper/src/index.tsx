@@ -3,20 +3,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import { cropProfiles } from '@shortvideo/contracts/cover-profiles';
-import type {
-  CropPurpose,
-  DramaCoverSet,
-} from '@shortvideo/contracts/cover-profiles';
+import type { CropPurpose } from '@shortvideo/contracts/cover-profiles';
+import type { DramaCoverUpdate } from '@shortvideo/contracts';
 import { centerCrop, cropRect, panCrop } from './geometry';
 import type { Crop } from './geometry';
 import './styles.css';
 
 type ImageSource = { file: File; bitmap: ImageBitmap };
-type Frames = Record<CropPurpose, Crop>;
-const initialFrames = (): Frames => ({
-  poster: centerCrop(),
-  featured: centerCrop(),
-});
 export type CoverCropperProps = {
   rowVersion: string;
   title: string;
@@ -34,11 +27,11 @@ export type CoverCropperProps = {
     progress: (value: number) => void,
   ) => Promise<string>;
   save: (
-    input: DramaCoverSet,
+    input: DramaCoverUpdate,
     requestKey: string,
     signal: AbortSignal,
   ) => Promise<unknown>;
-  onSaved: () => void;
+  onSaved: (purpose: CropPurpose) => void;
 };
 function paint(
   canvas: HTMLCanvasElement,
@@ -270,7 +263,7 @@ function CropEditor({
         </button>
         <p className="cover-kit__hint">
           {active === 'featured'
-            ? '精选图默认居中，底部会叠加剧名和观看按钮。'
+            ? '底部会叠加剧名和观看按钮，请留出空间。'
             : '榜单左上角有排名标记，请避开人物脸部。'}
         </p>
         {lowResolution && (
@@ -310,70 +303,81 @@ type PreviewProps = Pick<
   CoverCropperProps,
   'images' | 'title' | 'publishedCount' | 'summary'
 > & {
-  source: ImageSource | null;
-  frames: Frames;
+  purpose: CropPurpose;
+  source?: ImageSource;
+  crop: Crop;
 };
 function Placements({
   images,
   title,
   publishedCount,
   summary,
+  purpose,
   source,
-  frames,
+  crop,
 }: PreviewProps) {
-  function picture(slot: 'poster' | 'ranking' | 'featured') {
-    const purpose = slot === 'ranking' ? 'poster' : slot;
-    const url = images[slot] ?? images.poster;
+  function picture(url?: string | null) {
     if (source)
-      return (
-        <Preview source={source} purpose={purpose} crop={frames[purpose]} />
-      );
+      return <Preview source={source} purpose={purpose} crop={crop} />;
     if (url) return <img src={url} alt={title} />;
-    return <span className="cover-kit__empty">待设置</span>;
+    return (
+      <span className="cover-kit__empty">
+        待上传{purpose === 'poster' ? '竖图' : '横图'}
+      </span>
+    );
   }
+  if (purpose === 'featured')
+    return (
+      <div
+        className="cover-kit__previews"
+        role="group"
+        aria-label="精选展示预览"
+      >
+        <figure>
+          <figcaption>首页精选轮播</figcaption>
+          <div className="cover-kit__featured">
+            {picture(images.featured)}
+            {(source || images.featured) && (
+              <>
+                <span className="cover-kit__badge">本周精选</span>
+                <div className="cover-kit__copy">
+                  <b>{title}</b>
+                  {summary && <small>{summary}</small>}
+                  <span>立即观看</span>
+                </div>
+              </>
+            )}
+          </div>
+        </figure>
+      </div>
+    );
   const episodes = publishedCount > 0 ? publishedCount + ' 集' : '待更新';
   return (
     <div
-      className="cover-kit__previews"
+      className="cover-kit__previews cover-kit__portraits"
       role="group"
-      aria-label="各板块展示预览"
+      aria-label="常规封面展示预览"
     >
       <figure>
-        <figcaption>
-          首页 · 海报及缩略图 <small>{cropProfiles.poster.ratio}</small>
-        </figcaption>
+        <figcaption>首页 · 海报及缩略图</figcaption>
         <div className="cover-kit__poster">
-          {picture('poster')}
-          <span className="cover-kit__badge">{episodes}</span>
+          {picture(images.poster)}
+          {(source || images.poster) && (
+            <span className="cover-kit__badge">{episodes}</span>
+          )}
         </div>
         <b>{title}</b>
       </figure>
       <figure>
-        <figcaption>
-          榜单 <small>{cropProfiles.poster.ratio}</small>
-        </figcaption>
+        <figcaption>榜单</figcaption>
         <div className="cover-kit__rank">
           <div className="cover-kit__poster">
-            {picture('ranking')}
+            {picture(images.ranking ?? images.poster)}
             <span className="cover-kit__number">1</span>
           </div>
           <div>
             <b>{title}</b>
             <small>{episodes}</small>
-          </div>
-        </div>
-      </figure>
-      <figure>
-        <figcaption>
-          首页精选 <small>{cropProfiles.featured.ratio}</small>
-        </figcaption>
-        <div className="cover-kit__featured">
-          {picture('featured')}
-          <span className="cover-kit__badge">本周精选</span>
-          <div className="cover-kit__copy">
-            <b>{title}</b>
-            {summary && <small>{summary}</small>}
-            <span>立即观看</span>
           </div>
         </div>
       </figure>
@@ -473,44 +477,47 @@ export function PortraitPicker({
   );
 }
 
-export function CoverCropper({
+function CoverSlot({
+  purpose,
   rowVersion,
-  images,
-  title,
-  publishedCount,
-  summary,
   upload,
   save,
   onSaved,
-}: CoverCropperProps) {
+  ...preview
+}: CoverCropperProps & { purpose: CropPurpose }) {
+  const profile = cropProfiles[purpose];
+  const portrait = purpose === 'poster';
+  const label = portrait ? '常规封面' : '精选封面';
   const { source, loading, error, setError, choose, clear } = useImageSource();
-  const [frames, setFrames] = useState(initialFrames);
-  const [active, setActive] = useState<CropPurpose>('poster');
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [crop, setCrop] = useState(centerCrop);
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const operation = useRef<AbortController | null>(null);
+  const sourceId = useRef<string | null>(null);
   const generated = useRef<{
     signature: string;
-    files: Record<CropPurpose, File>;
-    ids: Partial<Record<CropPurpose, string>>;
+    file: File;
+    id?: string;
     key: string;
   } | null>(null);
-  const sourceId = useRef<string | null>(null);
   useEffect(() => () => operation.current?.abort(), []);
-  async function select(file: File) {
-    if (!(await choose(file))) return;
-    setFrames(initialFrames());
-    setActive('poster');
+  useEffect(() => {
+    if (!source) return;
+    const { width, height } = source.bitmap;
+    setEditing(width * profile.height !== height * profile.width);
+    dialog.current?.showModal();
+  }, [source, profile]);
+
+  function closeEditor() {
+    dialog.current?.close();
+    clear();
+    setCrop(centerCrop());
+    setEditing(false);
     sourceId.current = null;
     generated.current = null;
     setStatus('');
-  }
-  function update(change: Partial<Crop>) {
-    setFrames((value) => ({
-      ...value,
-      [active]: { ...value[active], ...change },
-    }));
-    setError('');
   }
   async function commit() {
     if (!source || busy || loading) return;
@@ -519,49 +526,44 @@ export function CoverCropper({
     setBusy(true);
     setError('');
     try {
-      const signature = JSON.stringify(frames);
+      const signature = JSON.stringify(crop);
       if (generated.current?.signature !== signature) {
-        setStatus('正在生成竖版封面和精选图…');
+        setStatus('正在生成' + label + '…');
         generated.current = {
           signature,
-          files: {
-            poster: await exportCrop(source, 'poster', frames.poster),
-            featured: await exportCrop(source, 'featured', frames.featured),
-          },
-          ids: {},
+          file: await exportCrop(source, purpose, crop),
           key: crypto.randomUUID(),
         };
       }
-      const batch = generated.current;
-      if (!batch) return;
-      const send = async (file: File, label: string) => {
-        setStatus(label);
+      const image = generated.current;
+      const send = async (file: File, message: string) => {
+        controller.signal.throwIfAborted();
+        setStatus(message);
         const id = await upload(file, controller.signal, (n) =>
-          setStatus(label + ' ' + Math.round(n) + '%'),
+          setStatus(message + ' ' + Math.round(n) + '%'),
         );
         controller.signal.throwIfAborted();
         return id;
       };
-      if (!sourceId.current)
-        sourceId.current = await send(source.file, '保存原图');
-      batch.ids.poster ??= await send(batch.files.poster, '上传竖版封面');
-      batch.ids.featured ??= await send(batch.files.featured, '上传首页精选');
-      controller.signal.throwIfAborted();
-      setStatus('正在保存整组图片…');
-      await save(
-        {
-          sourceAssetId: sourceId.current,
-          posterAssetId: batch.ids.poster,
-          rankingAssetId: batch.ids.poster,
-          featuredAssetId: batch.ids.featured,
+      let input: DramaCoverUpdate;
+      if (portrait) {
+        sourceId.current ??= await send(source.file, '保存竖版原图');
+        image.id ??= await send(image.file, '上传' + label);
+        input = {
           rowVersion,
-        },
-        batch.key,
-        controller.signal,
-      );
+          sourceAssetId: sourceId.current,
+          posterAssetId: image.id,
+          rankingAssetId: image.id,
+        };
+      } else {
+        image.id ??= await send(image.file, '上传' + label);
+        input = { rowVersion, featuredAssetId: image.id };
+      }
+      setStatus('正在保存' + label + '…');
+      await save(input, image.key, controller.signal);
       controller.signal.throwIfAborted();
-      setStatus('封面已保存');
-      onSaved();
+      closeEditor();
+      onSaved(purpose);
     } catch (failure) {
       if (!controller.signal.aborted) {
         setError(
@@ -574,101 +576,132 @@ export function CoverCropper({
     }
   }
   return (
-    <section className="cover-kit" aria-label="封面裁剪与预览">
+    <section className="cover-kit__slot" aria-label={label}>
       <header className="cover-kit__header">
-        <div>
-          <h2>封面裁剪与预览</h2>
-          <p>
-            首页、海报、榜单和缩略图共用 3:4 竖版封面。精选图自动居中裁成
-            4:3，可单独调整。
-          </p>
-        </div>
+        <h3>
+          {label} · {profile.ratio}
+        </h3>
+        <small>{portrait ? '发布必填' : '选填'}</small>
+      </header>
+      <p className="cover-kit__hint">
+        {portrait
+          ? '用于首页、剧场、榜单和缩略图'
+          : '单独上传横版设计稿，用于精选展示'}
+        <br />
+        推荐 {profile.width} × {profile.height} px
+      </p>
+      <Placements {...preview} purpose={purpose} crop={crop} />
+      <div className="cover-kit__actions">
         <label className="cover-kit__choose">
-          {loading ? '正在读取…' : source ? '更换原图' : '选择原图并裁剪'}
+          {loading
+            ? '正在读取…'
+            : (preview.images[purpose] ? '更换' : '上传') +
+              (portrait ? '竖图' : '横图')}
           <input
             type="file"
             accept="image/jpeg,image/png,image/webp"
-            aria-label="选择封面原图"
+            aria-label={'选择' + label + '原图'}
             disabled={busy || loading}
             onChange={(e) => {
               const file = e.target.files?.[0];
               e.target.value = '';
-              if (file) void select(file);
+              if (file) void choose(file);
             }}
           />
         </label>
-      </header>
-      <p className="cover-kit__hint">
-        JPG / PNG / WebP，原图不超过 3 MiB；原图单独保留，两种比例一起保存。
-      </p>
-      {source ? (
-        <>
-          <div className="cover-kit__tabs" role="group" aria-label="裁剪用途">
-            {Object.values(cropProfiles).map((p) => (
-              <button
-                key={p.key}
-                type="button"
-                aria-pressed={active === p.key}
-                disabled={busy}
-                onClick={() => setActive(p.key)}
-              >
-                {p.label} <span>{p.ratio}</span>
-              </button>
-            ))}
-          </div>
-          <CropEditor
-            key={active}
-            source={source}
-            active={active}
-            crop={frames[active]}
-            busy={busy}
-            update={update}
-          />
-        </>
-      ) : null}
-      <Placements
-        images={images}
-        title={title}
-        publishedCount={publishedCount}
-        summary={summary}
-        source={source}
-        frames={frames}
-      />
-      {source && (
-        <div className="cover-kit__actions">
-          <button
-            type="button"
-            className="cover-kit__save"
-            disabled={busy || loading}
-            onClick={() => void commit()}
-          >
-            {busy ? '正在保存…' : '保存封面'}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              clear();
-              setStatus('');
-              generated.current = null;
-              sourceId.current = null;
-            }}
-          >
-            取消本次裁剪
-          </button>
-        </div>
-      )}
-      {!source && images.source && (
-        <a href={images.source} target="_blank" rel="noreferrer">
-          查看保留的原图
-        </a>
-      )}
-      {status && <p role="status">{status}</p>}
-      {error && (
+        {portrait && preview.images.source && (
+          <a href={preview.images.source} target="_blank" rel="noreferrer">
+            查看竖版原图
+          </a>
+        )}
+      </div>
+      {!source && error && (
         <p role="alert" className="cover-kit__error">
           {error}
         </p>
       )}
+      <dialog
+        ref={dialog}
+        aria-label={label + '预览与裁剪'}
+        className="cover-kit cover-kit__dialog"
+        onCancel={(e) => {
+          e.preventDefault();
+          if (!busy) closeEditor();
+        }}
+      >
+        {source && (
+          <>
+            <h2>
+              {label} · {profile.ratio}
+            </h2>
+            {editing ? (
+              <CropEditor
+                source={source}
+                active={purpose}
+                crop={crop}
+                busy={busy}
+                update={(change) =>
+                  setCrop((value) => ({ ...value, ...change }))
+                }
+              />
+            ) : (
+              <p className="cover-kit__hint">
+                图片比例符合要求，已保留完整画面。可直接保存或调整裁剪。
+              </p>
+            )}
+            <Placements
+              {...preview}
+              purpose={purpose}
+              crop={crop}
+              source={source}
+            />
+            {status && <p role="status">{status}</p>}
+            {error && (
+              <p role="alert" className="cover-kit__error">
+                {error}
+              </p>
+            )}
+            <div className="cover-kit__actions">
+              <button
+                type="button"
+                className="cover-kit__save"
+                disabled={busy}
+                onClick={() => void commit()}
+              >
+                {busy ? '正在保存…' : '保存' + label}
+              </button>
+              {!editing && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setEditing(true)}
+                >
+                  调整裁剪
+                </button>
+              )}
+              <button type="button" disabled={busy} onClick={closeEditor}>
+                取消
+              </button>
+            </div>
+          </>
+        )}
+      </dialog>
+    </section>
+  );
+}
+
+export function CoverCropper(props: CoverCropperProps) {
+  return (
+    <section className="cover-kit" aria-label="封面裁剪与预览">
+      <h2>封面裁剪与预览</h2>
+      <p className="cover-kit__hint">
+        竖图与横图分别上传、单独保存，互不影响。支持 JPG、PNG、WebP，每张不超过
+        3 MiB。
+      </p>
+      <div className="cover-kit__slots">
+        <CoverSlot {...props} purpose="poster" />
+        <CoverSlot {...props} purpose="featured" />
+      </div>
     </section>
   );
 }
