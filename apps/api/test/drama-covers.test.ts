@@ -99,6 +99,14 @@ test('cover sets are atomic, versioned, idempotent and scoped to the active crea
       body: JSON.stringify(input),
     });
   }
+  function preview(slot: string) {
+    return app.request(
+      '/api/v1/creator/studio/dramas/' + drama + '/covers/' + slot,
+      {
+        headers: { authorization: 'Bearer ' + token },
+      },
+    );
+  }
   async function snapshot() {
     return requireRow(
       (
@@ -214,6 +222,25 @@ test('cover sets are atomic, versioned, idempotent and scoped to the active crea
     assert.deepEqual(await first.json(), await replay.json());
     const committed = await snapshot();
     assert.equal(committed.row_version, '2');
+    for (const [slot, asset] of [
+      ['poster', input.posterAssetId],
+      ['ranking', input.rankingAssetId],
+      ['featured', input.featuredAssetId],
+      ['source', input.sourceAssetId],
+    ] as const) {
+      const response = await preview(slot);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      const data = (await response.json()) as { url: string };
+      assert.deepEqual(Object.keys(data), ['url']);
+      assert.ok(
+        data.url.startsWith(
+          'https://gateway.example.test/assets/' + asset + '/',
+        ),
+      );
+    }
+    assert.equal((await preview('cp')).status, 404);
+    assert.equal((await preview('arbitrary')).status, 400);
     assert.equal(committed.cover_asset_id, input.posterAssetId);
     assert.equal(committed.ranking_cover_asset_id, input.posterAssetId);
     assert.equal((await call(input)).status, 409);
@@ -225,12 +252,14 @@ test('cover sets are atomic, versioned, idempotent and scoped to the active crea
       drama,
       other,
     ]);
+    assert.equal((await preview('poster')).status, 404);
     assert.equal((await call(input, key)).status, 404);
     await query('UPDATE dramas SET creator_user_id=$2 WHERE id=$1', [
       drama,
       owner,
     ]);
     await query('UPDATE users SET creator_enabled=false WHERE id=$1', [owner]);
+    assert.equal((await preview('poster')).status, 403);
     assert.equal((await call(input, key)).status, 403);
     await query('UPDATE users SET creator_enabled=true WHERE id=$1', [owner]);
     const next = {

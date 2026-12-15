@@ -4,6 +4,7 @@ import type { NextRequest } from 'next/server';
 import {
   creatorWebToken,
   creatorWorksQuery,
+  creatorReportQuery,
   userLoginInput,
   creatorDramaQuery,
   creatorProductQuoteQuery,
@@ -19,15 +20,19 @@ import {
   vercelClientIp,
 } from '@shortvideo/runtime/security';
 
+import { coverOrigins } from './media-origins';
+
 const prefix = '/api/v1/creator/';
 const loginInput = userLoginInput.omit({ deviceLabel: true, guestToken: true });
-const overviewQuery = creatorWorksQuery.omit({ cursor: true });
 const cache = { 'Cache-Control': 'private, no-store' };
 const invalid = () => failure(400, 'INVALID_INPUT', '请核对填写内容后重试');
 const loginRequired = () => failure(401, 'LOGIN_REQUIRED', '请登录创作者账号');
 const unavailable = () =>
   failure(503, 'API_UNAVAILABLE', '服务暂不可用，请稍后重试');
+const coverPreview =
+  /^GET studio\/dramas\/[\da-f-]{36}\/covers\/(poster|ranking|featured|cp|source)$/;
 const studioRoutes = [
+  coverPreview,
   /^GET studio\/(categories|dramas)$/,
   /^POST studio\/dramas$/,
   /^(GET|PATCH) studio\/dramas\/[\da-f-]{36}$/i,
@@ -74,6 +79,7 @@ export async function portal(request: NextRequest, action: string) {
     case 'POST avatar':
     case 'GET avatar':
     case 'GET session':
+    case 'GET export':
     case 'GET overview':
     case 'GET works':
       break;
@@ -161,7 +167,7 @@ export async function portal(request: NextRequest, action: string) {
       : undefined;
     if (avatarId && !avatarId.success) return invalid();
     const path =
-      studio || ['works', 'overview'].includes(action)
+      studio || ['works', 'overview', 'export'].includes(action)
         ? action
         : 'web/' + action;
     const url = new URL(
@@ -169,10 +175,10 @@ export async function portal(request: NextRequest, action: string) {
       upstream,
     );
     if (avatarRead) headers.set('Accept', 'image/webp');
-    if (action === 'works' || action === 'overview') {
+    if (action === 'works' || action === 'overview' || action === 'export') {
       const query = Object.fromEntries(request.nextUrl.searchParams);
       const parsed = (
-        action === 'works' ? creatorWorksQuery : overviewQuery
+        action === 'works' ? creatorWorksQuery : creatorReportQuery
       ).safeParse(query);
       if (!parsed.success) return invalid();
       url.searchParams.set('days', String(parsed.data.days));
@@ -248,6 +254,21 @@ export async function portal(request: NextRequest, action: string) {
       signal: AbortSignal.timeout(15000),
       ...(body === undefined ? {} : { body }),
     });
+    if (result.ok && coverPreview.test(route)) {
+      const { url: target } = (await result.json()) as { url?: unknown };
+      const location = typeof target === 'string' ? URL.parse(target) : null;
+      if (
+        !location ||
+        location.username ||
+        location.password ||
+        !coverOrigins().has(location.origin)
+      )
+        return unavailable();
+      return NextResponse.redirect(location, {
+        status: 307,
+        headers: { ...cache, 'Referrer-Policy': 'no-referrer' },
+      });
+    }
     if (result.ok && action === 'login') {
       const data = (await result.json()) as CreatorWebLogin;
       const seconds = Math.floor(

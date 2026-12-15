@@ -12,6 +12,7 @@ import { maxAvatarBytes } from '@shortvideo/contracts';
 import { message, PortalError, request } from '../lib/client';
 import { Brand, Login } from './login';
 
+import { ReportExport } from './report-export';
 import { Overview, WorkTable } from './reports';
 import { Studio } from './studio';
 
@@ -335,6 +336,14 @@ function Workspace({
                   >
                     刷新
                   </button>
+                  {result && !exiting && (
+                    <ReportExport
+                      key={tab + days}
+                      days={days}
+                      onExit={onExit}
+                      disabled={busy}
+                    />
+                  )}
                 </div>
               )}
             </div>

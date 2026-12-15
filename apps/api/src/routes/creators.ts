@@ -1,11 +1,15 @@
 import { Hono } from 'hono';
 import { budget } from '@shortvideo/runtime/security';
 import { digest, rateLimit } from '@shortvideo/runtime';
-import { creatorWorksQuery, userLoginInput } from '@shortvideo/contracts';
+import {
+  creatorReportQuery,
+  creatorWorksQuery,
+  userLoginInput,
+} from '@shortvideo/contracts';
 import type { CreatorWebLogin, UserTokens } from '@shortvideo/contracts';
 import type { Variables } from './admin';
 import { identify, identityService, registered } from '../services/identity';
-import { overview, works } from '../services/creators';
+import { exportReport, overview, works } from '../services/creators';
 import { profile, revokeSession } from '../repositories/identity';
 import type { CodeDelivery } from '../adapters/delivery';
 import { ApiError } from '../errors';
@@ -80,6 +84,15 @@ export function creatorRoutes(delivery: CodeDelivery) {
     if (actor.sessionId) await revokeSession(actor.userId, actor.sessionId);
     return c.json({ ok: true });
   });
+  api.get('/export', async (c) => {
+    const { days } = creatorReportQuery.parse(c.req.query());
+    const actor = await identify(c.req.header('authorization'), 'creator_web');
+    if (!(await rateLimit('creator:export:' + actor.userId, 6, 60)))
+      throw statsLimit();
+    return budget('creator:export', 2, async () =>
+      c.json(await exportReport(actor.userId, days)),
+    );
+  });
   api.get('/works', async (c) => {
     const input = creatorWorksQuery.parse(c.req.query());
     const actor = registered(
@@ -94,7 +107,7 @@ export function creatorRoutes(delivery: CodeDelivery) {
     );
   });
   api.get('/overview', async (c) => {
-    const input = creatorWorksQuery.omit({ cursor: true }).parse(c.req.query());
+    const input = creatorReportQuery.parse(c.req.query());
     const actor = registered(
       await identify(c.req.header('authorization'), 'creator'),
     );

@@ -1,5 +1,5 @@
 import { transaction } from '@shortvideo/database';
-import type { Actor } from '@shortvideo/contracts';
+import type { Actor, CreatorExport } from '@shortvideo/contracts';
 import { audit } from '../repositories/auth';
 import * as repo from '../repositories/creators';
 import { ApiError } from '../errors';
@@ -62,4 +62,39 @@ export async function works(
     nextCursor: result.works.length > 10 ? (result.works[9]?.id ?? null) : null,
     workCount: result.workCount,
   };
+}
+
+// Keep the rolling windows, ownership and refunds identical across every batch.
+export async function exportReport(
+  userId: string,
+  days: number,
+): Promise<CreatorExport> {
+  return transaction(async (db) => {
+    await db.query(
+      'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY',
+    );
+    const summary = await repo.creatorOverview(userId, days, db);
+    if (!summary)
+      throw new ApiError(403, 'CREATOR_REQUIRED', '此账号尚未开通创作者身份');
+    const { workCount, plays, viewers, favorites, sales, salesDays } = summary;
+    if (workCount === 0)
+      throw new ApiError(404, 'NO_WORKS', '暂无可导出的作品');
+    if (!salesDays || salesDays.length !== days)
+      throw new ApiError(503, 'REPORT_INCOMPLETE', '统计数据不完整，请重试');
+    const works: CreatorExport['works'] = [];
+    let cursor: string | null = null;
+    while (works.length < workCount) {
+      const page = await repo.creatorWorks(userId, cursor, days, db, 200);
+      const last = page?.works.at(-1);
+      if (!page?.enabled || !last || last.id === cursor)
+        throw new ApiError(503, 'REPORT_INCOMPLETE', '统计数据不完整，请重试');
+      for (const { cover: _cover, boundAt: _boundAt, ...work } of page.works)
+        works.push(work);
+      cursor = last.id;
+    }
+    return {
+      overview: { workCount, plays, viewers, favorites, sales, salesDays },
+      works,
+    };
+  });
 }

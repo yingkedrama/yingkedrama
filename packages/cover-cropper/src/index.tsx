@@ -21,6 +21,7 @@ export type CoverCropperProps = {
     featured?: string | null;
     source?: string | null;
   };
+  recovery?: Partial<Record<'poster' | 'ranking' | 'featured', string>>;
   upload: (
     file: File,
     signal: AbortSignal,
@@ -299,9 +300,54 @@ function Preview({
     />
   );
 }
+// A signed URL may expire before lazy loading. Try the authenticated original
+// once, then let the user retry explicitly without resetting a pending edit.
+type CoverImageProps = {
+  src: string;
+  recovery?: string | undefined;
+  alt: string;
+  lazy?: boolean;
+};
+export function CoverImage(props: CoverImageProps) {
+  return <LoadCover key={props.src} {...props} />;
+}
+
+function LoadCover({ src, recovery, alt, lazy }: CoverImageProps) {
+  const [state, setState] = useState<'initial' | 'recover' | 'failed'>(
+    'initial',
+  );
+  if (state === 'failed')
+    return (
+      <button
+        className="cover-kit__retry"
+        type="button"
+        aria-label={alt + '加载失败，点击重试'}
+        onClick={() => setState(recovery ? 'recover' : 'initial')}
+      >
+        加载失败
+        <br />
+        点击重试
+      </button>
+    );
+  return (
+    <img
+      src={state === 'recover' ? recovery : src}
+      alt={alt}
+      loading={lazy ? 'lazy' : 'eager'}
+      onError={() =>
+        setState(
+          state === 'initial' && recovery && recovery !== src
+            ? 'recover'
+            : 'failed',
+        )
+      }
+    />
+  );
+}
+
 type PreviewProps = Pick<
   CoverCropperProps,
-  'images' | 'title' | 'publishedCount' | 'summary'
+  'images' | 'title' | 'publishedCount' | 'summary' | 'recovery'
 > & {
   purpose: CropPurpose;
   source?: ImageSource;
@@ -309,6 +355,7 @@ type PreviewProps = Pick<
 };
 function Placements({
   images,
+  recovery,
   title,
   publishedCount,
   summary,
@@ -316,10 +363,12 @@ function Placements({
   source,
   crop,
 }: PreviewProps) {
-  function picture(url?: string | null) {
+  function picture(slot: 'poster' | 'featured' | 'ranking') {
+    const url = images[slot];
     if (source)
       return <Preview source={source} purpose={purpose} crop={crop} />;
-    if (url) return <img src={url} alt={title} />;
+    if (url)
+      return <CoverImage src={url} recovery={recovery?.[slot]} alt={title} />;
     return (
       <span className="cover-kit__empty">
         待上传{purpose === 'poster' ? '竖图' : '横图'}
@@ -336,7 +385,7 @@ function Placements({
         <figure>
           <figcaption>首页精选轮播</figcaption>
           <div className="cover-kit__featured">
-            {picture(images.featured)}
+            {picture('featured')}
             {(source || images.featured) && (
               <>
                 <span className="cover-kit__badge">本周精选</span>
@@ -361,7 +410,7 @@ function Placements({
       <figure>
         <figcaption>首页 · 海报及缩略图</figcaption>
         <div className="cover-kit__poster">
-          {picture(images.poster)}
+          {picture('poster')}
           {(source || images.poster) && (
             <span className="cover-kit__badge">{episodes}</span>
           )}
@@ -372,7 +421,7 @@ function Placements({
         <figcaption>榜单</figcaption>
         <div className="cover-kit__rank">
           <div className="cover-kit__poster">
-            {picture(images.ranking ?? images.poster)}
+            {picture(images.ranking ? 'ranking' : 'poster')}
             <span className="cover-kit__number">1</span>
           </div>
           <div>

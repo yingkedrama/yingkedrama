@@ -11,6 +11,7 @@ import {
 import type {
   AdminDrama,
   CreatorOverview,
+  CreatorExport,
   CreatorWebLogin,
   CreatorWork,
   Page,
@@ -417,6 +418,22 @@ test('creator onboarding, upload attribution and private work metrics', async ()
       { currency: 'CNY', netMinor: '419' },
       { currency: 'JPY', netMinor: '500' },
     ]);
+    const report = await json<CreatorExport>(
+      await call(
+        '/api/v1/creator/export?days=7',
+        'GET',
+        undefined,
+        webSession.accessToken,
+      ),
+    );
+    assert.equal(report.overview.viewers, 1);
+    assert.equal(report.overview.plays, totals.plays);
+    assert.deepEqual(report.overview.sales, totals.sales);
+    assert.deepEqual(
+      report.works.find((item) => item.id === drama)?.sales,
+      work.sales,
+    );
+    assert.deepEqual(report.overview.salesDays.at(-1)?.sales, work.sales);
     const otherTotals = await json<CreatorOverview>(
       await call(overview, 'GET', undefined, second.accessToken),
     );

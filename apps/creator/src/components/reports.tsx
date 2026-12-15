@@ -1,3 +1,4 @@
+import { CoverImage } from '@shortvideo/cover-cropper';
 import { useState } from 'react';
 import type {
   CreatorOverview,
@@ -6,6 +7,8 @@ import type {
   CreatorWork,
   CreatorWorkPerformance,
 } from '@shortvideo/contracts';
+
+import { previewUrl } from '../lib/client';
 
 const count = new Intl.NumberFormat('zh-CN');
 const percent = new Intl.NumberFormat('zh-CN', {
@@ -60,22 +63,17 @@ function Change({ current, previous }: { current: number; previous: number }) {
 }
 
 function Poster({ work }: { work: CreatorWorkPerformance }) {
-  const [failed, setFailed] = useState<string | null>(null);
-  const cover = work.coverUrl;
   return (
-    <div
-      className="poster"
-      title={
-        !cover ? '未设置封面' : cover === failed ? '封面加载失败' : undefined
-      }
-    >
-      {cover && cover !== failed && (
-        <img
-          src={cover}
-          alt=""
-          loading="lazy"
-          onError={() => setFailed(cover)}
+    <div className="poster">
+      {work.coverUrl ? (
+        <CoverImage
+          src={work.coverUrl}
+          recovery={previewUrl(work.id, 'poster')}
+          alt={work.title + '封面'}
+          lazy
         />
+      ) : (
+        <span>未设封面</span>
       )}
     </div>
   );

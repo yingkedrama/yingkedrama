@@ -6,6 +6,7 @@ import { digest, rateLimit } from '@shortvideo/runtime';
 import { budget } from '@shortvideo/runtime/security';
 import {
   completedParts,
+  creatorCoverSlot,
   creatorDramaInput,
   creatorDramaQuery,
   creatorDramaUpdate,
@@ -66,6 +67,15 @@ export function creatorStudioRoutes() {
   api.get('/dramas/:id', async (c) =>
     c.json(
       await studio.dramaDetail(c.get('creator'), dramaId(c.req.param('id'))),
+    ),
+  );
+  api.get('/dramas/:id/covers/:slot', async (c) =>
+    c.json(
+      await studio.coverPreview(
+        c.get('creator'),
+        dramaId(c.req.param('id')),
+        creatorCoverSlot.parse(c.req.param('slot')),
+      ),
     ),
   );
   api.post('/dramas/:id/covers', async (c) =>

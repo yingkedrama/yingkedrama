@@ -317,3 +317,57 @@ test('creator BFF keeps a host-only cookie and forwards only its own scoped sess
     404,
   );
 });
+
+test('portal permits configured media relay, restricts renewal destinations and export query', async (t) => {
+  const env = {
+    CREATOR_WEB_ORIGIN: 'http://localhost:3001',
+    CREATOR_API_INTERNAL_URL: 'http://localhost:4017',
+    VERCEL: undefined,
+    MEDIA_PUBLIC_BASE_URL: undefined,
+    UPLOAD_RELAY_PUBLIC_BASE_URL: 'https://media.example.test',
+    S3_PUBLIC_ENDPOINT: 'https://store.example.test',
+  };
+  for (const [key, value] of Object.entries(env)) {
+    const previous = process.env[key];
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+  const { proxy } = await import('../src/proxy');
+  const req = (path: string) =>
+    new NextRequest(env.CREATOR_WEB_ORIGIN + '/api/creator/' + path, {
+      headers: { cookie: 'yk_creator=ykcw.' + 'a'.repeat(64) },
+    });
+  const policy = proxy(req(''))
+    .headers.get('content-security-policy')
+    ?.split('; ')
+    .find((rule) => rule.startsWith('img-src'));
+  assert.equal(
+    policy,
+    "img-src 'self' data: blob: https://media.example.test https://store.example.test",
+  );
+  let target = 'https://media.example.test/assets/fixture';
+  const mock = t.mock.method(globalThis, 'fetch', async (_url: URL) =>
+    Response.json({ url: target }),
+  );
+  const path = 'studio/dramas/' + randomUUID() + '/covers/poster';
+  const image = await portal(req(path), path);
+  assert.equal(image.status, 307);
+  assert.equal(image.headers.get('location'), target);
+  assert.equal(image.headers.get('cache-control'), 'private, no-store');
+  target = 'https://unexpected.example.test/assets/fixture';
+  assert.equal((await portal(req(path), path)).status, 503);
+  assert.equal((await portal(req(path + '?url=' + target), path)).status, 400);
+  assert.equal(
+    (await portal(req('export?days=7&cursor=' + randomUUID()), 'export'))
+      .status,
+    400,
+  );
+  assert.equal((await portal(req('export?days=30'), 'export')).status, 200);
+  const forwarded = mock.mock.calls.at(-1)?.arguments[0];
+  assert.ok(forwarded instanceof URL);
+  assert.equal(forwarded.pathname, '/api/v1/creator/export');
+});

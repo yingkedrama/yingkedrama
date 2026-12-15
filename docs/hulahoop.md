@@ -47,6 +47,14 @@
 
 本轮私有接口 `GET /api/v1/community/inbox`、`GET /api/v1/community/inbox/:kind`、`PUT /api/v1/community/inbox/:kind/read` 使用当前账号，不接受其他账号标识。消息按时间与 UUID 分页，单页 20 条。公开 `GET /api/v1/community/creators/:id` 仅展示正常且已开通的正式创作者，每页 12 部公开作品。`PUT /api/v1/community/posts/:id/like` 校验评论或群聊状态及操作人身份。回复仅允许指向同一分集可见评论。上线顺序为 [0024 迁移](../packages/database/migrations/0024_mobile_social.sql)、刷新 API 角色的新表授权、API、App。
 
+## 剧内群聊
+
+App 与用户网页版在剧目简介和选集之间展示「本剧群聊」卡片。成员数、加入状态取自 `GET /api/v1/community/groups/drama/:id`，返回详情页时刷新，群资料不可用时不阻塞选集和播放。点击卡片进入原粉丝群页。卡片不展示聊天正文，避免提前透露剧情。
+
+普通播放、已购播放和沉浸推荐均可点「群聊」打开半屏面板。面板与粉丝群页共用 `FanConversation`，按剧目 ID 关联，同一部剧的不同集共用历史消息。游客可读，加入时提示登录，正式账号入群后才能发送。入群与追剧分别操作。已加入的用户可接收实时消息，支持断线续读、查看更早消息、点赞和举报。页面隐藏或面板关闭时停止连接，重新显示时重新校验身份和入群状态。下架剧目由服务端拒绝读取和发言。
+
+打开时暂停播放器并阻止滑动切集。点击关闭、遮罩或系统返回收起面板，原来播放的继续播放，手动暂停的保持暂停。群聊读取失败可重试。验收时检查同剧切集、跨剧切换、游客登录、加入和发言、退群、下架、弱网以及横竖屏下进度和播放状态。原社区与评论面板入口保留。
+
 ## API、部署与权限
 
 - App 路由前缀为 `/api/v1/community`。公开读取 `/recommendations`、`/comments/:episodeId`、`/groups/:kind`、`/groups/:kind/:id` 及群消息。评论、喜欢、举报、群关注及入群由正式账号写入。群消息写入额外核验成员。剧集关注沿用 `favorites`；创作者关注独立记录。

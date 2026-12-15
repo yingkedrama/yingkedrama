@@ -74,16 +74,20 @@
       <text v-if="notice" class="player__notice">{{ notice }}</text>
     </view>
     <view v-if="playback && !error" :class="['player__actions', landscape ? 'player__actions-landscape' : '']" @touchstart.stop="resetTouch" @touchend.stop>
-      <view class="player__episode-trigger" role="button" :aria-label="commentCount === null ? '评论' : '评论 ' + commentCount" @click="openComments">
-        <view class="player__action-circle"><image class="player__action-icon" src="/static/glyphs/player-comment.png" /></view>
+      <view :class="['player__episode-trigger', compactActions ? 'player__trigger-small' : '']" role="button" :aria-label="commentCount === null ? '评论' : '评论 ' + commentCount" @click="openComments">
+        <view :class="['player__action-circle', compactActions ? 'player__circle-small' : '']"><image class="player__action-icon" src="/static/glyphs/player-comment.png" /></view>
         <text class="player__episode-label">{{ commentCount ?? '评论' }}</text>
       </view>
-      <view class="player__episode-trigger" role="button" :aria-label="(liked ? '取消喜欢' : '喜欢') + (likeCount === null ? '' : ' ' + likeCount)" @click="toggleLike">
-        <view class="player__action-circle"><image class="player__action-icon" :src="liked ? '/static/glyphs/player-heart-liked.png' : '/static/glyphs/player-heart.png'" /></view>
+      <view :class="['player__episode-trigger', compactActions ? 'player__trigger-small' : '']" role="button" :aria-label="(liked ? '取消喜欢' : '喜欢') + (likeCount === null ? '' : ' ' + likeCount)" @click="toggleLike">
+        <view :class="['player__action-circle', compactActions ? 'player__circle-small' : '']"><image class="player__action-icon" :src="liked ? '/static/glyphs/player-heart-liked.png' : '/static/glyphs/player-heart.png'" /></view>
         <text :class="liked ? 'player__selected-label' : 'player__episode-label'">{{ likeCount ?? (liked ? '已喜欢' : '喜欢') }}</text>
       </view>
-      <view class="player__episode-trigger" role="button" :aria-label="favorite ? '取消追剧' : '追剧'" @click="toggleFavorite"><view class="player__action-circle"><image class="player__action-icon" src="/static/glyphs/player-follow.png" /></view><text :class="favorite ? 'player__selected-label' : 'player__episode-label'">{{ favorite ? '已追剧' : '追剧' }}</text></view>
-      <view class="player__episode-trigger" role="button" aria-label="选集" @click="openSheet"><view class="player__action-circle"><image class="player__action-icon" src="/static/glyphs/player-episodes.png" /></view><text class="player__episode-label">选集</text></view>
+      <view :class="['player__episode-trigger', compactActions ? 'player__trigger-small' : '']" role="button" :aria-label="favorite ? '取消追剧' : '追剧'" @click="toggleFavorite"><view :class="['player__action-circle', compactActions ? 'player__circle-small' : '']"><image class="player__action-icon" src="/static/glyphs/player-follow.png" /></view><text :class="favorite ? 'player__selected-label' : 'player__episode-label'">{{ favorite ? '已追剧' : '追剧' }}</text></view>
+      <view :class="['player__episode-trigger', compactActions ? 'player__trigger-small' : '']" role="button" aria-label="本剧群聊" @click="openChat">
+        <view :class="['player__action-circle', compactActions ? 'player__circle-small' : '']"><image class="player__action-icon" src="/static/glyphs/chat-light.png" /></view>
+        <text class="player__episode-label">群聊</text>
+      </view>
+      <view :class="['player__episode-trigger', compactActions ? 'player__trigger-small' : '']" role="button" aria-label="选集" @click="openSheet"><view :class="['player__action-circle', compactActions ? 'player__circle-small' : '']"><image class="player__action-icon" src="/static/glyphs/player-episodes.png" /></view><text class="player__episode-label">选集</text></view>
     </view>
     <view v-if="sheet" class="player__sheet-mask" @click="closeSheet" @touchstart.stop @touchend.stop>
       <view class="player__sheet" :style="{ height: episodeSheetHeight + 'px' }" @click.stop>
@@ -106,16 +110,23 @@
         <view class="sheet-safe" />
       </view>
     </view>
+    <view v-if="chatOpen && dramaId" class="player__sheet-mask" @click.stop="closeChat" @touchstart.stop @touchend.stop>
+      <view class="player__chat-sheet" :style="{ height: chatHeight + 'px' }" @click.stop>
+        <view class="player__sheet-handle" />
+        <FanConversation :key="dramaId" kind="drama" :subject-id="dramaId" compact @close="closeChat" />
+      </view>
+    </view>
     <CommentSheet v-if="commentOpen && episodeId" :key="episodeId" :episode-id="episodeId"
       :episode-no="feedItem?.episodeNo || current?.episodeNo || 1"
       :title="feedItem?.title || detail?.drama.title || ''" :cover="feedItem?.coverUrl || detail?.drama.coverUrl || ''"
       @count="updateCommentCount" @close="closeComments" />
-    <SupportBubble player :disabled="commentOpen || sheet" @open="openSupport" @close="closeSupport" />
+    <SupportBubble player :default-top="compactActions ? 108 : 0" :disabled="commentOpen || sheet || chatOpen" @open="openSupport" @close="closeSupport" />
   </view>
 </template>
 <script setup lang="ts">
 import { ref, computed, onUnmounted } from 'vue';
-import { onLoad, onHide, onShow, onResize } from '@dcloudio/uni-app';
+import { onLoad, onHide, onShow, onResize, onBackPress } from '@dcloudio/uni-app';
+import FanConversation from '../../components/fan-conversation.uvue';
 import CommentSheet from '../../components/comment-sheet.uvue';
 import SupportBubble from '../../components/support-bubble.uvue';
 import { accountSession, clientId, clock, community, openLogin, openPlayer, shop, service, message, NetworkError, takePlayerDetail } from '../../common/api';
@@ -152,9 +163,13 @@ const feedMode = ref(false);
 const autoplayBlocked = ref(false);
 const landscape = ref(false);
 const episodeSheetHeight = ref(0);
+const chatHeight = ref(0);
+const compactActions = ref(false);
 function updateLayout() {
   const { windowWidth, windowHeight } = uni.getWindowInfo();
   landscape.value = windowWidth > windowHeight;
+  chatHeight.value = Math.min(530, Math.round(windowHeight * (landscape.value ? 0.88 : 0.62)));
+  compactActions.value = !landscape.value && windowHeight < 735;
   episodeSheetHeight.value = Math.min(498, Math.round(windowHeight * 0.82));
 }
 onResize(() => {
@@ -169,6 +184,7 @@ const feedCursor = ref('');
 const feedItem = computed(() => feed.value[feedIndex.value]);
 const feedEmpty = ref(false);
 const commentOpen = ref(false);
+const chatOpen = ref(false);
 const supportOpen = ref(false);
 const liked = ref(false);
 const likeBusy = ref(false);
@@ -181,7 +197,7 @@ let likeRevision = 0, commentRevision = 0, favoriteRevision = 0;
 const entitled = ref<string[] | null>(null);
 const episodes = computed(() => detail.value?.episodes ?? []);
 const isOwned = (ep: Episode) => purchased.value && (entitled.value === null || entitled.value.includes(ep.id));
-const anySheet = () => sheet.value || commentOpen.value || supportOpen.value;
+const anySheet = () => sheet.value || commentOpen.value || chatOpen.value || supportOpen.value;
 let wasPlaying = false;
 let resumeOnShow = true;
 const paused = ref(true);
@@ -775,6 +791,21 @@ function selectFromSheet(id: string) {
   else void choose(id);
 }
 function closeSheet() { sheet.value = false; resumeAfterOverlay(); }
+function openChat() {
+  if (!dramaId.value || !playback.value || error.value || anySheet()) return;
+  chatOpen.value = true;
+  pauseForOverlay();
+}
+function closeChat() {
+  if (!chatOpen.value) return;
+  chatOpen.value = false;
+  resumeAfterOverlay();
+}
+onBackPress(() => {
+  if (!chatOpen.value) return false;
+  closeChat();
+  return true;
+});
 function openComments() {
   if (anySheet()) return;
   commentOpen.value = true;
@@ -944,7 +975,7 @@ onUnmounted(() => {
 .player__bottom-fade-landscape { height: 120px; background-image: linear-gradient(to top, rgba(0, 0, 0, .64), rgba(0, 0, 0, 0)); }
 .player__top { margin-top: 6px; position: absolute; left: 0; right: 0; top: 0; padding: 0 12px 0 7px; z-index: 5; }
 .player__top-feed { margin-top: 0; padding: 0 16px 8px 20px; }
-.player__top-landscape { padding-left: calc(7px + env(safe-area-inset-left)); padding-right: calc(223px + env(safe-area-inset-right)); }
+.player__top-landscape { padding-left: calc(7px + env(safe-area-inset-left)); padding-right: calc(273px + env(safe-area-inset-right)); }
 .player__heading-box { flex: 1; }
 .player__feed-nav { min-height: 44px; flex-direction: row; align-items: center; }
 .player__feed-nav-link { color: #f6e5ef; font-size: 14px; padding: 12px 9px; }
@@ -963,6 +994,9 @@ onUnmounted(() => {
 .player__actions-landscape { flex-direction: row; top: 12px; bottom: auto; right: calc(13px + env(safe-area-inset-right)); }
 .player__episode-trigger { align-items: center; width: 50px; min-height: 76px; }
 .player__action-circle { width: 48px; height: 48px; border-radius: 24px; background-color: rgba(44, 17, 36, .63); align-items: center; justify-content: center; }
+.player__trigger-small { min-height: 56px; }
+.player__circle-small { width: 36px; height: 36px; }
+.player__chat-sheet { background-color: #fff9fc; border-radius: 25px 25px 0 0; padding-top: 12px; flex-shrink: 1; background-image: linear-gradient(to bottom, #fff2f8, #ffffff); }
 .player__action-icon { width: 22px; height: 22px; }
 .player__episode-label, .player__selected-label { color: #fff; font-size: 11px; line-height: 16px; margin-top: 5px; text-align: center; }
 .player__selected-label { color: #ffb4db; }

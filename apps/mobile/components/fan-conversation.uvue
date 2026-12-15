@@ -1,0 +1,239 @@
+<template>
+  <view class="conversation">
+    <view v-if="compact" class="row compact-title">
+      <view class="list-info">
+        <text class="section-title" :max-lines="1">本剧群聊{{ group ? ' · ' + group.memberCount + ' 人' : '' }}</text>
+        <text v-if="group" class="muted-label" :max-lines="1">{{ group.title }}</text>
+      </view>
+      <view class="sheet-close" role="button" aria-label="关闭群聊" @click="emit('close')"><image class="icon" src="/static/glyphs/sheet-close.png" /></view>
+    </view>
+    <view v-if="!compact" class="page-content fan-head">
+      <template v-if="group">
+        <view class="pink-card fan-subject mb-10">
+          <image v-if="group.coverUrl" class="fan-cover" :src="group.coverUrl || ''" mode="aspectFill" />
+          <view class="list-info">
+            <text class="fan-kind mb-5">{{ kind === 'drama' ? '剧集粉丝群' : '创作者粉丝群' }}</text>
+            <text class="section-title mb-5">{{ group.title }}</text>
+            <text class="muted-label" :max-lines="2">{{ group.summary }}</text>
+          </view>
+        </view>
+        <view class="segment-row mb-16">
+          <button class="secondary-button fan-action" :disabled="sending" @click="toggle('follow')">{{ group.following ? '已关注' : kind === 'drama' ? '关注剧集' : '关注创作者' }}</button>
+          <button class="primary-button fan-action fan-action-last" :disabled="sending" @click="toggle('membership')">{{ group.joined ? '退出粉丝群' : '加入粉丝群' }}</button>
+        </view>
+        <text class="fan-chat-title">群聊</text>
+        <text v-if="group.joined && !connected" class="muted-label">正在连接实时消息…</text>
+      </template>
+    </view>
+    <scroll-view class="page-scroll" direction="vertical">
+      <Feedback :loading="loading" :error="error" :compact="compact" @retry="load" />
+      <view v-if="group" class="page-content fan-messages">
+        <text v-if="compact && group.joined && !connected" class="muted-label mb-5">正在连接实时消息…</text>
+        <view class="message-line fan-announcement"><view class="fan-announcement-icon"><text class="fan-announcement-glyph">群</text></view><view class="list-info"><text class="message-author">群公告</text><text class="message-body">欢迎新朋友！聊到后续剧情时，请先提醒大家有剧透。</text></view></view>
+        <DiscussionRow v-for="post in posts" :key="post.id" :post="post" compact />
+        <button v-if="cursor" class="secondary-button mb-10" @click="older">更早消息</button>
+        <text v-if="!posts.length" class="muted-label">还没有群消息</text>
+      </view>
+    </scroll-view>
+    <view v-if="group" :class="['fan-compose', compact ? '' : 'fan-compose-full']">
+      <view v-if="group.joined" class="compose-row">
+        <input class="form-input compose-input" :value="draft" maxlength="500" placeholder="聊聊剧情和作品" @input="edit" />
+        <button class="secondary-button compose-button" :disabled="sending || !draft.trim()" @click="send">发送</button>
+      </view>
+      <button v-else-if="compact" class="primary-button join-chat" :disabled="sending" @click="toggle('membership')">{{ sending ? '正在加入…' : '加入群聊后发言' }}</button>
+      <text v-else class="muted-label">加入群聊后即可发言</text>
+    </view>
+  </view>
+</template>
+<script setup lang="ts">
+import { onMounted, onUnmounted, ref } from 'vue';
+import { onPageShow, onPageHide } from '@dcloudio/uni-app';
+import Feedback from './feedback.uvue';
+import DiscussionRow from './discussion-row.uvue';
+import { accountSession, apiBase, clientId, community, message, openLogin, streamCredential } from '../common/api';
+import { startGroupEvents, stopGroupEvents } from '../uni_modules/hulahoop-events';
+import { GroupEventDecoder } from '../common/group-events';
+import type { DiscussionPost, FanKind, FanSubject } from '../common/types';
+
+const group = ref<FanSubject | null>(null);
+const loading = ref(true);
+const error = ref('');
+const connected = ref(false);
+const posts = ref<DiscussionPost[]>([]);
+const cursor = ref('');
+const draft = ref('');
+const sending = ref(false);
+const props = defineProps<{ kind: FanKind; subjectId: string; compact?: boolean }>();
+const emit = defineEmits(['close']);
+// Both parents key the conversation by subject, including in the swipe feed.
+const id = props.subjectId;
+const kind = props.kind;
+const compact = props.compact === true;
+let pending = '';
+let after = '0';
+let visible = false;
+let account = '';
+let version = 0;
+let reconnect = 0;
+let stopRequest: (() => void) | null = null;
+
+function greater(a: string, b: string) {
+  return a.length !== b.length ? a.length > b.length : a > b;
+}
+function include(post: DiscussionPost, advance: boolean) {
+  if (advance && post.sequence && greater(post.sequence, after)) after = post.sequence;
+  if (!posts.value.some((item) => item.id === post.id)) posts.value = [post, ...posts.value];
+}
+function stop() {
+  version++;
+  connected.value = false;
+  if (reconnect) clearTimeout(reconnect);
+  reconnect = 0;
+  if (stopRequest) stopRequest();
+  stopRequest = null;
+}
+async function connect(delay = 800) {
+  if (!visible || !group.value?.joined || !accountSession()) return;
+  const current = ++version;
+  const startAccount = accountSession()?.user.id;
+  const retry = (next: number) => {
+    if (current !== version || !visible) return;
+    connected.value = false;
+    reconnect = setTimeout(() => void connect(next), next);
+  };
+  try {
+    const token = await streamCredential();
+    if (current !== version || !visible || !token || accountSession()?.user.id !== startAccount) return;
+    const decoder = new GroupEventDecoder();
+    const streamId = clientId();
+    stopRequest = () => stopGroupEvents(streamId);
+    startGroupEvents(
+      streamId,
+      apiBase() + community.groupEventPath(kind, id, after),
+      token,
+      (chunk: string) => {
+        if (current !== version || !visible || accountSession()?.user.id !== startAccount) return;
+        try {
+          decoder.push(chunk, (event) => {
+            if (event.event === 'ready') connected.value = true;
+            else if (event.event === 'message') include(JSON.parse(event.data) as DiscussionPost, true);
+            else if (event.event === 'refresh') void load();
+            else if (event.event === 'reconnect') connected.value = false;
+          });
+        } catch {
+          stopGroupEvents(streamId);
+          stopRequest = null;
+          retry(Math.min(12000, delay * 2));
+        }
+      },
+      (status: number) => {
+        if (current !== version) return;
+        stopRequest = null;
+        if (status === 401 || status === 403 || status === 404) void load();
+        else retry(status === 200 ? 400 : Math.min(12000, delay * 2));
+      },
+    );
+  } catch { retry(Math.min(12000, delay * 2)); }
+}
+async function load() {
+  stop();
+  const current = version;
+  const user = accountSession()?.user.id ?? '';
+  if (account !== user) {
+    account = user;
+    group.value = null;
+    posts.value = [];
+    draft.value = '';
+    pending = '';
+  }
+  error.value = '';
+  loading.value = !group.value;
+  try {
+    const [info, page] = await Promise.all([community.group(kind, id), community.groupMessages(kind, id)]);
+    if (current !== version || !visible) return;
+    if ((accountSession()?.user.id ?? '') !== user) { void load(); return; }
+    group.value = info;
+    posts.value = page.items;
+    after = page.items[0]?.sequence ?? '0';
+    cursor.value = page.nextCursor ?? '';
+    loading.value = false;
+    if (info.joined) void connect();
+  } catch (e) {
+    if (current === version && visible) { group.value = null; error.value = message(e); loading.value = false; }
+  }
+}
+async function older() {
+  if (!cursor.value) return;
+  const before = cursor.value;
+  const current = version;
+  try {
+    const result = await community.groupMessages(kind, id, before);
+    if (!visible || version !== current || cursor.value !== before) return;
+    for (const item of result.items) {
+      if (!posts.value.some((post) => post.id === item.id)) posts.value = [...posts.value, item];
+    }
+    cursor.value = result.nextCursor ?? '';
+  } catch (e) { if (visible) uni.showToast({ title: message(e), icon: 'none' }); }
+}
+function edit(e: { detail: { value: string } }) { draft.value = e.detail.value; pending = ''; }
+async function send() {
+  const user = accountSession()?.user.id;
+  if (!user) { openLogin(); return; }
+  if (sending.value || !draft.value.trim() || !group.value?.joined) return;
+  sending.value = true;
+  const body = draft.value.trim();
+  const key = pending || clientId();
+  pending = key;
+  try {
+    const post = await community.groupMessage(kind, id, key, body);
+    if (!visible || accountSession()?.user.id !== user || !group.value?.joined) return;
+    include(post, false);
+    if (pending === key) { draft.value = ''; pending = ''; }
+  } catch (e) { if (visible) uni.showToast({ title: message(e), icon: 'none' }); }
+  finally { sending.value = false; }
+}
+async function toggle(field: 'follow' | 'membership') {
+  if (!accountSession()) { openLogin(); return; }
+  if (!group.value || sending.value) return;
+  const enabled = field === 'follow' ? !group.value.following : !group.value.joined;
+  sending.value = true;
+  try {
+    await community.groupState(kind, id, field, enabled);
+    if (visible) await load();
+  } catch (e) { if (visible) uni.showToast({ title: message(e), icon: 'none' }); }
+  finally { sending.value = false; }
+}
+function show() {
+  if (visible) return;
+  visible = true;
+  void load();
+}
+function hide() {
+  visible = false;
+  stop();
+}
+onMounted(show);
+onPageShow(show);
+onPageHide(hide);
+onUnmounted(hide);
+</script>
+<style>
+@import '../common/theme.css';
+.conversation { flex: 1; min-height: 0; }
+.compact-title { padding: 0 16px 10px 20px; }
+.join-chat { height: 42px; line-height: 42px; border-radius: 21px; font-size: 14px; }
+.fan-head { padding-top: 0; padding-bottom: 0; }
+.fan-subject { flex-direction: row; align-items: center; min-height: 106px; padding: 14px; margin-bottom: 12px; border-radius: 20px; }
+.fan-cover { margin-right: 13px; width: 57px; height: 76px; flex-shrink: 0; border-radius: 12px; }
+.fan-kind { color: #ac2065; font-size: 11px; font-family: HulaHoopUIBold; }
+.fan-action { color: #c91b6a; margin-right: 8px; flex: 1; min-width: 0; height: 38px; line-height: 38px; font-size: 12px; font-family: HulaHoopUIBold; }
+.fan-action-last { margin-right: 0; color: #ffffff; }
+.fan-chat-title { margin-top: 8px; margin-bottom: 6px; color: #251c24; font-size: 16px; font-family: HulaHoopUIBold; }
+.fan-messages { padding-top: 6px; }
+.fan-compose { padding: 12px 20px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+.fan-compose-full { padding-bottom: calc(38px + env(safe-area-inset-bottom)); }
+.fan-announcement { flex-direction: row; align-items: flex-start; margin-bottom: 12px; }
+.fan-announcement-icon { width: 30px; height: 30px; border-radius: 15px; margin-right: 10px; background-color: #fae9f3; align-items: center; justify-content: center; }
+.fan-announcement-glyph { color: #d51b69; font-size: 12px; font-family: HulaHoopUIBold; }
+
+</style>

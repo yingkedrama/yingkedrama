@@ -1,3 +1,11 @@
+import type { CreatorCoverSlot } from '@shortvideo/contracts';
+
+export const previewUrl = (dramaId: string, slot: CreatorCoverSlot) =>
+  '/api/creator/studio/dramas/' +
+  encodeURIComponent(dramaId) +
+  '/covers/' +
+  slot;
+
 export class PortalError extends Error {
   constructor(
     message: string,

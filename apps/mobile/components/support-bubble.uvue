@@ -47,14 +47,14 @@ const enabled = ref(true);
 const localOpen = ref(false);
 const top = ref<number | null>(null);
 const positionStyle = computed(() => {
-  const defaultPosition = props.player ? Math.max(uni.getWindowInfo().statusBarHeight, 40) + 103 : props.defaultTop;
+  const defaultPosition = props.defaultTop || (props.player ? Math.max(uni.getWindowInfo().statusBarHeight, 40) + 103 : 0);
   const position = top.value ?? (defaultPosition ? clamp(defaultPosition) : null);
   return position === null ? {} : { top: position - 3 + 'px' };
 });
 const visible = computed(() => props.opened || localOpen.value);
 const guides = [
   { title: '已购买在哪？', answer: '打开底部「追剧」，切换到「已购买」。交易明细在「我的 → 账单」。' },
-  { title: '怎么加入粉丝群？', answer: '打开「社区」，选择剧集或创作者，进入群聊后点「加入粉丝群」。' },
+  { title: '怎么加入粉丝群？', answer: '在剧目详情点「本剧群聊」，或在播放页点「群聊」加入。也可以从「社区」进入剧集或创作者粉丝群。' },
   { title: '在哪里申请入驻？', answer: '登录后打开「我的 → 创作者入驻」，填写资料提交审核。' },
 ];
 const guide = ref(-1);

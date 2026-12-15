@@ -192,11 +192,13 @@ communityApi.get('/groups/:kind', async (c) =>
 );
 communityApi.get('/groups/:kind/:id', async (c) => {
   const group = groupFrom(c.req.param('kind'), c.req.param('id'));
-  const { items } = await community.groups(
-    group.kind,
-    await optionalUser(c.req.header('authorization')),
-    null,
-    group.id,
+  const { items } = await budget('community:groups', 4, async () =>
+    community.groups(
+      group.kind,
+      await optionalUser(c.req.header('authorization')),
+      null,
+      group.id,
+    ),
   );
   const item = items[0];
   if (!item) throw community.unavailable();

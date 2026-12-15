@@ -17,6 +17,14 @@
             <text v-if="summary.lead.length > 0" class="detail__summary-title">{{ summary.lead }}</text>
             <text class="detail__summary-body">{{ summary.body }}</text>
             <text v-if="actionError.length > 0" class="error-copy">{{ actionError }}</text>
+            <view v-if="group" class="detail__chat" role="button" aria-label="进入本剧群聊" @click="openGroup('drama', group.id)">
+              <view class="detail__chat-icon"><image class="icon" src="/static/glyphs/chat-light.png" /></view>
+              <view class="list-info">
+                <text class="detail__chat-title">本剧群聊</text>
+                <text class="detail__chat-note" :max-lines="1">{{ group.memberCount > 0 ? group.memberCount + ' 人已加入' : '来聊聊这部剧吧' }}{{ group.joined ? ' · 已加入' : '' }}</text>
+              </view>
+              <text class="detail__chat-action">{{ group.joined ? '进入群聊' : '查看群聊' }} ›</text>
+            </view>
             <view class="detail__episodes-heading" role="button" aria-label="全部选集" @click="viewEpisodes">
               <text class="detail__episodes-title">选集</text>
               <text class="detail__episodes-count">{{ episodeCountLabel }}</text>
@@ -76,11 +84,25 @@ import {
   service,
   message,
   openPlayer,
+  community,
+  openGroup,
   shop,
   accountSession,
 } from '../../common/api';
 import { formatPurchaseAmount } from '../../common/money';
-import type { Detail, Episode } from '../../common/types';
+import type { Detail, Episode, FanSubject } from '../../common/types';
+const group = ref<FanSubject | null>(null);
+let groupRequest = 0;
+async function refreshGroup() {
+  if (!id.value) return;
+  const current = ++groupRequest;
+  try {
+    const info = await community.group('drama', id.value);
+    if (current === groupRequest && info.id === id.value) group.value = info;
+  } catch {
+    if (current === groupRequest) group.value = null;
+  }
+}
 const viewEpisodes = () => uni.navigateTo({ url: '/pages/episodes/index?id=' + (detail.value?.drama.id ?? '') });
 const whole = ref(false),
   owned = ref<string[]>([]),
@@ -157,6 +179,7 @@ function copyShareLink() {
 }
 async function load() {
   if (!id.value) return;
+  if (error.value) void refreshGroup();
   loading.value = true;
   error.value = '';
   try {
@@ -213,6 +236,7 @@ onLoad((options) => {
   void load();
 });
 onShow(() => {
+  void refreshGroup();
   void ownership();
   if (accountSession() || uni.getStorageSync('yingke.device'))
     service
@@ -240,7 +264,12 @@ onShow(() => {
 .detail__badge-label { color: #c21866; font-size: 11px; line-height: 16px; font-family: HulaHoopUIRegular; }
 .detail__summary-title { color: #201420; font-size: 17px; line-height: 24px; font-family: HulaHoopUIBold; margin-bottom: 11px; }
 .detail__summary-body { max-width: 266px; color: #695b69; font-size: 13px; line-height: 20px; font-family: HulaHoopUIRegular; }
-.detail__episodes-heading { flex-direction: row; justify-content: space-between; align-items: center; height: 44px; margin-top: 26px; margin-bottom: 6px; }
+.detail__chat { flex-direction: row; align-items: center; margin-top: 17px; padding: 12px; background-color: #fffafd; border: 1px solid #f6dce9; border-radius: 16px; }
+.detail__chat-icon { width: 40px; height: 40px; margin-right: 10px; align-items: center; justify-content: center; background-image: linear-gradient(to bottom right, #ff9bcc, #ee408c); background-color: #f54fa4; border-radius: 14px; }
+.detail__chat-title { font-size: 15px; line-height: 21px; color: #201420; font-family: HulaHoopUIBold; }
+.detail__chat-note { font-size: 12px; line-height: 18px; color: #695b69; font-family: HulaHoopUIRegular; }
+.detail__chat-action { margin-left: 5px; font-size: 13px; color: #bd1b60; font-family: HulaHoopUIBold; }
+.detail__episodes-heading { flex-direction: row; justify-content: space-between; align-items: center; height: 44px; margin-top: 12px; margin-bottom: 6px; }
 .detail__episodes-title { color: #201420; font-family: HulaHoopUIBold; font-size: 18px; line-height: 24px; }
 .detail__episodes-count { color: #695b69; font-family: HulaHoopUIRegular; font-size: 12px; line-height: 18px; }
 .detail__episode-grid { flex-direction: row; }

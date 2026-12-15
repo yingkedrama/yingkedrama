@@ -1,10 +1,31 @@
 import { query } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
 import type {
+  CreatorCoverSlot,
   Drama,
   DramaCpSettings,
   DramaSeriesStatus,
 } from '@shortvideo/contracts';
+
+export async function previewAsset(
+  userId: string,
+  dramaId: string,
+  slot: CreatorCoverSlot,
+) {
+  const [row] = await query<{ id: string; bucket: string; objectKey: string }>(
+    `SELECT a.id,a.bucket,a.object_key AS "objectKey"
+     FROM dramas d JOIN operation_assets a ON a.id=CASE $3::text
+       WHEN 'poster' THEN d.cover_asset_id
+       WHEN 'ranking' THEN d.ranking_cover_asset_id
+       WHEN 'featured' THEN d.featured_cover_asset_id
+       WHEN 'cp' THEN d.cp_cover_asset_id
+       WHEN 'source' THEN d.cover_source_asset_id END
+     WHERE d.id=$1 AND d.creator_user_id=$2 AND a.status='ready'
+       AND a.mime_type IN ('image/jpeg','image/png','image/webp')`,
+    [dramaId, userId, slot],
+  );
+  return row;
+}
 
 export async function creatorDrama(
   db: Db,

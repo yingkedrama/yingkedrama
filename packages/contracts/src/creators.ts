@@ -15,6 +15,30 @@ export const creatorWorksQuery = z
   })
   .strict();
 
+export const creatorCoverSlot = z.enum([
+  'poster',
+  'ranking',
+  'featured',
+  'cp',
+  'source',
+]);
+export type CreatorCoverSlot = z.infer<typeof creatorCoverSlot>;
+export interface CreatorCoverPreview {
+  url: string;
+}
+
+export const creatorReportQuery = creatorWorksQuery.omit({ cursor: true });
+
+export interface CreatorExport {
+  overview: Required<
+    Pick<
+      CreatorOverview,
+      'workCount' | 'plays' | 'viewers' | 'favorites' | 'sales' | 'salesDays'
+    >
+  >;
+  works: Omit<CreatorWork, 'coverUrl' | 'boundAt'>[];
+}
+
 export interface CreatorOption {
   id: string;
   displayName: string;

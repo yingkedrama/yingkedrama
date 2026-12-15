@@ -14,8 +14,12 @@ import {
   maxEpisodeBatch,
   maxEpisodeNo,
 } from '@shortvideo/contracts';
-import { message, request } from '../lib/client';
-import { CoverCropper, PortraitPicker } from '@shortvideo/cover-cropper';
+import { message, request, previewUrl } from '../lib/client';
+import {
+  CoverCropper,
+  CoverImage,
+  PortraitPicker,
+} from '@shortvideo/cover-cropper';
 import { prepareUpload } from '../lib/studio-upload';
 import { BatchUpload } from './batch-upload';
 import { CreatorPricingPanel } from './creator-pricing';
@@ -38,17 +42,16 @@ const seriesStatusLabels: Record<DramaSeriesStatus, string> = {
 function Cover({
   url,
   label = '剧目封面',
+  recovery,
 }: {
   url: string | null;
   label?: string;
+  recovery?: string | undefined;
 }) {
-  const [failed, setFailed] = useState('');
   return (
     <div className="studio-cover">
-      {url && url !== failed ? (
-        // The API signs private image URLs for a short time.
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={url} alt={label} onError={() => setFailed(url)} />
+      {url ? (
+        <CoverImage src={url} recovery={recovery} alt={label} />
       ) : (
         <span>暂无封面</span>
       )}
@@ -233,7 +236,10 @@ function DramaList({
         <ul className="studio-grid">
           {data.items.map((drama) => (
             <li key={drama.id} className="panel studio-card">
-              <Cover url={drama.coverUrl} />
+              <Cover
+                url={drama.coverUrl}
+                recovery={previewUrl(drama.id, 'poster')}
+              />
               <div className="studio-card-body">
                 <span className="studio-status" data-status={drama.status}>
                   {dramaStatus[drama.status]}
@@ -437,9 +443,14 @@ function DramaSettings({
         rowVersion={drama.rowVersion}
         images={{
           poster: drama.coverUrl,
-          ranking: drama.rankingCoverUrl ?? drama.coverUrl,
+          ranking: drama.rankingCoverUrl ?? null,
           featured: drama.featuredCoverUrl ?? null,
-          source: drama.coverSourceUrl ?? null,
+          source: drama.coverSourceUrl ? previewUrl(drama.id, 'source') : null,
+        }}
+        recovery={{
+          poster: previewUrl(drama.id, 'poster'),
+          ranking: previewUrl(drama.id, 'ranking'),
+          featured: previewUrl(drama.id, 'featured'),
         }}
         upload={(file, signal, progress) =>
           prepareUpload(path, file)((value) => progress(value), signal)
@@ -498,6 +509,18 @@ function DramaSettings({
                 (useDramaCover ? null : drama.cpCoverUrl) ??
                 drama.rankingCoverUrl ??
                 drama.coverUrl
+              }
+              recovery={
+                cpImage.preview
+                  ? undefined
+                  : previewUrl(
+                      drama.id,
+                      !useDramaCover && drama.cpCoverUrl
+                        ? 'cp'
+                        : drama.rankingCoverUrl
+                          ? 'ranking'
+                          : 'poster',
+                    )
               }
               label="CP 榜图片"
             />

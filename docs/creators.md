@@ -45,6 +45,16 @@ Hono 仅接受创作者网页会话访问管理接口，每次查验身份与剧
 
 媒体 Worker 保留 60 天播放事件以覆盖连续两期 30 天窗口。上线时同步更新 Worker 与 API，再开通创作者并绑定剧目。
 
+## 导出 Excel 报表
+
+创作者网页登录后在「数据概览」或「我的作品」选择最近 7 天或 30 天，点击「导出数据」。工作台按需加载固定版本的 `write-excel-file`，在浏览器生成一个 `.xlsx` 文件，服务端不保存导出文件。
+
+- 「数据总览」列出起止时间、浏览器时区、作品数、播放次数、跨作品去重的观看人数、累计追剧与各币种净销售额。
+- 「作品明细」包含所有绑定作品，即使从列表第二页导出也覆盖完整范围。每部剧一行，含剧名、题材、已建集数、统计指标、播放环比、观看人数变化和剧目 ID。绑定时间不够时标注上期数据不完整。剧名和题材按文本写入。
+- 「每日销售」按连续 24 小时给出每段起止时间与分币种净销售额。金额遵循上文统计口径，未计入创作者分成。超出 Excel 15 位有效数字的金额写成十进制文本以保留精度。
+
+同源 `GET /api/creator/export?days=7` 调用 `GET /api/v1/creator/export`。Hono 只接受创作者网页会话，仅接受 `days=7|30`，默认 7。归属来自登录身份，每账号每分钟最多 6 次，每实例最多同时处理 2 次导出。只读可重复读事务内复用概览和作品查询，按作品 ID 游标每批 200 部，汇总和明细共用同一时间与快照。返回 `CreatorExport` 的 `overview` 和 `works`，不含封面、观众身份或订单信息，禁止共享缓存。无作品时页面展示空态，接口返回 `404 NO_WORKS`。数据不完整时终止下载，失败可重新导出。会话或权限失效时回到登录页。
+
 ## 接口与数据
 
 | 接口                                                                                                                         | 访问条件                                                                                                                          |
@@ -55,10 +65,12 @@ Hono 仅接受创作者网页会话访问管理接口，每次查验身份与剧
 | `POST /admin/api/v1/dramas`、`PATCH /admin/api/v1/dramas/:id`                                                                | `content:write`，接受可选的 `creatorUserId`                                                                                       |
 | `GET /api/v1/creator/works?days=7&cursor=`                                                                                   | 正式或创作者网页 Bearer 会话，返回本人作品、题材、分集数、短期封面 URL 和绑定总数，每页 10 部                                     |
 | `GET /api/v1/creator/overview?days=7`                                                                                        | 正式或创作者网页 Bearer 会话，返回汇总、分日净销售额、上期汇总及播放排行，观看人数跨作品去重                                      |
+| `GET /api/v1/creator/export?days=7`                                                                                          | 创作者网页会话，返回本人所有作品的报表数据，支持最近 7 天或 30 天                                                                 |
 | `GET /api/v1/creator/web/session`、`POST /api/v1/creator/web/logout`                                                         | 查验或撤销当前网页会话                                                                                                            |
 | `POST /api/v1/creator/web/avatar`                                                                                            | 创作者网页会话上传本人头像，与 App 共用资料，返回 `{ avatarId }`                                                                  |
 | `GET /api/v1/creator/studio/categories`                                                                                      | 创作者网页会话，读取已启用题材                                                                                                    |
 | `GET /api/v1/creator/studio/dramas?cursor=`、`POST /api/v1/creator/studio/dramas`                                            | 本人剧目列表及创建草稿，可传 `seriesStatus`，省略时为 `ongoing`                                                                   |
+| `GET /api/v1/creator/studio/dramas/:id/covers/:slot`                                                                         | 创作者网页会话，重新签发本人剧目当前位置的图片地址，支持 `poster`、`ranking`、`featured`、`cp` 和 `source`                        |
 | `POST /api/v1/creator/studio/dramas/:id/covers`                                                                              | 本人剧目常规封面和精选封面独立保存，精确尺寸、版本与幂等校验                                                                      |
 | `GET` / `PATCH /api/v1/creator/studio/dramas/:id`                                                                            | 本人剧目详情、分集状态及资料更新，`PATCH` 可传 `seriesStatus`、`cpName` 和 `cpCoverAssetId`。省略时保留，详情返回 CP 图片预览地址 |
 | `POST /api/v1/creator/studio/dramas/:id/episodes`                                                                            | 向本人剧目追加分集                                                                                                                |
@@ -74,7 +86,7 @@ Hono 仅接受创作者网页会话访问管理接口，每次查验身份与剧
 
 在仓库根目录分别运行 `pnpm dev:api` 和 `pnpm dev:creator`，访问 `http://localhost:3001`。在运营后台的「用户管理」开通身份后，用账号邮箱及密码登录网页。App 支持邮箱注册、绑定及找回密码。验证码投递故障使用服务端错误提示，见[用户账号](user-auth.md)。
 
-浏览器调用 `/api/creator/{login,challenge,phone,session,overview,works,logout}` 与 `/api/creator/studio/*`。BFF 将登录结果写入域名专用 HttpOnly Cookie，HTTPS 下启用 Secure、使用 SameSite=Lax，并校验 POST 和 PATCH 的 Origin。网页会话绝对 12 小时，占用账号的一个登录设备名额，过期后重新登录。Hono 使用该网页凭证校验管理接口，退出仅撤销当前网页会话。账号禁用、密码重置、退出全部设备和注销沿用现有会话撤销机制。工作台的请求与响应均不共享缓存。
+浏览器调用 `/api/creator/{login,session,avatar,overview,works,export,logout}` 与 `/api/creator/studio/*`。BFF 将登录结果写入域名专用 HttpOnly Cookie，HTTPS 下启用 Secure、使用 SameSite=Lax，并校验 POST 和 PATCH 的 Origin。网页会话绝对 12 小时，占用账号的一个登录设备名额，过期后重新登录。Hono 使用该网页凭证校验管理接口，退出仅撤销当前网页会话。账号禁用、密码重置、退出全部设备和注销沿用现有会话撤销机制。工作台的请求与响应均不共享缓存。
 
 顶部「更换头像」使用同源 `POST /api/creator/avatar`，由 BFF 检查 Origin 和会话 Cookie，再转发给 Hono。登录与会话返回 `avatarId`，工作台通过 `GET /api/creator/avatar?id=<uuid>` 读取图片。格式、上限、跨端同步与注销行为见[更换头像](user-auth.md#更换头像)。
 
@@ -82,10 +94,12 @@ Hono 仅接受创作者网页会话访问管理接口，每次查验身份与剧
 - 两站共用[原片直传协议](media-pipeline.md#上传协议)，新 Blob 会话一次直传整集。断线恢复沿用原会话和幂等键，服务端确认原片缺失后才重新签名并重传。
 - 生产为创作者平台配置独立 HTTPS 域名，并设置精确的 `CREATOR_WEB_ORIGIN`。其服务端上游使用 `CREATOR_API_INTERNAL_URL`，可复用已有 `API_INTERNAL_URL`。两端使用同一个网关秘密。Vercel 将 `apps/creator` 作为单独项目根目录，配置 HTTPS API origin、`GATEWAY_AUTH_SECRET` 和上述公开 origin。
 - 在创作者站和 API 设置相同的 `UPLOAD_RELAY_PUBLIC_BASE_URL`，并在创作者站、API、网关设置相同的 `CREATOR_WEB_ORIGIN`。生产试点原片直传时，在创作者站设置与 API 相同的 `S3_PUBLIC_ENDPOINT`，并在 API 设置 `DIRECT_VIDEO_UPLOAD=creator` 或 `both`。原片桶保持私有，CORS 精确放行主站 Origin 及 PUT，并暴露 ETag。单集和批量上传共用分片接口。开发环境更新 Compose 后运行 `pnpm infra:up` 和 `pnpm infra:env`，刷新 MinIO 的 Origin 规则及本地映射端口。启用前验收见[生产直传试点](vercel-deployment.md#neon-原片直传试点)。
-- 网页封面使用 API 签发的短期图片地址。创作者服务的 `MEDIA_PUBLIC_BASE_URL` 应与 API 相同，未使用媒体网关的本地环境沿用 `S3_PUBLIC_ENDPOINT`。浏览器只允许加载配置来源的封面，图片缺失、过期或加载失败时显示占位内容。
+- 网页封面使用 API 签发的短期图片地址。创作者服务的 `MEDIA_PUBLIC_BASE_URL` 应与 API 相同，未使用媒体网关的本地环境沿用 `S3_PUBLIC_ENDPOINT`。图片限制与恢复流程见[封面加载与重试](cover-cropping.md#创作者封面加载与重试)。
 - 当前生产入口为 `https://hulaquan.tv`，`www.hulaquan.tv`、`creator.hulaquan.tv` 和旧 Vercel 默认域名重定向到该入口；`CREATOR_WEB_ORIGIN` 必须使用主入口，避免 Origin 拒绝与 Cookie 分散。2026-12-01 已通过网页会话、作品/概览、身份停用与退出撤销验收；自有域名切换记录与存储限制见[部署记录](vercel-deployment.md)。
 - 自建 HTTPS 入口只将已认证的网关请求送进 standalone 服务，覆盖外部传入的 `X-Gateway-Secret` 与 `X-Forwarded-For`。Hono 在接收转发地址时核验网关秘密与可信代理网段。配置详见[安全部署](security-deployment.md)。现有业务 Compose 继续提供现有服务，创作者站按独立进程部署。
 
 ## 验证
+
+导出分别验证 7 天与 30 天、跨页、退款、多币种、空作品、跨账号和撤权。浏览器打开下载的文件，确认三个工作表的汇总与明细采用同一时间段。接口回归覆盖 `test/creator-export.test.ts` 和 `test/creators.test.ts`，工作簿及代理测试随 `pnpm --filter @shortvideo/creator test` 运行。
 
 在隔离开发库运行 `pnpm db:migrate`、`pnpm build:creator`、`pnpm typecheck`、`pnpm test` 和 `pnpm check`。用两个已开通账号核对网页访问范围，验证邮箱凭证、退出撤销、跨作品观看人去重、后台上传校验、测试交易、历史订单和退款汇总。网页登录后创建剧目、选择题材并更换封面，批量追加分集、调整顺序并上传短视频至转码完成。验证整文件直传中断后会先核验再决定是否重传，批量中的已完成分集保持原状态。核对自动恢复用完后可重试该集，以及重复提交创建请求只生成一批分集。核对第二个账号无法读取、编辑、完成上传或引用第一个账号的封面，撤销会话后原网关凭证应拒绝。手机号接口停用行为与邮件流程分别通过接口测试验证。原生 App 验收见[运行与验收](mobile.md)。

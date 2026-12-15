@@ -5,6 +5,8 @@ import {
 } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
 import type {
+  CreatorCoverSlot,
+  CreatorCoverPreview,
   CreatorDramaDetail,
   creatorDramaInput,
   creatorDramaUpdate,
@@ -19,6 +21,7 @@ import type { CreatorActor } from '../repositories/auth';
 import * as studio from '../repositories/creator-studio';
 import * as content from '../repositories/content';
 import { activeCreator } from '../repositories/creators';
+import { assetUrl } from './asset-delivery';
 import {
   appendEpisodes,
   resolveEpisodeBatch,
@@ -67,6 +70,19 @@ export async function listDramas(actor: CreatorActor, cursor?: string) {
     items: await Promise.all(page.map((row) => signDrama(row, true))),
     nextCursor: rows.length > limit ? (page.at(-1)?.id ?? null) : null,
   };
+}
+
+export async function coverPreview(
+  actor: CreatorActor,
+  dramaId: string,
+  slot: CreatorCoverSlot,
+): Promise<CreatorCoverPreview> {
+  const asset = requireRow(
+    await studio.previewAsset(actor.id, dramaId, slot),
+    '图片不可用',
+  );
+  // Retry the selected asset itself even if a card/display rendition is missing.
+  return { url: await assetUrl(asset.id, asset.bucket, asset.objectKey) };
 }
 
 export async function dramaDetail(

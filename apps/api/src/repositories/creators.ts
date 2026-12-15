@@ -80,6 +80,8 @@ export async function creatorWorks(
   userId: string,
   cursor: string | null,
   days: number,
+  db?: Db,
+  limit: 11 | 200 = 11,
 ) {
   const [result] = await query<{
     enabled: boolean;
@@ -90,7 +92,7 @@ export async function creatorWorks(
        SELECT d.id,d.title,d.creator_bound_at,d.category_id,d.cover_asset_id
        FROM dramas d JOIN owner ON owner.id=d.creator_user_id
        WHERE ($2::uuid IS NULL OR d.id<$2)
-       ORDER BY d.id DESC LIMIT 11
+       ORDER BY d.id DESC LIMIT $4
      ), period AS (
        SELECT now() AS ends_at, now()-make_interval(hours=>24*$3::int) AS starts_at,
          now()-make_interval(hours=>48*$3::int) AS previous_at
@@ -126,12 +128,13 @@ export async function creatorWorks(
          ) revenue
        ) work
      ),'[]') AS works`,
-    [userId, cursor, days],
+    [userId, cursor, days, limit],
+    db,
   );
   return result;
 }
 
-export async function creatorOverview(userId: string, days: number) {
+export async function creatorOverview(userId: string, days: number, db?: Db) {
   const [result] = await query<
     Omit<CreatorOverview, 'topWorks'> & {
       topWorks: (CreatorWorkPerformance & WorkCover)[];
@@ -192,6 +195,7 @@ export async function creatorOverview(userId: string, days: number) {
        COALESCE((SELECT json_agg(w ORDER BY w.plays DESC,w.id DESC) FROM top_works w),'[]') AS "topWorks"
      FROM activity a CROSS JOIN period p WHERE a.drama_id IS NULL AND EXISTS(SELECT FROM owner)`,
     [userId, days],
+    db,
   );
   return result;
 }
