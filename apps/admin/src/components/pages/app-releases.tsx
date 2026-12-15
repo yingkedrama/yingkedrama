@@ -3,11 +3,11 @@ import { useRef, useState } from 'react';
 import type { AppRelease } from '@shortvideo/contracts';
 import { api, useResource, errorText, dateText } from '../../lib/client';
 import { Button, Field, Notice, PageHeader, State, Badge } from '../ui';
-const CHUNK = 3 * 1024 * 1024;
-const hex = (b: ArrayBuffer) =>
-  Array.from(new Uint8Array(b), (n) => n.toString(16).padStart(2, '0')).join(
-    '',
-  );
+import {
+  reopenUpload,
+  uploadRelease,
+  type ReleaseDraft,
+} from '../../lib/app-release-upload';
 export function AppReleases() {
   const configuration = useResource<{ configured: boolean }>(
     '/app-releases/notifications/configuration',
@@ -22,59 +22,38 @@ export function AppReleases() {
     [progress, setProgress] = useState(0),
     [error, setError] = useState(''),
     [message, setMessage] = useState(''),
-    [draft, setDraft] = useState<{
-      id: string;
-      sha256: string;
-      partCount: number;
-    } | null>(null);
+    [draft, setDraft] = useState<ReleaseDraft | null>(null);
+  function resume(release: AppRelease) {
+    setName(release.versionName);
+    setCode(String(release.versionCode));
+    setNotes(release.notes);
+    setDraft(reopenUpload(release));
+    setFile(null);
+    setProgress(0);
+    setError('');
+    setMessage('请选择原 APK，核对文件摘要后将沿用此版本重新上传。');
+    if (input.current) {
+      input.current.value = '';
+      input.current.focus();
+      input.current.click();
+    }
+  }
   async function upload() {
     if (!file) return;
     setBusy(true);
     setError('');
     setMessage('');
+    if (!draft) setProgress(0);
     try {
-      if (
-        file.size > 64 * 1024 * 1024 ||
-        !file.name.toLowerCase().endsWith('.apk')
-      )
-        throw new Error('请选择不超过 64 MiB 的 APK');
-      const sha256 = hex(
-        await crypto.subtle.digest('SHA-256', await file.arrayBuffer()),
+      await uploadRelease(
+        file,
+        { versionName: name, versionCode: Number(code), notes },
+        draft,
+        (next) => {
+          setDraft(next);
+          setProgress(Math.round((next.completed / next.partCount) * 90));
+        },
       );
-      const ticket =
-        draft ??
-        (await api<{ id: string; partCount: number }>('/app-releases', {
-          method: 'POST',
-          key: crypto.randomUUID(),
-          body: {
-            versionName: name,
-            versionCode: Number(code),
-            notes,
-            sizeBytes: file.size,
-            sha256,
-          },
-        }));
-      if (draft && draft.sha256 !== sha256)
-        throw new Error('继续上传时请选择同一个 APK');
-      setDraft({ ...ticket, sha256 });
-      for (let i = 0; i < ticket.partCount; i++) {
-        const { url } = await api<{ url: string }>(
-          `/app-releases/${ticket.id}/parts/${i + 1}`,
-        );
-        const r = await fetch(url, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/octet-stream' },
-          body: file.slice(i * CHUNK, (i + 1) * CHUNK),
-          redirect: 'error',
-          signal: AbortSignal.timeout(60000),
-        });
-        if (!r.ok) throw new Error('安装包分片上传失败，可重试');
-        setProgress(Math.round(((i + 1) / ticket.partCount) * 90));
-      }
-      await api<AppRelease>(`/app-releases/${ticket.id}/complete`, {
-        method: 'POST',
-        body: {},
-      });
       setProgress(100);
       setMessage('安装包签名与版本已验证，确认更新说明后发布。');
       setDraft(null);
@@ -159,7 +138,9 @@ export function AppReleases() {
             {progress < 90
               ? `上传进度 ${progress}%`
               : progress < 100
-                ? '正在核验安装包签名…'
+                ? busy
+                  ? '正在核验安装包签名…'
+                  : '分片已上传，待核验'
                 : '核验完成'}
           </p>
         )}
@@ -175,6 +156,8 @@ export function AppReleases() {
               onClick={() => {
                 setDraft(null);
                 setProgress(0);
+                setMessage('');
+                setError('');
               }}
             >
               重新选择版本
@@ -189,7 +172,17 @@ export function AppReleases() {
             release={r}
             busy={busy}
             pushConfigured={configuration.data?.configured === true}
-            onChange={data.reload}
+            onResume={resume}
+            currentDraft={draft?.id === r.id}
+            onChange={() => {
+              if (draft?.id === r.id) {
+                setDraft(null);
+                setProgress(0);
+                setMessage('');
+                setError('');
+              }
+              data.reload();
+            }}
           />
         ))}
       </State>
@@ -198,11 +191,15 @@ export function AppReleases() {
 }
 function ReleaseCard({
   release: r,
+  currentDraft,
+  onResume,
   busy,
   onChange,
   pushConfigured,
 }: {
   release: AppRelease;
+  currentDraft: boolean;
+  onResume: (release: AppRelease) => void;
   busy: boolean;
   pushConfigured: boolean;
   onChange: () => void;
@@ -348,6 +345,15 @@ function ReleaseCard({
           onChange={(e) => setMinimum(Number(e.target.value))}
         />
       </Field>
+      {r.status === 'uploading' && !currentDraft && (
+        <Button
+          type="button"
+          disabled={saving || busy}
+          onClick={() => onResume(r)}
+        >
+          继续上传原 APK
+        </Button>
+      )}
       {!ready && r.status !== 'cancelled' && (
         <Button
           variant="secondary"
