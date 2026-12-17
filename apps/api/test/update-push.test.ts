@@ -215,3 +215,131 @@ test('legacy UniCloud configuration cannot activate or become a fallback transpo
   process.env.GETUI_APP_ID = 'https://untrusted.test';
   assert.equal(updatePushConfiguration(), null);
 });
+
+test('slow auth and refresh share a single deadline, preserving the original request ID', async (t) => {
+  let elapsed = 0;
+  const timeouts: number[] = [],
+    requests: string[] = [];
+  t.mock.method(performance, 'now', () => elapsed);
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+    timeouts.push(ms);
+    return new AbortController().signal;
+  });
+  const send = createUpdatePushSender(
+    async (url, init) => {
+      if (String(url).endsWith('/auth')) {
+        elapsed += 8_000;
+        return auth();
+      }
+      requests.push(JSON.parse(String(init?.body)).request_id);
+      if (requests.length === 1) {
+        elapsed += 7_000;
+        return Response.json({ code: 10001 }, { status: 401 });
+      }
+      return accepted();
+    },
+    () => config,
+  );
+  assert.equal(await send(message), 'RASA_test_124');
+  assert.deepEqual(timeouts, [11_000, 11_000, 9_000, 1_000]);
+  assert.deepEqual(requests, [message.requestId, message.requestId]);
+});
+
+test('deadline reached after refresh prevents another send', async (t) => {
+  let elapsed = 0,
+    deliveries = 0;
+  t.mock.method(performance, 'now', () => elapsed);
+  const warn = t.mock.method(console, 'warn', () => {});
+  const send = createUpdatePushSender(
+    async (url) => {
+      elapsed += 8_000;
+      if (String(url).endsWith('/auth')) return auth();
+      deliveries++;
+      return Response.json({ code: 10001 }, { status: 401 });
+    },
+    () => config,
+  );
+  await assert.rejects(send(message), {
+    message: 'UPDATE_PUSH_DELIVERY_FAILED',
+  });
+  assert.equal(deliveries, 1);
+  assert.deepEqual(
+    warn.mock.calls.map((call) => call.arguments),
+    [['UPDATE_PUSH_FAILED', 'send', 'timeout']],
+  );
+});
+
+test('concurrent expired tokens can share a refresh with little time left', async (t) => {
+  let elapsed = 0,
+    authentications = 0;
+  t.mock.method(performance, 'now', () => elapsed);
+  const send = createUpdatePushSender(
+    async (url, init) => {
+      if (String(url).endsWith('/auth')) {
+        const value = ++authentications;
+        if (value === 1) elapsed = 7_000;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        return auth('token_' + value);
+      }
+      if (new Headers(init?.headers).get('token') === 'token_1') {
+        elapsed = 16_000;
+        return Response.json({ code: 10001 }, { status: 401 });
+      }
+      return accepted();
+    },
+    () => config,
+  );
+  const results = await Promise.all([
+    send(message),
+    send({ ...message, requestId: randomUUID().replaceAll('-', '') }),
+  ]);
+  assert.deepEqual(results, ['RASA_test_124', 'RASA_test_124']);
+  assert.equal(authentications, 2);
+});
+
+test('authentication and delivery failures log fixed labels without retrying ambiguous requests', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  for (const stage of ['auth', 'send']) {
+    for (const [kind, failure] of [
+      ['timeout', new DOMException(config.masterSecret, 'TimeoutError')],
+      [
+        'connect_timeout',
+        new TypeError(config.appKey, {
+          cause: { code: 'UND_ERR_CONNECT_TIMEOUT' },
+        }),
+      ],
+      ['dns', new TypeError(config.appKey, { cause: { code: 'ENOTFOUND' } })],
+      [
+        'network',
+        new TypeError(config.appKey, { cause: { code: config.masterSecret } }),
+      ],
+      ['http_error', new Response(config.appKey, { status: 502 })],
+      [
+        'provider_rejected',
+        Response.json({ code: 500, msg: config.masterSecret }),
+      ],
+      ['invalid_response', new Response(config.masterSecret)],
+    ] as const) {
+      let attempts = 0;
+      const send = createUpdatePushSender(
+        async (url) => {
+          if (stage === 'send' && String(url).endsWith('/auth')) return auth();
+          attempts++;
+          if (failure instanceof Response) return failure;
+          throw failure;
+        },
+        () => config,
+      );
+      await assert.rejects(send(message), {
+        message: 'UPDATE_PUSH_DELIVERY_FAILED',
+      });
+      assert.equal(attempts, 1);
+      assert.deepEqual(warn.mock.calls.at(-1)?.arguments, [
+        'UPDATE_PUSH_FAILED',
+        stage,
+        kind,
+      ]);
+    }
+  }
+  assert.equal(warn.mock.callCount(), 14);
+});

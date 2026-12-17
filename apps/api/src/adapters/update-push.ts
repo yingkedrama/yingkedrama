@@ -29,6 +29,54 @@ type Authentication = {
   retryAt: number;
 };
 const failed = () => new Error('UPDATE_PUSH_DELIVERY_FAILED');
+// Leave six seconds of the 30s lease for DB work and the admin response.
+const deliveryBudgetMs = 24_000;
+const requestLimitMs = 11_000;
+function remainingMs(deadline: number) {
+  const remaining = Math.floor(deadline - performance.now());
+  if (remaining <= 0) throw new DOMException('Deadline', 'TimeoutError');
+  return remaining;
+}
+function requestSignal(deadline: number) {
+  return AbortSignal.timeout(Math.min(requestLimitMs, remainingMs(deadline)));
+}
+// A waiter can expire without cancelling a later job's shared authentication.
+async function waitForToken(pending: Promise<Token>, deadline: number) {
+  const remaining = remainingMs(deadline);
+  if (remaining >= requestLimitMs) return pending;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new DOMException('Deadline', 'TimeoutError')),
+        remaining,
+      );
+    });
+    return await Promise.race([pending, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Only fixed labels may reach logs. Fetch errors can contain URLs and credentials.
+class ProviderRejected extends Error {}
+class HttpFailure extends Error {}
+function failureKind(error: unknown) {
+  if (!(error instanceof Error)) return 'unknown';
+  if (error instanceof ProviderRejected) return 'provider_rejected';
+  if (error instanceof HttpFailure) return 'http_error';
+  if (error.name === 'TimeoutError' || error.name === 'AbortError')
+    return 'timeout';
+  const cause = error.cause;
+  if (cause && typeof cause === 'object' && 'code' in cause) {
+    if (cause.code === 'UND_ERR_CONNECT_TIMEOUT') return 'connect_timeout';
+    if (cause.code === 'ETIMEDOUT') return 'timeout';
+    if (cause.code === 'ENOTFOUND' || cause.code === 'EAI_AGAIN') return 'dns';
+    return 'network';
+  }
+  return 'invalid_response';
+}
+
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw failed();
@@ -36,8 +84,8 @@ function record(value: unknown): Record<string, unknown> {
 }
 async function receipt(response: Response) {
   // Getui returns an expired token as HTTP 401 with code 10001.
-  if ((!response.ok && response.status !== 401) || !response.body)
-    throw failed();
+  if (!response.ok && response.status !== 401) throw new HttpFailure();
+  if (!response.body) throw failed();
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let length = 0;
@@ -54,7 +102,7 @@ async function receipt(response: Response) {
   }
   const result = record(JSON.parse(Buffer.concat(chunks).toString('utf8')));
   if (typeof result.code !== 'number') throw failed();
-  if (!response.ok && result.code !== 10001) throw failed();
+  if (!response.ok && result.code !== 10001) throw new HttpFailure();
   return result;
 }
 
@@ -68,10 +116,11 @@ export function createUpdatePushSender(
   async function token(
     config: Configuration,
     state: Authentication,
+    deadline: number,
   ): Promise<Token> {
     if (state.token && state.token.expiresAt > Date.now() + 60000)
       return state.token;
-    if (state.pending) return state.pending;
+    if (state.pending) return waitForToken(state.pending, deadline);
     if (state.retryAt > Date.now()) throw failed();
     state.pending = (async () => {
       try {
@@ -82,7 +131,7 @@ export function createUpdatePushSender(
             {
               method: 'POST',
               redirect: 'error',
-              signal: AbortSignal.timeout(6000),
+              signal: requestSignal(deadline),
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 appkey: config.appKey,
@@ -94,7 +143,7 @@ export function createUpdatePushSender(
             },
           ),
         );
-        if (result.code !== 0) throw failed();
+        if (result.code !== 0) throw new ProviderRejected();
         const data = record(result.data);
         const expiresAt = Number(data.expire_time);
         if (
@@ -106,13 +155,13 @@ export function createUpdatePushSender(
           throw failed();
         state.token = { value: data.token, expiresAt };
         return state.token;
-      } catch {
+      } catch (error) {
         state.retryAt = Date.now() + 5000;
-        throw failed();
-      } finally {
-        state.pending = null;
+        throw error;
       }
-    })();
+    })().finally(() => {
+      state.pending = null;
+    });
     return state.pending;
   }
   return async (message: UpdatePushMessage): Promise<string> => {
@@ -159,16 +208,20 @@ export function createUpdatePushSender(
         },
       },
     });
+    const deadline = performance.now() + deliveryBudgetMs;
+    let stage: 'auth' | 'send' = 'auth';
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
-        const credential = await token(config, state);
+        stage = 'auth';
+        const credential = await token(config, state, deadline);
+        stage = 'send';
         const result = await receipt(
           await request(
             'https://restapi.getui.com/v2/' + config.appId + '/push/all',
             {
               method: 'POST',
               redirect: 'error',
-              signal: AbortSignal.timeout(6000),
+              signal: requestSignal(deadline),
               headers: {
                 'Content-Type': 'application/json',
                 token: credential.value,
@@ -183,7 +236,7 @@ export function createUpdatePushSender(
           if (state.token === credential) state.token = null;
           continue;
         }
-        if (result.code !== 0) throw failed();
+        if (result.code !== 0) throw new ProviderRejected();
         const taskId = record(result.data).taskid;
         if (
           typeof taskId !== 'string' ||
@@ -193,7 +246,8 @@ export function createUpdatePushSender(
         return taskId;
       }
       throw failed();
-    } catch {
+    } catch (error) {
+      console.warn('UPDATE_PUSH_FAILED', stage, failureKind(error));
       throw failed();
     }
   };
