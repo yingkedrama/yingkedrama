@@ -22,7 +22,10 @@
         <CatalogFilter :min-height="Math.max(400,height - 180)" :era="era" :plot="plot" v-if="filters" :categories="categories" :category="category" :series="series" @collapse="filters = false" @apply="apply" />
         <template v-else>
           <view v-if="!searched" class="recent-queries">
-            <text v-for="(term,i) in history" :key="term" :class="['query-chip',i % 3 === 2 ? '' : 'query-gap']" role="button" :max-lines="1" @click="lookup(term)">{{ term }}</text>
+            <view v-for="row in historyRows" :key="row.offset" class="grid-row">
+              <text v-for="(term,i) in row.items" :key="term" :class="['query-chip', i ? 'grid-gap' : '']" role="button" :max-lines="1" @click="lookup(term)">{{ term }}</text>
+              <view v-for="n in row.empty" :key="'space-' + n" class="grid-cell grid-gap query-space" />
+            </view>
             <text v-if="!history.length" class="muted-label">暂无搜索记录</text>
           </view>
           <Feedback :loading="loading && !results.length" :error="error"
@@ -65,6 +68,7 @@ import Feedback from '../../components/feedback.uvue';
 import { service, message, accountSession, openCreator, avatarUrl } from '../../common/api';
 import { backToDiscover } from '../../common/discover-navigation';
 import { useScreen } from '../../common/screen';
+import { gridRows } from '../../common/poster-layout';
 import { rotateBatch } from '../../common/catalog';
 import type { Category, CreatorMatch, Drama, SeriesFilter } from '../../common/types';
 const back = backToDiscover;
@@ -78,6 +82,7 @@ function swap() { batch.value += allSuggestions.value.length > 4 ? 4 : 1; }
 void service.home().then(home => { allSuggestions.value = home.dramas; }).catch(() => {});
 void service.categories().then(items => { categories.value = items; }).catch(() => {});
 const history = ref<string[]>([]);
+const historyRows = computed(() => gridRows(history.value, 3));
 const era = ref(''), plot = ref('');
 let historyKey = '';
 let request = 0;
@@ -133,6 +138,7 @@ async function load(next: string) {
 onUnload(() => request++);
 </script>
 <style>
+@import '../../common/grid.css';
 @import '../../common/tablet.css';
 .search-page { background-image: linear-gradient(to bottom, #fdf0f7, #ffffff); }
 .search-header { flex-direction: row; align-items: center; padding: 10px 6px 0 9px; width: 100%; max-width: 720px; align-self: center; }
@@ -140,14 +146,14 @@ onUnload(() => request++);
 .search-content { padding-top: 2px; width: 100%; max-width: 720px; align-self: center; }
 .search-clear { width: 30px; height: 38px; flex-shrink: 0; align-items: center; justify-content: center; }
 .search-clear-icon { width: 16px; height: 16px; }
-.recent-queries { min-height: 100px; flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
-.query-chip { width: calc((100% - 16px) / 3); background-color: white; text-align: center; padding: 0 8px; line-height: 34px; border-radius: 18px; color: #695b69; font-size: 13px; margin-bottom: 8px; overflow: hidden; text-overflow: ellipsis; }
+.recent-queries { min-height: 100px; }
+.query-chip { flex: 1; min-width: 0; background-color: white; text-align: center; padding: 0 8px; line-height: 34px; border-radius: 18px; color: #695b69; font-size: 13px; margin-bottom: 8px; overflow: hidden; text-overflow: ellipsis; }
 .filter-action { padding-right: 0; color: #be1963; font-size: 13px; }
 .match-section { margin-top: 24px; }
 .creator-row { flex-direction: row; align-items: center; padding: 12px; border-radius: 16px; background-color: #ffffff; margin-bottom: 10px; }
 .creator-avatar { width: 54px; height: 54px; border-radius: 27px; margin-right: 12px; }
 .profile-link { color: #bd155f; font-size: 13px; line-height: 36px; padding: 0 16px; border-radius: 18px; background-color: #fae5f0; }
-.query-gap { margin-right: 8px; }
+.query-space { padding: 0 8px; }
 .search-tools { min-height: 44px; margin-bottom: 8px; }
 .search-title { font-size: 18px; line-height: 26px; color: #201420; font-family: HulaHoopUIBold; }
 .search-box { height: 40px; }

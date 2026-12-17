@@ -89,47 +89,49 @@
           empty-illustration="people" empty-title="暂无粉丝群"
           @retry="load"
         />
-        <view :class="tablet ? 'pad-wrap' : ''">
-        <template v-for="(group,i) in items" :key="group.id">
-        <view
-          :class="['pink-card', 'fan-list-row', tablet ? 'wide-group' : '', tablet && (i + 1) % columns === 0 ? 'end-group' : '', dark ? 'pad-panel-dark' : '']"
-          :style="{ width: groupWidth + 'px' }"
-          @click="openSubject(group)"
-        >
-          <image
-            v-if="group.coverUrl || group.avatarId"
-            :class="['fan-avatar',tablet ? 'wide-avatar' : '']"
-            :src="group.avatarId ? avatarUrl(group.avatarId) : group.coverUrl || ''"
-            mode="aspectFill"
-          />
-          <view v-else :class="['fan-avatar','fan-avatar-empty',tablet ? 'wide-avatar' : '']"
-            ><text class="segment-active-text">{{
-              group.title.slice(0, 1)
-            }}</text></view
-          >
-          <view class="list-info">
-            <text :class="['fan-list-title', tablet ? 'wide-title' : '', dark ? 'pad-white' : '']" :max-lines="1">{{ group.title }}</text>
-            <text :class="['muted-label', dark ? 'pad-muted' : '']" :max-lines="1">{{
-              group.kind === 'creator' && group.representativeTitle
-                ? '代表作《' + group.representativeTitle + '》'
-                : (group.categoryName ? group.categoryName + ' · ' : '') + group.memberCount + ' 人' + (group.joined ? ' · 已加入' : '')
-            }}</text>
+        <view v-for="row in groupRows" :key="row.offset">
+          <view class="grid-row">
+            <view v-for="(group,i) in row.items" :key="group.id" :class="['grid-cell', i ? 'group-gap' : '']">
+              <view
+                :class="['pink-card', 'fan-list-row', tablet ? 'wide-group' : '', dark ? 'pad-panel-dark' : '']"
+                @click="openSubject(group)"
+              >
+                <image
+                  v-if="group.coverUrl || group.avatarId"
+                  :class="['fan-avatar',tablet ? 'wide-avatar' : '']"
+                  :src="group.avatarId ? avatarUrl(group.avatarId) : group.coverUrl || ''"
+                  mode="aspectFill"
+                />
+                <view v-else :class="['fan-avatar','fan-avatar-empty',tablet ? 'wide-avatar' : '']"
+                  ><text class="segment-active-text">{{
+                    group.title.slice(0, 1)
+                  }}</text></view
+                >
+                <view class="list-info">
+                  <text :class="['fan-list-title', tablet ? 'wide-title' : '', dark ? 'pad-white' : '']" :max-lines="1">{{ group.title }}</text>
+                  <text :class="['muted-label', dark ? 'pad-muted' : '']" :max-lines="1">{{
+                    group.kind === 'creator' && group.representativeTitle
+                      ? '代表作《' + group.representativeTitle + '》'
+                      : (group.categoryName ? group.categoryName + ' · ' : '') + group.memberCount + ' 人' + (group.joined ? ' · 已加入' : '')
+                  }}</text>
+                </view>
+                <text
+                  :class="['fan-list-link',tablet ? 'wide-link' : '',dark ? 'pad-soft-dark' : '']"
+                  role="button"
+                  @click.stop="openGroup(group.kind, group.id)"
+                  >{{ group.joined ? '进入群聊' : '查看群聊' }}</text
+                >
+              </view>
+            </view>
+            <view v-for="n in row.empty" :key="'space-' + n" class="grid-cell group-gap" />
           </view>
-          <text
-            :class="['fan-list-link',tablet ? 'wide-link' : '',dark ? 'pad-soft-dark' : '']"
-            role="button"
-            @click.stop="openGroup(group.kind, group.id)"
-            >{{ group.joined ? '进入群聊' : '查看群聊' }}</text
-          >
-        </view>
-        <view v-if="tablet && i + 1 === Math.min(columns * 2, items.length)" :class="['pad-panel','row','group-more',dark ? 'pad-panel-dark' : '']" @click="openDiscover(true)">
-          <view class="list-info">
-            <text :class="['pad-title',dark ? 'pad-white' : '']">找到更多剧集同好</text>
-            <text :class="['pad-copy',dark ? 'pad-muted' : '']">打开剧目详情，加入本剧群聊。</text>
+          <view v-if="tablet && row.offset + row.items.length === Math.min(columns * 2, items.length)" :class="['pad-panel','row','group-more',dark ? 'pad-panel-dark' : '']" @click="openDiscover(true)">
+            <view class="list-info">
+              <text :class="['pad-title',dark ? 'pad-white' : '']">找到更多剧集同好</text>
+              <text :class="['pad-copy',dark ? 'pad-muted' : '']">打开剧目详情，加入本剧群聊。</text>
+            </view>
+            <text :class="['pad-soft',dark ? 'pad-soft-dark' : '']">发现剧集</text>
           </view>
-          <text :class="['pad-soft',dark ? 'pad-soft-dark' : '']">发现剧集</text>
-        </view>
-        </template>
         </view>
         <button
           v-if="cursor"
@@ -151,7 +153,7 @@ import { computed, ref } from 'vue';
 import { openDiscover } from '../../common/discover-navigation';
 import TabletHeader from '../../components/tablet-header.uvue';
 import { useScreen } from '../../common/screen';
-import { gridWidth } from '../../common/poster-layout';
+import { gridRows } from '../../common/poster-layout';
 import { onShow } from '@dcloudio/uni-app';
 import Feedback from '../../components/feedback.uvue';
 import AppTabBar from '../../components/app-tab-bar.uvue';
@@ -173,11 +175,11 @@ import type {
 } from '../../common/types';
 
 const { tablet, dark, width } = useScreen();
-const columns = computed(() => width.value >= 1010 ? 3 : 2);
-const groupWidth = computed(() => tablet.value ? gridWidth(width.value, columns.value, 64, 16) : width.value - 40);
+const columns = computed(() => tablet.value ? (width.value >= 1010 ? 3 : 2) : 1);
 const kinds: FanKind[] = ['drama', 'creator'];
 const selected = ref<FanKind>('drama');
 const items = ref<FanSubject[]>([]);
+const groupRows = computed(() => gridRows(items.value, columns.value));
 const cursor = ref('');
 const loading = ref(true);
 const moreBusy = ref(false);
@@ -267,6 +269,7 @@ onShow(() => {
 </script>
 
 <style>
+@import '../../common/grid.css';
 @import '../../common/tablet.css';
 @import '../../common/account-visual.css';
 .community-heading {
@@ -428,7 +431,7 @@ onShow(() => {
 .community-header { padding-bottom: 15px; }
 .community-intro { height: 74px; background-image: none; background-color: #ffffff; border-width: 0; padding: 12px 14px; }
 .community-intro-icon { width: 42px; height: 42px; padding: 11px; margin-right: 14px; border-radius: 15px; background-color: #fae3ee; }
-.fan-list-row { height: 80px; min-height: 80px; margin-bottom: 10px; }
+.fan-list-row { min-height: 80px; margin-bottom: 10px; }
 .fan-list-title { margin-bottom: 3px; }
 .fan-list-link { padding: 7px 8px; font-family: HulaHoopUIRegular; }
 
@@ -449,12 +452,12 @@ onShow(() => {
 .message-bar { padding: 15px 24px; margin-bottom: 16px; }
 .message-count { font-family: HulaHoopUIBold; font-size: 16px; line-height: 44px; color: #ee4095; }
 .unselected { background-color: #fff; color: #695b69; }
-.wide-group { height: 142px; padding: 10px; margin: 0 16px 16px 0; flex-shrink: 0; }
+.wide-group { min-height: 142px; padding: 10px; margin-bottom: 16px; flex-shrink: 0; }
 .wide-avatar { width: 82px; height: 120px; }
 .wide-title { font-size: 16px; line-height: 24px; }
 .wide-link { font-size: 13px; line-height: 18px; padding: 8px 16px; min-width: 96px; text-align: center; }
 .group-pick { line-height: 34px; border: 1px solid #ebdde8; }
-.end-group { margin-right: 0; }
+.group-gap { margin-left: 16px; }
 .pad-page { background-image: none; }
 .pad-dark { background-color: #100d13; }
 .pad-panel-dark { background-color: #1e1921; border-color: #382d3b; }

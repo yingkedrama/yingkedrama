@@ -49,8 +49,10 @@
             <text :class="['pad-copy',muted]" role="button" @click="ratingOpen = !ratingOpen">{{ scoreLabel }}</text>
             <text :class="['detail__chat-action',dark ? 'pad-accent' : '']" role="button" @click="allComments">写剧评 ›</text>
           </view>
-          <view v-if="ratingOpen" class="pad-wrap">
-            <text v-for="value in scores" :key="value" :class="['rate',discussion?.myScore === value ? 'pad-cta' : 'pad-soft']" role="button" @click="rate(value)">{{ value }} 分</text>
+          <view v-if="ratingOpen">
+            <view v-for="row in scoreRows" :key="row.offset" class="grid-row">
+              <text v-for="value in row.items" :key="value" :class="['rate',discussion?.myScore === value ? 'pad-cta' : 'pad-soft']" role="button" @click="rate(value)">{{ value }} 分</text>
+            </view>
           </view>
           <text :class="['pad-heading','mb-16','related-title',ink]">猜你喜欢</text>
           <DramaRow v-for="item in related" :key="item.id" :drama="item" :dark="dark" />
@@ -123,12 +125,13 @@
             </view>
             <view :class="[tablet ? 'wide-grid' : '', dark ? 'night-grid' : '']">
               <text v-if="tablet" :class="['wide-hint',muted]">按集数顺序{{ hasLockedPreview ? '　·　含付费分集' : '' }}</text>
-              <view class="pad-wrap">
-                <view v-for="(entry, index) in episodePreview" :key="entry.id"
-                  :class="['detail__episode', tablet ? 'wide-tile' : '', (index + 1) % columns === 0 ? 'detail__episode-last' : '', !tablet && index === 0 && !entry.locked ? 'detail__episode-first' : '', dark ? 'night-episode' : '', tablet && index === 0 ? 'tile-active' : '']"
-                  :style="{ width: episodeWidth + 'px' }" role="button" :aria-label="entry.accessibleLabel" @click="selectEpisode(entry.id)">
+              <view class="grid-row" v-for="row in previewRows" :key="row.offset">
+                <view v-for="(entry, index) in row.items" :key="entry.id"
+                  :class="['detail__episode', tablet ? 'wide-tile' : '', index ? (tablet ? 'wide-gap' : 'episode-gap') : '', !tablet && row.offset + index === 0 && !entry.locked ? 'detail__episode-first' : '', dark ? 'night-episode' : '', tablet && row.offset + index === 0 ? 'tile-active' : '']"
+                  role="button" :aria-label="entry.accessibleLabel" @click="selectEpisode(entry.id)">
                   <text :class="['detail__episode-number',tablet ? 'wide-number' : '', ink, entry.locked && !tablet ? 'detail__lock' : '', !tablet && episodeWidth < 55 ? 'compact-number' : '']" :max-lines="1">{{ entry.label }}{{ entry.locked && !tablet ? ' 付费' : '' }}</text>
                 </view>
+                <view v-for="n in row.empty" :key="'space-' + n" :class="['grid-cell', tablet ? 'wide-gap' : 'episode-gap']" />
               </view>
             </view>
             <view v-if="tablet" :class="['row','reminders',dark ? 'pad-panel-dark' : '']">
@@ -175,7 +178,7 @@
 </template>
 <script setup lang="ts">
 import { credentials } from '../../common/credentials';
-import { detailEpisodeLayout } from '../../common/poster-layout';
+import { detailEpisodeLayout, gridRows } from '../../common/poster-layout';
 import { useScreen } from '../../common/screen';
 import TabletHeader from '../../components/tablet-header.uvue';
 import DramaRow from '../../components/drama-row.uvue';
@@ -229,7 +232,7 @@ const episodeLayout = computed(() => detailEpisodeLayout(detailWidth.value,table
 const columns = computed(() => episodeLayout.value.columns);
 const episodeWidth = computed(() => episodeLayout.value.tileWidth);
 const reviews = ref(false), brief = ref(false), allReviews = ref(false), fetching = ref(false), ratingOpen = ref(false), scoring = ref(false);
-const scores = [1,2,3,4,5,6,7,8,9,10];
+const scoreRows = gridRows([1,2,3,4,5,6,7,8,9,10], 5);
 function openReviews(score: boolean) {
   ratingOpen.value = score;
   allReviews.value = false;
@@ -370,6 +373,7 @@ const episodePreview = computed(() => (detail.value?.episodes ?? []).slice(0, ta
     accessibleLabel: locked ? episodeLabel + '，需解锁' : '播放' + episodeLabel,
   };
 }));
+const previewRows = computed(() => gridRows(episodePreview.value, columns.value));
 const hasLockedPreview = computed(() => episodePreview.value.some(entry => entry.locked));
 function updateScroll(event: { detail: { scrollTop: number } }) {
   scrollTop.value = event.detail.scrollTop;
@@ -472,6 +476,7 @@ onShow(() => {
 });
 </script>
 <style>
+@import '../../common/grid.css';
 @import '../../common/tablet.css';
 .detail { background-image: none; background-color: #fdf0f7; }
 .detail__frame { width: 100%; align-self: center; flex: 1; position: relative; background-color: #fffcfe; }
@@ -493,7 +498,7 @@ onShow(() => {
 .detail__episodes-heading { flex-direction: row; justify-content: space-between; align-items: center; height: 28px; margin-top: 16px; margin-bottom: 13px; }
 .detail__episodes-title { color: #201420; font-family: HulaHoopUIBold; font-size: 18px; line-height: 24px; }
 .detail__episodes-count { color: #806f7c; font-family: HulaHoopUIRegular; font-size: 13px; line-height: 18px; }
-.detail__episode { height: 46px; flex-direction: row; flex-shrink: 0; margin-right: 9px; align-items: center; justify-content: center; background-color: #fce5ef; border-radius: 11px; }
+.detail__episode { flex: 1; min-width: 0; height: 46px; flex-direction: row; align-items: center; justify-content: center; background-color: #fce5ef; border-radius: 11px; }
 .detail__episode-first { background-color: #ffebaa; }
 .detail__episode-number { color: #201420; font-size: 13px; line-height: 18px; font-family: HulaHoopUIBold; }
 .detail__lock { color: #c81c68; }
@@ -536,7 +541,7 @@ onShow(() => {
 .wide-thumb { width: 54px; height: 70px; border-radius: 8px; margin-right: 10px; }
 .wide-body { padding: 0 32px 30px; }
 .wide-grid { background-color: #fff; padding: 16px 24px 2px; border-radius: 18px; }
-.wide-tile { margin-bottom: 4px; height: 38px; margin-right: 18px; border: 1px solid #f3eeea; background-color: #fff9fc; }
+.wide-tile { margin-bottom: 4px; height: 38px; border: 1px solid #f3eeea; background-color: #fff9fc; }
 .detail-avatar { width: 43px; height: 43px; border-radius: 22px; margin-right: 11px; background-color: #f54fa4; }
 .follow-btn { line-height: 35px; width: 81px; text-align: center; border-radius: 18px; color: #c51c65; font-size: 13px; font-family: HulaHoopUIBold; background-color: #fce5ef; }
 .review-links { min-height: 62px; }
@@ -551,7 +556,7 @@ onShow(() => {
 .tile-active { border-color: #f54fa3; }
 
 .reminders { padding: 0 24px; height: 40px; margin-top: 18px; border-radius: 16px; background-color: #fff; }
-.rate { width: calc(20% - 8px); margin: 6px 4px; padding: 0 8px; }
+.rate { flex: 1; min-width: 0; margin: 6px 4px; padding: 0 2px; }
 .brief-bar { height: 52px; padding: 0 8px; }
 .brief-poster { width: 210px; height: 280px; border-radius: 18px; align-self: center; margin: 7px 0 26px; }
 .brief-title { font-size: 26px; line-height: 34px; font-family: HulaHoopUIBold; text-align: center; color: #241824; }
@@ -559,7 +564,8 @@ onShow(() => {
 .brief-bottom { padding-bottom: 59px; }
 .brief-cta { line-height: 51px; border-radius: 26px; background-image: linear-gradient(to bottom, #fc68ac, #df2683); }
 
-.detail__episode-last { margin-right: 0; }
+.episode-gap { margin-left: 9px; }
+.wide-gap { margin-left: 18px; }
 .compact-number { font-size: 11px; }
 .creator-line { margin-bottom: 15px; }
 .group-link { margin-top: 8px; font-size: 14px; color: #bf216b; text-align: center; line-height: 44px; }

@@ -45,9 +45,11 @@
             <text class="section-title">{{ slotTitle }}</text>
             <text v-if="pool.length > 1" :class="['change-batch',dark ? 'pad-accent' : '']" role="button" @click="swap">换一批  ↻</text>
           </view>
-          <view :class="['poster-grid', tablet ? 'wide-posters' : '', tablet && featured.length < columns ? 'short-row' : '']"
-            :style="{ marginTop: tablet && highlights.length ? -(Math.round(posterWidth * 4 / 3) + 135) + 'px' : '0px' }">
-            <view v-for="(drama, index) in featured" :key="drama.id" :class="['poster-grid-item', index % columns === columns - 1 ? 'poster-grid-last' : '', tablet ? 'wide-item' : '',tablet && featured.length < columns ? 'short-item' : '']" :style="{ width: cardSize(drama.id) + 'px' }">
+          <PosterRows v-if="!tablet" :items="featured" :columns="columns" :card-width="posterWidth"
+            @open="openDrama($event.id)" />
+          <view v-else :class="['wide-posters', featured.length < columns ? 'short-row' : '']"
+            :style="{ marginTop: highlights.length ? -(Math.round(posterWidth * 4 / 3) + 135) + 'px' : '0px' }">
+            <view v-for="(drama, index) in featured" :key="drama.id" :class="['wide-item',featured.length < columns ? 'short-item' : '']" :style="{ width: cardSize(drama.id) + 'px' }">
               <PosterCard :card-width="cardSize(drama.id)" :drama="drama" :tone="index % 3" catalog :dark="dark" @open="openDrama(drama.id)" />
             </view>
           </view>
@@ -72,7 +74,8 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { onBackPress, onShow, onHide } from '@dcloudio/uni-app';
-import { gridWidth } from '../../common/poster-layout';
+import PosterRows from '../../components/poster-rows.uvue';
+import { catalogColumns, discoverHeroHeight, gridWidth } from '../../common/poster-layout';
 // #ifdef WEB
 import HomeScreenInstall from '../../web/home-screen-install.vue';
 // #endif
@@ -97,7 +100,7 @@ const genres = ref<Category[]>([]);
 const currentGenre = ref('');
 const newRankings = () => uni.navigateTo({url:'/pages/rankings/index?kind=new'});
 const tabs = [{ id: 'recommend', label: '发现' }, { id: 'theater', label: '剧场' }];
-const columns = computed(() => tablet.value ? (viewportWidth.value >= 1024 ? 6 : 4) : 2);
+const columns = computed(() => catalogColumns(viewportWidth.value, tablet.value));
 const focus = ref('');
 const discoveryScrolled = ref(false);
 const theaterScrolled = ref(false);
@@ -126,7 +129,7 @@ const loading = ref(true),
   heroes = ref<Banner[]>([]),
   slots = ref<Slot[]>([]);
 let request = 0;
-const heroHeight = computed(() => Math.round((viewportWidth.value - 32) * 212 / 361));
+const heroHeight = computed(() => discoverHeroHeight(viewportWidth.value, height.value));
 const slotTitle = computed(() => slots.value[0]?.title ?? '为你精选');
 const highlights = computed(() => {
   const fallback = dramas.value[0];
@@ -221,7 +224,7 @@ onShow(() => {
 .discover__shortcut-label { font-size: 13px; color: #b7195e; font-family: HulaHoopUIBold; }
 .discover__section { min-height: 52px; }
 .change-batch { font-size: 13px; color: #d32a78; line-height: 44px; padding: 0 4px; }
-.wide-posters { padding: 0 44px; align-items: flex-end; justify-content: space-between; }
+.wide-posters { flex-direction: row; padding: 0 44px; align-items: flex-end; justify-content: space-between; }
 
 .wide-item { margin-right: 0; margin-bottom: 38px; }
 .pad-accent { color: #ff72b6; }

@@ -3,6 +3,35 @@ export function layoutViewportWidth(windowWidth: number) {
   return Number.isFinite(windowWidth) && windowWidth > 0 ? windowWidth : 375;
 }
 
+// Android can report a rounded viewport (e.g. 412dp for 1080px at 420dpi).
+// Group first, then let flex divide the actual row width, including the last row.
+export function gridRows<T>(items: readonly T[], columns: number) {
+  const count = Number.isFinite(columns) ? Math.max(1, Math.floor(columns)) : 1;
+  const rows: { offset: number; items: T[]; empty: number }[] = [];
+  for (let offset = 0; offset < items.length; offset += count) {
+    const row = items.slice(offset, offset + count);
+    rows.push({ offset, items: row, empty: count - row.length });
+  }
+  return rows;
+}
+
+export function catalogColumns(width: number, tablet: boolean) {
+  if (tablet) return width >= 1024 ? 6 : 4;
+  return width >= 768 ? 4 : width >= 600 ? 3 : 2;
+}
+
+export function discoverHeroHeight(width: number, height: number) {
+  const content = Math.max(1, layoutViewportWidth(width) - 32);
+  const scaled = Math.max(1, Math.round((content * 212) / 361));
+  if (height <= 0 || width <= height) return scaled;
+  // Reserve the status area, header, top inset, bottom tabs and safe area.
+  const available = height - (40 + 56 + 10 + 72 + 34);
+  return Math.min(
+    scaled,
+    Math.max(96, Math.min(available, Math.round(height * 0.4))),
+  );
+}
+
 // Floor before native pixel rounding so the last column stays inside its container.
 export function posterColumnWidth(
   windowWidth: number,

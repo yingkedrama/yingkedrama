@@ -13,11 +13,14 @@
           <text class="checkin-streak">已连续签到 {{ completed }} 天</text>
           <text class="checkin-hint checkin-description">{{ state.claimedToday ? '今日奖励已到账' : '签到后领取今日奖励' }}</text>
           <view class="checkin-grid">
-            <view v-for="(reward, index) in state.rewardSchedule" :key="index"
-              :class="['checkin-cell', index % 4 === 3 ? 'checkin-cell-end' : '', index < completed ? 'checkin-cell-done' : '', index + 1 === state.cycleDay ? 'checkin-cell-today' : '']">
-              <text class="checkin-day">{{ index + 1 === state.cycleDay ? '今日' : '第 ' + (index + 1) + ' 天' }}</text>
-              <image :class="['checkin-reward-coin', index < completed ? 'checkin-reward-done' : '']" src="/static/brand/checkin-coin-v8.png" mode="aspectFit" />
-              <text class="checkin-value">{{ index < completed ? '✓ ' : '' }}+{{ reward }}</text>
+            <view v-for="row in rewardRows" :key="row.offset" class="grid-row">
+              <view v-for="(entry, index) in row.items" :key="entry.day"
+                :class="['checkin-cell', index ? 'reward-gap' : '', entry.day <= completed ? 'checkin-cell-done' : '', entry.day === state.cycleDay ? 'checkin-cell-today' : '']">
+                <text class="checkin-day">{{ entry.day === state.cycleDay ? '今日' : '第 ' + entry.day + ' 天' }}</text>
+                <image :class="['checkin-reward-coin', entry.day <= completed ? 'checkin-reward-done' : '']" src="/static/brand/checkin-coin-v8.png" mode="aspectFit" />
+                <text class="checkin-value">{{ entry.day <= completed ? '✓ ' : '' }}+{{ entry.reward }}</text>
+              </view>
+              <view v-for="n in row.empty" :key="'space-' + n" class="grid-cell reward-gap" />
             </view>
           </view>
           <view class="checkin-note">
@@ -43,6 +46,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { onResize } from '@dcloudio/uni-app';
 import { accountSession, community, message } from '../common/api';
+import { gridRows } from '../common/poster-layout';
 import type { CheckinState } from '../common/types';
 
 // Reserve the complete artwork, action and close button before fitting the viewport.
@@ -65,6 +69,9 @@ const emit = defineEmits(['close', 'state']);
 const state = ref<CheckinState | null>(null);
 const loading = ref(false);
 const error = ref('');
+const rewardRows = computed(() => gridRows(
+  (state.value?.rewardSchedule ?? []).map((reward, i) => ({ day: i + 1, reward })), 4,
+));
 const completed = computed(() => {
   const current = state.value;
   return current ? current.cycleDay - (current.claimedToday ? 0 : 1) : 0;
@@ -89,6 +96,7 @@ onMounted(() => { void load(false); });
 </script>
 
 <style>
+@import '../common/grid.css';
 .checkin-overlay {
   position: absolute;
   top: 0;
@@ -112,19 +120,18 @@ onMounted(() => { void load(false); });
 .checkin-description { position: absolute; top: 122px; left: 64.77px; }
 .checkin-feedback { position: absolute; top: 100px; left: 64px; width: 259px; height: 195px; justify-content: center; align-items: center; }
 .checkin-retry { margin-top: 12px; font-size: 14px; color: #a81459; }
-.checkin-grid { position: absolute; top: 141.482px; left: 63.07px; width: 259.952px; flex-direction: row; flex-wrap: wrap; overflow: visible; }
+.checkin-grid { position: absolute; top: 141.482px; left: 63.07px; width: 259.952px; overflow: visible; }
 .checkin-cell {
-  width: 63.07px;
+  flex: 1;
+  min-width: 0;
   height: 70.741px;
-  margin-right: 2.557px;
   margin-bottom: 6.818px;
-  flex-shrink: 0;
   border: 0.852px solid #eedccc;
   border-radius: 15.341px;
   align-items: center;
   background-image: linear-gradient(to bottom, #fffbf6, #fbead9);
 }
-.checkin-cell-end { margin-right: 0; }
+.reward-gap { margin-left: 2.557px; }
 .checkin-cell-done { background-image: linear-gradient(to bottom, #fff1fa, #f7dbed); border-color: #edc7da; }
 .checkin-cell-today { background-image: linear-gradient(to bottom, #fff4b9, #ffd28e); border-color: #e5a24d; box-shadow: 0 3px 6px rgba(172, 32, 101, .18); }
 .checkin-day { position: absolute; top: 3px; left: 0; right: 0; text-align: center; color: #60424f; font-size: 8.52px; line-height: 13px; }

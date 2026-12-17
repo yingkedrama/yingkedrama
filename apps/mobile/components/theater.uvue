@@ -40,11 +40,9 @@
       <template v-if="!tablet && category && !loading && !error">
         <DramaRow brief v-for="drama in visible" :key="drama.id" :drama="drama" />
       </template>
-      <view v-else-if="!loading && error.length === 0" class="theater-grid">
-        <view v-for="(d, index) in visible" :key="d.id" :class="['theater-grid-item', tablet ? 'wide-item' : '',index % columns === columns - 1 ? 'theater-grid-last' : '']" :style="{ width: posterWidth + 'px' }">
-          <PosterCard :drama="d" :tone="index % 3" :card-width="posterWidth" catalog :dark="dark" @open="openDrama(d.id)" />
-        </view>
-      </view>
+      <PosterRows v-else-if="!loading && error.length === 0" class="theater-grid"
+        :items="visible" :columns="columns" :card-width="posterWidth" theater
+        :tablet="tablet" :dark="dark" @open="openDrama($event.id)" />
       <button v-if="cursor && !loading && error.length === 0" class="secondary-button" :disabled="loadingMore" @click="more">
         {{ loadingMore ? '加载中…' : '加载更多' }}
       </button>
@@ -52,13 +50,13 @@
   </scroll-view>
 </template>
 <script setup lang="ts">
-import { gridWidth } from '../common/poster-layout';
+import { catalogColumns, gridWidth } from '../common/poster-layout';
 import { computed, ref, watch } from 'vue';
 import { filterSeries, seriesFilters } from '../common/catalog';
 import CatalogFilter from './catalog-filter.uvue';
 import DramaRow from './drama-row.uvue';
 import Feedback from './feedback.uvue';
-import PosterCard from './poster-card.uvue';
+import PosterRows from './poster-rows.uvue';
 import { service, message, openDrama } from '../common/api';
 import type { Drama, Category, SeriesFilter } from '../common/types';
 const dramas = ref<Drama[]>([]),
@@ -81,7 +79,7 @@ function onScroll(event: { detail: { scrollTop: number } }) {
 const filtersOpen = ref(false);
 const series = ref<SeriesFilter>('all');
 const sorting = ref('综合排序');
-const columns = computed(() => props.tablet ? ((props.width ?? 0) >= 1024 ? 6 : 4) : 2);
+const columns = computed(() => catalogColumns(props.width ?? 375, !!props.tablet));
 const genreWidth = computed(() => gridWidth(props.width ?? 375, columns.value, 112, 10));
 const posterWidth = computed(() => gridWidth(props.width ?? 375, columns.value, props.tablet ? 112 : 32, props.tablet ? 48 : 10));
 const genres = computed(() => [{ id: '', name: '全部', slug: '' }, ...categories.value]);
@@ -163,10 +161,6 @@ void load();
 .theater-pad { padding: 8px 56px 36px; }
 .theater-heading { flex-direction: row; justify-content: space-between; align-items: center; height: 58px; }
 .theater-heading__title { color: #201420; font-size: 19px; line-height: 24px; font-family: HulaHoopUIBold; }
-.theater-grid { flex-direction: row; flex-wrap: wrap; }
-.theater-grid-item { flex-shrink: 0; margin: 0 10px 16px 0; }
-.wide-item { margin-right: 48px; margin-bottom: 24px; }
-.theater-grid-last { margin-right: 0; }
 .genre-gap { height: 32px; }
 .series { flex: 1; margin-right: 8px; text-align: center; font-size: 13px; color: #695b69; line-height: 34px; border-radius: 17px; background-color: #fff; }
 .series-last { margin-right: 0; }

@@ -6,7 +6,7 @@
       <view :class="['page-content', 'library-content',tablet ? 'pad-inset' : '']">
         <view v-if="!tablet" class="row library-title"><text class="title visual-title">我的追剧</text></view>
         <view :class="['library-segments',tablet ? 'wide-segments' : '',dark ? 'subtle-line' : '']" role="group" aria-label="我的追剧分类">
-          <view v-for="tab in sections" :key="tab.id" :class="['library-segment',!tablet && viewportWidth < 360 ? 'small-tab' : '']" role="button" @click="show(tab.id)">
+          <view v-for="tab in sections" :key="tab.id" :class="['library-segment',!tablet ? 'phone-tab' : '']" role="button" @click="show(tab.id)">
             <text :class="['segment-text','library-segment-label',dark ? 'pad-muted' : '',section === tab.id ? (dark ? 'pad-accent' : 'segment-active-text') : '']">{{ tab.label }}</text>
             <view v-if="section === tab.id" class="library-indicator" />
           </view>
@@ -26,24 +26,32 @@
               :empty-description="series === 'all' ? '去剧场看看更多精彩短剧。' : '可切换到全部查看其他剧集。'"
               :empty-action="series === 'all' ? '去剧场逛逛' : '查看全部'"
               @empty-action="leaveEmptyList" @retry="reloadOwned" />
-            <view :class="['pad-wrap', tablet ? '' : 'single-column']">
-              <view v-for="item in owned" :key="item.id" :class="['shelf-row', dark ? 'pad-panel-dark' : '']" role="button"
-                :style="{ width: shelfWidth + 'px' }" @click="playOwned(item)">
-                <image class="shelf-cover" :src="item.coverUrl || ''" mode="aspectFill" />
-                <view class="list-info">
-                  <text :class="['list-title','pad-ellipsis',dark ? 'pad-white' : '']" :max-lines="1">{{ item.title }}</text>
-                  <text :class="['pad-copy',dark ? 'pad-muted' : '']">{{ item.categoryName || '精选短剧' }} · {{ item.seriesStatus === 'completed' ? '已完结' : '连载中' }}</text>
-                  <text :class="['shelf-owned',dark ? 'pad-accent' : '']">{{ !item.episodeId ? '暂不可播放' : item.wholeDrama ? '整剧已购' + (item.publishedCount ? (item.seriesStatus === 'completed' ? ' · 全 ' : ' · 已更新 ') + item.publishedCount + ' 集' : '') : item.episodeCount === 1 && item.episodeNo ? '单集已购 · 第 ' + item.episodeNo + ' 集' : '单集已购 · 共 ' + item.episodeCount + ' 集' }}</text>
+            <view v-for="row in ownedRows" :key="'owned-' + row.offset" class="grid-row">
+              <view v-for="(item,i) in row.items" :key="item.id" :class="['grid-cell', i ? 'card-gap' : '']">
+                <view :class="['shelf-row', dark ? 'pad-panel-dark' : '']" role="button"
+                  @click="playOwned(item)">
+                  <image class="shelf-cover" :src="item.coverUrl || ''" mode="aspectFill" />
+                  <view class="list-info">
+                    <text :class="['list-title','pad-ellipsis',dark ? 'pad-white' : '']" :max-lines="1">{{ item.title }}</text>
+                    <text :class="['pad-copy',dark ? 'pad-muted' : '']">{{ item.categoryName || '精选短剧' }} · {{ item.seriesStatus === 'completed' ? '已完结' : '连载中' }}</text>
+                    <text :class="['shelf-owned',dark ? 'pad-accent' : '']">{{ !item.episodeId ? '暂不可播放' : item.wholeDrama ? '整剧已购' + (item.publishedCount ? (item.seriesStatus === 'completed' ? ' · 全 ' : ' · 已更新 ') + item.publishedCount + ' 集' : '') : item.episodeCount === 1 && item.episodeNo ? '单集已购 · 第 ' + item.episodeNo + ' 集' : '单集已购 · 共 ' + item.episodeCount + ' 集' }}</text>
+                  </view>
                 </view>
               </view>
-              <view v-for="item in liked" :key="item.id" :class="['shelf-row', dark ? 'pad-panel-dark' : '']" :style="{ width: shelfWidth + 'px' }" role="button" @click="openDrama(item.id)">
-                <image class="shelf-cover" :src="item.coverUrl || ''" mode="aspectFill" />
-                <view class="list-info">
-                  <text :class="['list-title','pad-ellipsis',dark ? 'pad-white' : '']" :max-lines="1">{{ item.title }}</text>
-                  <text :class="['pad-copy',dark ? 'pad-muted' : '']">{{ item.categoryName || '精选短剧' }} · {{ item.seriesStatus === 'completed' ? '已完结' : dramaProgress(item, item.publishedCount).split(' · ')[0] }}</text>
-                  <text :class="['pad-copy','pad-ellipsis',dark ? 'pad-muted' : '']" :max-lines="1">{{ item.summary }}</text>
+              <view v-for="n in row.empty" :key="'space-' + n" class="grid-cell card-gap" />
+            </view>
+            <view v-for="row in likedRows" :key="'liked-' + row.offset" class="grid-row">
+              <view v-for="(item,i) in row.items" :key="item.id" :class="['grid-cell', i ? 'card-gap' : '']">
+                <view :class="['shelf-row', dark ? 'pad-panel-dark' : '']" role="button" @click="openDrama(item.id)">
+                  <image class="shelf-cover" :src="item.coverUrl || ''" mode="aspectFill" />
+                  <view class="list-info">
+                    <text :class="['list-title','pad-ellipsis',dark ? 'pad-white' : '']" :max-lines="1">{{ item.title }}</text>
+                    <text :class="['pad-copy',dark ? 'pad-muted' : '']">{{ item.categoryName || '精选短剧' }} · {{ item.seriesStatus === 'completed' ? '已完结' : dramaProgress(item, item.publishedCount).split(' · ')[0] }}</text>
+                    <text :class="['pad-copy','pad-ellipsis',dark ? 'pad-muted' : '']" :max-lines="1">{{ item.summary }}</text>
+                  </view>
                 </view>
               </view>
+              <view v-for="n in row.empty" :key="'space-' + n" class="grid-cell card-gap" />
             </view>
             <button v-if="ownedCursor" class="secondary-button" :disabled="ownedLoading" @click="more">加载更多</button>
           </template>
@@ -82,24 +90,27 @@
             </view>
             <text :class="['library-manage',dark ? 'pad-accent' : '']" role="button" @click="managing = !managing">{{ managing ? '完成' : '管理' }}</text>
           </view>
-          <view v-if="tablet" class="pad-wrap">
-            <view v-for="(entry,i) in shelf" :key="entry.item.id" :class="['pad-panel','shelf-row','wide-row', (i + 1) % shelfColumns === 0 ? 'last-card' : '',dark ? 'pad-panel-dark' : '']"
-              :style="{ width: wideWidth + 'px' }" role="button" @click="selectDrama(entry.item)">
-              <image class="wide-cover shelf-art" :src="entry.item.coverUrl || ''" mode="aspectFill" />
-              <text v-if="entry.item.publishedCount" :class="['wide-badge',dark ? 'badge-night' : '']">{{ entry.item.publishedCount }} 集</text>
-              <view class="list-info">
-                <text :class="['pad-title','pad-ellipsis',dark ? 'pad-white' : '']" :max-lines="1">{{ entry.item.title }}</text>
-                <text :class="['pad-copy',dark ? 'pad-muted' : '']">{{ entry.item.categoryName || '精选短剧' }}</text>
-                <text :class="['shelf-owned',dark ? 'pad-accent' : '']">{{ entry.item.publishedCount || 0 }} 集 · {{ entry.item.seriesStatus === 'completed' ? '已完结' : '连载中' }}</text>
-                <view :class="['progress',dark ? 'progress-night' : '']"><view class="progress-fill" :style="{ width: progress(entry.record) }" /></view>
-                <text :class="['pad-copy', dark ? 'pad-muted' : '']">{{ entry.record ? '最近观看 · 第 ' + entry.record.episodeNo + ' 集' : '尚未观看' }}</text>
+          <view v-if="tablet">
+            <view v-for="row in shelfRows" :key="row.offset" class="grid-row">
+              <view v-for="(entry,i) in row.items" :key="entry.item.id" :class="['grid-cell', i ? 'shelf-gap' : '']">
+                <view :class="['pad-panel','shelf-row','wide-row',dark ? 'pad-panel-dark' : '']"
+                  role="button" @click="selectDrama(entry.item)">
+                  <image class="wide-cover shelf-art" :src="entry.item.coverUrl || ''" mode="aspectFill" />
+                  <text v-if="entry.item.publishedCount" :class="['wide-badge',dark ? 'badge-night' : '']">{{ entry.item.publishedCount }} 集</text>
+                  <view class="list-info">
+                    <text :class="['pad-title','pad-ellipsis',dark ? 'pad-white' : '']" :max-lines="1">{{ entry.item.title }}</text>
+                    <text :class="['pad-copy',dark ? 'pad-muted' : '']">{{ entry.item.categoryName || '精选短剧' }}</text>
+                    <text :class="['shelf-owned',dark ? 'pad-accent' : '']">{{ entry.item.publishedCount || 0 }} 集 · {{ entry.item.seriesStatus === 'completed' ? '已完结' : '连载中' }}</text>
+                    <view :class="['progress',dark ? 'progress-night' : '']"><view class="progress-fill" :style="{ width: progress(entry.record) }" /></view>
+                    <text :class="['pad-copy', dark ? 'pad-muted' : '']">{{ entry.record ? '最近观看 · 第 ' + entry.record.episodeNo + ' 集' : '尚未观看' }}</text>
+                  </view>
+                </view>
               </view>
+              <view v-for="n in row.empty" :key="'space-' + n" class="grid-cell shelf-gap" />
             </view>
           </view>
-          <view v-else-if="items.length" class="poster-grid library-grid">
-            <view v-for="(item, index) in items" :key="item.id" :class="['poster-grid-item','library-poster', index % 3 === 2 ? 'poster-grid-last' : '']" :style="{ width: posterWidth + 'px' }">
-              <PosterCard :drama="asPoster(item)" :tone="index % 3" :card-width="posterWidth" presentation="library" @open="selectDrama(item)" />
-            </view>
+          <view v-else-if="items.length" class="library-grid">
+            <PosterRows :items="posters" :columns="3" :card-width="posterWidth" library @open="selectDrama" />
           </view>
         </template>
       </view>
@@ -111,10 +122,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
-import { gridWidth, posterColumnWidth } from '../../common/poster-layout';
+import { gridRows, posterColumnWidth } from '../../common/poster-layout';
 import AppTabBar from '../../components/app-tab-bar.uvue';
 import SupportBubble from '../../components/support-bubble.uvue';
-import PosterCard from '../../components/poster-card.uvue';
+import PosterRows from '../../components/poster-rows.uvue';
 import Feedback from '../../components/feedback.uvue';
 import { libraryPurchasedKey } from '../../common/library-navigation';
 import { openDiscover } from '../../common/discover-navigation';
@@ -133,9 +144,7 @@ import { dramaProgress } from '../../common/drama';
 import TabletHeader from '../../components/tablet-header.uvue';
 const { tablet, dark, width: viewportWidth } = useScreen();
 const posterWidth = computed(() => posterColumnWidth(viewportWidth.value,46,16));
-const shelfColumns = computed(() => viewportWidth.value >= 1000 ? 3 : 2);
-const wideWidth = computed(() => gridWidth(viewportWidth.value, shelfColumns.value,64,24));
-const shelfWidth = computed(() => tablet.value ? gridWidth(viewportWidth.value, viewportWidth.value >= 1000 ? 3 : 2, 80, 16) : viewportWidth.value - 40);
+const shelfColumns = computed(() => tablet.value ? (viewportWidth.value >= 1000 ? 3 : 2) : 1);
 const sections = [{ id: 'follow', label: '追剧' }, { id: 'purchased', label: '已购买' }, { id: 'liked', label: '我的喜欢' }];
 const section = ref('follow');
 const records = ref<HistoryItem[]>([]);
@@ -153,6 +162,8 @@ let libraryRequest = 0;
 const items = ref<LibraryItem[]>([]),
   loading = ref(true),
   error = ref('');
+const shelfRows = computed(() => gridRows(shelf.value, shelfColumns.value));
+const posters = computed(() => items.value.map(asPoster));
 async function load() {
   const request = ++libraryRequest;
   const activeSeries = series.value;
@@ -180,7 +191,7 @@ async function load() {
 }
 const managing = ref(false);
 const removing = ref(false);
-function selectDrama(item: LibraryItem) {
+function selectDrama(item: Pick<LibraryItem, 'id' | 'title'>) {
   if (!managing.value) { openDrama(item.id); return; }
   if (removing.value) return;
   uni.showModal({ title: '取消追剧', content: '将《' + item.title + '》移出追剧列表？', confirmText: '取消追剧', success: (result) => { if (result.confirm) void removeDrama(item.id); } });
@@ -221,6 +232,8 @@ async function loadOwned(next = '') {
   } catch (e) { if (request === ownedRequest) ownedError.value = message(e); }
   finally { if (request === ownedRequest) ownedLoading.value = false; }
 }
+const ownedRows = computed(() => gridRows(owned.value, shelfColumns.value));
+const likedRows = computed(() => gridRows(liked.value, shelfColumns.value));
 function reloadOwned() { void loadOwned(); }
 function show(active: string) {
   if (active === section.value) return;
@@ -257,6 +270,7 @@ onShow(() => {
 </script>
 
 <style>
+@import '../../common/grid.css';
 @import '../../common/tablet.css';
 @import '../../common/account-visual.css';
 .library { background-image: linear-gradient(to bottom, #fdf0f7, #ffffff); }
@@ -267,8 +281,6 @@ onShow(() => {
 .library-resume-label { font-size: 12px; line-height: 18px; color: #ac2065; margin-bottom: 6px; }
 .library-heading { height: 48px; }
 .library-grid { padding: 7px 3px; }
-.library-poster { margin-right: 16px; }
-.poster-grid-last { margin-right: 0; }
 .library-content { padding-top: 0; }
 .library-segments { flex-direction: row; align-items: center; margin-bottom: 8px; }
 .library-segment { min-width: 44px; min-height: 44px; margin-right: 55px; align-items: flex-start; justify-content: center; position: relative; }
@@ -289,8 +301,8 @@ onShow(() => {
 /* Native text must have an explicit line box inside the compact resume card. */
 .library-resume-copy { justify-content: center; overflow: hidden; }
 .library-resume-title { text-overflow: ellipsis; overflow: hidden; height: 22px; line-height: 22px; margin-bottom: 4px; }
-.shelf-row { flex-direction: row; align-items: center; padding: 8px; margin-right: 16px; margin-bottom: 12px; border-radius: 16px; background-color: #fff; flex-shrink: 0; }
-.single-column { flex-direction: column; }
+.shelf-row { flex-direction: row; align-items: center; padding: 8px; margin-bottom: 12px; border-radius: 16px; background-color: #fff; flex-shrink: 0; }
+.card-gap { margin-left: 16px; }
 .shelf-cover { width: 66px; height: 88px; border-radius: 10px; margin-right: 14px; }
 .shelf-owned { color: #be1964; font-size: 13px; font-family: HulaHoopUIBold; line-height: 26px; }
 .resume-action { font-size: 13px; line-height: 38px; padding: 0 13px; border-radius: 22px; color: #fff; background-image: linear-gradient(to bottom, #f86aad, #df1672); }
@@ -304,7 +316,7 @@ onShow(() => {
 
 .pad-muted { color: #cbbdca; }
 .pad-accent { color: #ff72b6; }
-.small-tab { margin-right: 34px; }
+.phone-tab { flex: 1; margin-right: 0; }
 .list-filters { margin: 4px 0 26px; }
 .list-filter { flex: 1; min-width: 0; height: 34px; margin-right: 8px; }
 .wide-segments { border-bottom: 1px solid #ebdde8; margin-bottom: 12px; }
@@ -312,8 +324,8 @@ onShow(() => {
 .wide-filter { height: 32px; border: 1px solid #ebdde8; margin-right: 12px; }
 .last-filter { margin-right: 0; }
 .wide-heading { height: 49px; }
-.wide-row { height: 158px; margin: 0 24px 16px 0; padding: 9px 11px; }
-.last-card { margin-right: 0; }
+.wide-row { min-height: 158px; margin-bottom: 16px; padding: 9px 11px; }
+.shelf-gap { margin-left: 24px; }
 .shelf-art { width: 100px; height: 138px; }
 .wide-title { line-height: 28px; height: 28px; font-size: 22px; }
 .recent-progress { width: 74%; max-width: 610px; }

@@ -4,20 +4,23 @@
       <text :class="['pad-title',dark ? 'pad-white' : '']">时代</text>
       <text v-if="minHeight" class="collapse" role="button" @click="$emit('collapse')">收起</text>
     </view>
-    <view class="pad-wrap filter-group">
-      <text v-for="(item,i) in eras" :key="item.id" :class="['choice',i % 4 === 3 ? '' : 'choice-gap',dark ? 'dim' : '',eraId === item.id ? 'chosen' : '']" role="button" @click="eraId = item.id">{{ item.name }}</text>
+    <view class="grid-row filter-group">
+      <text v-for="(item,i) in eras" :key="item.id" :class="['choice',i ? 'grid-gap' : '',dark ? 'dim' : '',eraId === item.id ? 'chosen' : '']" role="button" @click="eraId = item.id">{{ item.name }}</text>
     </view>
     <text :class="['pad-title','filter-heading',dark ? 'pad-white' : '']">题材</text>
-    <view class="pad-wrap filter-group">
-      <text v-for="(item,i) in options" :key="item.id" :class="['choice',i % 4 === 3 ? '' : 'choice-gap',dark ? 'dim' : '',draft === item.id ? 'chosen' : '']" :max-lines="1" role="button" @click="draft = item.id">{{ item.name }}</text>
+    <view class="filter-group">
+      <view v-for="row in optionRows" :key="row.offset" class="grid-row">
+        <text v-for="(item,i) in row.items" :key="item.id" :class="['choice',i ? 'grid-gap' : '',dark ? 'dim' : '',draft === item.id ? 'chosen' : '']" :max-lines="1" role="button" @click="draft = item.id">{{ item.name }}</text>
+        <view v-for="n in row.empty" :key="'space-' + n" class="grid-cell grid-gap blank-choice" />
+      </view>
     </view>
     <text :class="['pad-title','filter-heading',dark ? 'pad-white' : '']">剧情</text>
-    <view class="pad-wrap filter-group">
-      <text v-for="(item,i) in plots" :key="item.id" :class="['choice',i % 4 === 3 ? '' : 'choice-gap',dark ? 'dim' : '',plotId === item.id ? 'chosen' : '']" role="button" @click="plotId = item.id">{{ item.name }}</text>
+    <view class="grid-row filter-group">
+      <text v-for="(item,i) in plots" :key="item.id" :class="['choice',i ? 'grid-gap' : '',dark ? 'dim' : '',plotId === item.id ? 'chosen' : '']" role="button" @click="plotId = item.id">{{ item.name }}</text>
     </view>
     <text :class="['pad-title','filter-heading',dark ? 'pad-white' : '']">状态</text>
-    <view class="pad-wrap filter-group">
-      <text v-for="(item,i) in seriesFilters" :key="item.id" :class="['choice','series-choice',i === 2 ? '' : 'choice-gap',dark ? 'dim' : '',state === item.id ? 'chosen' : '']" role="button" @click="state = item.id">{{ item.id === 'all' ? '不限' : item.label }}</text>
+    <view class="grid-row filter-group">
+      <text v-for="(item,i) in seriesFilters" :key="item.id" :class="['choice',i ? 'grid-gap' : '',dark ? 'dim' : '',state === item.id ? 'chosen' : '']" role="button" @click="state = item.id">{{ item.id === 'all' ? '不限' : item.label }}</text>
     </view>
     <view :class="['pad-row','filter-actions',minHeight ? 'fill-actions' : '']">
       <text class="pad-soft filter-reset" role="button" @click="reset">重置</text>
@@ -27,11 +30,13 @@
 </template>
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { gridRows } from '../common/poster-layout';
 import { seriesFilters } from '../common/catalog';
 import type { Category, SeriesFilter } from '../common/types';
 const props = defineProps<{ categories: Category[]; category: string; series: SeriesFilter; era: string; plot: string; dark?: boolean; minHeight?: number }>();
 defineEmits(['apply','collapse']);
 const options = computed(() => [{ id: '', name: '不限', slug: '' }, ...props.categories]);
+const optionRows = computed(() => gridRows(options.value, 4));
 const eras = [{id:'',name:'不限'},{id:'modern',name:'现代'},{id:'ancient',name:'古代'},{id:'fantasy',name:'架空'}];
 const plots = [{id:'',name:'不限'},{id:'duo',name:'双强'},{id:'crush',name:'暗恋'},{id:'reunion',name:'重逢'}];
 const eraId = ref(props.era), plotId = ref(props.plot);
@@ -40,17 +45,17 @@ const state = ref<SeriesFilter>(props.series);
 function reset() { eraId.value = ''; plotId.value = ''; draft.value = ''; state.value = 'all'; }
 </script>
 <style>
+@import '../common/grid.css';
 @import '../common/tablet.css';
 .filters { padding: 0; border-radius: 16px; }
-.choice { color: #675864; font-size: 13px; text-align: center; line-height: 34px; width: calc((100% - 24px) / 4); border-radius: 17px; background-color: #fff; margin-bottom: 16px; padding: 0 3px; overflow: hidden; text-overflow: ellipsis; }
+.choice { color: #675864; font-size: 13px; text-align: center; line-height: 34px; flex: 1; min-width: 0; border-radius: 17px; background-color: #fff; margin-bottom: 16px; padding: 0 3px; overflow: hidden; text-overflow: ellipsis; }
+.blank-choice { padding: 0 3px; }
 .dim { color: #eee2ee; background-color: #332733; }
 .chosen { color: #bd155f; font-family: HulaHoopUIBold; background-color: #fce5ef; }
 .fill-actions { flex: 1; }
 .filter-actions { min-height: 74px; align-items: flex-end; margin-bottom: 12px; }
 .filter-go { flex: 1; line-height: 50px; border-radius: 25px; background-image: linear-gradient(to bottom, #f967aa, #df2581); }
 .filter-group { margin-bottom: 10px; }
-.choice-gap { margin-right: 8px; }
-.series-choice { width: calc((100% - 16px) / 3); }
 .filter-reset { width: 29.2%; margin-right: 12px; border-radius: 25px; line-height: 50px; padding: 0 6px; }
 .filter-heading { margin-bottom: 17px; justify-content: space-between; }
 .inline-filters { padding-top: 16px; }

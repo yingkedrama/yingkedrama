@@ -108,20 +108,6 @@
   border-bottom: 3px solid #f54fa4;
   font-family: HulaHoopUIBold;
 }
-.poster-grid {
-  flex-direction: row;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-}
-.poster-grid-item {
-  /* Consumers supply resolved pixel widths for the Android native renderer. */
-  flex-grow: 0;
-  flex-shrink: 0;
-  margin: 0 10px 12px 0;
-}
-.poster-grid-last {
-  margin-right: 0;
-}
 .body-copy {
   color: #695b69;
   font-size: 14px;
@@ -133,26 +119,12 @@
   font-size: 17px;
   font-family: HulaHoopUIBold;
 }
-.episode-grid {
-  flex-direction: row;
-  flex-wrap: wrap;
-}
 .episode {
-  margin-bottom: 12px;
-  height: 48px;
-  width: 48px;
   border-radius: 9px;
   background: #fae9f3;
   color: #201420;
   align-items: center;
   justify-content: center;
-}
-.episode-cell {
-  width: calc((100% - 28px) / 5);
-  margin-right: 7px;
-}
-.episode-cell-last {
-  margin-right: 0;
 }
 .episode-text {
   color: #201420;

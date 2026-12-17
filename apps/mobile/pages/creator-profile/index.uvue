@@ -83,31 +83,28 @@
             :empty="true"
             empty-title="暂无已发布作品"
           />
-          <view v-else class="poster-grid works-grid">
-            <view
-              v-for="(work, index) in profile.works"
-              :key="work.id"
-              :class="[
-                'poster-grid-item', 'creator-work',
-                (index + 1) % 3 === 0 ? 'poster-grid-last creator-work-last' : '',
-              ]"
-              :style="{ width: posterWidth + 'px' }"
-              role="button"
-              @click="openDrama(work.id)"
-            >
-              <image
-                v-if="work.coverUrl"
-                class="creator-poster" :style="{ height: workHeight + 'px' }"
-                :src="work.coverUrl || ''"
-                mode="aspectFill"
-              />
-              <view v-else class="creator-poster creator-poster-fallback" :style="{ height: workHeight + 'px' }"
-                ><text :class="['muted-label',muted]">{{
-                  work.title.slice(0, 1)
-                }}</text></view
+          <view v-else class="works-grid">
+            <view v-for="row in workRows" :key="row.offset" class="grid-row">
+              <view v-for="(work, index) in row.items" :key="work.id"
+                :class="['grid-cell', 'creator-work', index ? 'work-gap' : '']"
+                role="button"
+                @click="openDrama(work.id)"
               >
-              <text :class="['creator-work-title',ink]" :max-lines="1">{{ work.title }}</text>
+                <image
+                  v-if="work.coverUrl"
+                  class="creator-poster" :style="{ height: workHeight + 'px' }"
+                  :src="work.coverUrl || ''"
+                  mode="aspectFill"
+                />
+                <view v-else class="creator-poster creator-poster-fallback" :style="{ height: workHeight + 'px' }"
+                  ><text :class="['muted-label',muted]">{{
+                    work.title.slice(0, 1)
+                  }}</text></view
+                >
+                <text :class="['creator-work-title',ink]" :max-lines="1">{{ work.title }}</text>
 
+              </view>
+              <view v-for="n in row.empty" :key="'space-' + n" class="grid-cell work-gap" />
             </view>
           </view>
           <button
@@ -164,7 +161,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { onLoad, onResize, onShow, onUnload, onReady } from '@dcloudio/uni-app';
-import { layoutViewportWidth, posterColumnWidth, posterHeight } from '../../common/poster-layout';
+import { gridRows, layoutViewportWidth, posterColumnWidth, posterHeight } from '../../common/poster-layout';
 import Feedback from '../../components/feedback.uvue';
 import {
   accountSession,
@@ -234,6 +231,7 @@ const posterWidth = computed(() => posterColumnWidth(viewportWidth.value, 40, 14
 const workHeight = computed(() => posterHeight(posterWidth.value));
 
 const profile = ref<PublicCreator | null>(null);
+const workRows = computed(() => gridRows(profile.value?.works ?? [], 3));
 const failedAvatarId = ref('');
 const avatarSource = computed(() => {
   const id = profile.value?.avatarId ?? '';
@@ -320,6 +318,7 @@ async function follow() {
 </script>
 
 <style>
+@import '../../common/grid.css';
 @import '../../common/account-visual.css';
 @import '../../common/tablet.css';
 .creator-hero {
@@ -431,11 +430,11 @@ async function follow() {
 .creator-room-icon { width: 49px; height: 49px; border-radius: 16px; }
 .creator-works-heading { min-height: 24px; margin-bottom: 12px; }
 .creator-works-title { padding: 6px 32px; background-color: #fce1ef; border-radius: 20px; font-size: 14px; font-family: HulaHoopUIBold; color: #bf1966; }
-.creator-work { margin-right: 14px; }
+.creator-work { margin-bottom: 12px; }
 .creator-poster { margin-bottom: 5px; }
 .creator-work-title { font-size: 14px; line-height: 20px; font-family: HulaHoopUIBold; color: #201420; margin-bottom: 3px; }
 
-.creator-work-last { margin-right: 0; }
+.work-gap { margin-left: 14px; }
 .creator-identity { margin-bottom: 8px; }
 .creator-intro { margin-bottom: 12px; }
 .creator-room { margin-bottom: 18px; }
