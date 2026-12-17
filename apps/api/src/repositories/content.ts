@@ -5,6 +5,8 @@ import type {
   Drama,
   DramaCpSettings,
   DramaSeriesStatus,
+  CreatorMatch,
+  SeriesFilter,
   AdminDrama,
   Episode,
   Asset,
@@ -192,6 +194,17 @@ export const dramaById = async (id: string, db?: Db) =>
       db,
     )
   )[0];
+// Only match evidence in public catalog text. Keep unclassified works in the unfiltered list.
+const eras = {
+  modern: '现代|都市|当代|职场|校园|总裁|豪门|娱乐圈|白领|大学|公司|婚恋',
+  ancient: '古代|古风|古装|宫廷|皇帝|王爷|将军|王朝|宫斗|宅斗|古言',
+  fantasy: '架空|奇幻|仙侠|玄幻|修仙|异世|异界|穿越|魔法|科幻',
+};
+const plots = {
+  duo: '双强|强强|势均力敌|棋逢对手',
+  crush: '暗恋|单恋|暗自喜欢|偷偷喜欢',
+  reunion: '重逢|久别|再遇|破镜重圆|再相逢|再次相遇|重遇',
+};
 export async function dramas(
   filters: {
     limit: number;
@@ -200,12 +213,20 @@ export async function dramas(
     status?: string | undefined;
     categoryId?: string | undefined;
     creatorUserId?: string | undefined;
+    series?: SeriesFilter | undefined;
+    likedBy?: string | undefined;
+    era?: keyof typeof eras | undefined;
+    plot?: keyof typeof plots | undefined;
   },
   published = false,
   db?: Db,
 ) {
   return query<DramaRow>(
-    `SELECT ${dramaColumns} FROM dramas d LEFT JOIN categories c ON c.id=d.category_id LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE ($1::uuid IS NULL OR d.id<$1) AND ($2='' OR d.title ILIKE '%'||$2||'%') AND ($3::text IS NULL OR d.status=$3) AND ($4::uuid IS NULL OR d.category_id=$4) AND ($6::uuid IS NULL OR d.creator_user_id=$6) ${published ? "AND d.status='published' AND a.status='ready'" : ''} ORDER BY d.id DESC LIMIT $5`,
+    `SELECT ${dramaColumns} FROM dramas d LEFT JOIN categories c ON c.id=d.category_id LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE ($1::uuid IS NULL OR d.id<$1) AND ($2='' OR d.title ILIKE '%'||$2||'%') AND ($3::text IS NULL OR d.status=$3) AND ($4::uuid IS NULL OR d.category_id=$4) AND ($6::uuid IS NULL OR d.creator_user_id=$6)
+       AND ($7::text IS NULL OR d.series_status=$7)
+       AND ($9::text IS NULL OR concat_ws(' ',c.name,d.title,d.summary) ~ $9)
+       AND ($10::text IS NULL OR concat_ws(' ',c.name,d.title,d.summary) ~ $10)
+       AND ($8::uuid IS NULL OR EXISTS(SELECT FROM drama_likes l WHERE l.user_id=$8 AND l.drama_id=d.id)) ${published ? "AND d.status='published' AND a.status='ready'" : ''} ORDER BY d.id DESC LIMIT $5`,
     [
       filters.cursor ?? null,
       filters.q,
@@ -213,10 +234,36 @@ export async function dramas(
       filters.categoryId ?? null,
       filters.limit + 1,
       filters.creatorUserId ?? null,
+      filters.series === 'all' ? null : (filters.series ?? null),
+      filters.likedBy ?? null,
+      filters.era ? eras[filters.era] : null,
+      filters.plot ? plots[filters.plot] : null,
     ],
     db,
   );
 }
+export function matchingCreators(term: string) {
+  return query<CreatorMatch>(
+    `WITH profiles AS (
+      SELECT u.id,u.avatar_id AS "avatarId",coalesce(nullif(a.display_name,''),u.display_name,'创作者') AS name
+      FROM users u LEFT JOIN LATERAL (
+        SELECT display_name FROM creator_applications WHERE applicant_id=u.id AND status='approved'
+        ORDER BY created_at DESC,id DESC LIMIT 1
+      ) a ON true
+      WHERE u.status='active' AND u.account_kind='registered' AND u.creator_enabled
+    ), matches AS (
+      SELECT * FROM profiles p WHERE strpos(lower(p.name),lower($1))>0
+        OR EXISTS(SELECT FROM dramas d WHERE d.creator_user_id=p.id AND d.status='published' AND strpos(lower(d.title),lower($1))>0)
+      ORDER BY id DESC LIMIT 6
+    )
+    SELECT m.*,
+      (SELECT count(*)::int FROM creator_follows f JOIN users v ON v.id=f.user_id AND v.status='active' WHERE f.creator_id=m.id) AS followers,
+      (SELECT count(*)::int FROM dramas d WHERE d.creator_user_id=m.id AND d.status='published') AS "workCount"
+    FROM matches m ORDER BY m.id DESC`,
+    [term],
+  );
+}
+
 export async function publishedDramasByIds(ids: string[], db: Db) {
   return query<DramaRow>(
     `SELECT ${dramaColumns} FROM dramas d LEFT JOIN categories c ON c.id=d.category_id JOIN operation_assets a ON a.id=d.cover_asset_id WHERE d.id=ANY($1::uuid[]) AND d.status='published' AND a.status='ready' LIMIT 480`,

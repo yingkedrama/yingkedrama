@@ -20,3 +20,22 @@ export function posterHeight(width: number) {
 export function featuredHeight(width: number) {
   return Math.max(1, Math.round((width * 3) / 4));
 }
+
+// A landscape phone has very little vertical space for the two-pane player.
+export function tabletLayout(width: number, height: number) {
+  return width >= 768 && height >= 540;
+}
+
+export function gridWidth(
+  width: number,
+  columns: number,
+  inset: number,
+  gap: number,
+) {
+  return Math.max(
+    1,
+    Math.floor(
+      (layoutViewportWidth(width) - inset - (columns - 1) * gap) / columns,
+    ),
+  );
+}

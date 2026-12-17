@@ -1,5 +1,5 @@
 <template>
-  <view class="conversation">
+  <view class="conversation reading-width">
     <view v-if="compact" class="row compact-title">
       <view class="list-info">
         <text class="section-title" :max-lines="1">本剧群聊{{ group ? ' · ' + group.memberCount + ' 人' : '' }}</text>
@@ -10,10 +10,10 @@
     <view v-if="!compact" class="page-content fan-head">
       <template v-if="group">
         <view class="pink-card fan-subject mb-10">
-          <image v-if="group.coverUrl" class="fan-cover" :src="group.coverUrl || ''" mode="aspectFill" />
+          <image v-if="group.coverUrl || group.avatarId" class="fan-cover" :src="group.avatarId ? avatarUrl(group.avatarId) : group.coverUrl || ''" mode="aspectFill" />
           <view class="list-info">
             <text class="fan-kind mb-5">{{ kind === 'drama' ? '剧集粉丝群' : '创作者粉丝群' }}</text>
-            <text class="section-title mb-5">{{ group.title }}</text>
+            <text class="section-title mb-5" :max-lines="1">{{ group.title }}</text>
             <text class="muted-label" :max-lines="2">{{ group.summary }}</text>
           </view>
         </view>
@@ -32,7 +32,10 @@
         <view class="message-line fan-announcement"><view class="fan-announcement-icon"><text class="fan-announcement-glyph">群</text></view><view class="list-info"><text class="message-author">群公告</text><text class="message-body">欢迎新朋友！聊到后续剧情时，请先提醒大家有剧透。</text></view></view>
         <DiscussionRow v-for="post in posts" :key="post.id" :post="post" compact />
         <button v-if="cursor" class="secondary-button mb-10" @click="older">更早消息</button>
-        <text v-if="!posts.length" class="muted-label">还没有群消息</text>
+        <view v-if="!posts.length && !loading && !error" class="message-line fan-announcement">
+          <view class="fan-announcement-icon"><text class="fan-announcement-glyph">今</text></view>
+          <view class="list-info"><text class="message-author">今晚聊话题</text><text class="message-body">{{ group.kind === 'drama' ? '《' + group.title + '》哪一幕最打动你？' : '最想和大家聊哪部作品？' }}</text></view>
+        </view>
       </view>
     </scroll-view>
     <view v-if="group" :class="['fan-compose', compact ? '' : 'fan-compose-full']">
@@ -50,7 +53,7 @@ import { onMounted, onUnmounted, ref } from 'vue';
 import { onPageShow, onPageHide } from '@dcloudio/uni-app';
 import Feedback from './feedback.uvue';
 import DiscussionRow from './discussion-row.uvue';
-import { accountSession, apiBase, clientId, community, message, openLogin, streamCredential } from '../common/api';
+import { accountSession, avatarUrl, apiBase, clientId, community, message, openLogin, streamCredential } from '../common/api';
 import { startGroupEvents, stopGroupEvents } from '../uni_modules/hulahoop-events';
 import { GroupEventDecoder } from '../common/group-events';
 import type { DiscussionPost, FanKind, FanSubject } from '../common/types';
@@ -61,9 +64,9 @@ const error = ref('');
 const connected = ref(false);
 const posts = ref<DiscussionPost[]>([]);
 const cursor = ref('');
-const draft = ref('');
 const sending = ref(false);
-const props = defineProps<{ kind: FanKind; subjectId: string; compact?: boolean }>();
+const props = defineProps<{ kind: FanKind; subjectId: string; compact?: boolean; initialText?: string }>();
+const draft = ref(props.initialText ?? '');
 const emit = defineEmits(['close']);
 // Both parents key the conversation by subject, including in the swipe feed.
 const id = props.subjectId;
@@ -72,7 +75,7 @@ const compact = props.compact === true;
 let pending = '';
 let after = '0';
 let visible = false;
-let account = '';
+let account = accountSession()?.user.id ?? '';
 let version = 0;
 let reconnect = 0;
 let stopRequest: (() => void) | null = null;

@@ -68,6 +68,7 @@ export interface CreatorWorkPerformance {
 }
 
 export interface CreatorOverview {
+  totalPlays?: number;
   workCount: number;
   plays: number;
   viewers: number;

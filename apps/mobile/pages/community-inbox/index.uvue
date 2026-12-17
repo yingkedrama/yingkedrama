@@ -1,7 +1,7 @@
 <template>
   <view class="page inbox-page">
     <view class="safe-top" />
-    <view class="page-content screen-inset inbox-header">
+    <view class="reading-width page-content screen-inset inbox-header">
       <view class="screen-heading">
         <view class="screen-back" role="button" aria-label="返回" @click="back"
           ><image class="icon" src="/static/glyphs/chevron-left.png"
@@ -10,12 +10,12 @@
       </view>
     </view>
     <scroll-view class="page-scroll" direction="vertical" @scrolltolower="more">
-      <view class="page-content inbox-content">
+      <view class="reading-width page-content inbox-content">
         <Feedback
           :loading="loading && !items.length"
           :error="error"
           :empty="!loading && !error && !items.length"
-          :empty-title="'暂无' + inboxTitle(kind)"
+          :empty-illustration="kind === 'like' ? 'liked' : kind === 'follow' ? 'people' : kind === 'notice' ? 'notice' : 'message'" :empty-title="'暂无' + inboxTitle(kind)"
           @retry="retry"
         />
         <view v-for="(entry, index) in displayItems" :key="entry.id">

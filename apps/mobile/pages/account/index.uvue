@@ -1,7 +1,7 @@
 <template>
   <view class="page">
     <view class="safe-top" />
-    <view class="page-content screen-inset">
+    <view class="reading-width page-content screen-inset">
       <view class="screen-heading">
         <view class="screen-back" role="button" aria-label="返回" @click="back"
           ><image class="icon" src="/static/glyphs/chevron-left.png"
@@ -10,23 +10,10 @@
       </view>
     </view>
     <scroll-view class="page-scroll" direction="vertical">
-      <view class="page-content account-content">
+      <view class="reading-width page-content account-content">
         <Feedback :loading="busy && !profile" :error="error" @retry="load" />
         <text v-if="notice" class="muted-label mb-16">{{ notice }}</text>
         <template v-if="profile">
-          <view class="pink-card row account-entry">
-            <image
-              class="account-avatar"
-              :src="avatarSource"
-              mode="aspectFill"
-              @error="failedAvatarId = avatarId"
-            />
-            <button
-              class="secondary-button"
-              :disabled="busy || avatarBusy"
-              @click="changeAvatar"
-            >{{ avatarBusy ? '上传头像中…' : '更换头像' }}</button>
-          </view>
           <view class="pink-card account-summary">
             <text class="section-title mb-5">登录与身份验证</text>
             <text class="body-copy"
@@ -46,6 +33,23 @@
               }}</text>
               <image
                 v-if="!profile.email"
+                class="account-chevron"
+                src="/static/glyphs/chevron-right.png"
+              />
+            </view>
+          </view>
+          <text class="account-group-title">密码管理</text>
+          <view
+            class="pink-card row account-entry"
+            role="button"
+            @click="security('password')"
+          >
+            <text class="list-title">登录密码</text>
+            <view class="row">
+              <text class="muted-label">{{
+                profile.hasPassword ? '修改密码' : '设置密码'
+              }}</text>
+              <image
                 class="account-chevron"
                 src="/static/glyphs/chevron-right.png"
               />
@@ -100,22 +104,19 @@
               >{{ replacing === 'new' ? '确认绑定本机' : '用此设备替换' }}</button>
             </view>
           </view>
-          <text class="account-group-title">密码管理</text>
-          <view
-            class="pink-card row account-entry"
-            role="button"
-            @click="security('password')"
-          >
-            <text class="list-title">登录密码</text>
-            <view class="row">
-              <text class="muted-label">{{
-                profile.hasPassword ? '修改密码' : '设置密码'
-              }}</text>
-              <image
-                class="account-chevron"
-                src="/static/glyphs/chevron-right.png"
-              />
-            </view>
+          <text class="account-group-title">头像与资料</text>
+          <view class="pink-card row account-entry">
+            <image
+              class="account-avatar"
+              :src="avatarSource"
+              mode="aspectFill"
+              @error="failedAvatarId = avatarId"
+            />
+            <button
+              class="secondary-button"
+              :disabled="busy || avatarBusy"
+              @click="changeAvatar"
+            >{{ avatarBusy ? '上传头像中…' : '更换头像' }}</button>
           </view>
           <view
             class="pink-card row account-entry account-more"

@@ -1,0 +1,99 @@
+<template>
+  <view class="page">
+    <view class="safe-top" />
+    <view class="row page-content">
+      <view class="tap-icon" role="button" aria-label="返回" @click="back">
+        <image class="icon" src="/static/glyphs/chevron-left.png" />
+      </view>
+      <text class="section-title">{{ sent ? '举报反馈' : '举报内容' }}</text>
+      <view class="tap-icon" />
+    </view>
+    <view v-if="sent" class="success page-content">
+      <text class="title mb-20">已收到你的举报</text>
+      <text class="muted-label">{{ post ? '社区团队将审核你反馈的内容。' : '已转交客服，可在「我的反馈」查看处理进度。' }}</text>
+    </view>
+    <scroll-view v-else class="page-scroll" direction="vertical">
+      <view class="page-content">
+        <text class="section-title mb-24">{{ subject }}</text>
+        <text class="pad-title mb-16">请选择举报原因</text>
+        <view class="pad-wrap mb-24">
+          <text v-for="reason in reasons" :key="reason" role="button" @click="selected = reason"
+            :class="['reason',selected === reason ? 'selected' : '']">{{ reason }}</text>
+        </view>
+        <textarea class="explain" v-model="explanation" :maxlength="200" placeholder="请描述问题或填写对应时间点（选填）" />
+        <text v-if="!post" class="muted-label">{{ episodeId ? '分集' : '剧目' }}内容举报将提交至呼拉圈客服。</text>
+        <text v-if="error" class="error-copy">{{ error }}</text>
+      </view>
+    </scroll-view>
+    <view class="page-content footer">
+      <button v-if="sent" class="primary-button submit" @click="back">返回</button>
+      <button v-else class="primary-button submit" :disabled="busy || !selected || !subject" @click="submit">{{ busy ? '提交中…' : '提交举报' }}</button>
+    </view>
+  </view>
+</template>
+<script setup lang="ts">
+import { ref } from 'vue';
+import { onLoad } from '@dcloudio/uni-app';
+import { accountSession, openLogin, clientId, community, message, service } from '../../common/api';
+import { backToDiscover as back } from '../../common/discover-navigation';
+const post = ref('');
+const subject = ref('');
+const busy = ref(false);
+const sent = ref(false);
+const error = ref('');
+const explanation = ref('');
+const selected = ref('');
+const reasons = ref(['侵权', '内容不适', '其他']);
+const episodeId = ref('');
+let dramaId = '';
+let previous = '';
+let key = '';
+onLoad(async (options) => {
+  post.value = options?.['postId'] ?? '';
+  if (post.value) {
+    subject.value = '社区发言';
+    reasons.value = ['不当内容', '垃圾信息', '骚扰或攻击', '侵权', '其他'];
+    return;
+  }
+  episodeId.value = options?.['episodeId'] ?? '';
+  try {
+    const result = await service.detail(options?.['dramaId'] ?? '');
+    dramaId = result.drama.id;
+    if (!episodeId.value) {
+      subject.value = '《' + result.drama.title + '》';
+      return;
+    }
+    const episode = result.episodes.find((item) => item.id === episodeId.value);
+    if (!episode) { error.value = '未找到分集，请返回重试'; return; }
+    subject.value = '《' + result.drama.title + '》 · 第 ' + episode.episodeNo + ' 集';
+  } catch (e) { error.value = message(e); }
+});
+async function submit() {
+  if (busy.value || !subject.value || !selected.value) return;
+  const user = accountSession()?.user.id;
+  if (!user) { openLogin(); return; }
+  const reason = (selected.value + ' ' + explanation.value.trim()).trim();
+  busy.value = true;
+  error.value = '';
+  try {
+    if (post.value) await community.report(post.value, reason);
+    else {
+      if (previous !== user + reason) { previous = user + reason; key = clientId(); }
+      const target = episodeId.value ? '分集举报 ' : '剧目举报 ';
+      await community.submitFeedback(key, target + subject.value + '\n' + (episodeId.value || dramaId) + '\n' + reason);
+    }
+    if (user === accountSession()?.user.id) sent.value = true;
+  } catch (e) { error.value = message(e); }
+  finally { busy.value = false; }
+}
+</script>
+<style>
+@import '../../common/tablet.css';
+.page { width: 100%; max-width: 640px; align-self: center; }
+.reason { width: 31%; margin: 0 2% 8px 0; text-align: center; background-color: #fff; border-radius: 22px; line-height: 38px; font-size: 13px; color: #695b69; }
+.selected { background-color: #fbe3ef; color: #b51961; font-family: HulaHoopUIBold; }
+.explain { background-color: #fff; border-radius: 18px; width: 100%; height: 180px; padding: 16px; font-size: 14px; margin-bottom: 12px; }
+.success { flex: 1; justify-content: center; align-items: center; }
+.submit { color: #fff; height: 52px; line-height: 52px; border-radius: 26px; background-image: linear-gradient(to bottom, #f968b0, #df1672); }
+.footer { padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
+</style>

@@ -10,6 +10,12 @@ import { initializeAuth, login, logout } from '../src/services/auth';
 import { hash } from '@node-rs/argon2';
 import type {
   CheckinState,
+  CircleLedger,
+  CircleReceipt,
+  Guardian,
+  CreatorUpdate,
+  ReviewPage,
+  CatalogPage,
   CommentPage,
   CommentReceipt,
   RankingItem,
@@ -75,6 +81,8 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
   const applicant = randomBytes(32).toString('hex');
   const creatorToken = randomBytes(32).toString('hex');
   const fixtureUsers = [ids.first, ids.second, ids.creator, ids.applicant];
+  const remote =
+    '2001:db8:' + prefix.slice(0, 4) + ':' + prefix.slice(4, 8) + '::';
   const request = (
     path: string,
     method = 'GET',
@@ -95,7 +103,13 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
         headers,
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       }),
-      { remoteAddress: prefix },
+      {
+        remoteAddress:
+          remote +
+          (/\/(gifts|rating|circles|reviews|updates|guardians)$/.test(path)
+            ? '2'
+            : '1'),
+      },
     );
   };
   const room = p + '/groups/drama/' + ids.drama;
@@ -208,7 +222,7 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
         new Request('http://api.local' + a + path, {
           headers: { cookie: 'yk_admin=' + operator.token },
         }),
-        { remoteAddress: prefix },
+        { remoteAddress: remote + '3' },
       );
     assert.equal((await operatorRequest('/support')).status, 200);
     assert.equal((await operatorRequest('/reports')).status, 403);
@@ -259,6 +273,140 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
     );
     assert.equal(restarted.cycleDay, 1);
     assert.equal(restarted.balance, 7);
+    const sessionId = randomUUID();
+    await query(
+      "INSERT INTO playback_sessions(id,user_id,episode_id,expires_at) VALUES($1,$2,$3,now()+interval '1 minute')",
+      [sessionId, ids.first, ids.free],
+    );
+    await query(
+      `INSERT INTO playback_events(id,playback_session_id,drama_id,episode_id,event_type,occurred_at)
+     SELECT gen_random_uuid(),$1,$2,$3,'start',now() FROM generate_series(1,2)`,
+      [sessionId, ids.drama, ids.free],
+    );
+    await query('DELETE FROM playback_events WHERE playback_session_id=$1', [
+      sessionId,
+    ]);
+    await query('DELETE FROM playback_sessions WHERE id=$1', [sessionId]);
+    const overview = await json<{ totalPlays: number }>(
+      await request(
+        '/api/v1/creator/overview?days=30',
+        'GET',
+        undefined,
+        creatorToken,
+      ),
+    );
+    assert.equal(overview.totalPlays, 1);
+    const support = p + '/creators/' + ids.creator;
+    const gift = (token: string, clientId = randomUUID()) =>
+      request(support + '/gifts', 'POST', { clientId }, token);
+    assert.equal((await request(p + '/circles')).status, 401);
+    assert.equal(
+      (
+        await request(
+          support + '/gifts',
+          'POST',
+          { clientId: randomUUID(), amount: 100 },
+          bearer,
+        )
+      ).status,
+      400,
+    );
+    assert.equal((await gift(creatorToken)).status, 400);
+    assert.equal((await gift(other)).status, 409);
+    const key = randomUUID();
+    const [one, two] = await Promise.all([
+      gift(bearer, key),
+      gift(bearer, key),
+    ]);
+    const receipt = await json<CircleReceipt>(one);
+    assert.deepEqual(receipt, await json<CircleReceipt>(two));
+    assert.equal(receipt.balance, 6);
+    assert.equal(
+      (
+        await request(
+          p + '/creators/' + ids.second + '/gifts',
+          'POST',
+          { clientId: key },
+          bearer,
+        )
+      ).status,
+      409,
+    );
+    assert.equal(
+      (
+        await request(
+          p + '/creators/' + ids.second + '/gifts',
+          'POST',
+          { clientId: randomUUID() },
+          bearer,
+        )
+      ).status,
+      404,
+    );
+    const readLedger = async (token: string) =>
+      json<CircleLedger>(
+        await request(p + '/circles', 'GET', undefined, token),
+      );
+    assert.equal((await readLedger(other)).items.length, 0);
+    assert.equal((await readLedger(bearer)).items[0]?.delta, -1);
+    for (let i = 0; i < 5; i++) assert.equal((await gift(bearer)).status, 200);
+    assert.deepEqual(
+      (await Promise.all([gift(bearer), gift(bearer)]))
+        .map((r) => r.status)
+        .sort(),
+      [200, 409],
+    );
+    const ledger = await readLedger(bearer);
+    assert.equal(ledger.balance, 0);
+    assert.equal(
+      ledger.items.reduce((sum, item) => sum + item.delta, 0),
+      0,
+    );
+    assert.deepEqual(
+      await json<Guardian[]>(await request(support + '/guardians')),
+      [{ name: '剧集观众甲', count: 7 }],
+    );
+    const updates = await json<{ items: CreatorUpdate[] }>(
+      await request(support + '/updates'),
+    );
+    assert.equal(updates.items[0]?.id, ids.drama);
+    const target = p + '/dramas/' + ids.drama;
+    const rate = (score: number, token: string) =>
+      request(target + '/rating', 'PUT', { score }, token);
+    assert.equal((await rate(0, bearer)).status, 400);
+    assert.equal((await rate(10, creatorToken)).status, 403);
+    assert.equal((await rate(5, bearer)).status, 200);
+    assert.equal((await rate(8, bearer)).status, 200);
+    assert.equal((await rate(9, other)).status, 200);
+    const reviews = async (token?: string) =>
+      json<ReviewPage>(
+        await request(target + '/reviews', 'GET', undefined, token),
+      );
+    assert.equal((await reviews()).score, 8.5);
+    assert.equal((await reviews()).myScore, null);
+    assert.equal((await reviews(bearer)).myScore, 8);
+    assert.equal((await reviews()).commentCount, 0);
+    await query(
+      "UPDATE dramas SET summary='现代都市里的久别重逢' WHERE id=$1",
+      [ids.drama],
+    );
+    const filtered =
+      '/api/v1/dramas?q=' +
+      encodeURIComponent('测试剧集') +
+      '&era=modern&plot=';
+    assert.equal(
+      (await json<CatalogPage>(await request(filtered + 'reunion'))).items[0]
+        ?.id,
+      ids.drama,
+    );
+    assert.equal(
+      (await json<CatalogPage>(await request(filtered + 'duo'))).items.length,
+      0,
+    );
+    assert.equal((await request(filtered + 'anything')).status, 400);
+    await query("UPDATE dramas SET summary='剧情简介' WHERE id=$1", [
+      ids.drama,
+    ]);
 
     assert.equal((await request(p + '/rankings/unknown')).status, 400);
     const rankingEditor = await request(
@@ -384,6 +532,7 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
     assert.equal((await owned())?.episodeId, ids.paid);
     await query("UPDATE dramas SET status='offline' WHERE id=$1", [ids.drama]);
     assert.equal((await owned())?.episodeId, null);
+    assert.equal((await request(target + '/reviews')).status, 404);
     await query("UPDATE dramas SET status='published' WHERE id=$1", [
       ids.drama,
     ]);
@@ -424,6 +573,51 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
       liked: true,
       likeCount: 2,
     });
+    const likedList = async (token: string, series = 'all') =>
+      json<CatalogPage>(await requestLikes(token, series));
+    async function requestLikes(token: string, series: string) {
+      return request(p + '/likes?series=' + series, 'GET', undefined, token);
+    }
+    assert.equal((await request(p + '/likes')).status, 401);
+    assert.equal((await requestLikes(bearer, 'invalid')).status, 400);
+    assert.deepEqual(
+      (await likedList(bearer, 'ongoing')).items.map((item) => item.id),
+      [ids.drama],
+    );
+    assert.equal((await likedList(bearer, 'completed')).items.length, 0);
+    const search = await json<CatalogPage>(
+      await request('/api/v1/dramas?q=' + encodeURIComponent('测试放映室')),
+    );
+    assert.ok(
+      search.creators?.some(
+        (item) => item.id === ids.creator && item.workCount === 1,
+      ),
+    );
+    const titleSearch = '/api/v1/dramas?q=' + encodeURIComponent('测试剧集');
+    const titlePage = await json<CatalogPage>(await request(titleSearch));
+    assert.ok(titlePage.creators?.some((item) => item.id === ids.creator));
+    const filteredPage = await json<CatalogPage>(
+      await request(titleSearch + '&series=completed'),
+    );
+    assert.equal(filteredPage.creators, undefined);
+    assert.ok(!filteredPage.items.some((item) => item.id === ids.drama));
+    const after = await json<CatalogPage>(
+      await request(titleSearch + '&cursor=' + ids.drama),
+    );
+    assert.equal(after.creators, undefined);
+    assert.ok(!after.items.some((item) => item.id === ids.drama));
+    assert.equal((await request(titleSearch + '&series=unknown')).status, 400);
+    const likedAfter = await json<CatalogPage>(
+      await request(p + '/likes?cursor=' + ids.drama, 'GET', undefined, bearer),
+    );
+    assert.deepEqual(likedAfter.items, []);
+    assert.equal(likedAfter.nextCursor, null);
+    const creatorGroup = await json<FanSubject>(
+      await request(p + '/groups/creator/' + ids.creator),
+    );
+    assert.equal(creatorGroup.title, '测试放映室');
+    assert.equal(creatorGroup.avatarId, null);
+    assert.equal(creatorGroup.representativeTitle, '测试剧集');
     const otherEpisode = await json<CommentPage>(
       await request(p + '/comments/' + ids.paid),
     );
@@ -433,6 +627,8 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
       liked: false,
       likeCount: 1,
     });
+    assert.equal((await likedList(other)).items.length, 0);
+    assert.equal((await likedList(bearer)).items.length, 1);
     const result = await json<CommentReceipt>(
       await request(comment, 'POST', payload, bearer),
       201,
@@ -527,6 +723,10 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
       await json<CommentPage>(await request(comment, 'GET', undefined, other))
     ).items[0];
     assert.equal(likedPost?.liked, true);
+    const aggregate = await reviews(other);
+    assert.equal(aggregate.popular[0]?.id, result.id);
+    assert.equal(aggregate.popular[0]?.episodeId, ids.free);
+    assert.ok(aggregate.commentCount >= 1);
     assert.equal(likedPost?.likeCount, 1);
     assert.equal((await inboxItems('like', other)).length, 0);
     const [like] = await inboxItems('like', bearer);
@@ -992,6 +1192,9 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
     await query('DELETE FROM watch_progress WHERE drama_id=$1', [ids.drama]);
     try {
       await transaction(async (db) => {
+        await db.query('DELETE FROM rainbow_circle_gifts WHERE creator_id=$1', [
+          ids.creator,
+        ]);
         await db.query(
           "DELETE FROM admin_audit_logs WHERE resource_type IN ('creator_application','discussion_report','support_ticket') AND (resource_id IN (SELECT id::text FROM creator_applications WHERE applicant_id=ANY($1::uuid[])) OR resource_id IN (SELECT id::text FROM support_tickets WHERE user_id=ANY($1::uuid[])) OR resource_id IN (SELECT id::text FROM discussion_reports WHERE reporter_id=ANY($1::uuid[])))",
           [fixtureUsers],

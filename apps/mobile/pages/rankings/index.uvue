@@ -22,7 +22,7 @@
     <scroll-view class="page-scroll" direction="vertical">
       <view class="ranking-content">
         <Feedback :loading="loading" :error="error" :empty="!loading && !error && !items.length"
-          empty-title="暂无榜单内容" @retry="load" />
+          empty-illustration="discover" empty-title="暂无榜单内容" @retry="load" />
         <view v-for="(item, index) in items" :key="item.id" class="ranking-card" role="button"
           :aria-label="item.title" @click="openDrama(item.id)">
           <image v-if="item.coverUrl" class="ranking-cover" :src="item.coverUrl" mode="aspectFill" />
@@ -38,7 +38,7 @@
         </view>
       </view>
     </scroll-view>
-    <AppTabBar active="discover" nested />
+    <AppTabBar active="discover" :tablet="tablet" nested />
     <SupportBubble />
   </view>
 </template>
@@ -46,6 +46,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { onLoad, onUnload } from '@dcloudio/uni-app';
+import { useScreen } from '../../common/screen';
 import AppTabBar from '../../components/app-tab-bar.uvue';
 import SupportBubble from '../../components/support-bubble.uvue';
 import Feedback from '../../components/feedback.uvue';
@@ -53,16 +54,17 @@ import { community, message, openDrama } from '../../common/api';
 import { openDiscover } from '../../common/discover-navigation';
 import type { RankingItem, RankingKind } from '../../common/types';
 
+const { tablet } = useScreen();
 const tabs: { id: RankingKind; label: string }[] = [
-  { id: 'cp', label: 'CP 榜' },
   { id: 'popular', label: '热门榜' },
   { id: 'new', label: '新剧榜' },
+  { id: 'cp', label: 'CP 榜' },
 ];
-const kind = ref<RankingKind>('cp');
+const kind = ref<RankingKind>('popular');
 const items = ref<RankingItem[]>([]);
 const loading = ref(false);
 const error = ref('');
-const activeLabel = computed(() => tabs.find((tab) => tab.id === kind.value)?.label ?? 'CP 榜');
+const activeLabel = computed(() => tabs.find((tab) => tab.id === kind.value)?.label ?? '热门榜');
 const description = computed(() => kind.value === 'new' ? '按上新时间排序' : kind.value === 'cp' ? '按关联剧近 30 天可见评论数排序' : '按近 30 天有效播放排序');
 const headerCover = computed(() => items.value[0]?.coverUrl ?? '');
 let request = 0;
@@ -97,7 +99,7 @@ function score(item: RankingItem) {
 }
 function back() { uni.navigateBack({ fail: () => openDiscover() }); }
 onLoad((options) => {
-  if (options?.kind === 'new') kind.value = 'new';
+  if (options?.kind === 'new' || options?.kind === 'cp') kind.value = options.kind;
   void load();
 });
 onUnload(() => { request++; });
@@ -123,9 +125,9 @@ onUnload(() => { request++; });
 .ranking-tab-active { background-color: #ffe8f3; }
 .ranking-tab-text { color: #f5e5ef; font-size: 12px; font-family: HulaHoopUIBold; }
 .ranking-tab-selected { color: #841044; }
-.ranking-content { padding: 16px 20px 4px; }
+.ranking-content { padding: 16px 20px 4px; width: 100%; max-width: 720px; align-self: center; }
 .ranking-card { position: relative; min-height: 88px; flex-direction: row; align-items: center; padding: 8px 12px 8px 10px; margin-bottom: 10px; border: 1px solid #f2dce8; border-radius: 14px; background-color: #ffffff; }
-.ranking-cover { width: 54px; height: 72px; flex-shrink: 0; border-radius: 8px; margin-right: 12px; background-color: #f6e0ee; }
+.ranking-cover { width: 52px; height: 69px; flex-shrink: 0; border-radius: 8px; margin-right: 12px; background-color: #f6e0ee; }
 .ranking-number { position: absolute; top: 4px; left: 6px; z-index: 1; width: 22px; height: 22px; align-items: center; justify-content: center; border-radius: 7px; background-color: #fff; }
 .ranking-number-label { font-family: HulaHoopUIBold; font-size: 13px; line-height: 18px; color: #251624; }
 .ranking-first { background-color: #fff0bb; }

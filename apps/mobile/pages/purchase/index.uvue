@@ -10,12 +10,12 @@
     />
     <template v-else>
     <view class="safe-top" />
-    <view class="screen-heading purchase-heading">
+    <view class="reading-width screen-heading purchase-heading">
       <view class="screen-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view>
       <text class="purchase-heading-text">{{ success ? '购买结果' : '确认购买' }}</text>
     </view>
     <scroll-view class="page-scroll" direction="vertical">
-      <view v-if="success" class="purchase-result">
+      <view v-if="success" class="reading-width purchase-result">
         <view class="purchase-result-mark"><text class="purchase-result-check">✓</text></view>
         <text class="purchase-result-title">购买成功</text>
         <text class="muted-label purchase-result-note">《{{ dramaTitle }}》{{ success.scope }}</text>
@@ -26,7 +26,7 @@
         <button class="purchase-cta purchase-button" @click="watch">{{ success.episodeNo > 0 ? '观看第 ' + success.episodeNo + ' 集' : '开始观看' }}</button>
         <button class="purchase-cta purchase-button purchase-cta-secondary" @click="openPurchasedLibrary">查看已购买</button>
       </view>
-      <view v-else class="purchase-content">
+      <view v-else class="reading-width purchase-content">
         <view class="purchase-tabs" role="group" aria-label="购买范围">
           <view v-for="tab in tabs" :key="tab.kind" role="button" :class="['purchase-tab', kind === tab.kind ? 'purchase-tab-active' : '']" @click="switchKind(tab.kind)">
             <text :class="['purchase-tab-label', kind === tab.kind ? 'purchase-tab-selected' : '']">{{ tab.title }}</text>
@@ -66,7 +66,7 @@
           </view>
           <view v-for="option in directMethods" :key="option" class="purchase-card purchase-method" role="button" @click="chooseMethod(option)">
             <view class="purchase-method-title">
-              <text v-if="option === 'wechat' || option === 'zpay_wechat'" class="purchase-wechat">微</text>
+              <image v-if="option === 'wechat' || option === 'zpay_wechat'" class="purchase-wechat" src="/static/glyphs/pay-wechat.png" mode="aspectFit" />
               <text class="list-title">{{ paymentLabels[option] || option }}</text>
             </view>
             <text class="purchase-radio">{{ !usingStore && method === option ? '◉' : '○' }}</text>
@@ -80,10 +80,10 @@
           <button v-if="storeMode && loggedIn" class="secondary-button purchase-button" :disabled="busy || checking || pending !== null" @click="restore">恢复商店购买</button>
         </template>
         <button v-if="loggedIn && (pending || notice || error)" class="secondary-button purchase-button" :disabled="busy" @click="orders">我的订单</button>
-        <button class="secondary-button purchase-button" @click="home">返回发现</button>
+        <button v-if="error || !detail" class="secondary-button purchase-button" @click="home">返回发现</button>
       </view>
     </scroll-view>
-    <view v-if="!success && !pending && detail && loggedIn && (directMethods.length || availableStoreOffer)" class="purchase-footer">
+    <view v-if="!success && !pending && detail && loggedIn && (directMethods.length || availableStoreOffer)" class="reading-width purchase-footer">
       <view class="row purchase-total">
         <text class="list-title">实付金额</text>
         <text class="purchase-money purchase-big-money">{{ amount || '—' }}</text>
@@ -522,7 +522,7 @@ onUnload(() => { active = false; checkout.dispose(); });
 .purchase-section { margin-top: 28px; margin-bottom: 16px; }
 .purchase-method { flex-direction: row; align-items: center; justify-content: space-between; padding: 10px 12px; min-height: 62px; margin-bottom: 12px; }
 .purchase-method-title { flex-direction: row; align-items: center; }
-.purchase-wechat { width: 27px; height: 25px; line-height: 25px; border-radius: 7px; background-color: #dbfbf1; color: #096851; text-align: center; font-family: HulaHoopUIBold; margin-right: 9px; }
+.purchase-wechat { width: 36px; height: 36px; border-radius: 9px; margin-right: 12px; }
 .purchase-radio { font-size: 19px; color: #f54fa4; }
 .purchase-note, .purchase-error { margin: 10px 0; }
 .purchase-error { color: #a81459; font-size: 13px; }

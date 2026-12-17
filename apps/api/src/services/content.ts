@@ -9,6 +9,7 @@ import { key, redis, storage } from '@shortvideo/runtime';
 import { advanceCacheRevision } from '@shortvideo/runtime/cache';
 import type {
   Actor,
+  CatalogPage,
   Drama,
   Asset,
   Banner,
@@ -22,6 +23,7 @@ import {
 } from '@shortvideo/contracts/cover-profiles';
 import type { z } from 'zod';
 import {
+  catalogQuery,
   dramaInput,
   dramaSeriesStatusInput,
   episodeInput,
@@ -44,6 +46,28 @@ import { idempotent } from './idempotency';
 import { invalidateCatalog } from './catalog-snapshot';
 import { assetUrl } from './asset-delivery';
 import { invalidateCpRanking, invalidateRankings } from './hulahoop';
+
+export async function catalog(
+  filters: z.infer<typeof catalogQuery>,
+  likedBy?: string,
+): Promise<CatalogPage> {
+  const rows = await repo.dramas({ ...filters, likedBy }, true);
+  const items = rows.slice(0, filters.limit);
+  const term = filters.q.trim();
+  const includeCreators =
+    !likedBy &&
+    !filters.cursor &&
+    !filters.categoryId &&
+    !filters.era &&
+    !filters.plot &&
+    (!filters.series || filters.series === 'all') &&
+    term.length > 0;
+  return {
+    items: await Promise.all(items.map((row) => signDrama(row, true))),
+    nextCursor: rows.length > filters.limit ? (items.at(-1)?.id ?? null) : null,
+    ...(includeCreators ? { creators: await repo.matchingCreators(term) } : {}),
+  };
+}
 
 export async function signDrama<T extends repo.DramaRow>(
   row: T,

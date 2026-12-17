@@ -1,0 +1,26 @@
+<template>
+  <view class="episode-grid">
+    <view v-for="(ep, index) in episodes" :key="ep.id"
+      :class="['episode','cell', (index + 1) % 6 === 0 ? 'episode-cell-last' : '',ep.accessPolicy === 'paid' ? 'paid' : '', ep.id === current ? 'episode-selected' : '']"
+      role="button" :aria-label="'第' + ep.episodeNo + '集，' + access(ep)" @click="emit('choose',ep.id)">
+      <text :class="['episode-text',ep.id === current ? 'episode-selected-text' : '']">{{ ep.episodeNo }}</text>
+      <text v-if="ep.accessPolicy === 'paid'" class="access">{{ access(ep) }}</text>
+    </view>
+  </view>
+</template>
+<script setup lang="ts">
+import type { Episode } from '../common/types';
+const props = defineProps<{ episodes: Episode[]; current: string; owned: string[] | null }>();
+const emit = defineEmits(['choose']);
+function access(ep: Episode) {
+  if (ep.accessPolicy === 'free') return '免费';
+  return props.owned === null || props.owned.includes(ep.id) ? '已购' : '付费';
+}
+</script>
+<style>
+@import '../common/theme.css';
+.cell { width: calc((100% - 35px) / 6); height: 45px; margin-right: 7px; margin-bottom: 7px; background-color: #fff; }
+.episode-cell-last { margin-right: 0; }
+.paid { background-color: #fbe4ef; }
+.access { font-size: 10px; line-height: 13px; color: #b51961; }
+</style>

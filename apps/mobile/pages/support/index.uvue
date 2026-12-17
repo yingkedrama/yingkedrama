@@ -1,14 +1,14 @@
 <template>
   <view class="page visual-page">
     <view class="safe-top visual-safe-top" />
-    <view class="page-content screen-inset">
+    <view class="reading-width page-content screen-inset">
       <view class="screen-heading visual-heading">
         <view class="screen-back visual-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view>
         <text class="screen-heading-text visual-heading-text">{{ ticketId ? '工单对话' : ticketsView ? '我的反馈' : '问题与反馈' }}</text>
       </view>
     </view>
     <scroll-view class="page-scroll" direction="vertical">
-      <view v-if="!ticketsView" class="page-content support-content">
+      <view v-if="!ticketsView" class="reading-width page-content support-content">
         <view class="pink-card row support-entry mb-10">
           <image class="support-entry-icon" src="/static/glyphs/support-chat.png" />
           <view class="list-info"><text class="support-entry-title">客服悬浮气泡</text><text class="support-entry-copy">开启后，可拖动气泡调整位置</text></view>
@@ -22,7 +22,7 @@
           <image class="support-chevron" src="/static/glyphs/chevron-right.png" />
         </view>
       </view>
-      <view v-else class="page-content">
+      <view v-else class="reading-width page-content">
         <button v-if="!signedIn" class="primary-button" @click="openLogin">登录后查看反馈</button>
         <Feedback v-else :loading="loading" :error="error" :empty="!ticketId && !loading && !error && !tickets.length" @retry="load" />
         <template v-if="ticketId">
@@ -39,7 +39,7 @@
         <button v-if="cursor" class="secondary-button" :disabled="loading" @click="more">加载更多</button>
       </view>
     </scroll-view>
-    <view v-if="ticketId && signedIn && status && status !== 'closed'" class="page-content support-heading">
+    <view v-if="ticketId && signedIn && status && status !== 'closed'" class="reading-width page-content support-heading">
       <view class="compose-row">
         <input class="form-input compose-input" :value="draft" maxlength="1000" placeholder="补充问题" @input="edit" />
         <button class="primary-button compose-button" :disabled="sending || !draft.trim()" @click="send">发送</button>

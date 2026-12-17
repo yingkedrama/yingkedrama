@@ -20,7 +20,7 @@
         worksView ? '作品管理' : '创作者中心'
       }}</text>
     </view>
-    <scroll-view class="page-scroll" direction="vertical">
+    <scroll-view class="page-scroll reading-width" direction="vertical">
       <view v-if="!worksView" class="creator-content">
         <Feedback
           :loading="dashboardLoading"
@@ -59,7 +59,7 @@
               <text class="creator-total-value">{{
                 compactCount(dashboard.plays)
               }}</text>
-              <text class="creator-total-label">近 30 天播放</text>
+              <text class="creator-total-label">{{ dashboard.hasTotal ? '累计播放' : '近 30 天播放' }}</text>
             </view>
             <view class="creator-total-divider" />
             <view class="creator-total">
@@ -239,6 +239,7 @@ type CreatorDashboard = {
   publishedCount: number;
   workCount: number;
   plays: number;
+  hasTotal: boolean;
 };
 const dashboard = ref<CreatorDashboard | null>(null);
 const failedAvatarId = ref('');
@@ -305,7 +306,8 @@ async function loadDashboard() {
         followers: profile.followers,
         publishedCount: profile.workCount,
         workCount: overview.workCount,
-        plays: overview.plays,
+        plays: overview.totalPlays ?? overview.plays,
+        hasTotal: overview.totalPlays != null,
       };
     }
   } catch (e) {

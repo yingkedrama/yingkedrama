@@ -1,14 +1,14 @@
 <template>
   <view class="page visual-page">
     <view class="safe-top visual-safe-top" />
-    <view class="page-content screen-inset">
+    <view class="reading-width page-content screen-inset">
       <view class="screen-heading visual-heading history-heading">
         <view class="screen-back visual-back history-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view>
         <text class="screen-heading-text visual-heading-text history-heading-label">观看记录</text><text v-if="items.length" class="history-manage" role="button" @click="managing = !managing">{{ managing ? '完成' : '管理' }}</text>
       </view>
     </view>
     <scroll-view class="page-scroll" direction="vertical">
-      <view class="history-content">
+      <view class="reading-width history-content">
         <Feedback
           :loading="loading"
           :error="error"
@@ -90,7 +90,7 @@ onShow(load);
 @import '../../common/account-visual.css';
 .history-content { padding: 23px 12px 20px; }
 .history-day { font-size: 13px; font-family: HulaHoopUIBold; color: #201420; margin: 5px 8px 18px; }
-.history-card { flex-direction: row; min-height: 154px; background-color: #fff; border-radius: 15px; border: 1px solid #efdeea; padding: 10px; margin-bottom: 4px; }
+.history-card { flex-direction: row; min-height: 154px; background-color: #fff; border-radius: 15px; border: 1px solid #efdeea; padding: 10px; margin-bottom: 8px; }
 .history-cover { width: 96px; height: 128px; flex-shrink: 0; margin-right: 12px; border-radius: 10px; }
 .history-card-content { flex: 1; min-width: 0; padding: 5px 8px 0 0; }
 .history-progress { height: 3px; border-radius: 2px; background-color: #f9e4ef; margin: 10px 10px 8px 0; overflow: hidden; }

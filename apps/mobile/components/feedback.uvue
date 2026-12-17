@@ -1,8 +1,8 @@
 <template>
-  <view v-if="loading || error.length > 0 || empty">
+  <view v-if="loading || error.length > 0 || empty" :class="dark ? 'feedback-dark' : ''">
     <view v-if="loading" class="feedback">
-      <text class="feedback__title mb-14">正在寻找好故事…</text>
-      <text class="feedback__copy mb-14">请稍候</text>
+      <text :class="['feedback__title','mb-14',dark ? 'light-copy' : '']">正在寻找好故事…</text>
+      <text :class="['feedback__copy','mb-14',dark ? 'light-copy' : '']">请稍候</text>
     </view>
     <EmptyState
       v-else-if="error === connectionErrorMessage"
@@ -10,12 +10,12 @@
       title="连接暂时开小差"
       description="检查网络后重试，播放进度会继续保留。"
       action="重新加载"
-      :compact="compact"
+      :compact="compact" :dark="dark"
       @action="emit('retry')"
     />
     <view v-else-if="error.length > 0" class="feedback">
-      <text class="feedback__title mb-14">暂时无法加载</text>
-      <text class="feedback__copy mb-14">{{ error }}</text>
+      <text :class="['feedback__title','mb-14',dark ? 'light-copy' : '']">暂时无法加载</text>
+      <text :class="['feedback__copy','mb-14',dark ? 'light-copy' : '']">{{ error }}</text>
       <button class="feedback__button" @click="emit('retry')">重新加载</button>
     </view>
     <EmptyState
@@ -24,7 +24,7 @@
       :title="emptyTitle"
       :description="emptyDescription"
       :action="emptyAction"
-      :compact="compact"
+      :compact="compact" :dark="dark"
       @action="emit('empty-action')"
     />
   </view>
@@ -34,6 +34,7 @@ import EmptyState from './empty-state.uvue';
 import { connectionErrorMessage } from '../common/api';
 
 defineProps({
+  dark: { type: Boolean, default: false },
   loading: { type: Boolean, default: false },
   error: { type: String, default: '' },
   empty: { type: Boolean, default: false },
@@ -46,6 +47,7 @@ defineProps({
 const emit = defineEmits(['retry', 'empty-action']);
 </script>
 <style>
+.feedback-dark { background-color: #1e1921; border-radius: 20px; margin: 14px 0; }
 .feedback {
   padding: 70px 24px;
   align-items: center;
@@ -73,4 +75,5 @@ const emit = defineEmits(['retry', 'empty-action']);
   padding: 0 24px;
   margin-top: 12px;
 }
+.light-copy { color: #fff5fc; }
 </style>

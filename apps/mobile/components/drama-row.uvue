@@ -1,0 +1,34 @@
+<template>
+  <view :class="['drama-row', dark ? 'drama-night' : '']" role="button" :aria-label="drama.title" @click="brief ? openBrief(drama.id) : openDrama(drama.id)">
+    <image class="drama-cover" :src="drama.coverUrl || ''" mode="aspectFill" />
+    <view class="list-info">
+      <text :class="['list-title',dark ? 'drama-white' : '']" :max-lines="1">{{ drama.title }}</text>
+      <text :class="['muted-label','drama-meta',dark ? 'drama-muted' : '']" :max-lines="1">{{ drama.categoryName || '精选短剧' }}　·　{{ dramaProgress(drama, drama.publishedCount) }}</text>
+      <text :class="['muted-label',dark ? 'drama-muted' : '']" :max-lines="1">{{ drama.summary }}</text>
+    </view>
+    <view v-if="play" class="tap-icon" role="button" aria-label="开始观看" @click.stop="openPlayer(drama.id)">
+      <image class="icon" src="/static/glyphs/design-play.png" />
+    </view>
+  </view>
+</template>
+<script setup lang="ts">
+import type { Drama } from '../common/types';
+import { dramaProgress } from '../common/drama';
+import { openDrama, openPlayer } from '../common/api';
+defineProps<{ drama: Drama; play?: boolean; dark?: boolean; brief?: boolean }>();
+function openBrief(id: string) { uni.navigateTo({url:'/pages/detail/index?id=' + encodeURIComponent(id) + '&brief=1'}); }
+</script>
+<style>
+@import '../common/theme.css';
+.drama-row { min-height: 104px; padding: 8px; flex-direction: row; align-items: center; margin-bottom: 10px; background-color: #fff; border-radius: 16px; }
+.drama-cover { width: 66px; height: 88px; flex-shrink: 0; border-radius: 10px; background-color: #fae5f0; margin-right: 14px; }
+.drama-meta { margin: 5px 0; }
+.drama-night { background-color: #1e1921; }
+.drama-white { color: #fff9fc; }
+.drama-muted { color: #cbbdca; }
+.list-title, .muted-label { overflow: hidden; text-overflow: ellipsis;
+  /* #ifdef WEB */
+  white-space: nowrap;
+  /* #endif */
+}
+</style>

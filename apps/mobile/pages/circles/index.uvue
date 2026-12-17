@@ -1,0 +1,152 @@
+<template>
+  <view :class="['page','circles',dark ? 'pad-dark' : '']">
+    <view class="safe-top" />
+    <view class="reading-width circle-title">
+      <view class="tap-icon circle-back" role="button" aria-label="返回" @click="back">
+        <image class="icon" :src="dark ? '/static/glyphs/chevron-left-light.png' : '/static/glyphs/chevron-left.png'" />
+      </view>
+      <text :class="['pad-heading',ink]">{{ !creatorId ? '我的彩虹圈' : sent ? '赠送成功' : '送彩虹圈' }}</text>
+    </view>
+    <scroll-view class="page-scroll reading-width" direction="vertical">
+      <view class="page-content">
+        <Feedback :dark="dark" :loading="loading" :error="error" @retry="retry" />
+        <template v-if="!loading && !error && ledger">
+          <view v-if="!creatorId">
+            <view class="row wallet">
+              <view class="list-info">
+                <text class="pad-title mb-10">可用彩虹圈</text>
+                <view class="pad-row">
+                  <text class="balance">{{ ledger.balance }}</text>
+                  <image class="coin" src="/static/brand/rainbow-circle.png" mode="aspectFit" />
+                </view>
+              </view>
+              <text class="pad-cta gradient" role="button" @click="checkin = true">{{ ledger.claimedToday ? '今日已签到' : '去签到' }}</text>
+            </view>
+            <text :class="['pad-heading','mb-12',ink]">最近记录</text>
+            <Feedback :dark="dark" :empty="!ledger.items.length" compact empty-illustration="support" empty-title="还没有彩虹圈记录" empty-description="每日签到，领取你的第一份奖励。" />
+            <view v-for="entry in ledger.items" :key="entry.id" class="row record">
+              <view class="list-info">
+                <text :class="['pad-title','pad-ellipsis','mb-6',ink]" :max-lines="1">{{ entry.label }}</text>
+                <text :class="['pad-copy',muted]">{{ displayTime(entry.createdAt) }}</text>
+              </view>
+              <text :class="['amount',dark ? 'pad-accent' : '']">{{ entry.delta > 0 ? '+' : '' }}{{ entry.delta }}</text>
+            </view>
+          </view>
+          <view v-else-if="profile" :class="['gift',sent ? 'thanks' : '']">
+            <image :class="['pair',sent ? 'pair-thanks' : '']" src="/static/brand/support-pair.png" mode="aspectFit" />
+            <text :class="['gift-title','mb-12',ink]">{{ sent ? '谢谢你的支持！' : profile.name }}</text>
+            <text :class="['pad-copy','center',muted]">{{ sent ? '已向' + profile.name + '送出 1 个彩虹圈' : '把喜欢送给创作故事的人' }}</text>
+            <view v-if="!sent" :class="['gift-card',dark ? 'pad-panel-dark' : '']">
+              <image class="coin mb-12" src="/static/brand/rainbow-circle.png" mode="aspectFit" />
+              <text :class="['pad-heading','mb-12',ink]">送出 1 个彩虹圈</text>
+              <text :class="['pad-copy',muted]">{{ ledger.balance ? '当前拥有 ' + ledger.balance + ' 个　·　赠送后剩余 ' + (ledger.balance - 1) + ' 个' : '彩虹圈不足，签到可以领取奖励' }}</text>
+            </view>
+            <text v-if="!sent" :class="['pad-copy','center','hint',muted]">赠送后，你的昵称和支持数量将显示在守护榜</text>
+            <text v-if="sendError" class="amount center">{{ sendError }}</text>
+          </view>
+        </template>
+      </view>
+    </scroll-view>
+    <view v-if="creatorId && profile && ledger && !loading && !error" class="reading-width footer">
+      <button class="pad-cta gradient circle-action" :disabled="sending || (!sent && !ledger.balance && ledger.claimedToday)" @click="confirmGift">
+        {{ sent ? '返回创作者主页' : sending ? '赠送中…' : ledger.balance ? '确认送出' : ledger.claimedToday ? '今日已签到，明天再来' : '去签到' }}
+      </button>
+    </view>
+    <CheckinSheet v-if="checkin" @close="closeCheckin" />
+  </view>
+</template>
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { onLoad, onShow, onUnload, onBackPress } from '@dcloudio/uni-app';
+import Feedback from '../../components/feedback.uvue';
+import CheckinSheet from '../../components/checkin-sheet.uvue';
+import { useScreen } from '../../common/screen';
+import { accountSession, clientId, community, message, openLogin } from '../../common/api';
+import type { CircleLedger, PublicCreator } from '../../common/types';
+import { displayTime } from '../../common/catalog';
+const { dark } = useScreen();
+const ink = computed(() => dark.value ? 'pad-white' : '');
+const muted = computed(() => dark.value ? 'pad-muted' : '');
+const creatorId = ref(''), sent = ref(false), sending = ref(false), checkin = ref(false);
+const error = ref(''), sendError = ref(''), loading = ref(false);
+const ledger = ref<CircleLedger | null>(null), profile = ref<PublicCreator | null>(null);
+let viewer = '', key = '', generation = 0;
+function back() {
+  if (sending.value) return;
+  uni.navigateBack({ fail: () => uni.reLaunch({ url: creatorId.value ? '/pages/creator-profile/index?id=' + encodeURIComponent(creatorId.value) : '/pages/profile/index' }) });
+}
+function retry() {
+  if (!accountSession()) { openLogin(); return; }
+  void load();
+}
+function closeCheckin() { checkin.value = false; void load(); }
+onBackPress(() => {
+  if (checkin.value) { closeCheckin(); return true; }
+  return sending.value;
+});
+onLoad(options => { creatorId.value = options?.id ?? ''; });
+onShow(() => { if (!sending.value) void load(); });
+onUnload(() => { generation++; });
+async function load() {
+  const id = accountSession()?.user.id ?? '';
+  const n = ++generation;
+  if (id !== viewer) {
+    viewer = id; key = clientId(); ledger.value = null; profile.value = null; sent.value = false; sendError.value = '';
+  }
+  error.value = ''; loading.value = false;
+  if (!id) { error.value = '请先登录后查看彩虹圈'; return; }
+  if (id === creatorId.value) { error.value = '不能给自己送彩虹圈'; return; }
+  loading.value = true;
+  try {
+    const wallet = await community.circles();
+    const author = creatorId.value ? await community.creatorProfile(creatorId.value) : null;
+    if (n !== generation || accountSession()?.user.id !== id) return;
+    ledger.value = wallet; profile.value = author;
+  } catch (e) { if (generation === n) error.value = message(e); }
+  finally { if (generation === n) loading.value = false; }
+}
+async function confirmGift() {
+  if (sent.value) { back(); return; }
+  if (!ledger.value || sending.value || !profile.value || profile.value.id !== creatorId.value) return;
+  if (accountSession()?.user.id !== viewer) { void load(); return; }
+  if (!ledger.value.balance) { checkin.value = true; return; }
+  sending.value = true; sendError.value = '';
+  const n = generation;
+  try {
+    const result = await community.gift(creatorId.value, key);
+    if (n !== generation || viewer !== accountSession()?.user.id) return;
+    ledger.value.balance = result.balance;
+    sent.value = true;
+  } catch (e) {
+    if (generation !== n) return;
+    sendError.value = message(e);
+    if (sendError.value.includes('不足')) void load();
+  } finally { sending.value = false; }
+}
+</script>
+<style>
+@import '../../common/tablet.css';
+.circles { background-image: linear-gradient(to bottom, #fff2f7, #ffffff); }
+.circle-title { height: 52px; justify-content: center; align-items: center; }
+.circle-back { position: absolute; left: 8px; top: 4px; }
+.wallet { min-height: 134px; background-image: linear-gradient(to bottom, #ffdeea, #fff0d7); padding: 20px; border-radius: 24px; margin: 4px 0 36px; }
+.balance { font-size: 43px; line-height: 54px; color: #251626; font-family: HulaHoopUIBold; margin-right: 12px; }
+.coin { width: 56px; height: 56px; }
+.record { min-height: 74px; padding: 8px 4px; }
+.amount { color: #bb1464; font-family: HulaHoopUIBold; font-size: 17px; }
+.gift { align-items: center; padding-top: 30px; }
+.thanks { padding-top: 82px; }
+.pair { width: 112px; height: 96px; margin-bottom: 12px; }
+.pair-thanks { width: 142px; height: 132px; margin-bottom: 40px; }
+.gift-title { color: #201420; font-family: HulaHoopUIBold; font-size: 23px; line-height: 32px; text-align: center; }
+.center { text-align: center; }
+.gift-card { background-color: #fff; width: 100%; border-radius: 20px; align-items: center; padding: 24px 8px; margin-top: 44px; }
+.hint { font-size: 12px; margin-top: 16px; margin-bottom: 8px; }
+.gradient { background-image: linear-gradient(to bottom, #f964a8, #df2581); }
+.footer { padding: 14px 20px 48px; }
+.circle-action { margin: 0; line-height: 50px; height: 50px; border-radius: 25px; }
+.pad-dark { background-image: none; }
+.pad-panel-dark { background-color: #1e1921; }
+.pad-white { color: #fff9fc; }
+.pad-accent { color: #ff72b6; }
+</style>

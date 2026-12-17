@@ -2,7 +2,7 @@
   <view class="page visual-page">
     <view class="safe-top visual-safe-top" />
     <scroll-view class="page-scroll" direction="vertical">
-      <view class="page-content apply-content">
+      <view class="reading-width page-content apply-content">
         <view class="apply-title">
           <view class="apply-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view>
           <text class="title visual-title apply-heading-text">创作者入驻</text>

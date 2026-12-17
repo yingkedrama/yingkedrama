@@ -29,48 +29,22 @@
           mode="aspectFill"
         />
         <view class="featured-carousel__shade" />
-        <image
-          class="featured-carousel__badge-background"
-          src="/static/brand/featured-badge.png"
-          mode="scaleToFill"
-        />
-        <text class="featured-carousel__badge">本周精选</text>
-        <image
-          class="featured-carousel__badge-spark"
-          src="/static/brand/featured-spark.png"
-          mode="aspectFit"
-        />
         <view class="featured-carousel__copy">
           <text class="featured-carousel__title" :max-lines="1">{{
             card.hero.title
           }}</text>
-          <text class="featured-carousel__summary" :max-lines="1">{{
-            card.hero.summary
+          <text class="featured-carousel__meta" :max-lines="1">{{
+            card.hero.meta
           }}</text>
-          <view class="featured-carousel__footer">
-            <text class="featured-carousel__meta" :max-lines="1">{{
-              card.hero.meta
-            }}</text>
-            <view
-              class="featured-carousel__play"
-              role="button"
-              :aria-label="'立即观看' + card.hero.title"
-              @click.stop="open(card.index, true)"
-            >
-              <image
-                class="featured-carousel__play-background"
-                src="/static/brand/featured-play.png"
-                mode="scaleToFill"
-              />
-              <text class="featured-carousel__button-text">立即观看</text>
-            </view>
+          <view
+            class="featured-carousel__play"
+            role="button"
+            :aria-label="'立即观看' + card.hero.title"
+            @click.stop="open(card.index, true)"
+          >
+            <text class="featured-carousel__button-text">立即观看</text>
           </view>
         </view>
-        <image
-          class="featured-carousel__sticker"
-          src="/static/brand/featured-sticker.png"
-          mode="aspectFit"
-        />
       </view>
     </view>
     <view class="featured-carousel__dots">
@@ -207,7 +181,7 @@ function open(index: number, play: boolean) {
   overflow: visible;
 }
 .featured-carousel__deck-stacked {
-  margin-top: 12px;
+  margin-top: 0;
 }
 .featured-carousel__card {
   position: absolute;
@@ -229,7 +203,7 @@ function open(index: number, play: boolean) {
 .featured-carousel__back {
   z-index: 1;
   opacity: 1;
-  transform: translateY(3px) rotate(4.49deg) rotateX(0deg) scale(0.97);
+  transform: translateY(0px) rotate(0deg) rotateX(0deg) scale(0.97);
   pointer-events: none;
 }
 .featured-carousel__lowering {
@@ -262,60 +236,23 @@ function open(index: number, play: boolean) {
   height: 155px;
   background-image: linear-gradient(to top, rgba(25, 15, 25, 0.5), transparent);
 }
-.featured-carousel__badge-background {
-  position: absolute;
-  width: 90px;
-  height: 38px;
-  top: 12px;
-  left: 9px;
-}
-.featured-carousel__badge-spark {
-  position: absolute;
-  top: 7px;
-  left: 90px;
-  width: 21px;
-  height: 21px;
-}
-.featured-carousel__badge {
-  position: absolute;
-  left: 16px;
-  top: 16px;
-  width: 77px;
-  line-height: 24px;
-  text-align: center;
-  color: #26101f;
-  font-size: 11px;
-  font-family: HulaHoopUIBold;
-}
 .featured-carousel__copy {
   position: absolute;
-  left: 20px;
-  right: 20px;
-  bottom: 20px;
+  left: 16px;
+  right: 16px;
+  bottom: 14px;
 }
 .featured-carousel__title {
   color: #ffffff;
-  font-size: 32px;
-  line-height: 42px;
-  margin-bottom: 8px;
+  font-size: 24px;
+  line-height: 32px;
+  margin-bottom: 4px;
+  margin-right: 104px;
   font-family: HulaHoopUIBold;
 }
-.featured-carousel__summary {
-  color: #e5e7eb;
-  font-size: 13px;
-  line-height: 20px;
-  font-family: HulaHoopUIRegular;
-}
-.featured-carousel__footer {
-  flex-direction: row;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-top: 8px;
-}
 .featured-carousel__meta {
-  flex: 1;
   min-width: 0;
-  margin-right: 32px;
+  margin-right: 104px;
   color: #f7e3f0;
   font-size: 12px;
   line-height: 19px;
@@ -331,41 +268,24 @@ function open(index: number, play: boolean) {
 }
 /* #endif */
 .featured-carousel__play {
-  width: 111px;
-  height: 40px;
-  justify-content: center;
-  align-items: center;
-}
-.featured-carousel__play-background {
-  position: absolute;
-  width: 135px;
-  height: 64px;
-  left: -12px;
-  top: -8px;
-}
-.featured-carousel__sticker {
-  position: absolute;
-  width: 64px;
-  height: 66px;
-  bottom: 9px;
-  right: 94px;
-  pointer-events: none;
+  position: absolute; bottom: 0; right: 0; width: 98px; height: 38px; align-items: center; justify-content: center;
+  border-radius: 20px; background-image: linear-gradient(to bottom, #fa6bb0, #dc146d);
 }
 .featured-carousel__button-text {
   color: #fff9fc;
-  margin-left: 27px;
+
   font-size: 14px;
   font-family: HulaHoopUIBold;
 }
 .featured-carousel__dots {
   flex-direction: row;
-  min-height: 31px;
+  min-height: 25px;
   align-items: center;
   justify-content: center;
 }
 .featured-carousel__dot-button {
-  width: 30px;
-  height: 31px;
+  width: 18px;
+  height: 25px;
   align-items: center;
   justify-content: center;
 }
@@ -376,7 +296,7 @@ function open(index: number, play: boolean) {
   background-color: #efd3e2;
 }
 .featured-carousel__dot-active {
-  width: 20px;
+  width: 16px;
   background-color: #df2d82;
 }
 </style>

@@ -5,14 +5,14 @@ import { query, transaction } from '@shortvideo/database';
 import { env, redis, digest, rateLimit } from '@shortvideo/runtime';
 import { PublicCache, BusyError } from '@shortvideo/runtime/cache';
 import {
-  pageQuery,
+  catalogQuery,
   playbackEventBatch,
   seriesFilter,
   uuid,
 } from '@shortvideo/contracts';
 import type { Playback } from '@shortvideo/contracts';
 import * as repo from '../repositories/content';
-import { signDrama, signBanner } from '../services/content';
+import { catalog, signDrama, signBanner } from '../services/content';
 import { memoizeCatalog } from '../services/catalog-snapshot';
 import { assetUrl } from '../services/asset-delivery';
 import { ApiError, requireRow } from '../errors';
@@ -178,10 +178,7 @@ let searches = 0,
   searchWindow = 0,
   searchCount = 0;
 publicApi.get('/dramas', async (c) => {
-  const filters = pageQuery
-    .omit({ status: true })
-    .strict()
-    .parse(c.req.query());
+  const filters = catalogQuery.parse(c.req.query());
   const now = Date.now();
   if (now - searchWindow >= 1000) {
     searchWindow = now;
@@ -191,13 +188,7 @@ publicApi.get('/dramas', async (c) => {
   searchCount++;
   searches++;
   try {
-    const rows = await repo.dramas(filters, true);
-    const items = rows.slice(0, filters.limit);
-    return c.json({
-      items: await Promise.all(items.map((row) => signDrama(row, true))),
-      nextCursor:
-        rows.length > filters.limit ? (items.at(-1)?.id ?? null) : null,
-    });
+    return c.json(await catalog(filters));
   } finally {
     searches--;
   }

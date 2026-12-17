@@ -4,8 +4,11 @@ import { digest, rateLimit } from '@shortvideo/runtime';
 import { budget } from '@shortvideo/runtime/security';
 import {
   communityPage,
+  giftInput,
+  ratingInput,
   rankingKind,
   purchasePage,
+  libraryPage,
   creatorApplicationInput,
   contentId,
   discussionInput,
@@ -21,7 +24,9 @@ import {
 } from '@shortvideo/contracts';
 import type { Variables } from './admin';
 import { identify, registered } from '../services/identity';
+import { catalog } from '../services/content';
 import * as community from '../services/community';
+import * as support from '../services/creator-support';
 import * as social from '../services/mobile-social';
 import { ApiError } from '../errors';
 import * as engagement from '../services/engagement';
@@ -72,6 +77,59 @@ communityApi.post('/checkin', async (c) =>
     ),
   ),
 );
+
+communityApi.get('/circles', async (c) => {
+  const viewer = await user(c.req.header('authorization'));
+  return c.json(
+    await budget('community:circles', 3, () => support.ledger(viewer)),
+  );
+});
+communityApi.post('/creators/:id/gifts', async (c) => {
+  const viewer = await write(c.req.header('authorization'), 'gift', 15);
+  const creator = contentId.parse(c.req.param('id')).toLowerCase();
+  const input = giftInput.parse(await c.req.json());
+  return c.json(
+    await budget('community:gift', 3, () =>
+      support.gift(viewer, creator, input.clientId),
+    ),
+  );
+});
+communityApi.get('/creators/:id/guardians', async (c) => {
+  const creator = contentId.parse(c.req.param('id'));
+  return c.json(
+    await budget('community:guardians', 3, () => support.guardians(creator)),
+  );
+});
+communityApi.get('/creators/:id/updates', async (c) => {
+  const creator = contentId.parse(c.req.param('id'));
+  const viewer = await optionalUser(c.req.header('authorization'));
+  const cursor = cursorFrom(c.req.query());
+  return c.json(
+    await budget('community:updates', 3, () =>
+      support.updates(creator, viewer, cursor),
+    ),
+  );
+});
+communityApi.get('/dramas/:id/reviews', async (c) => {
+  const id = contentId.parse(c.req.param('id'));
+  const viewer = await optionalUser(c.req.header('authorization'));
+  const cursor = cursorFrom(c.req.query());
+  return c.json(
+    await budget('community:reviews', 3, () =>
+      support.reviews(id, viewer, cursor),
+    ),
+  );
+});
+communityApi.put('/dramas/:id/rating', async (c) => {
+  const viewer = await write(c.req.header('authorization'), 'rating', 12);
+  const id = contentId.parse(c.req.param('id'));
+  const input = ratingInput.parse(await c.req.json());
+  return c.json(
+    await budget('community:rating', 3, () =>
+      support.rate(viewer, id, input.score),
+    ),
+  );
+});
 
 communityApi.get('/inbox', async (c) => {
   const id = await user(c.req.header('authorization'));
@@ -126,6 +184,15 @@ communityApi.get('/recommendations/episodes', async (c) => {
   const cursor = cursorFrom(c.req.query());
   return c.json(
     await budget('community:feed', 3, () => community.feed(cursor, 'episodes')),
+  );
+});
+communityApi.get('/likes', async (c) => {
+  const input = libraryPage.parse(c.req.query());
+  const id = await user(c.req.header('authorization'));
+  return c.json(
+    await budget('community:likes', 3, () =>
+      catalog({ ...input, limit: 20, q: '' }, id),
+    ),
   );
 });
 communityApi.get('/purchased', async (c) => {

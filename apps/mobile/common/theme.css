@@ -13,6 +13,11 @@
 .page-scroll {
   flex: 1;
 }
+.reading-width {
+  width: 100%;
+  max-width: 680px;
+  align-self: center;
+}
 .page-content {
   padding: 20px;
 }

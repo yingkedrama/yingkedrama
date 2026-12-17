@@ -1,6 +1,6 @@
 <template>
-  <view class="page visual-page creator-page">
-    <scroll-view class="page-scroll" direction="vertical" @scrolltolower="more">
+  <view :class="['page','visual-page','creator-page',dark ? 'pad-dark' : '']">
+    <scroll-view class="page-scroll reading-width" direction="vertical" @scrolltolower="more">
       <view class="creator-hero" :style="{ height: heroHeight + 'px' }">
         <image
           v-if="cover"
@@ -8,7 +8,7 @@
           :src="cover"
           mode="aspectFill"
         />
-        <view class="creator-hero-shade" />
+        <view :class="['creator-hero-shade',dark ? 'night-shade' : '']" />
         <view class="safe-top" />
         <view
           class="tap-icon creator-back"
@@ -19,7 +19,7 @@
         /></view>
       </view>
       <view class="page-content creator-profile-content">
-        <Feedback
+        <Feedback :dark="dark"
           :loading="loading && !profile"
           :error="error"
           @retry="retry"
@@ -33,12 +33,12 @@
               @error="failedAvatarId = profile.avatarId ?? ''"
             />
             <view class="list-info creator-details">
-              <text class="section-title creator-name" :max-lines="1">{{
+              <text :class="['section-title creator-name',ink]" :max-lines="1">{{
                 profile.name
               }}</text>
               <view class="creator-stats">
-                <text class="muted-label creator-stat">{{ profile.followers }} 位关注者 ·</text>
-                <text class="muted-label creator-stat">{{ profile.workCount }} 部作品</text>
+                <text :class="['muted-label creator-stat',muted]">{{ profile.followers }} 位关注者 ·</text>
+                <text :class="['muted-label creator-stat',muted]">{{ profile.workCount }} 部作品</text>
               </view>
             </view>
             <button
@@ -46,17 +46,17 @@
                 'creator-follow',
                 profile.following ? 'creator-followed' : '',
               ]"
-              :disabled="saving"
+              v-if="!own" :disabled="saving"
               @click="follow"
             >
               {{ profile.following ? '已关注' : '＋ 关注' }}
             </button>
           </view>
-          <text v-if="profile.introduction" class="body-copy creator-intro">{{
+          <text v-if="profile.introduction" :class="['body-copy creator-intro',ink]">{{
             profile.introduction
           }}</text>
           <view
-            class="pink-card row creator-room"
+            :class="['pink-card row creator-room',dark ? 'pad-panel-dark' : '']"
             role="button"
             @click="fanGroup"
           >
@@ -64,10 +64,10 @@
               ><image class="icon" src="/static/glyphs/community-comment.png"
             /></view>
             <view class="list-info creator-room-info">
-              <text class="list-title creator-room-title" :max-lines="1"
+              <text :class="['list-title creator-room-title',ink]" :max-lines="1"
                 >{{ profile.name }} · 粉丝群</text
               >
-              <text class="muted-label">{{ profile.works.length ? '聊聊《' + profile.works[0].title + '》的最新一集' : '聊聊作品和最新一集' }}</text>
+              <text :class="['muted-label',muted]">{{ profile.works.length ? '聊聊《' + profile.works[0].title + '》的最新一集' : '聊聊作品和最新一集' }}</text>
             </view>
             <image
               class="creator-chevron"
@@ -75,11 +75,11 @@
             />
           </view>
           <view class="row creator-works-heading">
-            <text class="creator-works-title">已发布作品</text>
-            <text class="muted-label">共 {{ profile.workCount }} 部</text>
+            <text v-for="(title,i) in ['作品','动态','守护榜']" :key="title" :class="['creator-tab',dark ? 'night-tab' : '',tab === i ? 'creator-selected' : '']" role="button" @click="changeTab(i)">{{ title }}</text>
           </view>
+          <template v-if="tab === 0">
           <Feedback
-            v-if="!profile.works.length"
+            empty-illustration="movie" compact :dark="dark" v-if="!profile.works.length"
             :empty="true"
             empty-title="暂无已发布作品"
           />
@@ -102,12 +102,12 @@
                 mode="aspectFill"
               />
               <view v-else class="creator-poster creator-poster-fallback" :style="{ height: workHeight + 'px' }"
-                ><text class="muted-label">{{
+                ><text :class="['muted-label',muted]">{{
                   work.title.slice(0, 1)
                 }}</text></view
               >
-              <text class="creator-work-title" :max-lines="1">{{ work.title }}</text>
-              <text class="muted-label">{{ work.publishedCount }} 集</text>
+              <text :class="['creator-work-title',ink]" :max-lines="1">{{ work.title }}</text>
+
             </view>
           </view>
           <button
@@ -118,32 +118,118 @@
           >
             查看更多作品
           </button>
+          </template>
+          <template v-else>
+            <Feedback :dark="dark" compact :loading="pending && !updates.length && !guardians.length" :error="sectionError"
+              :empty="!pending && !sectionError && (tab === 1 ? !updates.length : !guardians.length)"
+              :empty-illustration="tab === 1 ? 'update' : 'support'" :empty-title="tab === 1 ? '暂时没有新动态' : '暂时还没有人上榜'"
+              :empty-description="tab === 1 ? '剧集更新后，会在这里看到最新消息。' : '送出彩虹圈，成为第一位守护者吧。'"
+              @retry="loadSection(false)" />
+            <template v-if="tab === 1">
+              <view v-for="item in updates" :key="item.id" class="update">
+                <text :class="['pad-copy','mb-12',muted]">{{ displayTime(item.createdAt) }}　·　{{ profile.name }}</text>
+                <text :class="['pad-title','mb-16',ink]" :max-lines="3">{{ item.body || '《' + item.title + '》更新到第 ' + item.episodeNo + ' 集' }}</text>
+                <view class="pad-row mb-12" role="button" @click="openDrama(item.id)">
+                  <image class="update-cover" :src="item.coverUrl || ''" mode="aspectFill" />
+                  <view class="list-info">
+                    <text :class="['pad-title','mb-10',ink]" :max-lines="1">{{ item.title }}</text>
+                    <text :class="['pad-copy','mb-10',muted]">{{ item.categoryName || '精选短剧' }}　/　第 {{ item.episodeNo }} 集</text>
+                    <text :class="['update-link',accent]">查看剧目　›</text>
+                  </view>
+                </view>
+                <view class="pad-row">
+                  <text :class="['update-link',accent]" role="button" @click="openEpisodeComments(item.id,item.episodeId)">查看评论 {{ item.commentCount }}</text>
+                  <text :class="['update-link','like-update',accent]" role="button" @click="likeUpdate(item)">{{ item.liked ? '已喜欢' : '喜欢' }} {{ item.likeCount }}</text>
+                </view>
+              </view>
+              <button v-if="updatesCursor" class="secondary-button" :disabled="pending" @click="loadSection(true)">查看更多动态</button>
+            </template>
+            <template v-else>
+            <view v-for="(person,i) in guardians" :key="i" class="pad-row guardian">
+              <text :class="['pad-title','guardian-no',ink]">{{ (i < 9 ? '0' : '') + (i + 1) }}</text>
+              <text :class="['pad-title','list-info','pad-ellipsis',ink]" :max-lines="1">{{ person.name }}</text>
+              <text :class="['update-link',accent]">{{ person.count }} 彩虹圈</text>
+            </view>
+            </template>
+          </template>
         </template>
       </view>
     </scroll-view>
+    <view v-if="profile && tab === 2 && !own" class="reading-width gift-footer">
+      <button class="pad-cta send" @click="send">送彩虹圈支持他</button>
+    </view>
   </view>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { onLoad, onResize, onShow, onUnload, onReady } from '@dcloudio/uni-app';
-import { featuredHeight, layoutViewportWidth, posterColumnWidth, posterHeight } from '../../common/poster-layout';
+import { layoutViewportWidth, posterColumnWidth, posterHeight } from '../../common/poster-layout';
 import Feedback from '../../components/feedback.uvue';
 import {
   accountSession,
   avatarUrl,
   community,
   message,
-  openDrama,
+  openDrama,openEpisodeComments,
   openGroup,
   openLogin,
 } from '../../common/api';
-import type { PublicCreator } from '../../common/types';
-const viewportWidth = ref(layoutViewportWidth(uni.getWindowInfo().windowWidth));
-function measureViewport() { viewportWidth.value = layoutViewportWidth(uni.getWindowInfo().windowWidth); }
+import { useScreen } from '../../common/screen';
+import { displayTime } from '../../common/catalog';
+import type { PublicCreator,CreatorUpdate,Guardian } from '../../common/types';
+const { dark } = useScreen();
+const ink = computed(() => dark.value ? 'pad-white' : '');
+const muted = computed(() => dark.value ? 'pad-muted' : '');
+const accent = computed(() => dark.value ? 'pad-accent' : '');
+const tab = ref(0), pending = ref(false), sectionError = ref(''), own = ref(false);
+const updates = ref<CreatorUpdate[]>([]), guardians = ref<Guardian[]>([]);
+const updatesCursor = ref(''), liking = ref('');
+let section = 0;
+function changeTab(i: number) {
+  if (tab.value === i) return;
+  tab.value = i;
+  void loadSection(false);
+}
+async function loadSection(append: boolean) {
+  const n = ++section;
+  sectionError.value = '';
+  if (!append) { updates.value = []; guardians.value = []; updatesCursor.value = ''; }
+  if (tab.value === 0) { pending.value = false; return; }
+  pending.value = true;
+  const user = accountSession()?.user.id;
+  try {
+    if (tab.value === 1) {
+      const page = await community.updates(id,updatesCursor.value);
+      if (n !== section || user !== accountSession()?.user.id) return;
+      updates.value = [...updates.value,...page.items];
+      updatesCursor.value = page.nextCursor ?? '';
+    } else {
+      const rows = await community.guardians(id);
+      if (n === section) guardians.value = rows;
+    }
+  } catch (e) { if (n === section) sectionError.value = message(e); }
+  finally { if (n === section) pending.value = false; }
+}
+async function likeUpdate(item: CreatorUpdate) {
+  if (!accountSession()) { openLogin(); return; }
+  if (liking.value) return;
+  liking.value = item.id;
+  try {
+    const next = await community.like(item.id,!item.liked);
+    item.liked = next.liked; item.likeCount = next.likeCount ?? item.likeCount;
+  } catch (e) { uni.showToast({title:message(e),icon:'none'}); }
+  finally { liking.value = ''; }
+}
+function send() {
+  if (!accountSession()) { openLogin(); return; }
+  uni.navigateTo({url:'/pages/circles/index?id=' + encodeURIComponent(id)});
+}
+const viewportWidth = ref(Math.min(680, layoutViewportWidth(uni.getWindowInfo().windowWidth)));
+function measureViewport() { viewportWidth.value = Math.min(680, layoutViewportWidth(uni.getWindowInfo().windowWidth)); }
 onReady(measureViewport);
 onResize(measureViewport);
-const heroHeight = computed(() => featuredHeight(viewportWidth.value));
+const heroHeight = computed(() => Math.min(360, Math.round(viewportWidth.value * 0.81)));
 const posterWidth = computed(() => posterColumnWidth(viewportWidth.value, 56, 5));
 const workHeight = computed(() => posterHeight(posterWidth.value));
 
@@ -168,11 +254,13 @@ onLoad((options) => {
   id = options?.id ?? '';
 });
 onShow(() => {
+  own.value = id === accountSession()?.user.id;
+  void loadSection(false);
   if (!profile.value || viewer !== (accountSession()?.user.id ?? ''))
     void load('');
 });
 onUnload(() => {
-  request++;
+  section++; request++;
 });
 async function load(cursor: string) {
   if (loading.value) return;
@@ -206,6 +294,8 @@ async function load(cursor: string) {
 }
 const retry = () => void load(failed);
 function more() {
+  if (tab.value === 1 && !pending.value && updatesCursor.value) void loadSection(true);
+  if (tab.value !== 0) return;
   const cursor = profile.value?.nextCursor;
   if (cursor) void load(cursor);
 }
@@ -231,6 +321,7 @@ async function follow() {
 
 <style>
 @import '../../common/account-visual.css';
+@import '../../common/tablet.css';
 .creator-hero {
   background-color: #f7e2ef;
 }
@@ -339,7 +430,7 @@ async function follow() {
 .creator-room { height: 84px; min-height: 84px; padding: 16px 12px; border-radius: 18px; margin-bottom: 20px; }
 .creator-room-icon { width: 49px; height: 49px; border-radius: 16px; }
 .creator-works-heading { min-height: 24px; margin-bottom: 12px; }
-.creator-works-title { font-size: 18px; font-family: HulaHoopUIBold; color: #201420; }
+.creator-works-title { padding: 6px 32px; background-color: #fce1ef; border-radius: 20px; font-size: 14px; font-family: HulaHoopUIBold; color: #bf1966; }
 .creator-work { margin-right: 5px; }
 .creator-poster { margin-bottom: 5px; }
 .creator-work-title { font-size: 14px; line-height: 20px; font-family: HulaHoopUIBold; color: #201420; margin-bottom: 3px; }
@@ -357,5 +448,21 @@ async function follow() {
 .creator-follow { min-width: 76px; }
 .creator-room-info { top: -5px; }
 .creator-room-title { margin-bottom: 5px; }
-.creator-works-title { top: -1px; }
+.creator-tab { flex: 1; margin: 0 3px; text-align: center; line-height: 34px; background-color: #ffffff; font-size: 13px; color: #695b69; border-radius: 20px; }
+.night-tab { background-color: #251d29; color: #f3deee; }
+.creator-selected { color: #b7175f; background-color: #fce3ef; font-family: HulaHoopUIBold; }
+.creator-works-heading { margin: 0 -10px 24px; }
+.update { margin: 0 -8px 24px; }
+.update-cover { width: 96px; height: 128px; margin-right: 16px; border-radius: 12px; background-color: #f7e2ef; }
+.update-link { font-family: HulaHoopUIBold; font-size: 14px; color: #b8125e; line-height: 32px; }
+.like-update { margin-left: 44px; }
+.guardian { min-height: 58px; margin: 0 -5px; }
+.guardian-no { width: 38px; }
+.gift-footer { padding: 12px 20px 46px; }
+.send { line-height: 48px; height: 48px; margin: 0; background-image: linear-gradient(to bottom, #fa68a8, #e12380); }
+.pad-dark { background-color: #100d13; background-image: none; }
+.night-shade { background-image: linear-gradient(to bottom, rgba(16,13,19,0), #100d13); }
+.pad-white { color: #fff9fc; }
+.pad-muted { color: #cbbdca; }
+.pad-accent { color: #ff72b6; }
 </style>

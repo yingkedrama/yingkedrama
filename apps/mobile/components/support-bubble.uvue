@@ -1,12 +1,12 @@
 <template>
-  <view v-if="!always && enabled"  :class="['support-bubble', player ? 'support-bubble-player' : '']" :style="positionStyle"
+  <view v-if="!always && enabled && !disabled"  :class="['support-bubble', player ? 'support-bubble-player' : '']" :style="positionStyle"
     role="button" aria-label="联系客服" @touchstart.stop="start" @touchmove.stop="move" @touchend.stop="finish" @tap.stop="openFromTap">
     <view :class="['support-mark', player ? 'support-mark-player' : '']">
       <image class="support-icon" :src="player ? '/static/glyphs/player-support.png' : '/static/glyphs/support.png'" />
     </view>
   </view>
   <view v-if="visible" class="sheet-mask" @click.stop="close">
-    <view class="sheet-panel" :style="{ height: sheetHeight + 'px' }" @click.stop>
+    <view class="sheet-panel reading-width" :style="{ height: sheetHeight + 'px' }" @click.stop>
       <view class="row">
         <text class="section-title">呼拉圈客服</text>
         <view class="sheet-close" role="button" aria-label="关闭客服" @click="close"><image class="icon" src="/static/glyphs/sheet-close.png" /></view>
@@ -53,7 +53,7 @@ const positionStyle = computed(() => {
 });
 const visible = computed(() => props.opened || localOpen.value);
 const guides = [
-  { title: '已购买在哪？', answer: '打开底部「追剧」，切换到「已购买」。交易明细在「我的 → 账单」。' },
+  { title: '已购买在哪？', answer: '打开「追剧」，切换到「已购买」。交易明细在「我的 → 账单」。' },
   { title: '怎么加入粉丝群？', answer: '在剧目详情点「本剧群聊」，或在播放页点「群聊」加入。也可以从「社区」进入剧集或创作者粉丝群。' },
   { title: '在哪里申请入驻？', answer: '登录后打开「我的 → 创作者入驻」，填写资料提交审核。' },
 ];

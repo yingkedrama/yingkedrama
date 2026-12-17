@@ -7,9 +7,10 @@ export const communityPage = z
   .object({ cursor: contentId.optional() })
   .strict();
 export const seriesFilter = z.enum(['all', 'ongoing', 'completed']);
-export const purchasePage = communityPage.extend({
+export const libraryPage = communityPage.extend({
   series: seriesFilter.optional(),
 });
+export const purchasePage = libraryPage;
 export type SeriesFilter = z.infer<typeof seriesFilter>;
 export const messageSequence = z.string().regex(/^(0|[1-9]\d{0,17})$/);
 export const groupMessagePage = z
@@ -98,6 +99,8 @@ export interface FanSubject {
   joined: boolean;
   memberCount: number;
   representativeTitle?: string | null;
+  categoryName?: string | null;
+  avatarId?: string | null;
 }
 
 export interface CreatorApplication {
@@ -181,3 +184,42 @@ export interface PublicCreator {
   }[];
   nextCursor: string | null;
 }
+
+export type CircleReceipt = { id: string; balance: number };
+export type CircleLedger = {
+  balance: number;
+  claimedToday: boolean;
+  items: { id: string; label: string; delta: number; createdAt: string }[];
+};
+export type Guardian = { name: string; count: number };
+export type CreatorUpdate = {
+  id: string;
+  title: string;
+  coverUrl: string | null;
+  episodeId: string;
+  episodeNo: number;
+  categoryName: string | null;
+  body: string;
+  createdAt: string;
+  commentCount: number;
+  likeCount: number;
+  liked: boolean;
+};
+export type DramaReview = DiscussionPost & {
+  episodeId: string;
+  episodeNo: number;
+};
+export type ReviewPage = {
+  creatorId: string | null;
+  followers: number;
+  commentCount: number;
+  score: number | null;
+  myScore: number | null;
+  items: DramaReview[];
+  popular: DramaReview[];
+  nextCursor: string | null;
+};
+export const giftInput = z.object({ clientId: contentId }).strict();
+export const ratingInput = z
+  .object({ score: z.number().int().min(1).max(10) })
+  .strict();

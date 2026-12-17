@@ -1,7 +1,7 @@
 <template>
   <view class="page visual-page">
     <view class="safe-top visual-safe-top" />
-    <view class="page-content screen-inset">
+    <view class="reading-width page-content screen-inset">
       <view class="screen-heading visual-heading">
         <view class="screen-back visual-back" role="button" aria-label="返回" @click="back"
           ><image class="icon" src="/static/glyphs/chevron-left.png"
@@ -10,7 +10,7 @@
       </view>
     </view>
     <scroll-view class="page-scroll" direction="vertical">
-      <view class="page-content settings-content">
+      <view class="reading-width page-content settings-content">
         <view
           class="pink-card row settings-entry"
           role="button"

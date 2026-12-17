@@ -1,10 +1,95 @@
 <template>
-  <view class="page detail">
-    <view class="detail__frame">
-      <scroll-view class="page-scroll" direction="vertical" :show-scrollbar="false" @scroll="updateScroll">
-        <Feedback :loading="loading" :error="error" @retry="load" />
+  <view :class="['page', 'detail', dark ? 'pad-dark' : tablet ? 'pad-page' : '']">
+    <TabletHeader v-if="tablet" active="theater" :dark="dark" />
+    <view :class="['detail__frame', tablet ? 'wide-frame' : '', dark ? 'pad-dark' : '']">
+      <template v-if="brief && !tablet">
+        <view class="safe-top" />
+        <view class="row brief-bar">
+          <view class="tap-icon" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view>
+          <text class="pad-heading">剧目详情</text>
+          <view class="tap-icon" />
+        </view>
+        <scroll-view class="page-scroll" direction="vertical">
+          <Feedback :loading="loading" :error="error" @retry="load" />
+          <view v-if="detail" class="page-content">
+            <image class="brief-poster" :src="detail.drama.coverUrl || ''" mode="aspectFill" />
+            <text class="brief-title">{{ detail.drama.title }}</text>
+            <text class="pad-copy brief-status">{{ detail.drama.categoryName || '精选短剧' }}　·　{{ progressLabel }}</text>
+            <view class="pad-panel page-content">
+              <text class="pad-title mb-12">剧情简介</text>
+              <text class="pad-copy">{{ detail.drama.summary || '暂时没有剧情简介' }}</text>
+            </view>
+          </view>
+        </scroll-view>
+        <view v-if="detail" class="page-content brief-bottom">
+          <text class="pad-cta brief-cta" role="button" @click="brief = false">继续追剧　›</text>
+        </view>
+      </template>
+      <scroll-view v-else-if="reviews" class="page-scroll" direction="vertical">
+        <view v-if="!tablet" class="safe-top" />
+        <view class="page-content reviews">
+          <view class="row mb-20">
+            <text :class="['pad-heading','pad-ellipsis','list-info',ink]" :max-lines="1" role="button" aria-label="返回剧目" @click="reviews = false">‹　{{ detail?.drama.title }}</text>
+            <text :class="['detail__chat-action',dark ? 'pad-accent' : '']" role="button" @click="allComments">写剧评 ›</text>
+          </view>
+          <view class="row mb-16">
+            <text :class="['pad-heading',ink]">{{ allReviews ? '最新剧评' : '热门剧评' }}</text>
+            <text v-if="discussion" :class="['detail__chat-action',dark ? 'pad-accent' : '']" role="button" @click="allReviews = !allReviews">{{ allReviews ? '热门剧评 ›' : '全部 ' + discussion.commentCount + ' 条 ›' }}</text>
+          </view>
+          <text v-if="discussionFailed" class="pad-soft mb-20" role="button" @click="refreshDiscussion">评论加载失败，点击重试</text>
+          <text v-else-if="!discussion" :class="['pad-copy','mb-20',muted]">正在加载评论…</text>
+          <text v-else-if="!discussion.items.length" :class="['pad-copy','mb-20',muted]">暂无评论，去聊聊这集吧</text>
+          <view v-for="post in allReviews ? discussion?.items : discussion?.popular" :key="post.id" :class="['pad-panel','page-content','mb-12',dark ? 'pad-panel-dark' : '']" role="button" @click="openEpisodeComments(id,post.episodeId)">
+            <text :class="['pad-title','mb-6',ink]">{{ post.displayName }}　·　第 {{ post.episodeNo }} 集</text>
+            <text :class="['pad-copy',muted]" :max-lines="4">{{ post.body }}</text>
+          </view>
+          <text v-if="allReviews && discussion?.nextCursor" class="pad-soft mb-12" role="button" @click="moreReviews">{{ fetching ? '加载中…' : '更多剧评' }}</text>
+          <text v-if="discussion" :class="['pad-copy',muted]" role="button" @click="ratingOpen = !ratingOpen">{{ scoreLabel }}</text>
+          <view v-if="ratingOpen" class="pad-wrap">
+            <text v-for="value in scores" :key="value" :class="['rate',discussion?.myScore === value ? 'pad-cta' : 'pad-soft']" role="button" @click="rate(value)">{{ value }} 分</text>
+          </view>
+          <text :class="['pad-heading','mb-16','related-title',ink]">猜你喜欢</text>
+          <DramaRow v-for="item in related" :key="item.id" :drama="item" :dark="dark" />
+          <text v-if="relatedFailed" class="pad-soft" role="button" @click="refreshRelated">推荐加载失败，点击重试</text>
+          <text v-else-if="!related.length" class="pad-soft" @click="openDiscover(true)">去剧场找剧 ›</text>
+        </view>
+      </scroll-view>
+      <scroll-view v-else class="page-scroll" direction="vertical" :show-scrollbar="false" @scroll="updateScroll">
+        <Feedback :dark="dark" :loading="loading" :error="error" @retry="load" />
         <view v-if="showDetail" class="detail__loaded">
-          <view class="detail__hero" :style="{ height: heroHeight + 'px' }">
+          <view v-if="tablet && detail" class="wide-head">
+            <text :class="['pad-copy','mb-12', muted]" role="button" aria-label="返回" @click="back">‹　剧场　/　剧目详情</text>
+            <view :class="['pad-panel','wide-feature',dark ? 'pad-panel-dark' : '']">
+              <image class="wide-poster" :src="detail.drama.coverUrl || ''" mode="aspectFill" />
+              <view class="wide-intro">
+                <text :class="['wide-tag',dark ? 'pad-soft-dark' : '']">{{ detail.drama.categoryName || '精选短剧' }}</text>
+                <text :class="['wide-name','pad-ellipsis',ink]" :max-lines="1">{{ detail.drama.title }}</text>
+                <text :class="['pad-copy','mb-12',muted]">{{ progressLabel }}</text>
+                <scroll-view class="page-scroll" direction="vertical">
+                  <text v-if="summary.lead" :class="['pad-title','mb-6',ink]">{{ summary.lead }}</text>
+                  <text :class="['pad-copy',muted]">{{ summary.body }}</text>
+                </scroll-view>
+                <text v-if="discussion" :class="['pad-copy','mb-6',muted]" role="button" @click="openReviews(true)">{{ scoreLabel }}　·　{{ discussion.followers >= 10000 ? (discussion.followers / 10000).toFixed(1) + ' 万' : discussion.followers }} 人追剧</text>
+                <view class="pad-row wide-buttons">
+                  <text v-if="canPlay" class="pad-cta wide-btn" role="button" @click="startWatching">{{ playLabel }}</text>
+                  <text :class="['pad-soft','wide-btn',dark ? 'pad-soft-dark' : '']" role="button" @click="toggleFavorite">{{ favorite ? '已追剧' : '＋ 追剧' }}</text>
+                  <text :class="['pad-copy',muted]" role="button" @click="copyShareLink">分享</text>
+                </view>
+              </view>
+              <view v-if="related.length" class="wide-related">
+                <text :class="['pad-title',ink]">你可能也喜欢</text>
+                <view v-for="item in related.slice(0, 3)" :key="item.id" class="pad-row wide-link" role="button" @click="openDrama(item.id)">
+                  <image class="wide-thumb" :src="item.coverUrl || ''" mode="aspectFill" />
+                  <view class="list-info">
+                    <text :class="['pad-title','pad-ellipsis',ink]" :max-lines="1">{{ item.title }}</text>
+                    <text :class="['pad-copy','pad-ellipsis',muted]" :max-lines="1">{{ item.categoryName }}</text>
+                    <text :class="['pad-copy','pad-ellipsis',muted]" :max-lines="1">{{ dramaProgress(item, item.publishedCount).split(' · ')[0] }}</text>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </view>
+          <view v-else class="detail__hero" :style="{ height: heroHeight + 'px' }">
             <image class="detail__poster" :src="detail?.drama.coverUrl ?? ''" mode="aspectFill" />
             <view class="detail__shade" />
             <view class="detail__hero-copy">
@@ -12,41 +97,48 @@
               <text class="detail__meta" :max-lines="1">{{ detail?.drama.categoryName || '精选短剧' }} / {{ progressLabel.replace(' · ', ' / ') }}</text>
             </view>
           </view>
-          <view class="detail__content">
-            <view class="detail__badge"><text class="detail__badge-label">编辑精选</text></view>
-            <text v-if="summary.lead.length > 0" class="detail__summary-title">{{ summary.lead }}</text>
-            <text class="detail__summary-body">{{ summary.body }}</text>
-            <text v-if="actionError.length > 0" class="error-copy">{{ actionError }}</text>
-            <view v-if="group" class="detail__chat" role="button" aria-label="进入本剧群聊" @click="openGroup('drama', group.id)">
-              <view class="detail__chat-icon"><image class="icon" src="/static/glyphs/chat-light.png" /></view>
+          <view :class="tablet ? 'wide-body' : 'detail__content'">
+            <view v-if="!tablet && creator" class="pad-row mb-12">
+              <image class="detail-avatar" :src="creator.avatarId && !avatarFailed ? avatarUrl(creator.avatarId) : '/static/brand/creator-avatar.png'" mode="aspectFill" @click="openCreator(creator.id)" @error="avatarFailed = true" />
               <view class="list-info">
-                <text class="detail__chat-title">本剧群聊</text>
-                <text class="detail__chat-note" :max-lines="1">{{ group.memberCount > 0 ? group.memberCount + ' 人已加入' : '来聊聊这部剧吧' }}{{ group.joined ? ' · 已加入' : '' }}</text>
+                <text class="pad-title pad-ellipsis" :max-lines="1" @click="openCreator(creator.id)">{{ creator.name }}</text>
+                <text class="detail__episodes-count" @click="openGroup('creator',creator.id)">{{ creator.followers }} 位关注者 · 进入粉丝群 ›</text>
               </view>
-              <text class="detail__chat-action">{{ group.joined ? '进入群聊' : '查看群聊' }} ›</text>
+              <text class="pad-soft follow-btn" role="button" @click="followCreator">{{ creator.following ? '已关注' : '＋ 关注' }}</text>
             </view>
+            <text v-if="!tablet && summary.lead" class="detail__summary-title">{{ summary.lead }}</text>
+            <text v-if="!tablet" class="detail__summary-body">{{ summary.body }}</text>
+            <text v-if="actionError.length > 0" class="error-copy">{{ actionError }}</text>
             <view class="detail__episodes-heading" role="button" aria-label="全部选集" @click="viewEpisodes">
-              <text class="detail__episodes-title">选集</text>
-              <text class="detail__episodes-count">{{ episodeCountLabel }}</text>
+              <text :class="['detail__episodes-title',ink]">选集</text>
+              <text :class="['detail__episodes-count',muted]">{{ episodeCountLabel }}　›</text>
             </view>
-            <view class="detail__episode-grid">
+            <view :class="['pad-wrap', tablet ? 'wide-grid' : '',dark ? 'pad-panel-dark' : '']">
               <view v-for="(entry, index) in episodePreview" :key="entry.id"
-                :class="['detail__episode', index === 4 ? 'detail__episode-last' : '', entry.locked ? 'detail__episode-locked' : '', index === 0 && entry.locked === false ? 'detail__episode-first' : '']"
+                :class="['detail__episode', tablet ? 'wide-tile' : '', (index + 1) % columns === 0 ? 'detail__episode-last' : '', entry.locked ? 'detail__episode-locked' : '', index === 0 && !entry.locked ? 'detail__episode-first' : '', dark ? 'tile-dark' : '', dark && index === 0 ? 'tile-active' : '']"
                 :style="{ width: episodeWidth + 'px' }" role="button" :aria-label="entry.accessibleLabel" @click="selectEpisode(entry.id)">
-                <text :class="['detail__episode-number', index === 0 || entry.locked ? 'detail__episode-number-bold' : '']">{{ entry.label }}</text>
-                <text v-if="entry.locked === true" class="detail__lock">需解锁</text>
+                <text :class="['detail__episode-number', 'detail__episode-number-bold',ink]">{{ entry.label }}</text>
+                <text v-if="entry.locked" :class="['detail__lock',dark ? 'pad-accent' : '']">付费</text>
               </view>
             </view>
-            <text v-if="canPlay" class="detail__autoplay">连播开启 · 播完自动进入下一集</text>
-            <view v-if="showOffer" class="detail__offer" role="button" @click="purchase()">
-              <text class="detail__offer-name">购买整剧</text>
-              <text class="detail__offer-copy">{{ offerDescription }}</text>
-              <text class="detail__offer-price">{{ wholePrice }} ›</text>
+            <view class="row review-links">
+              <text v-if="canPlay" :class="['review-link',ink]" role="button" @click="openReviews(false)">{{ reviewLabel }}　·　猜你喜欢 ›</text>
+              <text v-if="group" :class="['detail__episodes-count',muted]" role="button" @click="openGroup('drama',group.id)">本剧群聊 ›</text>
+              <text :class="['detail__episodes-count',muted]" role="button" aria-label="举报剧目" @click="reportDrama">举报</text>
+            </view>
+            <view v-if="tablet && detail?.drama.seriesStatus !== 'completed'" :class="['row','reminders',dark ? 'pad-panel-dark' : '']">
+              <text :class="['pad-copy',muted]">追剧后，在社区通知中查看剧集更新</text>
+              <text :class="['detail__chat-action',dark ? 'pad-accent' : '']" role="button" @click="remind">{{ favorite && accountSession() ? '查看更新提醒 ›' : '打开更新提醒 ›' }}</text>
+            </view>
+            <view v-if="showOffer" :class="['detail__offer',dark ? 'pad-panel-dark' : '']" role="button" @click="purchase()">
+              <text :class="['detail__offer-name', dark ? 'pad-accent' : '']">购买整剧</text>
+              <text :class="['detail__offer-copy',muted]">{{ offerDescription }}</text>
+              <text :class="['detail__offer-price',dark ? 'pad-accent' : '']">{{ wholePrice }} ›</text>
             </view>
           </view>
         </view>
       </scroll-view>
-      <view class="detail__navigation">
+      <view v-if="!tablet && !reviews && !brief" class="detail__navigation">
         <view class="safe-top detail__top-inset" />
         <view class="detail__toolbar">
           <view class="tap-icon" role="button" aria-label="返回" @click="back">
@@ -57,7 +149,7 @@
           </view>
         </view>
       </view>
-      <view v-if="showDetail" class="detail__footer">
+      <view v-if="showDetail && !tablet && !reviews && !brief" class="detail__footer">
         <view class="detail__actions">
           <button class="secondary-button detail__favorite" :disabled="favoriteBusy" @click="toggleFavorite">{{ favorite ? '已追剧' : '+ 追剧' }}</button>
           <view :class="['detail__play', canPlay ? '' : 'detail__play-disabled']" role="button"
@@ -68,29 +160,33 @@
         </view>
         <view class="detail__safe" />
       </view>
-      <SupportBubble :default-top="516" />
+      <SupportBubble :default-top="tablet ? 160 : 156" />
     </view>
   </view>
 </template>
 <script setup lang="ts">
-import { layoutViewportWidth, posterHeight } from '../../common/poster-layout';
+import { credentials } from '../../common/credentials';
+import { gridWidth } from '../../common/poster-layout';
+import { useScreen } from '../../common/screen';
+import TabletHeader from '../../components/tablet-header.uvue';
+import DramaRow from '../../components/drama-row.uvue';
 import { computed, ref } from 'vue';
-import { onLoad, onResize, onShow, onReady } from '@dcloudio/uni-app';
+import { onLoad, onShow, onBackPress } from '@dcloudio/uni-app';
 import SupportBubble from '../../components/support-bubble.uvue';
 import Feedback from '../../components/feedback.uvue';
 import { dramaProgress } from '../../common/drama';
-import { backToDiscover } from '../../common/discover-navigation';
+import { backToDiscover, openDiscover } from '../../common/discover-navigation';
 import {
   service,
   message,
-  openPlayer,
+  openPlayer, openEpisodeComments, openCreator, openDrama, openLogin, avatarUrl,
   community,
   openGroup,
   shop,
   accountSession,
 } from '../../common/api';
 import { formatPurchaseAmount } from '../../common/money';
-import type { Detail, Episode, FanSubject } from '../../common/types';
+import type { ReviewPage, Detail, Drama, Episode, FanSubject, PublicCreator } from '../../common/types';
 const group = ref<FanSubject | null>(null);
 let groupRequest = 0;
 async function refreshGroup() {
@@ -104,6 +200,7 @@ async function refreshGroup() {
   }
 }
 const viewEpisodes = () => uni.navigateTo({ url: '/pages/episodes/index?id=' + (detail.value?.drama.id ?? '') });
+const reportDrama = () => uni.navigateTo({ url: '/pages/report/index?dramaId=' + encodeURIComponent(id.value) });
 const whole = ref(false),
   owned = ref<string[]>([]),
   wholePrice = ref('');
@@ -115,23 +212,122 @@ const id = ref(''),
   favoriteBusy = ref(false),
   actionError = ref('');
 const scrollTop = ref(0);
-const viewportWidth = ref(layoutViewportWidth(uni.getWindowInfo().windowWidth));
-function measureViewport() { viewportWidth.value = layoutViewportWidth(uni.getWindowInfo().windowWidth); }
-onReady(measureViewport);
-onResize(measureViewport);
-const detailWidth = computed(() => {
-  // #ifdef WEB
-  return Math.min(560, viewportWidth.value);
-  // #endif
-  // #ifndef WEB
-  return viewportWidth.value;
-  // #endif
+let favoriteRevision = 0;
+const { width, tablet, dark } = useScreen();
+const ink = computed(() => dark.value ? 'pad-white' : '');
+const muted = computed(() => dark.value ? 'pad-muted' : '');
+const detailWidth = computed(() => tablet.value ? width.value : Math.min(560, width.value));
+const columns = computed(() => tablet.value ? (width.value >= 1000 ? 12 : 8) : 5);
+const episodeWidth = computed(() => gridWidth(detailWidth.value, columns.value, tablet.value ? 104 : 40, 9));
+const reviews = ref(false), brief = ref(false), allReviews = ref(false), fetching = ref(false), ratingOpen = ref(false), scoring = ref(false);
+const scores = [1,2,3,4,5,6,7,8,9,10];
+function openReviews(score: boolean) {
+  ratingOpen.value = score;
+  allReviews.value = false;
+  reviews.value = true;
+}
+function remind() {
+  if (!accountSession()) { openLogin(); return; }
+  if (!favorite.value) { void toggleFavorite(); return; }
+  uni.navigateTo({url:'/pages/community-inbox/index?kind=notice'});
+}
+async function moreReviews() {
+  const current = discussion.value;
+  if (!current?.nextCursor || fetching.value) return;
+  fetching.value = true;
+  try {
+    const next = await community.reviews(id.value,current.nextCursor);
+    if (current !== discussion.value) return;
+    current.items = [...current.items,...next.items];
+    current.nextCursor = next.nextCursor;
+  } catch(e) { uni.showToast({title:message(e),icon:'none'}); }
+  finally { fetching.value = false; }
+}
+async function rate(value: number) {
+  if (!accountSession()) { openLogin(); return; }
+  const current = discussion.value;
+  if (!current || scoring.value) return;
+  scoring.value = true;
+  try {
+    const next = await community.rate(id.value,value);
+    if (current !== discussion.value) return;
+    current.score = next.score; current.myScore = next.myScore; ratingOpen.value = false;
+    uni.showToast({title:'已评分',icon:'none'});
+  } catch (e) { uni.showToast({title:message(e),icon:'none'}); }
+  finally { scoring.value = false; }
+}
+const related = ref<Drama[]>([]);
+const relatedFailed = ref(false);
+async function refreshRelated() {
+  relatedFailed.value = false;
+  try {
+    const home = await service.home();
+    related.value = home.dramas.filter((item) => item.id !== id.value).slice(0, 6);
+  } catch { relatedFailed.value = true; }
+}
+const creator = ref<PublicCreator | null>(null);
+const avatarFailed = ref(false);
+const savingFollow = ref(false);
+const discussion = ref<ReviewPage | null>(null);
+const discussionFailed = ref(false);
+const scoreLabel = computed(() => {
+  const score = discussion.value?.score;
+  const mine = discussion.value?.myScore;
+  return (score ? score.toFixed(1) + '　观剧评分' : '暂无评分') + (mine ? '　我评了 ' + mine + ' 分 ›' : '　去评分 ›');
 });
-// Include the two content insets and the four gaps between five tiles.
-const episodeWidth = computed(() => Math.floor((detailWidth.value - 40 - 36) / 5 * 10) / 10);
+const reviewLabel = computed(() => {
+  const count = discussion.value?.commentCount;
+  return '剧评' + (count == null ? '' : ' ' + count);
+});
+function allComments() {
+  const first = detail.value?.episodes[0];
+  if (first) openEpisodeComments(id.value, first.id);
+}
+onBackPress(() => {
+  if (!reviews.value) return false;
+  reviews.value = false;
+  return true;
+});
+let discussionRequest = 0;
+async function refreshDiscussion() {
+  const first = detail.value?.episodes[0];
+  if (!first) return;
+  const request = ++discussionRequest;
+  const user = accountSession()?.user.id;
+  const valid = () => request === discussionRequest && user === accountSession()?.user.id;
+  discussionFailed.value = false;
+  discussion.value = null;
+  creator.value = null;
+  avatarFailed.value = false;
+  try {
+    const result = await community.reviews(id.value);
+    if (!valid()) return;
+    discussion.value = result;
+    if (result.creatorId) {
+      const profile = await community.creatorProfile(result.creatorId);
+      if (valid()) creator.value = profile;
+    }
+  } catch {
+    if (valid() && !discussion.value) discussionFailed.value = true;
+  }
+}
+async function followCreator() {
+  const profile = creator.value;
+  const user = accountSession()?.user.id;
+  if (!user) { openLogin(); return; }
+  if (!profile || savingFollow.value) return;
+  savingFollow.value = true;
+  try {
+    await community.groupState('creator', profile.id, 'follow', !profile.following);
+    if (user === accountSession()?.user.id) await refreshDiscussion();
+  } catch (e) {
+    uni.showToast({ title: message(e), icon: 'none' });
+  } finally { savingFollow.value = false; }
+}
 const showDetail = computed(() => detail.value !== null && !loading.value && error.value.length === 0);
-const showOffer = computed(() => wholePrice.value.length > 0 && !whole.value);
-const heroHeight = computed(() => posterHeight(detailWidth.value));
+const ownershipKnown = ref(false);
+const showOffer = computed(() => ownershipKnown.value && wholePrice.value.length > 0 && !whole.value);
+const heroHeight = computed(() => Math.round(detailWidth.value * 404 / 393));
 const darkToolbar = computed(() => showDetail.value && scrollTop.value < heroHeight.value - 86);
 const progressLabel = computed(() => detail.value ? dramaProgress(detail.value.drama, detail.value.episodes.length) : '');
 const episodeCountLabel = computed(() => progressLabel.value.split(' · ')[0] || '0 集');
@@ -153,15 +349,15 @@ const summary = computed(() => {
   };
 });
 function isLocked(episode: Episode) {
-  return episode.accessPolicy === 'paid' && !whole.value && !owned.value.includes(episode.id);
+  return ownershipKnown.value && episode.accessPolicy === 'paid' && !whole.value && !owned.value.includes(episode.id);
 }
-const episodePreview = computed(() => (detail.value?.episodes ?? []).slice(0, 5).map((episode) => {
+const episodePreview = computed(() => (detail.value?.episodes ?? []).slice(0, tablet.value ? 36 : 5).map((episode) => {
   const locked = isLocked(episode);
   const episodeLabel = '第 ' + episode.episodeNo + ' 集';
   return {
     id: episode.id,
     locked,
-    label: locked ? episodeLabel : (episode.episodeNo < 10 ? '0' : '') + episode.episodeNo,
+    label: (episode.episodeNo < 10 ? '0' : '') + episode.episodeNo,
     accessibleLabel: locked ? episodeLabel + '，需解锁' : '播放' + episodeLabel,
   };
 }));
@@ -178,7 +374,7 @@ function copyShareLink() {
   });
 }
 async function load() {
-  if (!id.value) return;
+  if (!id.value) { loading.value = false; error.value = '未找到剧目'; return; }
   if (error.value) void refreshGroup();
   loading.value = true;
   error.value = '';
@@ -188,7 +384,8 @@ async function load() {
       const price = products.find((item) => item.kind === 'drama')?.prices[0];
       wholePrice.value = price ? formatPurchaseAmount(price.amountMinor, price.currency) : '';
     }).catch(() => { wholePrice.value = ''; });
-    await ownership();
+    void refreshDiscussion();
+    void refreshRelated();
   } catch (e) {
     error.value = message(e);
   } finally {
@@ -196,11 +393,17 @@ async function load() {
   }
 }
 async function toggleFavorite() {
+  if (favoriteBusy.value) return;
+  const user = accountSession()?.user.id;
+  favoriteRevision++;
   favoriteBusy.value = true;
   actionError.value = '';
   try {
     await service.favorite(id.value, !favorite.value);
+    if (user !== accountSession()?.user.id) return;
     favorite.value = !favorite.value;
+    if (discussion.value) discussion.value.followers = Math.max(0,discussion.value.followers + (favorite.value ? 1 : -1));
+    if (favorite.value) uni.showToast({ title: '已加入追剧', icon: 'none' });
   } catch (e) {
     actionError.value = message(e);
   } finally {
@@ -215,15 +418,23 @@ function selectEpisode(episodeId: string) {
   if (isLocked(episode)) purchase(episodeId);
   else play(episodeId);
 }
+let ownershipRequest = 0;
 async function ownership() {
+  const request = ++ownershipRequest;
+  const user = accountSession()?.user.id;
   whole.value = false;
   owned.value = [];
+  ownershipKnown.value = !user;
   if (accountSession() && id.value) {
     try {
       const e = await shop.entitlements(id.value);
+      if (request !== ownershipRequest || user !== accountSession()?.user.id) return;
       whole.value = e.wholeDrama === true;
       owned.value = e.episodeIds ?? [];
-    } catch {}
+      ownershipKnown.value = true;
+    } catch {
+      // 权益暂不可用时由播放器请求服务端授权，避免误导已购用户重复购买。
+    }
   }
 }
 const back = backToDiscover;
@@ -232,22 +443,28 @@ function startWatching() {
   if (canPlay.value) play('');
 }
 onLoad((options) => {
+  brief.value = options?.brief === '1';
   id.value = options?.['id'] ?? '';
   void load();
 });
 onShow(() => {
   void refreshGroup();
   void ownership();
-  if (accountSession() || uni.getStorageSync('yingke.device'))
+  void refreshDiscussion();
+  const user = accountSession()?.user.id;
+  const revision = ++favoriteRevision;
+  favorite.value = false;
+  if (accountSession() || credentials.get('yingke.device'))
     service
       .library()
-      .then((items) => (favorite.value = items.some((d) => d.id === id.value)))
+      .then((items) => { if (revision === favoriteRevision && !favoriteBusy.value && user === accountSession()?.user.id) favorite.value = items.some((d) => d.id === id.value); })
       .catch(() => {});
 });
 </script>
 <style>
+@import '../../common/tablet.css';
 .detail { background-image: none; background-color: #fdf0f7; }
-.detail__frame { flex: 1; position: relative; background-color: #fffcfe; }
+.detail__frame { width: 100%; max-width: 560px; align-self: center; flex: 1; position: relative; background-color: #fffcfe; }
 .detail__navigation { position: absolute; top: 0; left: 10px; right: 15px; z-index: 2; pointer-events: none; }
 .detail__top-inset { min-height: 47px; }
 .detail__toolbar { flex-direction: row; justify-content: space-between; }
@@ -260,19 +477,12 @@ onShow(() => {
 .detail__title { font-size: 30px; line-height: 40px; font-family: HulaHoopUIBold; color: #fff; margin-bottom: 10px; }
 .detail__meta { color: #f7e3f0; font-size: 12px; line-height: 18px; font-family: HulaHoopUIRegular; }
 .detail__content { margin-top: -12px; padding: 16px 20px 5px; border-radius: 15px 15px 0 0; background-image: linear-gradient(to bottom, #fdf0f7, #fff8fc); background-color: #fdf0f7; }
-.detail__badge { width: 86px; height: 36px; border-radius: 18px; margin-left: -4px; align-items: center; justify-content: center; background-color: #fae7f1; }
-.detail__badge-label { color: #c21866; font-size: 11px; line-height: 16px; font-family: HulaHoopUIRegular; }
 .detail__summary-title { color: #201420; font-size: 17px; line-height: 24px; font-family: HulaHoopUIBold; margin-bottom: 11px; }
-.detail__summary-body { max-width: 266px; color: #695b69; font-size: 13px; line-height: 20px; font-family: HulaHoopUIRegular; }
-.detail__chat { flex-direction: row; align-items: center; margin-top: 17px; padding: 12px; background-color: #fffafd; border: 1px solid #f6dce9; border-radius: 16px; }
-.detail__chat-icon { width: 40px; height: 40px; margin-right: 10px; align-items: center; justify-content: center; background-image: linear-gradient(to bottom right, #ff9bcc, #ee408c); background-color: #f54fa4; border-radius: 14px; }
-.detail__chat-title { font-size: 15px; line-height: 21px; color: #201420; font-family: HulaHoopUIBold; }
-.detail__chat-note { font-size: 12px; line-height: 18px; color: #695b69; font-family: HulaHoopUIRegular; }
+.detail__summary-body { color: #695b69; font-size: 13px; line-height: 20px; font-family: HulaHoopUIRegular; }
 .detail__chat-action { margin-left: 5px; font-size: 13px; color: #bd1b60; font-family: HulaHoopUIBold; }
-.detail__episodes-heading { flex-direction: row; justify-content: space-between; align-items: center; height: 44px; margin-top: 12px; margin-bottom: 6px; }
+.detail__episodes-heading { flex-direction: row; justify-content: space-between; align-items: center; height: 44px; margin-top: 6px; margin-bottom: 4px; }
 .detail__episodes-title { color: #201420; font-family: HulaHoopUIBold; font-size: 18px; line-height: 24px; }
 .detail__episodes-count { color: #695b69; font-family: HulaHoopUIRegular; font-size: 12px; line-height: 18px; }
-.detail__episode-grid { flex-direction: row; }
 .detail__episode { height: 47px; flex-shrink: 0; margin-right: 9px; align-items: center; justify-content: center; background-color: #fff9fc; border: 1px solid #ecdce8; border-radius: 11px; }
 .detail__episode-last { margin-right: 0; }
 .detail__episode-first { border-color: #ffd465; background-color: #fff8ca; background-image: linear-gradient(to bottom right, #fff8ca, #ffe177); }
@@ -280,7 +490,6 @@ onShow(() => {
 .detail__episode-number { color: #201420; font-size: 13px; line-height: 18px; font-family: HulaHoopUIRegular; }
 .detail__episode-number-bold { font-family: HulaHoopUIBold; }
 .detail__lock { color: #bf216b; font-size: 10px; line-height: 14px; font-family: HulaHoopUIBold; }
-.detail__autoplay { color: #695b69; font-size: 12px; line-height: 18px; margin-top: 6px; font-family: HulaHoopUIRegular; }
 .detail__offer { flex-direction: row; align-items: center; margin-top: 7px; padding: 0 11px; height: 44px; border: 1px solid #ebdde8; border-radius: 13px; background-color: #fce1ef; }
 .detail__offer-name { color: #bf216b; font-family: HulaHoopUIBold; font-size: 14px; }
 .detail__offer-copy { flex: 1; font-family: HulaHoopUIRegular; font-size: 12px; color: #584858; margin-left: 21px; }
@@ -305,4 +514,41 @@ onShow(() => {
 .detail__summary-body { white-space: pre-line; }
 .detail__favorite::after { border: 0; }
 /* #endif */
+.wide-frame { max-width: 100%; background-color: #fff9fc; }
+.wide-head { padding: 6px 32px 0; }
+.wide-feature { flex-direction: row; height: 352px; overflow: hidden; border-radius: 24px; }
+.wide-poster { width: 25%; height: 100%; background-color: #302332; }
+.wide-intro { flex: 1; padding: 24px 3%; }
+.wide-name { font-family: HulaHoopUIBold; font-size: 29px; line-height: 45px; color: #201420; margin: 7px 0; }
+.wide-tag { align-self: flex-start; color: #bd1b60; background-color: #fce1ef; font-size: 12px; padding: 6px 16px; border-radius: 16px; }
+.wide-buttons { margin-top: 10px; flex-wrap: wrap; }
+.wide-btn { padding: 0 14px; line-height: 40px; margin-right: 10px; }
+.wide-related { width: 26%; padding: 20px 14px; }
+.wide-link { margin-top: 14px; }
+.wide-thumb { width: 54px; height: 72px; border-radius: 8px; margin-right: 10px; }
+.wide-body { padding: 0 32px 30px; }
+.wide-grid { background-color: #fff; padding: 14px 20px 6px; border-radius: 18px; }
+.wide-tile { margin-bottom: 8px; height: 39px; }
+.detail-avatar { width: 44px; height: 44px; border-radius: 22px; margin-right: 10px; }
+.follow-btn { line-height: 34px; padding: 0 16px; }
+.review-links { min-height: 48px; }
+.review-link { color: #201420; font-size: 13px; font-family: HulaHoopUIBold; }
+.reviews { max-width: 640px; width: 100%; align-self: center; }
+.related-title { margin-top: 20px; }
+.pad-dark { background-color: #100d13; }
+.pad-panel-dark { background-color: #1e1921; }
+.tile-dark { background-image: none; background-color: #241e28; border-color: #47384b; }
+.tile-active { border-color: #ff72b6; }
+.pad-white { color: #fff9fc; }
+.pad-muted { color: #cbbdca; }
+.pad-accent { color: #ff72b6; }
+.reminders { padding: 10px 18px; margin-top: 14px; border-radius: 16px; background-color: #fbe7f1; }
+.rate { min-width: 16%; margin: 6px 4px; padding: 0 8px; }
+.brief-bar { height: 52px; padding: 0 8px; }
+.brief-poster { width: 210px; height: 280px; border-radius: 18px; align-self: center; margin: 12px 0 26px; }
+.brief-title { font-size: 26px; line-height: 34px; font-family: HulaHoopUIBold; text-align: center; color: #241824; }
+.brief-status { margin: 14px 0 36px; text-align: center; }
+.brief-bottom { padding-bottom: 48px; }
+.brief-cta { line-height: 50px; border-radius: 25px; background-image: linear-gradient(to bottom, #fc68ac, #df2683); }
+.pad-panel-dark { background-color: #1e1921; }
 </style>

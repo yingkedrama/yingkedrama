@@ -29,7 +29,15 @@ export type Banner = {
 };
 export type Slot = { id: string; title: string; dramaIds: string[] };
 export type Home = { dramas: Drama[]; banners: Banner[]; slots: Slot[] };
-export type DramaPage = { items: Drama[]; nextCursor: string | null };
+export type CreatorMatch = Pick<
+  PublicCreator,
+  'id' | 'name' | 'avatarId' | 'followers' | 'workCount'
+>;
+export type DramaPage = {
+  items: Drama[];
+  nextCursor: string | null;
+  creators?: CreatorMatch[];
+};
 export type Detail = { drama: Drama; episodes: Episode[] };
 export type SeriesStatus = 'ongoing' | 'completed';
 export type SeriesFilter = 'all' | SeriesStatus;
@@ -115,6 +123,8 @@ export type PurchasedItem = {
   title: string;
   coverUrl: string | null;
   wholeDrama: boolean;
+  episodeNo?: number | null;
+  publishedCount?: number;
   episodeCount: number;
   episodeId: string | null;
   positionMs: number;
@@ -130,6 +140,8 @@ export type FanSubject = {
   joined: boolean;
   memberCount: number;
   representativeTitle?: string | null;
+  categoryName?: string | null;
+  avatarId?: string | null;
 };
 export type DiscussionPost = {
   id: string;
@@ -174,6 +186,7 @@ export type SupportMessage = {
 };
 
 export type CreatorOverview = {
+  totalPlays?: number;
   workCount: number;
   plays: number;
   viewers: number;
@@ -236,4 +249,39 @@ export type CheckinState = {
   reward: number;
   rewardSchedule: number[];
   balance: number;
+};
+
+export type CircleReceipt = { id: string; balance: number };
+export type CircleLedger = {
+  balance: number;
+  claimedToday: boolean;
+  items: { id: string; label: string; delta: number; createdAt: string }[];
+};
+export type Guardian = { name: string; count: number };
+export type CreatorUpdate = {
+  id: string;
+  title: string;
+  coverUrl: string | null;
+  episodeId: string;
+  episodeNo: number;
+  categoryName: string | null;
+  body: string;
+  createdAt: string;
+  commentCount: number;
+  likeCount: number;
+  liked: boolean;
+};
+export type DramaReview = DiscussionPost & {
+  episodeId: string;
+  episodeNo: number;
+};
+export type ReviewPage = {
+  creatorId: string | null;
+  followers: number;
+  commentCount: number;
+  score: number | null;
+  myScore: number | null;
+  items: DramaReview[];
+  popular: DramaReview[];
+  nextCursor: string | null;
 };

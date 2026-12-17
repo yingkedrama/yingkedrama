@@ -1,0 +1,108 @@
+<template>
+  <view v-if="hero" class="feature" :style="{ height: (height + 92) + 'px' }">
+    <image v-if="hero.imageUrl" class="art" mode="aspectFill" :src="hero.imageUrl" @click="openDrama(hero.targetDramaId)" />
+    <view :class="['fade', dark ? 'fade-dark' : '']" />
+    <view v-if="!theater" :class="['floor', dark ? 'floor-dark' : '']" />
+    <view class="feature-copy">
+      <text :class="['eyebrow', dark ? 'pad-accent' : '']">{{ resumeEpisode ? '最近在看　·　续播推荐' : theater ? '剧场精选' : '本周推荐   ·   人气剧集' }}</text>
+      <text :class="['headline', 'pad-ellipsis', dark ? 'pad-white' : '']" :max-lines="1" role="button" @click="openDrama(hero.targetDramaId)">{{ hero.title }}</text>
+      <text v-if="hero.summary" :class="['synopsis', 'pad-ellipsis', dark ? 'pad-muted' : '']" :max-lines="1">{{ hero.summary }}</text>
+      <text :class="['pad-copy','feature-meta','pad-ellipsis', dark ? 'pad-muted' : '']">{{ hero.meta }}</text>
+      <view class="pad-row">
+        <text role="button" class="pad-cta watch" @click="openPlayer(hero.targetDramaId,resumeEpisode)">▶　{{ resumeEpisode ? '继续播放' : '立即观看' }}</text>
+        <text role="button" :class="['save',dark ? 'pad-panel-dark' : '']" @click="save">{{ saved ? '已追剧' : '＋ 加入追剧' }}</text>
+      </view>
+    </view>
+    <view v-if="items.length > 1" :class="['feature-dots',theater ? '' : 'top-dots']">
+      <view v-for="(item,i) in items" :key="item.id" role="button" :aria-label="'切换到' + item.title" class="feature-target" @click="index = i">
+        <view :class="['feature-dot',i === index ? 'feature-current' : '']" />
+      </view>
+    </view>
+  </view>
+</template>
+<script setup lang="ts">
+import { computed, ref, watch, onUnmounted } from 'vue';
+import { service, message, openDrama, openPlayer, accountSession } from '../common/api';
+import { credentials } from '../common/credentials';
+import { carouselIntervalMs } from '../common/featured-carousel';
+import type { HistoryItem } from '../common/types';
+import type { FeaturedCard } from '../common/featured-carousel';
+const props = defineProps<{ items: FeaturedCard[]; height: number; dark: boolean; active: boolean; theater: boolean }>();
+const emit = defineEmits(['focus']);
+const index = ref(0);
+const recent = ref<HistoryItem | null>(null);
+const items = computed(() => {
+  const last = recent.value;
+  if (!props.theater || !last) return props.items;
+  const entry = props.items.find(item => item.targetDramaId === last.id);
+  const card = entry ?? { id:'recent-' + last.id,title:last.title,imageUrl:last.coverUrl,targetDramaId:last.id,summary:'上次看到第 ' + last.episodeNo + ' 集',meta:'最近观看' };
+  return [card,...props.items.filter(item => item.targetDramaId !== last.id)];
+});
+const hero = computed(() => items.value[index.value] ?? items.value[0]);
+const resumeEpisode = computed(() => props.theater && recent.value?.id === hero.value?.targetDramaId ? (recent.value?.episodeId ?? '') : '');
+watch(() => hero.value?.targetDramaId, (id) => emit('focus',id ?? ''), { immediate: true });
+const favorites = ref<string[]>([]);
+const saved = computed(() => favorites.value.includes(hero.value?.targetDramaId ?? ''));
+const busy = ref(false);
+let revision = 0;
+let timer: ReturnType<typeof setTimeout> | null = null;
+watch(() => items.value.map(item => item.id).join(','), () => { index.value = 0; });
+watch(() => [props.active,props.theater], async () => {
+  const current = ++revision;
+  recent.value = null;
+  if (!props.active) return;
+  favorites.value = [];
+  if (!accountSession() && !credentials.get('yingke.device')) return;
+  try {
+    if (props.theater) {
+      void service.history().then(rows => {
+        if (current === revision) recent.value = rows.find(row => row.positionMs > 0 && (!row.durationMs || row.positionMs < row.durationMs)) ?? null;
+      }).catch(() => {});
+    }
+    const library = await service.library();
+    if (current === revision) favorites.value = library.map(item => item.id);
+  } catch { /* A library failure must not block public recommendations. */ }
+}, { immediate: true });
+watch(() => [props.active, items.value.length, index.value, busy.value], () => {
+  if (timer !== null) clearTimeout(timer);
+  if (props.active && items.value.length > 1 && !busy.value)
+    timer = setTimeout(() => { index.value = (index.value + 1) % items.value.length; }, carouselIntervalMs);
+}, { immediate: true });
+onUnmounted(() => { revision++; if (timer !== null) clearTimeout(timer); });
+async function save() {
+  const id = hero.value?.targetDramaId;
+  if (!id || busy.value) return;
+  const enable = !saved.value;
+  const current = ++revision;
+  busy.value = true;
+  try {
+    await service.favorite(id, enable);
+    if (current === revision) favorites.value = enable ? [...favorites.value, id] : favorites.value.filter(item => item !== id);
+  } catch (e) { uni.showToast({ title: message(e), icon: 'none' }); }
+  finally { busy.value = false; }
+}
+</script>
+<style>
+@import '../common/tablet.css';
+.feature { position: relative; justify-content: center; }
+.art { position: absolute; right: 0; top: 0; height: 100%; width: 76%; }
+.fade { position: absolute; top: 0; bottom: 0; left: 23%; width: 44%; background-image: linear-gradient(to right, #fff9fc, rgba(255,249,252,0)); pointer-events: none; }
+.fade-dark { background-image: linear-gradient(to right, #100d13, rgba(16,13,19,0)); }
+.floor { position: absolute; bottom: 0; left: 0; right: 0; height: 40%; background-image: linear-gradient(to top, #fff9fc, rgba(255,249,252,0)); pointer-events: none; }
+.floor-dark { background-image: linear-gradient(to top, #100d13, rgba(16,13,19,0)); }
+.feature-copy { margin-top: 92px; margin-left: 6%; width: 36%; min-width: 300px; padding-bottom: 38px; }
+.eyebrow { color: #c41b69; font-size: 14px; font-family: HulaHoopUIBold; margin-bottom: 16px; }
+.headline { color: #251926; font-size: 40px; line-height: 54px; font-family: HulaHoopUIBold; margin-bottom: 10px; }
+.synopsis { color: #574855; font-size: 16px; line-height: 24px; margin-bottom: 17px; }
+.watch { margin-right: 14px; padding: 0 28px; }
+.feature-meta { margin-bottom: 20px; }
+.save { border-radius: 23px; background-color: #32212e; padding: 0 20px; color: #fff9fc; font-size: 14px; line-height: 44px; }
+.feature-dots { position: absolute; bottom: 4px; left: 0; right: 0; flex-direction: row; justify-content: center; }
+.top-dots { bottom: 48px; }
+.feature-target { width: 25px; height: 36px; align-items: center; justify-content: center; }
+.feature-dot { width: 7px; height: 7px; border-radius: 4px; background-color: #b797aa; }
+.feature-current { background-color: #f54fa4; width: 17px; }
+.pad-white { color: #fff9fc; }
+.pad-muted { color: #d7c9d6; }
+.pad-accent { color: #ff72b6; }
+</style>

@@ -1,0 +1,79 @@
+<template>
+  <view :class="['pad-header', overlay ? 'pad-overlay' : '', overlay ? (scrolled ? (dark ? 'pad-dark' : 'pad-page') : (dark ? 'pad-veil-dark' : 'pad-veil')) : '']">
+    <view class="pad-status" />
+    <view class="pad-row pad-bar">
+      <view class="pad-row pad-brand" role="button" aria-label="呼拉圈个人中心" @click="profile">
+        <image class="pad-icon" src="/static/brand/icon-96.png" />
+        <text :class="['pad-heading', dark ? 'pad-white' : '']">呼拉圈</text>
+      </view>
+      <view v-for="tab in tabs" :key="tab.id" role="button" @click="navigate(tab.id)"
+        :class="['pad-nav', active === tab.id ? (dark ? 'pad-soft-dark' : 'pad-nav-active') : '']">
+        <text :class="['pad-nav-text', dark ? 'pad-white' : '', active === tab.id ? (dark ? 'pad-accent' : 'pad-pink') : '']">{{ tab.name }}</text>
+      </view>
+      <view class="pad-gap" />
+      <view :class="['pad-row','pad-panel','pad-search',dark ? 'pad-panel-dark' : '']" role="button" @click="search">
+        <image class="pad-glass" src="/static/glyphs/design-search.png" />
+        <text :class="['pad-copy',dark ? 'pad-muted' : '']">搜索剧名 / 创作者</text>
+      </view>
+      <text class="pad-cta pad-account" role="button" @click="action">{{ active === 'profile' ? '个人中心' : '签到有礼' }}</text>
+    </view>
+  </view>
+  <CheckinSheet v-if="checking" @close="checking = false" />
+</template>
+<script setup lang="ts">
+import { ref } from 'vue';
+import { onBackPress } from '@dcloudio/uni-app';
+import CheckinSheet from './checkin-sheet.uvue';
+import { accountSession, openLogin } from '../common/api';
+import { openDiscover } from '../common/discover-navigation';
+const props = defineProps<{ active: string; dark: boolean; home?: boolean; overlay?: boolean; scrolled?: boolean }>();
+const emit = defineEmits(['discover', 'theater', 'account', 'checkin']);
+const checking = ref(false);
+const tabs = [
+  { id: 'discover', name: '发现' },
+  { id: 'theater', name: '剧场' },
+  { id: 'library', name: '追剧' },
+  { id: 'community', name: '社区' },
+  { id: 'profile', name: '我的' },
+];
+function profile() { uni.switchTab({ url: '/pages/profile/index' }); }
+function navigate(id: string) {
+  if (id === 'discover' || id === 'theater') {
+    if (props.home) emit(id);
+    else openDiscover(id === 'theater');
+  } else if (id !== props.active) uni.switchTab({ url: '/pages/' + id + '/index' });
+}
+function search() { uni.navigateTo({ url: '/pages/search/index' }); }
+function action() {
+  if (props.active === 'profile') emit('account');
+  else if (props.home) emit('checkin');
+  else if (accountSession()) checking.value = true;
+  else openLogin();
+}
+onBackPress(() => {
+  if (!checking.value) return false;
+  checking.value = false;
+  return true;
+});
+</script>
+<style>
+@import '../common/tablet.css';
+.pad-header { flex-shrink: 0; }
+.pad-overlay { position: absolute; top: 0; left: 0; right: 0; z-index: 4; }
+.pad-veil { background-image: linear-gradient(to bottom, #fff9fc, rgba(255,249,252,0)); }
+.pad-veil-dark { background-image: linear-gradient(to bottom, #100d13, rgba(16,13,19,0)); }
+.pad-status { height: var(--status-bar-height); min-height: 20px; }
+.pad-bar { padding: 0 28px; height: 72px; }
+.pad-brand { margin-right: 5%; }
+.pad-icon { width: 40px; height: 40px; border-radius: 12px; margin-right: 11px; }
+.pad-nav { min-width: 60px; width: 6.4%; height: 38px; align-items: center; justify-content: center; border-radius: 22px; }
+.pad-nav-text { font-size: 14px; font-family: HulaHoopUIBold; color: #322432; }
+.pad-nav-active { background-color: #fbe3ef; }
+.pad-pink { color: #c91c68; }
+.pad-gap { flex: 1; }
+.pad-search { height: 40px; border-radius: 22px; padding: 0 14px; width: 22%; max-width: 268px; }
+.pad-glass { width: 16px; height: 16px; margin-right: 8px; }
+.pad-account { margin-left: 14px; line-height: 40px; }
+.pad-white { color: #fff9fc; }
+.pad-accent { color: #ff72b6; }
+</style>

@@ -70,15 +70,12 @@ async function toggleLike() {
     savingLike.value = false;
   }
 }
-const busy = ref(false);
 function confirm() {
-  if (busy.value) return;
   if (!accountSession()) {
     openLogin();
     return;
   }
-  const reasons = ['不当内容', '垃圾信息', '骚扰或攻击'];
-  const actions = props.canReply ? ['回复', ...reasons] : reasons;
+  const actions = props.canReply ? ['回复', '举报'] : ['举报'];
   if (props.compact) actions.unshift(liked.value ? '取消点赞' : '点赞');
   uni.showActionSheet({
     itemList: actions,
@@ -89,21 +86,9 @@ function confirm() {
         emit('reply', props.post);
         return;
       }
-      const reason = reasons[index - (props.canReply ? 1 : 0)];
-      if (reason) void send(reason);
+      uni.navigateTo({ url: '/pages/report/index?postId=' + encodeURIComponent(props.post.id) });
     },
   });
-}
-async function send(reason: string) {
-  busy.value = true;
-  try {
-    await community.report(props.post.id, reason);
-    uni.showToast({ title: '举报已提交', icon: 'none' });
-  } catch (e) {
-    uni.showToast({ title: message(e), icon: 'none' });
-  } finally {
-    busy.value = false;
-  }
 }
 </script>
 

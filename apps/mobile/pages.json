@@ -25,6 +25,7 @@
         "navigationStyle": "custom"
       }
     },
+    { "path": "pages/circles/index", "style": { "navigationStyle": "custom" } },
     {
       "path": "pages/profile/index",
       "style": {
@@ -109,6 +110,12 @@
       }
     },
     {
+      "path": "pages/report/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
       "path": "pages/community-inbox/index",
       "style": {
         "navigationStyle": "custom"
@@ -152,6 +159,7 @@
     }
   ],
   "globalStyle": {
+    "pageOrientation": "auto",
     "navigationBarTextStyle": "black",
     "navigationBarBackgroundColor": "#fcf1f7",
     "backgroundColor": "#fcf1f7",

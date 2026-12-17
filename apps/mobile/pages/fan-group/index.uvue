@@ -1,7 +1,7 @@
 <template>
   <view class="page visual-page">
     <view class="safe-top visual-safe-top" />
-    <view class="page-content fan-head">
+    <view class="reading-width page-content fan-head">
       <view class="screen-heading visual-heading fan-title">
         <view class="screen-back visual-back" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left.png" /></view>
         <text class="screen-heading-text visual-heading-text">粉丝群</text>

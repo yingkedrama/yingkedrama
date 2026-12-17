@@ -1,14 +1,14 @@
 <template>
-  <view :class="['empty-card', compact ? 'empty-card-compact' : '']">
+  <view :class="['empty-card', compact ? 'empty-card-compact' : '',dark ? 'empty-dark' : '', illustration === 'search' ? 'no-match' : '']">
     <image
-      :class="['empty-art', compact ? 'empty-art-compact' : '']"
+      :class="['empty-art', compact ? 'empty-art-compact' : '',illustration === 'search' ? 'search-art' : '']"
       :src="art"
       mode="aspectFit"
     />
-    <text class="empty-title">{{ title }}</text>
-    <text v-if="description.length > 0" class="empty-description">{{ description }}</text>
+    <text :class="['empty-title',dark ? 'empty-white' : '']">{{ title }}</text>
+    <text v-if="description.length > 0" :class="['empty-description',dark ? 'empty-white' : '']">{{ description }}</text>
     <button v-if="action.length > 0" class="empty-action" @click="emit('action')">
-      {{ action + '　→' }}
+      {{ action }}
     </button>
   </view>
 </template>
@@ -17,6 +17,7 @@
 import { computed } from 'vue';
 
 const props = defineProps({
+  dark: { type: Boolean, default: false },
   illustration: { type: String, default: 'category' },
   title: { type: String, required: true },
   description: { type: String, default: '' },
@@ -26,9 +27,18 @@ const props = defineProps({
 const emit = defineEmits(['action']);
 const art = computed(() => {
   switch (props.illustration) {
-    case 'watchlist': return '/static/empty-state/watchlist.png';
+    case 'watchlist': return '/static/empty-state/pair-list.png';
+    case 'discover': return '/static/empty-state/pair-discover.png';
+    case 'category': return '/static/empty-state/pair-find.png';
+    case 'message': return '/static/empty-state/pair-message.png';
+    case 'liked': return '/static/empty-state/pair-heart.png';
+    case 'notice': return '/static/empty-state/pair-notice.png';
+    case 'update': return '/static/empty-state/pair-update.png';
+    case 'support': return '/static/empty-state/pair-support.png';
+    case 'people': return '/static/empty-state/pair-people.png';
+    case 'movie': return '/static/empty-state/pair-movie.png';
     case 'history': return '/static/empty-state/history.png';
-    case 'search': return '/static/empty-state/search.png';
+    case 'search': return '/static/brand/profile-mascot.png';
     case 'network': return '/static/empty-state/network.png';
     default: return '/static/empty-state/category.png';
   }
@@ -56,13 +66,14 @@ const art = computed(() => {
   padding: 12px 16px 20px;
 }
 .empty-art {
-  width: 180px;
-  height: 150px;
-  margin-bottom: 4px;
+  width: 128px;
+  height: 115px;
+  margin-bottom: 18px;
 }
 .empty-art-compact {
-  width: 120px;
-  height: 100px;
+  width: 90px;
+  height: 80px;
+  margin-bottom: 10px;
 }
 .empty-title {
   color: #201420;
@@ -82,7 +93,7 @@ const art = computed(() => {
 .empty-action {
   min-width: 136px;
   height: 44px;
-  margin: 8px 0 0;
+  margin: 20px 0 0;
   padding: 0 16px;
   color: #201420;
   font-family: HulaHoopUIBold;
@@ -91,7 +102,12 @@ const art = computed(() => {
   text-align: center;
   border-radius: 22px;
   background-color: #f54fa4;
-  background-image: linear-gradient(to bottom right, #ffb4db, #f54fa4);
+  background-image: linear-gradient(to bottom, #fa68a8, #df2581);
   box-shadow: 0 4px 9px rgba(245, 79, 164, 0.28);
 }
+.empty-dark { background-color: #1e1921; border-color: #382d3b; }
+.empty-white { color: #fff9fc; }
+.no-match { min-height: 248px; background-color: transparent; border-width: 0; box-shadow: none; margin-bottom: 30px; padding: 16px 0; }
+.search-art { width: 76px; height: 76px; margin-bottom: 18px; border-radius: 38px; background-color: #f54fa4; }
+.empty-action { color: #ffffff; padding: 0 28px; max-width: 100%; overflow: hidden; }
 </style>

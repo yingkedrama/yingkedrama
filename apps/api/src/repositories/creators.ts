@@ -183,6 +183,8 @@ export async function creatorOverview(userId: string, days: number, db?: Db) {
        FROM ranked w ${presentationJoins} CROSS JOIN period p
      )
      SELECT (SELECT count(*)::int FROM works) AS "workCount",a.plays,a.viewers,
+       (SELECT coalesce(sum(t.plays),0)::float8 FROM creator_play_totals t JOIN works w
+          ON w.id=t.drama_id AND t.bound_at=w.creator_bound_at) AS "totalPlays",
        (SELECT count(*)::int FROM favorites f JOIN works w ON w.id=f.drama_id
         WHERE f.created_at>=w.creator_bound_at) AS favorites,
        COALESCE((SELECT json_agg(json_build_object('currency',currency,'netMinor',"netMinor") ORDER BY currency)

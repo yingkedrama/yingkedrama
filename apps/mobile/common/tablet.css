@@ -1,0 +1,89 @@
+.pad-page {
+  background-color: #fff9fc;
+  background-image: none;
+}
+.pad-dark {
+  background-color: #100d13;
+  background-image: none;
+}
+.pad-inset {
+  padding: 12px 32px 36px;
+}
+.pad-row {
+  flex-direction: row;
+  align-items: center;
+}
+.pad-wrap {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.pad-panel {
+  border: 1px solid #f0e4eb;
+  border-radius: 16px;
+  background-color: #ffffff;
+}
+.pad-panel-dark {
+  background-color: #1e1921;
+  border-color: #382d3b;
+  background-image: none;
+}
+.pad-heading {
+  font-family: HulaHoopUIBold;
+  font-size: 20px;
+  line-height: 28px;
+  color: #241824;
+}
+.pad-title {
+  font-family: HulaHoopUIBold;
+  font-size: 16px;
+  line-height: 24px;
+  color: #241824;
+}
+.pad-copy {
+  font-family: HulaHoopUIRegular;
+  font-size: 13px;
+  line-height: 21px;
+  color: #675864;
+}
+.pad-cta {
+  padding: 0 22px;
+  border-radius: 24px;
+  line-height: 44px;
+  text-align: center;
+  font-family: HulaHoopUIBold;
+  font-size: 14px;
+  color: #ffffff;
+  background-color: #ee4095;
+}
+.pad-soft {
+  padding: 0 20px;
+  line-height: 40px;
+  border-radius: 22px;
+  color: #b51961;
+  background-color: #fbe3ef;
+  font-size: 13px;
+  text-align: center;
+  font-family: HulaHoopUIBold;
+}
+.pad-soft-dark {
+  color: #ff72b6;
+  background-color: #33232f;
+  border-color: #533346;
+}
+.pad-white {
+  color: #fff9fc;
+}
+.pad-muted {
+  color: #cbbdca;
+}
+.pad-accent {
+  color: #ff72b6;
+}
+.pad-ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* #ifdef WEB */
+  white-space: nowrap;
+  /* #endif */
+}

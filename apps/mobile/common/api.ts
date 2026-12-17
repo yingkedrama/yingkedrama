@@ -28,6 +28,11 @@ import type {
   InboxItem,
   InboxCounts,
   PublicCreator,
+  CircleLedger,
+  CircleReceipt,
+  Guardian,
+  ReviewPage,
+  CreatorUpdate,
   CommentPage,
   CommentReceipt,
   LikeState,
@@ -765,11 +770,21 @@ export const service = {
   peerState: setNativePeerState,
   home: () => request<Home>('/home', 'GET', null),
   categories: () => request<Category[]>('/categories', 'GET', null),
-  dramas: (q = '', category = '', cursor = '') =>
+  dramas: (
+    q = '',
+    category = '',
+    cursor = '',
+    series: SeriesFilter = 'all',
+    era = '',
+    plot = '',
+  ) =>
     request<DramaPage>(
       '/dramas?limit=24&q=' +
         encodeURIComponent(q) +
-        (category ? '&categoryId=' + category : '') +
+        (category ? '&categoryId=' + encodeURIComponent(category) : '') +
+        (series === 'all' ? '' : '&series=' + series) +
+        (era ? '&era=' + encodeURIComponent(era) : '') +
+        (plot ? '&plot=' + encodeURIComponent(plot) : '') +
         (cursor ? '&cursor=' + cursor : ''),
       'GET',
       null,
@@ -950,6 +965,25 @@ export const community = {
     accountRequest(communityBase + '/inbox/' + kind + '/read', 'PUT', {
       through,
     }),
+  circles: () => accountRequest<CircleLedger>(communityBase + '/circles'),
+  gift: (id: string, clientId: string) =>
+    accountRequest<CircleReceipt>(
+      communityBase + '/creators/' + id + '/gifts',
+      'POST',
+      { clientId },
+    ),
+  guardians: (id: string) =>
+    browse<Guardian[]>('/creators/' + id + '/guardians'),
+  updates: (id: string, cursor = '') =>
+    browse<CursorPage<CreatorUpdate>>('/creators/' + id + '/updates', cursor),
+  reviews: (id: string, cursor = '') =>
+    browse<ReviewPage>('/dramas/' + id + '/reviews', cursor),
+  rate: (id: string, score: number) =>
+    accountRequest<Pick<ReviewPage, 'score' | 'myScore'>>(
+      communityBase + '/dramas/' + id + '/rating',
+      'PUT',
+      { score },
+    ),
   creatorProfile: (id: string, cursor = '') =>
     browse<PublicCreator>('/creators/' + id, cursor),
   postLike: (id: string, enabled: boolean) =>
@@ -964,6 +998,13 @@ export const community = {
     accountRequest<CheckinState>(
       communityBase + '/checkin',
       claim ? 'POST' : 'GET',
+    ),
+  liked: (cursor = '', series: SeriesFilter = 'all') =>
+    accountRequest<DramaPage>(
+      communityBase +
+        '/likes?series=' +
+        series +
+        (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''),
     ),
   purchased: (cursor = '', series: SeriesFilter = 'all') =>
     accountRequest<CursorPage<PurchasedItem>>(

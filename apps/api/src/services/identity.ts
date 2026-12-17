@@ -360,6 +360,9 @@ export function identityService(delivery: CodeDelivery) {
         await db.query('DELETE FROM favorites WHERE user_id=$1', [
           actor.userId,
         ]);
+        await db.query('DELETE FROM drama_ratings WHERE user_id=$1', [
+          actor.userId,
+        ]);
         await db.query('DELETE FROM daily_checkins WHERE user_id=$1', [
           actor.userId,
         ]);

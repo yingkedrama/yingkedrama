@@ -6,10 +6,17 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 // This checkout's managed database only. Never load the local Docker environment.
+const snapshotOnly = process.argv[3] === '--snapshot';
+const grantsOnly = process.argv[3] === '--community-grants';
 const destination = process.argv[3] === '--destination';
 const migrate = process.argv[3] === '--migrate';
-if (process.argv.length > 4 || (process.argv[3] && !destination && !migrate))
-  throw new Error('Expected no arguments, --destination or --migrate');
+if (
+  process.argv.length > 4 ||
+  (process.argv[3] && !destination && !migrate && !snapshotOnly && !grantsOnly)
+)
+  throw new Error(
+    'Expected no arguments, --destination, --migrate, --snapshot or --community-grants',
+  );
 const folder = new URL(
   destination
     ? '../.local/data-migration/destination/api/'
@@ -27,7 +34,7 @@ const ownerUrl = new URL(
 );
 if (
   !ownerUrl.hostname.endsWith('.neon.tech') ||
-  ((destination || migrate) &&
+  ((destination || migrate || snapshotOnly || grantsOnly) &&
     !ownerUrl.hostname.endsWith('.ap-southeast-1.aws.neon.tech')) ||
   ownerUrl.username !== values.MIGRATION_PGUSER ||
   ownerUrl.hostname !== values.MIGRATION_PGHOST_UNPOOLED ||
@@ -62,6 +69,59 @@ if (migrate) {
 }
 const record = new URL('database-identities.json', folder);
 let identities;
+if (snapshotOnly || grantsOnly) {
+  const { snapshot, communityGrants } = await import('./cloud-community.mjs');
+  const db = new pg.Client({
+    connectionString: ownerUrl.href,
+    connectionTimeoutMillis: 15000,
+    statement_timeout: 30000,
+  });
+  try {
+    await db.connect();
+    const roles = await db.query(
+      "SELECT rolname FROM pg_roles WHERE rolname IN ('yingke_api','yingke_payments','yingke_worker') AND rolcanlogin AND NOT rolsuper",
+    );
+    if (roles.rowCount !== 3) throw new Error('Unexpected runtime roles');
+    const hashes = await db.query(
+      'SELECT name,sha256 FROM app.schema_migrations ORDER BY name',
+    );
+    const dir = new URL('../packages/database/migrations/', import.meta.url);
+    const files = (await readdir(dir))
+      .filter((name) => name.endsWith('.sql'))
+      .sort();
+    if (!hashes.rowCount || (grantsOnly && hashes.rowCount !== files.length))
+      throw new Error('Migration count mismatch');
+    for (const [i, row] of hashes.rows.entries()) {
+      if (
+        row.name !== files[i] ||
+        row.sha256 !==
+          createHash('sha256')
+            .update(await readFile(new URL(row.name, dir)))
+            .digest('hex')
+      )
+        throw new Error('Migration mismatch');
+    }
+    console.log('Verified managed migration history:', hashes.rowCount);
+    if (snapshotOnly) await snapshot(db, folder, pg);
+    else {
+      await db.query('BEGIN');
+      await communityGrants(db);
+      await db.query('COMMIT');
+      console.log('Verified restricted community privileges');
+    }
+  } catch (error) {
+    console.error(
+      'Managed database operation failed',
+      error.code ?? error.name,
+    );
+    process.exitCode = 1;
+  } finally {
+    await db.end();
+  }
+  process.exit(process.exitCode ?? 0);
+}
+if (!values.MIGRATION_DATABASE_URL)
+  throw new Error('Full provisioning requires pooled service configuration');
 try {
   identities = JSON.parse(await readFile(record, 'utf8'));
 } catch (error) {
@@ -204,6 +264,8 @@ try {
       );
     }
   }
+  const { communityGrants } = await import('./cloud-community.mjs');
+  await communityGrants(owner);
   await owner.query('COMMIT');
   transaction = false;
   for (const name of ['api', 'worker', 'payments']) {

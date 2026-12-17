@@ -6,6 +6,14 @@
 
 2026-11-26 已在当前 macOS arm64 开发机安装官方 HBuilderX `5.34.2026102909`，路径为 `/Applications/HBuilderX.app`，已验证应用签名与 CLI 版本。2026-12-03 Android 0.1.11 已完成完整安装包云构建、签名核验和服务端可选更新发布，包含呼拉圈新界面、社区原生流式桥接、默认直连 Vercel、安全存储、HLS 租约和更新插件；记录见下文。尚未进行真机运行，不能宣称页面、手势、视频回调或真实支付已在两端验证。`pnpm typecheck` 检查独立播放控制器、API 会话逻辑和数据类型，`pnpm test` 验证控制器竞态、生命周期与会话刷新，不检查完整 native API。`pnpm check:mobile` 额外检查 32 个 uvue 文件的 SFC/模板/TypeScript 语法、页面注册和静态资产；该检查也不等于原生编译。
 
+## 手机与平板本地验收
+
+2026-12-17 的[页面调整与接口](hulahoop.md#手机与平板适配)使用 HBuilderX 5.34 编译 Web。Chrome 按 320 × 568、393 × 852、768 × 1024 深色、1194 × 834 深色和浅色采集了 135 张页面截图，覆盖 71 张画板和 16 个空态或余额不足场景，未检测到页面级水平溢出。图片来自设计附件，浏览器使用本地模拟响应和 HLS 样片，订单、签到、赠送、评分和工单截图仅用于检查状态展示。
+
+1. 在项目开发库与 Redis 可用时，执行 `pnpm --filter @shortvideo/api exec node ../../scripts/run.mjs tsx --test test/community.test.ts`。检查喜欢的跨账号隔离、取消喜欢、关键词创作者匹配、连载筛选和分页边界。验证重复赠送、最后一个彩虹圈的并发扣减、自送拒绝、守护榜、评分更新、全剧评论和累计播放去重。客户端执行 `pnpm --filter @shortvideo/mobile test` 和两端的 `typecheck`。本轮社区集成测试与 69 项移动端测试通过。
+2. 在手机检查搜索空结果、换一批、筛选、评论失败重试、签到前后、购买与举报回执。进入创作者动态、守护榜与确认赠送页，核对回执与我的彩虹圈。检查无作品、无动态、空榜和余额不足。核对群分享草稿可编辑且不会自动发送。在播放中打开选集确认暂停，恢复后切换到 1.5 倍速并清屏。在平板横屏切换剧集顺序和第二集，旋转至 834 × 1194 后转回，确认视频节点未重建且继续播放。对照页见本机 `output/playwright/hulahoop-20261217/compare.html`。
+3. Android 在隔离目录复用本机 Billing 和 WebRTC AAR，蒸汽模式字节码编译通过。编译器提示部分 `role`、`aria-*` 和 `tabindex` 属性不支持，原生插件需自定义基座。iOS 本地运行插件需要 Rosetta 2，本机缺少该组件，本轮未完成 iOS 编译。发布前须在两端真机核对横竖屏安全区、系统深浅色、辅助阅读、原生视频与支付。未联调 MinIO、真实支付和推送，未打包发布。
+
 ## 工具链与配置
 
 根据 [DCloud 蒸汽模式说明](https://doc.dcloud.net.cn/uni-app-x/app-vapor.html)，Android 蒸汽模式需 HBuilderX 5.21+，iOS 需 5.11+，最低 Android 6.0 / iOS 15。工程启用 `uni-app-x.vapor=true`、样式隔离 2.0 和 bytecode，选用同时覆盖两端的 HBuilderX 5.21 或更新稳定版。当前 Android 云打包使用 `5.34.2026102909`；iOS 和两端真机仍需分别记录完整 HBuilderX/SDK/系统/机型验收版本。

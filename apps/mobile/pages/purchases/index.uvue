@@ -14,7 +14,7 @@
       <view class="safe-top visual-safe-top" /><scroll-view
       class="page-scroll"
       direction="vertical"
-      ><view class="page-content screen-inset"
+      ><view class="reading-width page-content screen-inset"
         ><view class="screen-heading visual-heading bills-heading">
           <view
             class="screen-back visual-back"
@@ -51,9 +51,8 @@
           登录查看订单</button
         ><button v-if="returning && loggedIn && error"
           class="secondary-button mb-24" :disabled="busy" @click="reload">重新加载订单</button
-        ><text v-if="loggedIn && !busy && !error && !items.length" class="muted-label mb-24"
-          >还没有账单记录</text
-        ><view v-for="o in items" :key="o.id" class="purchases__card mb-10"
+        ><Feedback v-if="loggedIn && !busy && !error && !items.length" :empty="true" compact empty-illustration="movie" empty-title="还没有账单记录" empty-description="购买剧集后，可以在这里查看订单和支付状态。" />
+        <view v-for="o in items" :key="o.id" class="purchases__card mb-10"
           ><view
             class="row bills-order"
             role="button"
@@ -134,6 +133,7 @@
   </view>
 </template>
 <script setup lang="ts">
+import Feedback from '../../components/feedback.uvue';
 import SupportBubble from '../../components/support-bubble.uvue';
 import EpisodePurchaseResult from '../../components/episode-purchase-result.uvue';
 import { ref } from 'vue';

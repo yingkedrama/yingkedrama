@@ -6,6 +6,7 @@ export * from './drama-pricing';
 export * from './transcode-queue';
 export * from './episode-upload';
 import { z } from 'zod';
+import { seriesFilter } from './community';
 import {
   maxDramaEpisodes,
   maxEpisodeBatch,
@@ -60,6 +61,23 @@ export const pageQuery = z.object({
   status: contentStatus.optional(),
   categoryId: uuid.optional(),
 });
+export const catalogQuery = pageQuery
+  .omit({ status: true })
+  .extend({
+    series: seriesFilter.optional(),
+    era: z.enum(['modern', 'ancient', 'fantasy']).optional(),
+    plot: z.enum(['duo', 'crush', 'reunion']).optional(),
+  })
+  .strict();
+export type CreatorMatch = Pick<
+  import('./community').PublicCreator,
+  'id' | 'name' | 'avatarId' | 'followers' | 'workCount'
+>;
+export type CatalogPage = {
+  items: Drama[];
+  nextCursor: string | null;
+  creators?: CreatorMatch[];
+};
 export const dramaInput = z
   .object({
     title: z.string().trim().min(1).max(150),

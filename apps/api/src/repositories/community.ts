@@ -77,6 +77,8 @@ export function purchased(
       id: string;
       title: string;
       wholeDrama: boolean;
+      episodeNo: number | null;
+      publishedCount: number;
       episodeCount: number;
       seriesStatus: 'ongoing' | 'completed';
       categoryName: string | null;
@@ -97,14 +99,15 @@ export function purchased(
      )
      SELECT d.id,d.title,${cover},d.series_status AS "seriesStatus",c.name AS "categoryName",owned.whole AS "wholeDrama",
        COALESCE(cardinality(owned.episodes),0) AS "episodeCount",
-       candidate.id AS "episodeId",
+       candidate.id AS "episodeId",candidate.episode_no AS "episodeNo",
+       (SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND d.status='published' AND e.status='published') AS "publishedCount",
        CASE WHEN wp.episode_id=candidate.id THEN wp.position_ms::float8 ELSE 0 END AS "positionMs"
      FROM owned JOIN dramas d ON d.id=owned.drama_id
      LEFT JOIN categories c ON c.id=d.category_id
      LEFT JOIN operation_assets a ON a.id=d.cover_asset_id
      LEFT JOIN watch_progress wp ON wp.user_id=$1 AND wp.drama_id=d.id
      LEFT JOIN LATERAL (
-       SELECT e.id FROM episodes e ${playable}
+       SELECT e.id,e.episode_no FROM episodes e ${playable}
        WHERE d.status='published' AND e.drama_id=d.id AND e.status='published'
        AND (owned.whole OR e.id=ANY(owned.episodes))
        ORDER BY (e.id=wp.episode_id) DESC NULLS LAST,e.episode_no LIMIT 1
@@ -135,11 +138,15 @@ export function groups(
 ) {
   const source =
     kind === 'drama'
-      ? `SELECT d.id,d.title,d.summary,${cover} FROM dramas d
-       LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE d.status='published'`
-      : `SELECT u.id,COALESCE(u.display_name,'创作者') AS title,
-         '与创作者和其他粉丝交流作品' AS summary,NULL::uuid AS "assetId",NULL::text AS bucket,NULL::text AS "objectKey"
-       FROM users u WHERE u.status='active' AND u.creator_enabled AND u.account_kind='registered'`;
+      ? `SELECT d.id,d.title,d.summary,c.name AS "categoryName",${cover} FROM dramas d
+       LEFT JOIN categories c ON c.id=d.category_id
+       LEFT JOIN operation_assets a ON a.id=d.cover_asset_id AND a.status='ready' WHERE d.status='published'`
+      : `SELECT u.id,COALESCE(nullif(profile.display_name,''),u.display_name,'创作者') AS title,
+         '与创作者和其他粉丝交流作品' AS summary,NULL::text AS "categoryName",u.avatar_id AS "avatarId",NULL::uuid AS "assetId",NULL::text AS bucket,NULL::text AS "objectKey"
+       FROM users u LEFT JOIN LATERAL (
+         SELECT display_name FROM creator_applications WHERE applicant_id=u.id AND status='approved'
+         ORDER BY created_at DESC,id DESC LIMIT 1
+       ) profile ON true WHERE u.status='active' AND u.creator_enabled AND u.account_kind='registered'`;
   const follows =
     kind === 'drama'
       ? 'SELECT FROM favorites WHERE user_id=$2 AND drama_id=s.id'
@@ -153,6 +160,8 @@ export function groups(
       joined: boolean;
       memberCount: number;
       representativeTitle: string | null;
+      categoryName: string | null;
+      avatarId?: string | null;
     }
   >(
     `WITH subjects AS (
