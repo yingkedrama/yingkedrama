@@ -68,7 +68,7 @@
               <view :class="['wide-intro',dark ? 'wide-intro-night' : '']">
                 <text :class="['wide-tag',dark ? 'wide-tag-night' : '']">{{ detail.drama.categoryName || '精选短剧' }}</text>
                 <text :class="['wide-name','pad-ellipsis',ink]" :max-lines="1">{{ detail.drama.title }}</text>
-                <text :class="['pad-copy','mb-12',muted]">{{ detail.drama.categoryName }}　 /　 {{ progressLabel.replace(' · ', '　 /　 ') }}</text>
+                <text :class="['pad-copy','mb-12',muted]">{{ detail.drama.categoryName || '精选短剧' }}　 /　 {{ progressLabel.replace(' · ', '　 /　 ') }}</text>
                 <scroll-view class="page-scroll" direction="vertical">
                   <text v-if="summary.lead" :class="['pad-title','mb-6',ink]">{{ summary.lead }}</text>
                   <text :class="['pad-copy',muted]">{{ summary.body }}</text>
@@ -89,7 +89,7 @@
                   <image class="wide-thumb" :src="item.coverUrl || ''" mode="aspectFill" />
                   <view class="list-info">
                     <text :class="['pad-title','pad-ellipsis',ink]" :max-lines="1">{{ item.title }}</text>
-                    <text :class="['pad-copy','pad-ellipsis',muted]" :max-lines="1">{{ item.categoryName }}</text>
+                    <text :class="['pad-copy','pad-ellipsis',muted]" :max-lines="1">{{ item.categoryName || '精选短剧' }}</text>
                     <text :class="['pad-copy','pad-ellipsis',muted]" :max-lines="1">{{ dramaProgress(item, item.publishedCount).split(' · ')[0] }}</text>
                   </view>
                 </view>

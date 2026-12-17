@@ -1,23 +1,26 @@
 <template>
-  <view :class="['filters',dark ? 'pad-panel-dark' : '']" :style="{ minHeight: (minHeight || 0) + 'px' }">
-    <text :class="['pad-title','mb-12',dark ? 'pad-white' : '']">时代</text>
+  <view :class="['filters',minHeight ? '' : 'inline-filters',dark ? 'pad-panel-dark' : '']" :style="{ minHeight: (minHeight || 0) + 'px' }">
+    <view class="pad-row filter-heading">
+      <text :class="['pad-title',dark ? 'pad-white' : '']">时代</text>
+      <text v-if="minHeight" class="collapse" role="button" @click="$emit('collapse')">收起</text>
+    </view>
     <view class="pad-wrap filter-group">
       <text v-for="(item,i) in eras" :key="item.id" :class="['choice',i % 4 === 3 ? '' : 'choice-gap',dark ? 'dim' : '',eraId === item.id ? 'chosen' : '']" role="button" @click="eraId = item.id">{{ item.name }}</text>
     </view>
-    <text :class="['pad-title','mb-12',dark ? 'pad-white' : '']">题材</text>
+    <text :class="['pad-title','filter-heading',dark ? 'pad-white' : '']">题材</text>
     <view class="pad-wrap filter-group">
       <text v-for="(item,i) in options" :key="item.id" :class="['choice',i % 4 === 3 ? '' : 'choice-gap',dark ? 'dim' : '',draft === item.id ? 'chosen' : '']" :max-lines="1" role="button" @click="draft = item.id">{{ item.name }}</text>
     </view>
-    <text :class="['pad-title','mb-12',dark ? 'pad-white' : '']">剧情</text>
+    <text :class="['pad-title','filter-heading',dark ? 'pad-white' : '']">剧情</text>
     <view class="pad-wrap filter-group">
       <text v-for="(item,i) in plots" :key="item.id" :class="['choice',i % 4 === 3 ? '' : 'choice-gap',dark ? 'dim' : '',plotId === item.id ? 'chosen' : '']" role="button" @click="plotId = item.id">{{ item.name }}</text>
     </view>
-    <text :class="['pad-title','mb-12',dark ? 'pad-white' : '']">状态</text>
+    <text :class="['pad-title','filter-heading',dark ? 'pad-white' : '']">状态</text>
     <view class="pad-wrap filter-group">
       <text v-for="(item,i) in seriesFilters" :key="item.id" :class="['choice','series-choice',i === 2 ? '' : 'choice-gap',dark ? 'dim' : '',state === item.id ? 'chosen' : '']" role="button" @click="state = item.id">{{ item.id === 'all' ? '不限' : item.label }}</text>
     </view>
     <view :class="['pad-row','filter-actions',minHeight ? 'fill-actions' : '']">
-      <text class="pad-soft filter-reset mr-12" role="button" @click="reset">重置</text>
+      <text class="pad-soft filter-reset" role="button" @click="reset">重置</text>
       <text class="pad-cta filter-go" role="button" @click="$emit('apply', draft, state, eraId, plotId)">查看结果</text>
     </view>
   </view>
@@ -27,7 +30,7 @@ import { computed, ref } from 'vue';
 import { seriesFilters } from '../common/catalog';
 import type { Category, SeriesFilter } from '../common/types';
 const props = defineProps<{ categories: Category[]; category: string; series: SeriesFilter; era: string; plot: string; dark?: boolean; minHeight?: number }>();
-defineEmits(['apply']);
+defineEmits(['apply','collapse']);
 const options = computed(() => [{ id: '', name: '不限', slug: '' }, ...props.categories]);
 const eras = [{id:'',name:'不限'},{id:'modern',name:'现代'},{id:'ancient',name:'古代'},{id:'fantasy',name:'架空'}];
 const plots = [{id:'',name:'不限'},{id:'duo',name:'双强'},{id:'crush',name:'暗恋'},{id:'reunion',name:'重逢'}];
@@ -45,8 +48,11 @@ function reset() { eraId.value = ''; plotId.value = ''; draft.value = ''; state.
 .fill-actions { flex: 1; }
 .filter-actions { min-height: 74px; align-items: flex-end; margin-bottom: 12px; }
 .filter-go { flex: 1; line-height: 50px; border-radius: 25px; background-image: linear-gradient(to bottom, #f967aa, #df2581); }
-.filter-group { margin-bottom: 15px; }
+.filter-group { margin-bottom: 10px; }
 .choice-gap { margin-right: 8px; }
 .series-choice { width: calc((100% - 16px) / 3); }
-.filter-reset { width: 29%; border-radius: 25px; line-height: 50px; padding: 0 6px; }
+.filter-reset { width: 29.2%; margin-right: 12px; border-radius: 25px; line-height: 50px; padding: 0 6px; }
+.filter-heading { margin-bottom: 17px; justify-content: space-between; }
+.inline-filters { padding-top: 16px; }
+.collapse { padding-left: 18px; color: #be1963; font-size: 13px; line-height: 24px; }
 </style>

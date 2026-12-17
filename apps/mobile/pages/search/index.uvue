@@ -12,14 +12,14 @@
     </view>
     <scroll-view class="page-scroll" direction="vertical">
       <view :class="['page-content','search-content',filters ? 'search-filter' : '']">
-        <view v-if="filters || !searched || results.length || creators.length" class="row search-tools">
-          <text class="search-title">{{ filters ? '筛选' : searched ? '相关短剧' : '搜索历史' }}</text>
+        <view v-if="!filters && (!searched || results.length || creators.length)" class="row search-tools">
+          <text class="search-title">{{ searched ? '相关短剧' : '搜索历史' }}</text>
           <view class="row">
-            <text v-if="!filters && !searched && history.length" class="section-link" role="button" @click="clearHistory">清空</text>
-            <text class="text-button filter-action" role="button" @click="filters = !filters">{{ filters ? '收起' : '筛选' }}</text>
+            <text v-if="!searched && history.length" class="section-link" role="button" @click="clearHistory">清空</text>
+            <text class="text-button filter-action" role="button" @click="filters = true">筛选</text>
           </view>
         </view>
-        <CatalogFilter :min-height="Math.max(400,height - 195)" :era="era" :plot="plot" v-if="filters" :categories="categories" :category="category" :series="series" @apply="apply" />
+        <CatalogFilter :min-height="Math.max(400,height - 180)" :era="era" :plot="plot" v-if="filters" :categories="categories" :category="category" :series="series" @collapse="filters = false" @apply="apply" />
         <template v-else>
           <view v-if="!searched" class="recent-queries">
             <text v-for="(term,i) in history" :key="term" :class="['query-chip',i % 3 === 2 ? '' : 'query-gap']" role="button" :max-lines="1" @click="lookup(term)">{{ term }}</text>
@@ -153,5 +153,5 @@ onUnload(() => request++);
 .search-box { height: 40px; }
 .search-lens { width: 18px; height: 18px; }
 .search-submit { color: #be1963; font-family: HulaHoopUIBold; }
-.search-filter { padding-top: 0; padding-bottom: 30px; }
+.search-filter { padding-top: 37px; padding-bottom: 30px; }
 </style>
