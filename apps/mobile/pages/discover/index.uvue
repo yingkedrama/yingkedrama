@@ -31,9 +31,6 @@
     </template>
     <scroll-view v-show="tab === 'recommend'" class="page-scroll" direction="vertical" @scroll="scrollDiscovery">
       <view :class="tablet ? 'discover__wide' : 'discover__content'" @touchstart="startSwipe" @touchend="endSwipe" @touchcancel="cancelSwipe">
-        <!-- #ifdef WEB -->
-        <HomeScreenInstall entry="discover" />
-        <!-- #endif -->
         <Feedback empty-illustration="discover" :dark="dark" :loading="loading" :error="error" :empty="!loading && !error && dramas.length === 0" @retry="load" />
         <template v-if="!loading && !error">
           <TabletFeature v-if="tablet" :items="highlights" :height="Math.max(674, Math.min(960, height))" @focus="focus = $event" :dark="dark" :theater="false" :active="pageVisible && tab === 'recommend' && !checkinOpen" />
@@ -66,6 +63,9 @@
       <TabletFeature v-if="tablet" :items="highlights" :height="Math.max(300, Math.round(height * 0.33))" :theater="true" :dark="dark" :active="pageVisible && tab === 'theater' && !checkinOpen" />
     </Theater></view>
     <AppTabBar active="discover" :tablet="tablet" />
+    <!-- #ifdef WEB -->
+    <HomeScreenInstall v-if="pageVisible && tab === 'recommend' && !checkinOpen" entry="discover" :tablet="tablet" />
+    <!-- #endif -->
     <CheckinSheet v-if="checkinOpen" @close="checkinOpen = false" />
   </view>
 </template>
