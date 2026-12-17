@@ -83,7 +83,7 @@
             :empty="true"
             empty-title="暂无已发布作品"
           />
-          <view v-else class="poster-grid">
+          <view v-else class="poster-grid works-grid">
             <view
               v-for="(work, index) in profile.works"
               :key="work.id"
@@ -229,8 +229,8 @@ const viewportWidth = ref(Math.min(680, layoutViewportWidth(uni.getWindowInfo().
 function measureViewport() { viewportWidth.value = Math.min(680, layoutViewportWidth(uni.getWindowInfo().windowWidth)); }
 onReady(measureViewport);
 onResize(measureViewport);
-const heroHeight = computed(() => Math.min(360, Math.round(viewportWidth.value * 0.81)));
-const posterWidth = computed(() => posterColumnWidth(viewportWidth.value, 56, 5));
+const heroHeight = computed(() => Math.min(360, Math.round(viewportWidth.value * 0.77)));
+const posterWidth = computed(() => posterColumnWidth(viewportWidth.value, 40, 14));
 const workHeight = computed(() => posterHeight(posterWidth.value));
 
 const profile = ref<PublicCreator | null>(null);
@@ -431,10 +431,9 @@ async function follow() {
 .creator-room-icon { width: 49px; height: 49px; border-radius: 16px; }
 .creator-works-heading { min-height: 24px; margin-bottom: 12px; }
 .creator-works-title { padding: 6px 32px; background-color: #fce1ef; border-radius: 20px; font-size: 14px; font-family: HulaHoopUIBold; color: #bf1966; }
-.creator-work { margin-right: 5px; }
+.creator-work { margin-right: 14px; }
 .creator-poster { margin-bottom: 5px; }
 .creator-work-title { font-size: 14px; line-height: 20px; font-family: HulaHoopUIBold; color: #201420; margin-bottom: 3px; }
-
 
 .creator-work-last { margin-right: 0; }
 .creator-identity { margin-bottom: 8px; }
@@ -451,18 +450,19 @@ async function follow() {
 .creator-tab { flex: 1; margin: 0 3px; text-align: center; line-height: 34px; background-color: #ffffff; font-size: 13px; color: #695b69; border-radius: 20px; }
 .night-tab { background-color: #251d29; color: #f3deee; }
 .creator-selected { color: #b7175f; background-color: #fce3ef; font-family: HulaHoopUIBold; }
-.creator-works-heading { margin: 0 -10px 24px; }
+.creator-works-heading { margin: 0 -11px 26px; }
 .update { margin: 0 -8px 24px; }
 .update-cover { width: 96px; height: 128px; margin-right: 16px; border-radius: 12px; background-color: #f7e2ef; }
 .update-link { font-family: HulaHoopUIBold; font-size: 14px; color: #b8125e; line-height: 32px; }
-.like-update { margin-left: 44px; }
-.guardian { min-height: 58px; margin: 0 -5px; }
+.like-update { margin-left: 54px; }
+.guardian { min-height: 58px; margin: 0 -10px; }
 .guardian-no { width: 38px; }
-.gift-footer { padding: 12px 20px 46px; }
+.gift-footer { padding: 12px 20px 52px; }
 .send { line-height: 48px; height: 48px; margin: 0; background-image: linear-gradient(to bottom, #fa68a8, #e12380); }
 .pad-dark { background-color: #100d13; background-image: none; }
 .night-shade { background-image: linear-gradient(to bottom, rgba(16,13,19,0), #100d13); }
 .pad-white { color: #fff9fc; }
 .pad-muted { color: #cbbdca; }
 .pad-accent { color: #ff72b6; }
+.works-grid { margin: 0 -8px; }
 </style>

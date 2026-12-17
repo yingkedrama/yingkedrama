@@ -14,7 +14,7 @@
           <view class="list-info">
             <text class="fan-kind mb-5">{{ kind === 'drama' ? '剧集粉丝群' : '创作者粉丝群' }}</text>
             <text class="section-title mb-5" :max-lines="1">{{ group.title }}</text>
-            <text class="muted-label" :max-lines="2">{{ group.summary }}</text>
+            <text class="muted-label fan-brief" :max-lines="1">{{ group.summary }}</text>
           </view>
         </view>
         <view class="segment-row mb-16">
@@ -239,4 +239,9 @@ onUnmounted(hide);
 .fan-announcement-icon { width: 30px; height: 30px; border-radius: 15px; margin-right: 10px; background-color: #fae9f3; align-items: center; justify-content: center; }
 .fan-announcement-glyph { color: #d51b69; font-size: 12px; font-family: HulaHoopUIBold; }
 
+.fan-brief { overflow: hidden; text-overflow: ellipsis;
+  /* #ifdef WEB */
+  white-space: nowrap;
+  /* #endif */
+}
 </style>

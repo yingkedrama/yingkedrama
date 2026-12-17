@@ -6,12 +6,12 @@
         <text :class="['pad-title', 'mb-10', dark ? 'pad-white' : '']">按题材找剧</text>
         <scroll-view class="genre-scroll" direction="horizontal" :show-scrollbar="false">
           <view class="pad-row">
-            <view v-for="c in genres" :key="c.id" role="button" @click="select(c.id)" :style="{ width: (posterWidth + 4) + 'px' }"
+            <view v-for="c in genres" :key="c.id" role="button" @click="select(c.id)" :style="{ width: genreWidth + 'px' }"
               :class="['genre', 'pad-panel', dark ? 'pad-panel-dark' : '', category === c.id ? (dark ? 'genre-night' : 'genre-active') : '']">
               <view :class="['genre-rule',category === c.id ? 'genre-rule-active' : '']" />
               <view class="list-info">
-                <text :class="['pad-title','pad-ellipsis',dark ? 'pad-white' : '']" :max-lines="1">{{ c.name }}</text>
-                <text :class="['pad-copy', dark ? 'pad-muted' : '']">{{ genreHint(c.name) }}</text>
+                <text :class="['genre-title','pad-ellipsis',dark ? 'pad-white' : '']" :max-lines="1">{{ c.name }}</text>
+                <text :class="['genre-copy', dark ? 'pad-muted' : '']">{{ genreHint(c.name) }}</text>
               </view>
             </view>
           </view>
@@ -19,7 +19,7 @@
       </template>
       <view v-if="!tablet" class="pad-row series-row">
         <text v-for="item in seriesFilters" :key="item.id" :class="['series', series === item.id ? 'series-selected' : '']" role="button" @click="apply(category, item.id)">{{ item.label }}</text>
-        <text :class="['series','series-last',filtersOpen || category || era || plot ? 'series-selected' : '']" role="button" @click="filtersOpen = !filtersOpen">筛选</text>
+        <text :class="['series','series-last',filtersOpen || era || plot ? 'series-selected' : '']" role="button" @click="filtersOpen = !filtersOpen">筛选</text>
       </view>
       <CatalogFilter :era="era" :plot="plot" v-if="filtersOpen" :category="category" :categories="categories" :series="series" :dark="dark" @apply="apply" />
       <view v-if="!tablet && !category" class="theater-heading">
@@ -41,7 +41,7 @@
         <DramaRow brief v-for="drama in visible" :key="drama.id" :drama="drama" />
       </template>
       <view v-else-if="!loading && error.length === 0" class="theater-grid">
-        <view v-for="(d, index) in visible" :key="d.id" :class="['theater-grid-item', index % columns === columns - 1 ? 'theater-grid-last' : '']" :style="{ width: posterWidth + 'px' }">
+        <view v-for="(d, index) in visible" :key="d.id" :class="['theater-grid-item', tablet ? 'wide-item' : '',index % columns === columns - 1 ? 'theater-grid-last' : '']" :style="{ width: posterWidth + 'px' }">
           <PosterCard :drama="d" :tone="index % 3" :card-width="posterWidth" catalog :dark="dark" @open="openDrama(d.id)" />
         </view>
       </view>
@@ -82,7 +82,8 @@ const filtersOpen = ref(false);
 const series = ref<SeriesFilter>('all');
 const sorting = ref('综合排序');
 const columns = computed(() => props.tablet ? ((props.width ?? 0) >= 1024 ? 6 : 4) : 2);
-const posterWidth = computed(() => gridWidth(props.width ?? 375, columns.value, props.tablet ? 112 : 32, 10));
+const genreWidth = computed(() => gridWidth(props.width ?? 375, columns.value, 112, 10));
+const posterWidth = computed(() => gridWidth(props.width ?? 375, columns.value, props.tablet ? 112 : 32, props.tablet ? 48 : 10));
 const genres = computed(() => [{ id: '', name: '全部', slug: '' }, ...categories.value]);
 const visible = computed(() => {
   const rows = filterSeries(dramas.value, series.value);
@@ -159,20 +160,25 @@ void load();
 @import '../common/theme.css';
 @import '../common/tablet.css';
 .theater-content { padding: 16px 16px 20px; }
-.theater-pad { padding: 16px 56px 36px; }
+.theater-pad { padding: 8px 56px 36px; }
 .theater-heading { flex-direction: row; justify-content: space-between; align-items: center; height: 58px; }
 .theater-heading__title { color: #201420; font-size: 19px; line-height: 24px; font-family: HulaHoopUIBold; }
 .theater-grid { flex-direction: row; flex-wrap: wrap; }
 .theater-grid-item { flex-shrink: 0; margin: 0 10px 16px 0; }
+.wide-item { margin-right: 48px; margin-bottom: 24px; }
 .theater-grid-last { margin-right: 0; }
-.genre-gap { height: 28px; }
-.series { flex: 1; margin-right: 8px; text-align: center; font-size: 13px; color: #695b69; line-height: 36px; border-radius: 18px; background-color: #fff; }
+.genre-gap { height: 32px; }
+.series { flex: 1; margin-right: 8px; text-align: center; font-size: 13px; color: #695b69; line-height: 34px; border-radius: 17px; background-color: #fff; }
 .series-last { margin-right: 0; }
 .series-selected { background-color: #fae5f0; color: #bd155f; font-family: HulaHoopUIBold; }
 .genre-scroll { height: 78px; }
-.genre { flex-direction: row; align-items: center; margin-right: 6px; padding: 6px 10px; height: 58px; flex-shrink: 0; border-radius: 12px; }
+.genre { flex-direction: row; align-items: center; margin-right: 10px; padding: 6px 11px; height: 58px; flex-shrink: 0; border-radius: 12px; }
 .genre-active { background-color: #fae2ee; border-color: #e898bc; }
 .genre-night { background-color: #33212f; border-color: #914262; }
 .genre-rule { width: 3px; height: 31px; background-color: #dec8d6; margin-right: 10px; }
 .genre-rule-active { background-color: #f54fa4; }
+.genre-title { font-size: 13px; line-height: 18px; font-family: HulaHoopUIBold; color: #241824; }
+.genre-copy { font-size: 10px; line-height: 14px; color: #695b69; }
+.pad-white { color: #fff9fc; }
+.pad-muted { color: #cbbdca; }
 </style>

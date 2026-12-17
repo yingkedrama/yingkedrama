@@ -120,4 +120,9 @@ onShow(load);
 .history-progress { flex-shrink: 0; }
 .history-resume { height: 31px; min-height: 31px; flex-shrink: 0; }
 .history-resume-text { height: 20px; line-height: 20px; }
+.history-card-title { overflow: hidden; text-overflow: ellipsis;
+  /* #ifdef WEB */
+  white-space: nowrap;
+  /* #endif */
+}
 </style>

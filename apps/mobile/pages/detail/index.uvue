@@ -1,7 +1,7 @@
 <template>
-  <view :class="['page', 'detail', dark ? 'pad-dark' : tablet ? 'pad-page' : '']">
+  <view :class="['page',tablet ? 'pad-page' : 'detail',dark ? 'pad-dark' : '']">
     <TabletHeader v-if="tablet" active="theater" :dark="dark" />
-    <view :class="['detail__frame', tablet ? 'wide-frame' : '', dark ? 'pad-dark' : '']">
+    <view :class="['detail__frame',tablet ? 'wide-frame' : 'phone-frame',dark ? 'pad-dark' : '']">
       <template v-if="brief && !tablet">
         <view class="safe-top" />
         <view class="row brief-bar">
@@ -14,23 +14,24 @@
           <view v-if="detail" class="page-content">
             <image class="brief-poster" :src="detail.drama.coverUrl || ''" mode="aspectFill" />
             <text class="brief-title">{{ detail.drama.title }}</text>
-            <text class="pad-copy brief-status">{{ detail.drama.categoryName || '精选短剧' }}　·　{{ progressLabel }}</text>
-            <view class="pad-panel page-content">
+            <text class="pad-copy brief-status">{{ detail.drama.categoryName || '精选短剧' }}　·　{{ progressLabel.split(' · ')[0] }}</text>
+            <view class="page-content brief-card">
               <text class="pad-title mb-12">剧情简介</text>
               <text class="pad-copy">{{ detail.drama.summary || '暂时没有剧情简介' }}</text>
             </view>
           </view>
         </scroll-view>
         <view v-if="detail" class="page-content brief-bottom">
-          <text class="pad-cta brief-cta" role="button" @click="brief = false">继续追剧　›</text>
+          <text class="pad-cta brief-cta" role="button" @click="brief = false">返回继续追剧</text>
         </view>
       </template>
-      <scroll-view v-else-if="reviews" class="page-scroll" direction="vertical">
+      <scroll-view v-else-if="reviews" :class="['page-scroll',tablet ? '' : 'review-page']" direction="vertical">
         <view v-if="!tablet" class="safe-top" />
         <view class="page-content reviews">
-          <view class="row mb-20">
-            <text :class="['pad-heading','pad-ellipsis','list-info',ink]" :max-lines="1" role="button" aria-label="返回剧目" @click="reviews = false">‹　{{ detail?.drama.title }}</text>
-            <text :class="['detail__chat-action',dark ? 'pad-accent' : '']" role="button" @click="allComments">写剧评 ›</text>
+          <view class="row reviews-header">
+            <view class="tap-icon" role="button" aria-label="返回剧目" @click="reviews = false"><image class="icon" :src="dark ? '/static/glyphs/chevron-left-light.png' : '/static/glyphs/chevron-left.png'" /></view>
+            <text :class="['pad-heading','pad-ellipsis',ink]" :max-lines="1">{{ detail?.drama.title }}</text>
+            <view class="tap-icon" />
           </view>
           <view class="row mb-16">
             <text :class="['pad-heading',ink]">{{ allReviews ? '最新剧评' : '热门剧评' }}</text>
@@ -39,12 +40,15 @@
           <text v-if="discussionFailed" class="pad-soft mb-20" role="button" @click="refreshDiscussion">评论加载失败，点击重试</text>
           <text v-else-if="!discussion" :class="['pad-copy','mb-20',muted]">正在加载评论…</text>
           <text v-else-if="!discussion.items.length" :class="['pad-copy','mb-20',muted]">暂无评论，去聊聊这集吧</text>
-          <view v-for="post in allReviews ? discussion?.items : discussion?.popular" :key="post.id" :class="['pad-panel','page-content','mb-12',dark ? 'pad-panel-dark' : '']" role="button" @click="openEpisodeComments(id,post.episodeId)">
-            <text :class="['pad-title','mb-6',ink]">{{ post.displayName }}　·　第 {{ post.episodeNo }} 集</text>
+          <view v-for="post in allReviews ? discussion?.items : discussion?.popular" :key="post.id" :class="['review-card',dark ? 'pad-panel-dark' : '']" role="button" :aria-label="post.displayName + ' · 第 ' + post.episodeNo + ' 集'" @click="openEpisodeComments(id,post.episodeId)">
+            <text :class="['pad-title','mb-6',ink]">{{ post.displayName }}</text>
             <text :class="['pad-copy',muted]" :max-lines="4">{{ post.body }}</text>
           </view>
           <text v-if="allReviews && discussion?.nextCursor" class="pad-soft mb-12" role="button" @click="moreReviews">{{ fetching ? '加载中…' : '更多剧评' }}</text>
-          <text v-if="discussion" :class="['pad-copy',muted]" role="button" @click="ratingOpen = !ratingOpen">{{ scoreLabel }}</text>
+          <view v-if="discussion" class="row rating-bar">
+            <text :class="['pad-copy',muted]" role="button" @click="ratingOpen = !ratingOpen">{{ scoreLabel }}</text>
+            <text :class="['detail__chat-action',dark ? 'pad-accent' : '']" role="button" @click="allComments">写剧评 ›</text>
+          </view>
           <view v-if="ratingOpen" class="pad-wrap">
             <text v-for="value in scores" :key="value" :class="['rate',discussion?.myScore === value ? 'pad-cta' : 'pad-soft']" role="button" @click="rate(value)">{{ value }} 分</text>
           </view>
@@ -61,22 +65,25 @@
             <text :class="['pad-copy','mb-12', muted]" role="button" aria-label="返回" @click="back">‹　剧场　/　剧目详情</text>
             <view :class="['pad-panel','wide-feature',dark ? 'pad-panel-dark' : '']">
               <image class="wide-poster" :src="detail.drama.coverUrl || ''" mode="aspectFill" />
-              <view class="wide-intro">
-                <text :class="['wide-tag',dark ? 'pad-soft-dark' : '']">{{ detail.drama.categoryName || '精选短剧' }}</text>
+              <view :class="['wide-intro',dark ? 'wide-intro-night' : '']">
+                <text :class="['wide-tag',dark ? 'wide-tag-night' : '']">{{ detail.drama.categoryName || '精选短剧' }}</text>
                 <text :class="['wide-name','pad-ellipsis',ink]" :max-lines="1">{{ detail.drama.title }}</text>
-                <text :class="['pad-copy','mb-12',muted]">{{ progressLabel }}</text>
+                <text :class="['pad-copy','mb-12',muted]">{{ detail.drama.categoryName }}　 /　 {{ progressLabel.replace(' · ', '　 /　 ') }}</text>
                 <scroll-view class="page-scroll" direction="vertical">
                   <text v-if="summary.lead" :class="['pad-title','mb-6',ink]">{{ summary.lead }}</text>
                   <text :class="['pad-copy',muted]">{{ summary.body }}</text>
                 </scroll-view>
-                <text v-if="discussion" :class="['pad-copy','mb-6',muted]" role="button" @click="openReviews(true)">{{ scoreLabel }}　·　{{ discussion.followers >= 10000 ? (discussion.followers / 10000).toFixed(1) + ' 万' : discussion.followers }} 人追剧</text>
+                <view v-if="discussion" class="pad-row mb-6" role="button" @click="openReviews(true)">
+                  <text v-if="discussion.score" :class="['score-value','mr-12',ink]">{{ discussion.score.toFixed(1) }}</text>
+                  <text :class="['pad-copy',muted]">{{ discussion.score ? '观剧评分 ›' : '去评分' }}　·　{{ discussion.followers >= 10000 ? (discussion.followers / 10000).toFixed(1) + ' 万' : discussion.followers }} 人追剧</text>
+                </view>
                 <view class="pad-row wide-buttons">
-                  <text v-if="canPlay" class="pad-cta wide-btn" role="button" @click="startWatching">{{ playLabel }}</text>
-                  <text :class="['pad-soft','wide-btn',dark ? 'pad-soft-dark' : '']" role="button" @click="toggleFavorite">{{ favorite ? '已追剧' : '＋ 追剧' }}</text>
-                  <text :class="['pad-copy',muted]" role="button" @click="copyShareLink">分享</text>
+                  <text v-if="canPlay" :class="['pad-cta','wide-btn',width < 850 ? 'narrow-play' : 'wide-play']" role="button" @click="startWatching">{{ playLabel }}</text>
+                  <text :class="['wide-share','wide-save',width < 850 ? 'narrow-btn' : '',dark ? 'tile-dark' : '',ink]" role="button" @click="toggleFavorite">{{ favorite ? '已追剧' : '＋ 追剧' }}</text>
+                  <text :class="['wide-share',width < 850 ? 'narrow-btn' : '',dark ? 'tile-dark' : '',ink]" role="button" @click="copyShareLink">分享</text>
                 </view>
               </view>
-              <view v-if="related.length" class="wide-related">
+              <view v-if="related.length" :class="['wide-related',dark ? 'wide-related-night' : '']">
                 <text :class="['pad-title',ink]">你可能也喜欢</text>
                 <view v-for="item in related.slice(0, 3)" :key="item.id" class="pad-row wide-link" role="button" @click="openDrama(item.id)">
                   <image class="wide-thumb" :src="item.coverUrl || ''" mode="aspectFill" />
@@ -98,44 +105,47 @@
             </view>
           </view>
           <view :class="tablet ? 'wide-body' : 'detail__content'">
-            <view v-if="!tablet && creator" class="pad-row mb-12">
-              <image class="detail-avatar" :src="creator.avatarId && !avatarFailed ? avatarUrl(creator.avatarId) : '/static/brand/creator-avatar.png'" mode="aspectFill" @click="openCreator(creator.id)" @error="avatarFailed = true" />
+            <view v-if="!tablet && creator" class="pad-row creator-line">
+              <image class="detail-avatar" :src="creator.avatarId && !avatarFailed ? avatarUrl(creator.avatarId) : '/static/brand/profile-mascot.png'" mode="aspectFill" @click="openCreator(creator.id)" @error="avatarFailed = true" />
               <view class="list-info">
                 <text class="pad-title pad-ellipsis" :max-lines="1" @click="openCreator(creator.id)">{{ creator.name }}</text>
-                <text class="detail__episodes-count" @click="openGroup('creator',creator.id)">{{ creator.followers }} 位关注者 · 进入粉丝群 ›</text>
+                <text class="detail__episodes-count pad-ellipsis" :max-lines="1" @click="openGroup('creator',creator.id)">{{ creator.followers }} 位关注者{{ width < 360 ? ' · 粉丝群 ›' : '　·　进入粉丝群 ›' }}</text>
               </view>
-              <text class="pad-soft follow-btn" role="button" @click="followCreator">{{ creator.following ? '已关注' : '＋ 关注' }}</text>
+              <text class="follow-btn" role="button" @click="followCreator">{{ creator.following ? '已关注' : '＋ 关注' }}</text>
             </view>
             <text v-if="!tablet && summary.lead" class="detail__summary-title">{{ summary.lead }}</text>
             <text v-if="!tablet" class="detail__summary-body">{{ summary.body }}</text>
             <text v-if="actionError.length > 0" class="error-copy">{{ actionError }}</text>
-            <view class="detail__episodes-heading" role="button" aria-label="全部选集" @click="viewEpisodes">
+            <view :class="['detail__episodes-heading', tablet ? (dark ? 'wide-night-heading' : 'wide-heading') : '']" role="button" aria-label="全部选集" @click="viewEpisodes">
               <text :class="['detail__episodes-title',ink]">选集</text>
-              <text :class="['detail__episodes-count',muted]">{{ episodeCountLabel }}　›</text>
+              <text v-if="tablet" :class="['detail__episodes-count','wide-count',muted]">{{ episodeCountLabel }}　·　选择分集</text>
+              <text :class="['detail__episodes-count', tablet ? 'detail__chat-action' : '',dark ? 'pad-accent' : '']">{{ tablet ? '全部集数' : episodeCountLabel }}　›</text>
             </view>
-            <view :class="['pad-wrap', tablet ? 'wide-grid' : '',dark ? 'pad-panel-dark' : '']">
-              <view v-for="(entry, index) in episodePreview" :key="entry.id"
-                :class="['detail__episode', tablet ? 'wide-tile' : '', (index + 1) % columns === 0 ? 'detail__episode-last' : '', entry.locked ? 'detail__episode-locked' : '', index === 0 && !entry.locked ? 'detail__episode-first' : '', dark ? 'tile-dark' : '', dark && index === 0 ? 'tile-active' : '']"
-                :style="{ width: episodeWidth + 'px' }" role="button" :aria-label="entry.accessibleLabel" @click="selectEpisode(entry.id)">
-                <text :class="['detail__episode-number', 'detail__episode-number-bold',ink]">{{ entry.label }}</text>
-                <text v-if="entry.locked" :class="['detail__lock',dark ? 'pad-accent' : '']">付费</text>
+            <view :class="[tablet ? 'wide-grid' : '', dark ? 'night-grid' : '']">
+              <text v-if="tablet" :class="['wide-hint',muted]">按集数顺序{{ hasLockedPreview ? '　·　含付费分集' : '' }}</text>
+              <view class="pad-wrap">
+                <view v-for="(entry, index) in episodePreview" :key="entry.id"
+                  :class="['detail__episode', tablet ? 'wide-tile' : '', (index + 1) % columns === 0 ? 'detail__episode-last' : '', !tablet && index === 0 && !entry.locked ? 'detail__episode-first' : '', dark ? 'night-episode' : '', tablet && index === 0 ? 'tile-active' : '']"
+                  :style="{ width: episodeWidth + 'px' }" role="button" :aria-label="entry.accessibleLabel" @click="selectEpisode(entry.id)">
+                  <text :class="['detail__episode-number',tablet ? 'wide-number' : '', ink, entry.locked && !tablet ? 'detail__lock' : '', !tablet && episodeWidth < 55 ? 'compact-number' : '']" :max-lines="1">{{ entry.label }}{{ entry.locked && !tablet ? ' 付费' : '' }}</text>
+                </view>
               </view>
             </view>
-            <view class="row review-links">
-              <text v-if="canPlay" :class="['review-link',ink]" role="button" @click="openReviews(false)">{{ reviewLabel }}　·　猜你喜欢 ›</text>
-              <text v-if="group" :class="['detail__episodes-count',muted]" role="button" @click="openGroup('drama',group.id)">本剧群聊 ›</text>
-              <text :class="['detail__episodes-count',muted]" role="button" aria-label="举报剧目" @click="reportDrama">举报</text>
-            </view>
-            <view v-if="tablet && detail?.drama.seriesStatus !== 'completed'" :class="['row','reminders',dark ? 'pad-panel-dark' : '']">
-              <text :class="['pad-copy',muted]">追剧后，在社区通知中查看剧集更新</text>
+            <view v-if="tablet" :class="['row','reminders',dark ? 'pad-panel-dark' : '']">
+              <text :class="['pad-copy',muted]">追剧后，剧集更新会及时提醒你。</text>
               <text :class="['detail__chat-action',dark ? 'pad-accent' : '']" role="button" @click="remind">{{ favorite && accountSession() ? '查看更新提醒 ›' : '打开更新提醒 ›' }}</text>
             </view>
-            <view v-if="showOffer" :class="['detail__offer',dark ? 'pad-panel-dark' : '']" role="button" @click="purchase()">
+            <view class="row review-links">
+              <text v-if="canPlay" :class="['review-link',ink]" role="button" @click="openReviews(false)">{{ reviewLabel }}　 ·　 猜你喜欢　›</text>
+              <text :class="['detail__episodes-count',muted]" role="button" aria-label="举报剧目" @click="reportDrama">举报</text>
+            </view>
+            <view v-if="showOffer" :class="['detail__offer', width < 360 ? 'small-offer' : '', dark ? 'pad-panel-dark' : '']" role="button" @click="purchase()">
               <text :class="['detail__offer-name', dark ? 'pad-accent' : '']">购买整剧</text>
-              <text :class="['detail__offer-copy',muted]">{{ offerDescription }}</text>
-              <text :class="['detail__offer-price',dark ? 'pad-accent' : '']">{{ wholePrice }} ›</text>
+              <text :class="['detail__offer-copy', dark ? 'pad-accent' : '']">·　 {{ offerDescription }}</text>
+              <text :class="['detail__offer-price',dark ? 'pad-accent' : '']">{{ wholePrice }}</text>
             </view>
           </view>
+          <text v-if="group" :class="['group-link',dark ? 'pad-accent' : '']" role="button" @click="openGroup('drama',group.id)">本剧群聊 ›</text>
         </view>
       </scroll-view>
       <view v-if="!tablet && !reviews && !brief" class="detail__navigation">
@@ -160,19 +170,17 @@
         </view>
         <view class="detail__safe" />
       </view>
-      <SupportBubble :default-top="tablet ? 160 : 156" />
     </view>
   </view>
 </template>
 <script setup lang="ts">
 import { credentials } from '../../common/credentials';
-import { gridWidth } from '../../common/poster-layout';
+import { detailEpisodeLayout } from '../../common/poster-layout';
 import { useScreen } from '../../common/screen';
 import TabletHeader from '../../components/tablet-header.uvue';
 import DramaRow from '../../components/drama-row.uvue';
 import { computed, ref } from 'vue';
 import { onLoad, onShow, onBackPress } from '@dcloudio/uni-app';
-import SupportBubble from '../../components/support-bubble.uvue';
 import Feedback from '../../components/feedback.uvue';
 import { dramaProgress } from '../../common/drama';
 import { backToDiscover, openDiscover } from '../../common/discover-navigation';
@@ -217,8 +225,9 @@ const { width, tablet, dark } = useScreen();
 const ink = computed(() => dark.value ? 'pad-white' : '');
 const muted = computed(() => dark.value ? 'pad-muted' : '');
 const detailWidth = computed(() => tablet.value ? width.value : Math.min(560, width.value));
-const columns = computed(() => tablet.value ? (width.value >= 1000 ? 12 : 8) : 5);
-const episodeWidth = computed(() => gridWidth(detailWidth.value, columns.value, tablet.value ? 104 : 40, 9));
+const episodeLayout = computed(() => detailEpisodeLayout(detailWidth.value,tablet.value));
+const columns = computed(() => episodeLayout.value.columns);
+const episodeWidth = computed(() => episodeLayout.value.tileWidth);
 const reviews = ref(false), brief = ref(false), allReviews = ref(false), fetching = ref(false), ratingOpen = ref(false), scoring = ref(false);
 const scores = [1,2,3,4,5,6,7,8,9,10];
 function openReviews(score: boolean) {
@@ -327,12 +336,12 @@ async function followCreator() {
 const showDetail = computed(() => detail.value !== null && !loading.value && error.value.length === 0);
 const ownershipKnown = ref(false);
 const showOffer = computed(() => ownershipKnown.value && wholePrice.value.length > 0 && !whole.value);
-const heroHeight = computed(() => Math.round(detailWidth.value * 404 / 393));
+const heroHeight = computed(() => Math.round(detailWidth.value * 398 / 393));
 const darkToolbar = computed(() => showDetail.value && scrollTop.value < heroHeight.value - 86);
 const progressLabel = computed(() => detail.value ? dramaProgress(detail.value.drama, detail.value.episodes.length) : '');
-const episodeCountLabel = computed(() => progressLabel.value.split(' · ')[0] || '0 集');
+const episodeCountLabel = computed(() => (progressLabel.value.split(' · ')[0] || '0 集').replace(/^全 /, tablet.value ? '全 ' : '全部 '));
 const offerDescription = computed(() => detail.value?.drama.seriesStatus === 'completed' && detail.value.episodes.length === detail.value.drama.episodeCount
-  ? '解锁全 ' + detail.value.episodes.length + ' 集'
+  ? '解锁全部 ' + detail.value.episodes.length + ' 集'
   : '解锁全部分集');
 const canPlay = computed(() => (detail.value?.episodes.length ?? 0) > 0);
 const playLabel = computed(() => {
@@ -361,6 +370,7 @@ const episodePreview = computed(() => (detail.value?.episodes ?? []).slice(0, ta
     accessibleLabel: locked ? episodeLabel + '，需解锁' : '播放' + episodeLabel,
   };
 }));
+const hasLockedPreview = computed(() => episodePreview.value.some(entry => entry.locked));
 function updateScroll(event: { detail: { scrollTop: number } }) {
   scrollTop.value = event.detail.scrollTop;
 }
@@ -464,7 +474,7 @@ onShow(() => {
 <style>
 @import '../../common/tablet.css';
 .detail { background-image: none; background-color: #fdf0f7; }
-.detail__frame { width: 100%; max-width: 560px; align-self: center; flex: 1; position: relative; background-color: #fffcfe; }
+.detail__frame { width: 100%; align-self: center; flex: 1; position: relative; background-color: #fffcfe; }
 .detail__navigation { position: absolute; top: 0; left: 10px; right: 15px; z-index: 2; pointer-events: none; }
 .detail__top-inset { min-height: 47px; }
 .detail__toolbar { flex-direction: row; justify-content: space-between; }
@@ -473,27 +483,24 @@ onShow(() => {
 .detail__hero { position: relative; background-color: #251c24; }
 .detail__poster { width: 100%; height: 100%; }
 .detail__shade { position: absolute; left: 0; right: 0; bottom: 0; height: 210px; background-image: linear-gradient(to top, rgba(7, 5, 7, 0.79), transparent); }
-.detail__hero-copy { position: absolute; left: 20px; right: 20px; bottom: 27px; }
+.detail__hero-copy { position: absolute; left: 20px; right: 20px; bottom: 20px; }
 .detail__title { font-size: 30px; line-height: 40px; font-family: HulaHoopUIBold; color: #fff; margin-bottom: 10px; }
-.detail__meta { color: #f7e3f0; font-size: 12px; line-height: 18px; font-family: HulaHoopUIRegular; }
-.detail__content { margin-top: -12px; padding: 16px 20px 5px; border-radius: 15px 15px 0 0; background-image: linear-gradient(to bottom, #fdf0f7, #fff8fc); background-color: #fdf0f7; }
+.detail__meta { color: #f7e3f0; font-size: 13px; line-height: 18px; font-family: HulaHoopUIRegular; }
+.detail__content { margin-top: -5px; padding: 17px 20px 20px; border-radius: 20px; background-image: linear-gradient(to bottom, #fff6fa, #ffffff); background-color: #fff6fa; }
 .detail__summary-title { color: #201420; font-size: 17px; line-height: 24px; font-family: HulaHoopUIBold; margin-bottom: 11px; }
-.detail__summary-body { color: #695b69; font-size: 13px; line-height: 20px; font-family: HulaHoopUIRegular; }
+.detail__summary-body { color: #322332; font-size: 14px; line-height: 21px; font-family: HulaHoopUIRegular; }
 .detail__chat-action { margin-left: 5px; font-size: 13px; color: #bd1b60; font-family: HulaHoopUIBold; }
-.detail__episodes-heading { flex-direction: row; justify-content: space-between; align-items: center; height: 44px; margin-top: 6px; margin-bottom: 4px; }
+.detail__episodes-heading { flex-direction: row; justify-content: space-between; align-items: center; height: 28px; margin-top: 16px; margin-bottom: 13px; }
 .detail__episodes-title { color: #201420; font-family: HulaHoopUIBold; font-size: 18px; line-height: 24px; }
-.detail__episodes-count { color: #695b69; font-family: HulaHoopUIRegular; font-size: 12px; line-height: 18px; }
-.detail__episode { height: 47px; flex-shrink: 0; margin-right: 9px; align-items: center; justify-content: center; background-color: #fff9fc; border: 1px solid #ecdce8; border-radius: 11px; }
-.detail__episode-last { margin-right: 0; }
-.detail__episode-first { border-color: #ffd465; background-color: #fff8ca; background-image: linear-gradient(to bottom right, #fff8ca, #ffe177); }
-.detail__episode-locked { border-color: #ebdde8; background-color: #fce1ef; }
-.detail__episode-number { color: #201420; font-size: 13px; line-height: 18px; font-family: HulaHoopUIRegular; }
-.detail__episode-number-bold { font-family: HulaHoopUIBold; }
-.detail__lock { color: #bf216b; font-size: 10px; line-height: 14px; font-family: HulaHoopUIBold; }
-.detail__offer { flex-direction: row; align-items: center; margin-top: 7px; padding: 0 11px; height: 44px; border: 1px solid #ebdde8; border-radius: 13px; background-color: #fce1ef; }
-.detail__offer-name { color: #bf216b; font-family: HulaHoopUIBold; font-size: 14px; }
-.detail__offer-copy { flex: 1; font-family: HulaHoopUIRegular; font-size: 12px; color: #584858; margin-left: 21px; }
-.detail__offer-price { color: #bf216b; font-family: HulaHoopUIBold; font-size: 14px; }
+.detail__episodes-count { color: #806f7c; font-family: HulaHoopUIRegular; font-size: 13px; line-height: 18px; }
+.detail__episode { height: 46px; flex-direction: row; flex-shrink: 0; margin-right: 9px; align-items: center; justify-content: center; background-color: #fce5ef; border-radius: 11px; }
+.detail__episode-first { background-color: #ffebaa; }
+.detail__episode-number { color: #201420; font-size: 13px; line-height: 18px; font-family: HulaHoopUIBold; }
+.detail__lock { color: #c81c68; }
+.detail__offer { flex-direction: row; align-items: center; padding: 0 8.5%; height: 43px; border-radius: 22px; background-color: #fce5ef; }
+.detail__offer-name { color: #c51966; font-family: HulaHoopUIBold; font-size: 14px; }
+.detail__offer-copy { flex: 1; font-family: HulaHoopUIBold; font-size: 14px; color: #c51966; margin-left: 5%; }
+.detail__offer-price { color: #c51966; font-family: HulaHoopUIBold; font-size: 14px; }
 .detail__footer { flex-shrink: 0; padding: 18px 20px 0; background-color: #fff; }
 .detail__actions { flex-direction: row; }
 .detail__favorite { width: 29.3%; height: 48px; line-height: 48px; border-radius: 24px; margin-right: 12px; background-color: #fae7f1; font-family: HulaHoopUIBold; }
@@ -509,46 +516,75 @@ onShow(() => {
 /* #ifdef WEB */
 .detail__title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .detail__meta { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.detail__frame { width: 100%; max-width: 560px; margin: 0 auto; }
+.detail__frame { width: 100%; margin: 0 auto; }
 .detail__episode, .detail__offer { box-sizing: border-box; }
 .detail__summary-body { white-space: pre-line; }
 .detail__favorite::after { border: 0; }
 /* #endif */
-.wide-frame { max-width: 100%; background-color: #fff9fc; }
-.wide-head { padding: 6px 32px 0; }
-.wide-feature { flex-direction: row; height: 352px; overflow: hidden; border-radius: 24px; }
-.wide-poster { width: 25%; height: 100%; background-color: #302332; }
-.wide-intro { flex: 1; padding: 24px 3%; }
+.phone-frame { max-width: 560px; }
+.wide-frame { background-color: #fff9fc; }
+.wide-head { padding: 11px 32px 0; }
+.wide-feature { flex-direction: row; height: 354px; overflow: hidden; border-radius: 22px; border-width: 0; }
+.wide-poster { width: 24.6%; height: 100%; border-radius: 22px; background-color: #302332; }
+.wide-intro { flex: 1; padding: 24px 2.5% 6px; }
 .wide-name { font-family: HulaHoopUIBold; font-size: 29px; line-height: 45px; color: #201420; margin: 7px 0; }
-.wide-tag { align-self: flex-start; color: #bd1b60; background-color: #fce1ef; font-size: 12px; padding: 6px 16px; border-radius: 16px; }
+.wide-tag { align-self: flex-start; color: #bd1b60; background-color: #fce1ef; font-size: 12px; padding: 0 16px; min-width: 88px; text-align: center; line-height: 34px; border-radius: 17px; }
 .wide-buttons { margin-top: 10px; flex-wrap: wrap; }
-.wide-btn { padding: 0 14px; line-height: 40px; margin-right: 10px; }
-.wide-related { width: 26%; padding: 20px 14px; }
-.wide-link { margin-top: 14px; }
-.wide-thumb { width: 54px; height: 72px; border-radius: 8px; margin-right: 10px; }
+.wide-btn { padding: 0 17px; line-height: 40px; margin-right: 13px; }
+.wide-related { width: 26%; padding: 22px 20px; }
+.wide-link { margin-top: 18px; }
+.wide-thumb { width: 54px; height: 70px; border-radius: 8px; margin-right: 10px; }
 .wide-body { padding: 0 32px 30px; }
-.wide-grid { background-color: #fff; padding: 14px 20px 6px; border-radius: 18px; }
-.wide-tile { margin-bottom: 8px; height: 39px; }
-.detail-avatar { width: 44px; height: 44px; border-radius: 22px; margin-right: 10px; }
-.follow-btn { line-height: 34px; padding: 0 16px; }
-.review-links { min-height: 48px; }
-.review-link { color: #201420; font-size: 13px; font-family: HulaHoopUIBold; }
-.reviews { max-width: 640px; width: 100%; align-self: center; }
-.related-title { margin-top: 20px; }
-.pad-dark { background-color: #100d13; }
-.pad-panel-dark { background-color: #1e1921; }
-.tile-dark { background-image: none; background-color: #241e28; border-color: #47384b; }
-.tile-active { border-color: #ff72b6; }
-.pad-white { color: #fff9fc; }
-.pad-muted { color: #cbbdca; }
-.pad-accent { color: #ff72b6; }
-.reminders { padding: 10px 18px; margin-top: 14px; border-radius: 16px; background-color: #fbe7f1; }
-.rate { min-width: 16%; margin: 6px 4px; padding: 0 8px; }
+.wide-grid { background-color: #fff; padding: 16px 24px 2px; border-radius: 18px; }
+.wide-tile { margin-bottom: 4px; height: 38px; margin-right: 18px; border: 1px solid #f3eeea; background-color: #fff9fc; }
+.detail-avatar { width: 43px; height: 43px; border-radius: 22px; margin-right: 11px; background-color: #f54fa4; }
+.follow-btn { line-height: 35px; width: 81px; text-align: center; border-radius: 18px; color: #c51c65; font-size: 13px; font-family: HulaHoopUIBold; background-color: #fce5ef; }
+.review-links { min-height: 62px; }
+.review-link { color: #201420; font-size: 14px; font-family: HulaHoopUIBold; }
+.reviews { max-width: 640px; width: 100%; align-self: center; padding-top: 8px; }
+.related-title { margin-top: 12px; }
+.pad-dark { background-color: #100d13; background-image: none; }
+
+.wide-number { font-family: HulaHoopUIBold; font-size: 16px; }
+.night-grid { padding: 7px 24px 13px; background-color: #1d171f; }
+.night-episode { margin-right: 21px; margin-bottom: 8px; background-color: #1d171f; border-color: #493746; }
+.tile-active { border-color: #f54fa3; }
+
+.reminders { padding: 0 24px; height: 40px; margin-top: 18px; border-radius: 16px; background-color: #fff; }
+.rate { width: calc(20% - 8px); margin: 6px 4px; padding: 0 8px; }
 .brief-bar { height: 52px; padding: 0 8px; }
-.brief-poster { width: 210px; height: 280px; border-radius: 18px; align-self: center; margin: 12px 0 26px; }
+.brief-poster { width: 210px; height: 280px; border-radius: 18px; align-self: center; margin: 7px 0 26px; }
 .brief-title { font-size: 26px; line-height: 34px; font-family: HulaHoopUIBold; text-align: center; color: #241824; }
 .brief-status { margin: 14px 0 36px; text-align: center; }
-.brief-bottom { padding-bottom: 48px; }
-.brief-cta { line-height: 50px; border-radius: 25px; background-image: linear-gradient(to bottom, #fc68ac, #df2683); }
+.brief-bottom { padding-bottom: 59px; }
+.brief-cta { line-height: 51px; border-radius: 26px; background-image: linear-gradient(to bottom, #fc68ac, #df2683); }
+
+.detail__episode-last { margin-right: 0; }
+.compact-number { font-size: 11px; }
+.creator-line { margin-bottom: 15px; }
+.group-link { margin-top: 8px; font-size: 14px; color: #bf216b; text-align: center; line-height: 44px; }
+.wide-heading { margin-top: 24px; margin-bottom: 24px; }
+.wide-count { flex: 1; margin-left: 24px; }
+.wide-hint { font-size: 12px; line-height: 24px; margin-bottom: 6px; color: #796775; }
+.wide-share { border: 1px solid #ebdde8; border-radius: 18px; font-size: 13px; padding: 0 16px; line-height: 32px; }
+.brief-card { background-color: #fff; border-radius: 16px; min-height: 148px; }
+.reviews-header { margin: 0 -12px 32px; justify-content: space-between; }
+.review-card { min-height: 117px; margin-bottom: 13px; background-color: #fff; border-radius: 16px; padding: 14px 16px; }
+.rating-bar { min-height: 32px; }
 .pad-panel-dark { background-color: #1e1921; }
+.pad-muted { color: #cbbdca; }
+.pad-accent { color: #ff72b6; }
+.small-offer { padding: 0 12px; }
+.wide-play { min-width: 178px; line-height: 42px; }
+.tile-dark { background-image: none; background-color: #1d171f; border-color: #493746; }
+.wide-save { margin-right: 10px; padding: 0 12px; }
+.narrow-play { padding: 0 12px; font-size: 13px; margin-right: 6px; }
+.narrow-btn { padding: 0 9px; margin-right: 6px; }
+.score-value { font-size: 22px; line-height: 28px; color: #201420; font-family: HulaHoopUIBold; }
+.wide-night-heading { margin-top: 14px; margin-bottom: 13px; }
+.wide-intro-night { padding-bottom: 35px; }
+.wide-tag-night { background-color: #2a202b; color: #ff72b6; }
+.wide-related-night { border-left: 1px solid #493746; }
+.pad-white { color: #fff9fc; }
+.review-page { background-image: linear-gradient(to bottom, #fff2f7, #fff); }
 </style>

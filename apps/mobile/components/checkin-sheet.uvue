@@ -1,6 +1,6 @@
 <template>
   <view class="checkin-overlay" :style="{ paddingTop: safeTop + 'px', paddingBottom: safeBottom + 'px' }" @click="$emit('close')">
-    <view class="checkin-fit" :style="{ width: 365 * sheetScale + 'px', height: 464 * sheetScale + 'px' }" @click.stop>
+    <view class="checkin-fit" :style="{ width: 365 * sheetScale + 'px', height: 482 * sheetScale + 'px', left: -7 * sheetScale + 'px' }" @click.stop>
       <view class="checkin-content" :style="{ transform: 'scale(' + sheetScale + ')' }">
         <image class="checkin-frame" src="/static/brand/checkin-frame-v8.png" mode="scaleToFill" />
         <image class="checkin-title" src="/static/brand/checkin-title-v8.png" mode="scaleToFill" aria-label="连续签到" />
@@ -55,7 +55,9 @@ function fitSheet() {
   safeTop.value = (insets?.top ?? 0) + 16;
   safeBottom.value = (insets?.bottom ?? 0) + 16;
   const availableHeight = viewport.windowHeight - safeTop.value - safeBottom.value;
-  sheetScale.value = Math.max(0.1, Math.min(1, (viewport.windowWidth - 28) / 365, availableHeight / 464));
+  const offset = Math.max(0, Math.min(32, (availableHeight - 482) / 2));
+  safeTop.value += offset * 2;
+  sheetScale.value = Math.max(0.1, Math.min(1, (viewport.windowWidth - 28) / 365, availableHeight / 482));
 }
 fitSheet();
 onResize(fitSheet);
@@ -101,7 +103,7 @@ onMounted(() => { void load(false); });
   background-color: rgba(28, 16, 29, 0.64);
 }
 .checkin-fit { position: relative; flex-shrink: 0; overflow: visible; }
-.checkin-content { position: absolute; top: 0; left: 0; width: 365px; height: 464px; overflow: visible; transform-origin: top left; }
+.checkin-content { position: absolute; top: 0; left: 0; width: 365px; height: 482px; overflow: visible; transform-origin: top left; }
 .checkin-frame { position: absolute; top: 0; left: 20.846px; width: 343.938px; height: 399.193px; }
 .checkin-title { position: absolute; top: 40.5px; left: 102px; width: 90px; height: 26.25px; }
 .checkin-mascots { position: absolute; top: 3.25px; left: 196px; width: 99px; height: 67px; }
@@ -154,7 +156,7 @@ onMounted(() => { void load(false); });
 .checkin-claimed { top: 374.071px; left: 77.559px; width: 234.382px; height: 43.467px; line-height: 43.467px; border-width: 1.108px; background-image: linear-gradient(to bottom, #fff0f8, #f6c0dd); color: #8b2057; }
 .checkin-close {
   position: absolute;
-  top: 419.9px;
+  top: 438px;
   left: 172.75px;
   width: 44px;
   height: 44px;
@@ -166,7 +168,7 @@ onMounted(() => { void load(false); });
   justify-content: center;
   align-items: center;
 }
-.checkin-close-circle { position: absolute; top: 7.085px; left: 7.085px; width: 29.83px; height: 29.83px; border-radius: 14.915px; border: 0.852px solid rgba(255, 241, 250, .9); background-color: rgba(45, 27, 42, .63); align-items: center; justify-content: center; }
+.checkin-close-circle { position: absolute; top: 7.085px; left: 7.085px; width: 29.83px; height: 29.83px; border-radius: 14.915px; border: 0.852px solid rgba(255, 241, 250, .9); background-color: rgba(45, 27, 42, .16); align-items: center; justify-content: center; }
 .checkin-close-line { position: absolute; width: 14.43px; height: 1.7px; background-color: #fff; border-radius: 1px; transform: rotate(45deg); }
 .checkin-close-line-reverse { transform: rotate(-45deg); }
 </style>

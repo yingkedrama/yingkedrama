@@ -53,8 +53,16 @@ test('a rotated phone keeps the mobile player, both tablet orientations support 
   ] as const) {
     assert.equal(tabletLayout(width, height), tablet);
     for (const [columns, inset, gap] of [
-      [tablet ? (width >= 1024 ? 6 : 4) : 2, tablet ? 112 : 32, 10],
-      [tablet ? (width >= 1000 ? 12 : 8) : 5, tablet ? 104 : 40, 9],
+      [
+        tablet ? (width >= 1024 ? 6 : 4) : 2,
+        tablet ? 112 : 32,
+        tablet ? 48 : 10,
+      ],
+      [
+        tablet ? (width >= 1000 ? 12 : 8) : 5,
+        tablet ? 148 : 40,
+        tablet ? 18 : 9,
+      ],
     ] as const) {
       const tile = gridWidth(width, columns, inset, gap);
       const spare = width - tile * columns - inset - gap * (columns - 1);

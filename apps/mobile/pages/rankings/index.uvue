@@ -19,7 +19,7 @@
         </view>
       </view>
     </view>
-    <scroll-view class="page-scroll" direction="vertical">
+    <scroll-view class="page-scroll ranking-sheet" direction="vertical">
       <view class="ranking-content">
         <Feedback :loading="loading" :error="error" :empty="!loading && !error && !items.length"
           empty-illustration="discover" empty-title="暂无榜单内容" @retry="load" />
@@ -39,7 +39,6 @@
       </view>
     </scroll-view>
     <AppTabBar active="discover" :tablet="tablet" nested />
-    <SupportBubble />
   </view>
 </template>
 
@@ -48,7 +47,6 @@ import { computed, ref } from 'vue';
 import { onLoad, onUnload } from '@dcloudio/uni-app';
 import { useScreen } from '../../common/screen';
 import AppTabBar from '../../components/app-tab-bar.uvue';
-import SupportBubble from '../../components/support-bubble.uvue';
 import Feedback from '../../components/feedback.uvue';
 import { community, message, openDrama } from '../../common/api';
 import { openDiscover } from '../../common/discover-navigation';
@@ -111,16 +109,16 @@ onUnload(() => { request++; });
   position: relative;
   background-color: #2d1727;
   overflow: hidden;
-  padding: 0 20px 17px;
+  padding: 0 20px 35px;
 }
 .ranking-hero-image, .ranking-shade { position: absolute; top: 0; bottom: 0; left: 0; right: 0; width: 100%; height: 100%; }
 .ranking-shade { background-image: linear-gradient(to bottom, rgba(23,13,21,0.28), #291625); }
 .ranking-toolbar { height: 52px; align-items: flex-start; }
-.ranking-back { width: 44px; height: 44px; align-items: center; justify-content: center; background-color: #352534; border-radius: 22px; }
+.ranking-back { width: 44px; height: 44px; align-items: center; justify-content: center; background-color: rgba(29,18,29,0.46); border: 1px solid #75566d; border-radius: 22px; }
 .ranking-back-icon { width: 18px; height: 18px; }
 .ranking-title { text-align: center; margin-top: 14px; color: #fff9fc; font-size: 32px; font-family: HulaHoopUIBold; }
 .ranking-description { text-align: center; margin: 5px 0 22px; color: #ead7e5; font-size: 12px; }
-.ranking-tabs { flex-direction: row; align-items: center; border: 1px solid #67435c; border-radius: 22px; padding: 4px; background-color: #362033; }
+.ranking-tabs { flex-direction: row; align-items: center; border: 1px solid #67435c; border-radius: 22px; padding: 4px; background-color: rgba(40,20,36,0.76); }
 .ranking-tab { flex: 1; min-height: 35px; border-radius: 19px; align-items: center; justify-content: center; }
 .ranking-tab-active { background-color: #ffe8f3; }
 .ranking-tab-text { color: #f5e5ef; font-size: 12px; font-family: HulaHoopUIBold; }
@@ -140,4 +138,5 @@ onUnload(() => { request++; });
 /* #ifdef WEB */
 .ranking-item-title, .ranking-item-detail { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* #endif */
+.ranking-sheet { margin-top: -18px; background-color: #fff8fc; border-radius: 22px 22px 0 0; }
 </style>

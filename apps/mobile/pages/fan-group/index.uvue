@@ -8,7 +8,7 @@
       </view>
     </view>
     <FanConversation v-if="id" :key="id" :kind="kind" :subject-id="id" />
-    <SupportBubble :default-top="282" />
+    <SupportBubble :default-top="234" />
   </view>
 </template>
 <script setup lang="ts">

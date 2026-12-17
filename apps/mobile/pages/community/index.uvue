@@ -7,7 +7,7 @@
       <text :class="['pad-copy','mb-16',dark ? 'pad-muted' : '']">和喜欢同一部剧的人，一起聊聊</text>
       <view :class="['pad-panel','pad-row','message-bar',dark ? 'pad-panel-dark' : '']">
         <text :class="['pad-title','list-info',dark ? 'pad-white' : '']">互动消息</text>
-        <view v-for="kind in shortcuts" :key="kind" class="pad-row list-info" role="button" @click="openInbox(kind)">
+        <view v-for="kind in shortcuts" :key="kind" :class="['pad-row','list-info','shortcut',dark ? 'night-line' : '']" role="button" @click="openInbox(kind)">
           <text :class="['pad-copy','mr-16',dark ? 'pad-muted' : '']">{{ inboxTitle(kind) }}</text>
           <text class="message-count">{{ badge(kind) || '0' }}</text>
         </view>
@@ -15,9 +15,12 @@
       </view>
       <view class="pad-row mb-16">
         <text v-for="kind in kinds" :key="kind" role="button" @click="select(kind)"
-          :class="['pad-soft','mr-12',dark ? 'pad-soft-dark' : '', selected !== kind ? (dark ? 'unselected-night' : 'unselected') : '']">{{ label(kind) }}</text>
+          :class="['pad-soft','mr-12','group-pick',dark ? 'pad-soft-dark' : '', selected !== kind ? (dark ? 'unselected-night' : 'unselected') : '']">{{ label(kind) }}</text>
       </view>
-      <text :class="['pad-heading', dark ? 'pad-white' : '']">猜你喜欢的群聊</text>
+      <view class="pad-row">
+        <text :class="['pad-heading','mr-12',dark ? 'pad-white' : '']">猜你喜欢的群聊</text>
+        <text :class="['pad-copy',dark ? 'pad-muted' : '']">和你的追剧偏好相符</text>
+      </view>
     </view>
     <view v-else class="page-content community-header">
       <view class="row community-heading">
@@ -87,10 +90,9 @@
           @retry="load"
         />
         <view :class="tablet ? 'pad-wrap' : ''">
+        <template v-for="(group,i) in items" :key="group.id">
         <view
-          v-for="group in items"
-          :key="group.id"
-          :class="['pink-card', 'fan-list-row', tablet ? 'wide-group' : '', dark ? 'pad-panel-dark' : '']"
+          :class="['pink-card', 'fan-list-row', tablet ? 'wide-group' : '', tablet && (i + 1) % columns === 0 ? 'end-group' : '', dark ? 'pad-panel-dark' : '']"
           :style="{ width: groupWidth + 'px' }"
           @click="openSubject(group)"
         >
@@ -120,13 +122,14 @@
             >{{ group.joined ? '进入群聊' : '查看群聊' }}</text
           >
         </view>
-        </view>
-        <view v-if="tablet" :class="['pad-panel','row','group-more',dark ? 'pad-panel-dark' : '']" @click="openDiscover(true)">
+        <view v-if="tablet && i + 1 === Math.min(columns * 2, items.length)" :class="['pad-panel','row','group-more',dark ? 'pad-panel-dark' : '']" @click="openDiscover(true)">
           <view class="list-info">
             <text :class="['pad-title',dark ? 'pad-white' : '']">找到更多剧集同好</text>
             <text :class="['pad-copy',dark ? 'pad-muted' : '']">打开剧目详情，加入本剧群聊。</text>
           </view>
           <text :class="['pad-soft',dark ? 'pad-soft-dark' : '']">发现剧集</text>
+        </view>
+        </template>
         </view>
         <button
           v-if="cursor"
@@ -139,7 +142,7 @@
       </view>
     </scroll-view>
     <AppTabBar active="community" :tablet="tablet" />
-    <SupportBubble />
+    <SupportBubble v-if="!tablet" />
   </view>
 </template>
 
@@ -170,7 +173,8 @@ import type {
 } from '../../common/types';
 
 const { tablet, dark, width } = useScreen();
-const groupWidth = computed(() => tablet.value ? gridWidth(width.value, width.value >= 1010 ? 3 : 2, 80, 16) : width.value - 40);
+const columns = computed(() => width.value >= 1010 ? 3 : 2);
+const groupWidth = computed(() => tablet.value ? gridWidth(width.value, columns.value, 64, 16) : width.value - 40);
 const kinds: FanKind[] = ['drama', 'creator'];
 const selected = ref<FanKind>('drama');
 const items = ref<FanSubject[]>([]);
@@ -428,9 +432,6 @@ onShow(() => {
 .fan-list-title { margin-bottom: 3px; }
 .fan-list-link { padding: 7px 8px; font-family: HulaHoopUIRegular; }
 
-
-
-
 .inbox-shortcut { flex: 1; min-width: 0; }
 .inbox-symbol { width: 47px; height: 47px; }
 /* Fit the icon, badge and text inside the native 100px shortcut panel. */
@@ -442,16 +443,18 @@ onShow(() => {
 .fan-list-link { line-height: 18px; }
 
 .community-intro-icon { flex-shrink: 0; }
-.group-more { padding: 14px 20px; }
-.wide-head { padding: 14px 32px 18px; }
+.group-more { width: 100%; padding: 14px 20px; margin: 8px 0 18px; }
+.wide-head { padding: 23px 32px 17px; }
 .wide-list { padding-left: 32px; padding-right: 32px; }
-.message-bar { padding: 14px 24px; margin-bottom: 16px; }
+.message-bar { padding: 15px 24px; margin-bottom: 16px; }
 .message-count { font-family: HulaHoopUIBold; font-size: 16px; line-height: 44px; color: #ee4095; }
 .unselected { background-color: #fff; color: #695b69; }
 .wide-group { height: 142px; padding: 10px; margin: 0 16px 16px 0; flex-shrink: 0; }
 .wide-avatar { width: 82px; height: 120px; }
 .wide-title { font-size: 16px; line-height: 24px; }
-.wide-link { font-size: 13px; line-height: 20px; padding: 8px 14px; }
+.wide-link { font-size: 13px; line-height: 18px; padding: 8px 16px; min-width: 96px; text-align: center; }
+.group-pick { line-height: 34px; border: 1px solid #ebdde8; }
+.end-group { margin-right: 0; }
 .pad-page { background-image: none; }
 .pad-dark { background-color: #100d13; }
 .pad-panel-dark { background-color: #1e1921; border-color: #382d3b; }
@@ -459,4 +462,7 @@ onShow(() => {
 .pad-white { color: #fff9fc; }
 .pad-muted { color: #cbbdca; }
 .unselected-night { background-color: #1e1921; color: #cbbdca; }
+.shortcut { height: 36px; padding-left: 24px; border-left: 1px solid #ebdde8; }
+.night-line { border-left-color: #382d3b; }
+.message-bar { min-height: 76px; }
 </style>

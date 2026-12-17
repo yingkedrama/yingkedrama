@@ -34,7 +34,7 @@
             card.hero.title
           }}</text>
           <text class="featured-carousel__meta" :max-lines="1">{{
-            card.hero.meta
+            card.hero.meta.split(' · ').slice(0, 2).join('　·　')
           }}</text>
           <view
             class="featured-carousel__play"

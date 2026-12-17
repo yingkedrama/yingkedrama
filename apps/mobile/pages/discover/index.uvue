@@ -36,7 +36,7 @@
         <!-- #endif -->
         <Feedback empty-illustration="discover" :dark="dark" :loading="loading" :error="error" :empty="!loading && !error && dramas.length === 0" @retry="load" />
         <template v-if="!loading && !error">
-          <TabletFeature v-if="tablet" :items="highlights" :height="Math.max(344, Math.round(height * 0.53))" @focus="focus = $event" :dark="dark" :theater="false" :active="pageVisible && tab === 'recommend' && !checkinOpen" />
+          <TabletFeature v-if="tablet" :items="highlights" :height="Math.max(674, Math.min(960, height))" @focus="focus = $event" :dark="dark" :theater="false" :active="pageVisible && tab === 'recommend' && !checkinOpen" />
           <FeaturedCarousel v-else-if="highlights.length" :items="highlights" :height="heroHeight"
             :active="pageVisible && tab === 'recommend' && !checkinOpen" @open="openDrama" @play="play" @interact="cancelSwipe" />
           <view v-if="!tablet" class="discover__shortcuts">
@@ -48,8 +48,9 @@
             <text class="section-title">{{ slotTitle }}</text>
             <text v-if="pool.length > 1" :class="['change-batch',dark ? 'pad-accent' : '']" role="button" @click="swap">换一批  ↻</text>
           </view>
-          <view :class="['poster-grid', tablet ? 'wide-posters' : '',tablet && highlights.length ? 'lift-row' : '']">
-            <view v-for="(drama, index) in featured" :key="drama.id" :class="['poster-grid-item', index % columns === columns - 1 ? 'poster-grid-last' : '', tablet ? 'wide-item' : '']" :style="{ width: cardSize(drama.id) + 'px' }">
+          <view :class="['poster-grid', tablet ? 'wide-posters' : '', tablet && featured.length < columns ? 'short-row' : '']"
+            :style="{ marginTop: tablet && highlights.length ? -(Math.round(posterWidth * 4 / 3) + 135) + 'px' : '0px' }">
+            <view v-for="(drama, index) in featured" :key="drama.id" :class="['poster-grid-item', index % columns === columns - 1 ? 'poster-grid-last' : '', tablet ? 'wide-item' : '',tablet && featured.length < columns ? 'short-item' : '']" :style="{ width: cardSize(drama.id) + 'px' }">
               <PosterCard :card-width="cardSize(drama.id)" :drama="drama" :tone="index % 3" catalog :dark="dark" @open="openDrama(drama.id)" />
             </view>
           </view>
@@ -62,10 +63,9 @@
       </view>
     </scroll-view>
     <view v-if="theaterReady" v-show="tab === 'theater'" class="page-scroll"><Theater :selected="currentGenre" @genres="genres = $event" @category="currentGenre = $event" :width="viewportWidth" :tablet="tablet" :dark="dark" @scrolled="theaterScrolled = $event">
-      <TabletFeature v-if="tablet" :items="highlights" :height="Math.max(300, Math.round(height * 0.38))" :theater="true" :dark="dark" :active="pageVisible && tab === 'theater' && !checkinOpen" />
+      <TabletFeature v-if="tablet" :items="highlights" :height="Math.max(300, Math.round(height * 0.33))" :theater="true" :dark="dark" :active="pageVisible && tab === 'theater' && !checkinOpen" />
     </Theater></view>
     <AppTabBar active="discover" :tablet="tablet" />
-    <SupportBubble />
     <CheckinSheet v-if="checkinOpen" @close="checkinOpen = false" />
   </view>
 </template>
@@ -81,7 +81,6 @@ import FeaturedCarousel from '../../components/featured-carousel.uvue';
 import Theater from '../../components/theater.uvue';
 import { discoverTheaterKey } from '../../common/discover-navigation';
 import AppTabBar from '../../components/app-tab-bar.uvue';
-import SupportBubble from '../../components/support-bubble.uvue';
 import { discoverySwipe } from '../../common/gesture';
 import type { Point } from '../../common/gesture';
 import Feedback from '../../components/feedback.uvue';
@@ -106,7 +105,7 @@ function scrollDiscovery(event: { detail: { scrollTop: number } }) {
   discoveryScrolled.value = event.detail.scrollTop > 12;
 }
 const extraWidth = computed(() => tablet.value ? (columns.value === 6 ? 34 : 22) : 0);
-const posterWidth = computed(() => gridWidth(viewportWidth.value, columns.value, tablet.value ? 88 + extraWidth.value : 32, tablet.value ? 32 : 10));
+const posterWidth = computed(() => gridWidth(viewportWidth.value, columns.value, tablet.value ? 88 + extraWidth.value : 32, tablet.value ? 52 : 10));
 function cardSize(id: string) { return posterWidth.value + (id === focus.value ? extraWidth.value : 0); }
 const checkinOpen = ref(false);
 onBackPress(() => {
@@ -223,11 +222,13 @@ onShow(() => {
 .discover__section { min-height: 52px; }
 .change-batch { font-size: 13px; color: #d32a78; line-height: 44px; padding: 0 4px; }
 .wide-posters { padding: 0 44px; align-items: flex-end; justify-content: space-between; }
-.lift-row { margin-top: -45px; }
-.wide-item { margin-right: 0; }
+
+.wide-item { margin-right: 0; margin-bottom: 38px; }
 .pad-accent { color: #ff72b6; }
 .wide-links { margin: 0 44px; }
 .genre-nav { flex: 1; height: 44px; }
 .topic { flex-shrink: 0; margin-right: 16px; font-size: 15px; color: #695b69; line-height: 39px; }
 .active-topic { color: #bd155f; font-size: 18px; border-bottom: 3px solid #f54fa4; font-family: HulaHoopUIBold; }
+.short-row { justify-content: flex-start; }
+.short-item { margin-right: 30px; }
 </style>

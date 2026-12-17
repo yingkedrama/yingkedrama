@@ -6,7 +6,7 @@
       @click.stop
     >
       <view class="row">
-        <text class="section-title">{{ total === null ? '评论' : '评论 ' + total }}</text>
+        <text class="section-title" :aria-label="total === null ? '评论' : '评论 ' + total">评论</text>
         <view
           class="sheet-close"
           role="button"

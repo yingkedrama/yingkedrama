@@ -469,4 +469,8 @@ onShow(() => void load());
   padding: 16px;
   border-radius: 12px;
 }
+.page { background-image: linear-gradient(to bottom, #fff3f8, #fff); }
+.screen-heading-text { font-size: 20px; line-height: 28px; }
+.screen-inset { padding: 5px 28px 0; }
+.account-content { padding: 24px 28px 36px; }
 </style>

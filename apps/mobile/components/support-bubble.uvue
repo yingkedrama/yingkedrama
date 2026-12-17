@@ -54,7 +54,7 @@ const positionStyle = computed(() => {
 const visible = computed(() => props.opened || localOpen.value);
 const guides = [
   { title: '已购买在哪？', answer: '打开「追剧」，切换到「已购买」。交易明细在「我的 → 账单」。' },
-  { title: '怎么加入粉丝群？', answer: '在剧目详情点「本剧群聊」，或在播放页点「群聊」加入。也可以从「社区」进入剧集或创作者粉丝群。' },
+  { title: '怎么加入粉丝群？', answer: '在剧目详情下方点「本剧群聊」，或在播放页打开「播放设置 → 更多 → 本剧群聊」。也可以从「社区」进入剧集或创作者粉丝群。' },
   { title: '在哪里申请入驻？', answer: '登录后打开「我的 → 创作者入驻」，填写资料提交审核。' },
 ];
 const guide = ref(-1);

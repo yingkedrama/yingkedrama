@@ -19,8 +19,9 @@ function access(ep: Episode) {
 </script>
 <style>
 @import '../common/theme.css';
-.cell { width: calc((100% - 35px) / 6); height: 45px; margin-right: 7px; margin-bottom: 7px; background-color: #fff; }
+.cell { width: calc((100% - 40px) / 6); height: 44px; margin-right: 8px; margin-bottom: 8px; border-radius: 11px; background-color: #fff; }
 .episode-cell-last { margin-right: 0; }
-.paid { background-color: #fbe4ef; }
+.paid { background-color: #fce5ef; }
 .access { font-size: 10px; line-height: 13px; color: #b51961; }
+.episode-selected { background-color: #ffe99c; background-image: none; }
 </style>

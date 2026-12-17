@@ -39,3 +39,15 @@ export function gridWidth(
     ),
   );
 }
+
+// The tablet preview leaves an extra gutter after its last column.
+export function detailEpisodeLayout(width: number, tablet: boolean) {
+  const columns = tablet ? (width >= 1000 ? 12 : 8) : 5;
+  const tileWidth = gridWidth(
+    width,
+    columns,
+    tablet ? 148 : 40,
+    tablet ? 18 : 9,
+  );
+  return { columns, tileWidth };
+}

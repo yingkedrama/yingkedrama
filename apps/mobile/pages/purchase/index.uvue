@@ -62,14 +62,14 @@
           <text class="section-title purchase-section">支付方式</text>
           <view v-if="availableStoreOffer" class="purchase-card purchase-method" role="button" @click="selectStore()">
             <text class="list-title">{{ distribution === 'app_store' ? 'App Store' : 'Google Play' }}</text>
-            <text class="purchase-radio">{{ usingStore ? '◉' : '○' }}</text>
+            <view :class="['purchase-radio', usingStore ? 'selected-radio' : '']" />
           </view>
           <view v-for="option in directMethods" :key="option" class="purchase-card purchase-method" role="button" @click="chooseMethod(option)">
             <view class="purchase-method-title">
               <image v-if="option === 'wechat' || option === 'zpay_wechat'" class="purchase-wechat" src="/static/glyphs/pay-wechat.png" mode="aspectFit" />
               <text class="list-title">{{ paymentLabels[option] || option }}</text>
             </view>
-            <text class="purchase-radio">{{ !usingStore && method === option ? '◉' : '○' }}</text>
+            <view :class="['purchase-radio', !usingStore && method === option ? 'selected-radio' : '']" />
           </view>
           <text v-if="!loading && !availableStoreOffer && !directMethods.length" class="muted-label purchase-note">{{ webBuild ? '当前商品暂无可用的网页支付方式。' : '当前暂无可用支付方式。' }}</text>
           <text v-else class="muted-label purchase-note">支付成功后，可在「追剧 → 已购买」查看。</text>
@@ -523,13 +523,13 @@ onUnload(() => { active = false; checkout.dispose(); });
 .purchase-method { flex-direction: row; align-items: center; justify-content: space-between; padding: 10px 12px; min-height: 62px; margin-bottom: 12px; }
 .purchase-method-title { flex-direction: row; align-items: center; }
 .purchase-wechat { width: 36px; height: 36px; border-radius: 9px; margin-right: 12px; }
-.purchase-radio { font-size: 19px; color: #f54fa4; }
+.purchase-radio { width: 20px; height: 20px; background-color: #fff; border: 1px solid #ebdde8; border-radius: 10px; }
 .purchase-note, .purchase-error { margin: 10px 0; }
 .purchase-error { color: #a81459; font-size: 13px; }
 .purchase-options { flex-direction: row; flex-wrap: wrap; margin-top: 8px; }
 .purchase-small { margin: 0 6px 6px 0; min-height: 38px; line-height: 38px; }
 .purchase-button { margin-top: 9px; width: 100%; }
-.purchase-footer { padding: 17px 28px 22px; background-color: #ffffff; border-top: 1px solid #ebdde8; }
+.purchase-footer { padding: 17px 28px 30px; background-color: #ffffff; border-top: 1px solid #ebdde8; }
 .purchase-total { min-height: 34px; margin-bottom: 17px; }
 .purchase-cta { min-height: 52px; line-height: 52px; border-radius: 27px; background-color: #f550a5; color: #ffffff; font-size: 15px; font-family: HulaHoopUIBold; text-align: center; }
 .purchase-cta-secondary { background-color: #fce1ef; color: #f54fa4; }
@@ -541,4 +541,5 @@ onUnload(() => { active = false; checkout.dispose(); });
 .purchase-result-title { margin-top: 14px; font-size: 26px; font-family: HulaHoopUIBold; color: #201420; }
 .purchase-result-note { margin: 6px 0 37px; }
 .purchase-receipt { flex-direction: row; justify-content: space-between; align-items: center; min-height: 66px; padding: 15px; margin-bottom: 22px; width: 100%; }
+.selected-radio { border: 6px solid #f54fa4; }
 </style>

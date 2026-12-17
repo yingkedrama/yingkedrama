@@ -3,7 +3,7 @@
     <image class="drama-cover" :src="drama.coverUrl || ''" mode="aspectFill" />
     <view class="list-info">
       <text :class="['list-title',dark ? 'drama-white' : '']" :max-lines="1">{{ drama.title }}</text>
-      <text :class="['muted-label','drama-meta',dark ? 'drama-muted' : '']" :max-lines="1">{{ drama.categoryName || '精选短剧' }}　·　{{ dramaProgress(drama, drama.publishedCount) }}</text>
+      <text :class="['muted-label','drama-meta',dark ? 'drama-muted' : '']" :max-lines="1">{{ drama.categoryName || '精选短剧' }}　·　{{ drama.seriesStatus === 'completed' ? '已完结' : dramaProgress(drama, drama.publishedCount).split(' · ')[0] }}</text>
       <text :class="['muted-label',dark ? 'drama-muted' : '']" :max-lines="1">{{ drama.summary }}</text>
     </view>
     <view v-if="play" class="tap-icon" role="button" aria-label="开始观看" @click.stop="openPlayer(drama.id)">
@@ -20,8 +20,8 @@ function openBrief(id: string) { uni.navigateTo({url:'/pages/detail/index?id=' +
 </script>
 <style>
 @import '../common/theme.css';
-.drama-row { min-height: 104px; padding: 8px; flex-direction: row; align-items: center; margin-bottom: 10px; background-color: #fff; border-radius: 16px; }
-.drama-cover { width: 66px; height: 88px; flex-shrink: 0; border-radius: 10px; background-color: #fae5f0; margin-right: 14px; }
+.drama-row { min-height: 103px; padding: 7px 8px; flex-direction: row; align-items: center; margin-bottom: 10px; background-color: #fff; border-radius: 16px; }
+.drama-cover { width: 66px; height: 88px; flex-shrink: 0; border-radius: 9px; background-color: #fae5f0; margin-right: 14px; }
 .drama-meta { margin: 5px 0; }
 .drama-night { background-color: #1e1921; }
 .drama-white { color: #fff9fc; }

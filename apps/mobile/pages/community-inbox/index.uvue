@@ -25,19 +25,20 @@
               (index === 0 ||
                 displayItems[index - 1]?.section !== entry.section)
             "
-            class="inbox-section"
+            :class="['inbox-section',index ? 'next-section' : '']"
             >{{ entry.section === 'episode' ? '剧集动态' : '系统消息' }}</text
           >
           <view class="inbox-row" @click="open(entry)">
-            <view :class="['inbox-glyph', 'inbox-glyph-' + kind]">
+            <view :class="['inbox-glyph', 'inbox-glyph-' + kind, entry.section === 'system' || (kind === 'follow' && index % 2 === 1) ? 'inbox-glyph-comment' : '']">
               <text v-if="kind === 'follow'" class="inbox-initial">{{
                 entry.title.slice(0, 1)
               }}</text>
               <image
                 v-else
-                class="icon"
+                class="inbox-symbol"
                 :src="
-                  kind === 'notice' && entry.section === 'system'
+                  kind === 'comment' ? '/static/glyphs/community-comment.png'
+                    : kind === 'notice' && entry.section === 'system'
                     ? '/static/glyphs/receipt-pink.png'
                     : inboxIcon(kind)
                 "
@@ -167,7 +168,7 @@ function open(entry: InboxItem) {
   padding: 4px 28px 0;
 }
 .inbox-title {
-  font-size: 22px;
+  font-size: 20px;
   line-height: 30px;
 }
 .inbox-content {
@@ -239,4 +240,7 @@ function open(entry: InboxItem) {
   border-radius: 3px;
   margin-top: 8px;
 }
+.inbox-symbol { width: 20px; height: 20px; }
+.next-section { margin-top: 20px; }
+.inbox-glyph-comment { background-color: #efe7fa; }
 </style>

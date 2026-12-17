@@ -1,19 +1,23 @@
 <template>
-  <view v-if="hero" class="feature" :style="{ height: (height + 92) + 'px' }">
-    <image v-if="hero.imageUrl" class="art" mode="aspectFill" :src="hero.imageUrl" @click="openDrama(hero.targetDramaId)" />
-    <view :class="['fade', dark ? 'fade-dark' : '']" />
+  <view v-if="hero" class="feature" :style="{ height: (theater ? height + 132 : height) + 'px' }">
+    <image v-if="hero.imageUrl" :class="['art',theater ? 'art-stage' : '']" mode="aspectFill" :src="hero.imageUrl" @click="openDrama(hero.targetDramaId)" />
+    <view v-if="dark" class="art-tint" />
+    <view :class="['fade',theater ? 'fade-stage' : '', dark ? 'fade-dark' : '']" />
     <view v-if="!theater" :class="['floor', dark ? 'floor-dark' : '']" />
-    <view class="feature-copy">
+    <view :class="['feature-copy', theater ? 'stage-copy' : '']">
       <text :class="['eyebrow', dark ? 'pad-accent' : '']">{{ resumeEpisode ? '最近在看　·　续播推荐' : theater ? '剧场精选' : '本周推荐   ·   人气剧集' }}</text>
       <text :class="['headline', 'pad-ellipsis', dark ? 'pad-white' : '']" :max-lines="1" role="button" @click="openDrama(hero.targetDramaId)">{{ hero.title }}</text>
       <text v-if="hero.summary" :class="['synopsis', 'pad-ellipsis', dark ? 'pad-muted' : '']" :max-lines="1">{{ hero.summary }}</text>
-      <text :class="['pad-copy','feature-meta','pad-ellipsis', dark ? 'pad-muted' : '']">{{ hero.meta }}</text>
+      <view :class="['pad-row','feature-meta',theater ? 'stage-meta' : '']">
+        <text :class="['feature-chip',theater && !dark ? 'stage-chip' : '']" :max-lines="1">{{ hero.meta.split(' · ')[0] }}</text>
+        <text :class="['pad-copy','pad-ellipsis','feature-status',dark ? 'pad-muted' : '']" :max-lines="1">{{ hero.meta.split(' · ').slice(1).join('　·　') }}</text>
+      </view>
       <view class="pad-row">
-        <text role="button" class="pad-cta watch" @click="openPlayer(hero.targetDramaId,resumeEpisode)">▶　{{ resumeEpisode ? '继续播放' : '立即观看' }}</text>
-        <text role="button" :class="['save',dark ? 'pad-panel-dark' : '']" @click="save">{{ saved ? '已追剧' : '＋ 加入追剧' }}</text>
+        <text role="button" :class="['pad-cta','watch',theater ? 'stage-watch' : '']" @click="openPlayer(hero.targetDramaId,resumeEpisode)">▶　{{ resumeEpisode ? '继续播放' : '立即观看' }}</text>
+        <text role="button" :class="['save',theater && !dark ? 'stage-save' : '',theater ? 'stage-watch' : '',dark ? 'save-dark' : '']" @click="save">{{ saved ? '已追剧' : '＋ 加入追剧' }}</text>
       </view>
     </view>
-    <view v-if="items.length > 1" :class="['feature-dots',theater ? '' : 'top-dots']">
+    <view v-if="theater && items.length > 1" class="feature-dots">
       <view v-for="(item,i) in items" :key="item.id" role="button" :aria-label="'切换到' + item.title" class="feature-target" @click="index = i">
         <view :class="['feature-dot',i === index ? 'feature-current' : '']" />
       </view>
@@ -85,24 +89,35 @@ async function save() {
 <style>
 @import '../common/tablet.css';
 .feature { position: relative; justify-content: center; }
-.art { position: absolute; right: 0; top: 0; height: 100%; width: 76%; }
-.fade { position: absolute; top: 0; bottom: 0; left: 23%; width: 44%; background-image: linear-gradient(to right, #fff9fc, rgba(255,249,252,0)); pointer-events: none; }
-.fade-dark { background-image: linear-gradient(to right, #100d13, rgba(16,13,19,0)); }
-.floor { position: absolute; bottom: 0; left: 0; right: 0; height: 40%; background-image: linear-gradient(to top, #fff9fc, rgba(255,249,252,0)); pointer-events: none; }
+.art { position: absolute; right: 0; top: 0; height: 100%; width: 100%; }
+.fade { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; background-image: linear-gradient(to right, #fff9fc 26%, rgba(255,249,252,0) 65%); pointer-events: none; }
+.fade-dark { background-image: linear-gradient(to right, #100c12 23%, rgba(16,12,18,0.05) 71%); }
+.floor { position: absolute; bottom: 0; left: 0; right: 0; height: 22%; background-image: linear-gradient(to top, #fff9fc, rgba(255,249,252,0)); pointer-events: none; }
 .floor-dark { background-image: linear-gradient(to top, #100d13, rgba(16,13,19,0)); }
-.feature-copy { margin-top: 92px; margin-left: 6%; width: 36%; min-width: 300px; padding-bottom: 38px; }
-.eyebrow { color: #c41b69; font-size: 14px; font-family: HulaHoopUIBold; margin-bottom: 16px; }
-.headline { color: #251926; font-size: 40px; line-height: 54px; font-family: HulaHoopUIBold; margin-bottom: 10px; }
+.feature-copy { position: absolute; top: 17.5%; left: 6%; width: 36%; min-width: 300px; }
+.eyebrow { color: #c41b69; font-size: 14px; font-family: HulaHoopUIBold; margin-bottom: 26px; }
+.headline { color: #251926; font-size: 44px; line-height: 58px; font-family: HulaHoopUIBold; margin-bottom: 10px; }
 .synopsis { color: #574855; font-size: 16px; line-height: 24px; margin-bottom: 17px; }
-.watch { margin-right: 14px; padding: 0 28px; }
-.feature-meta { margin-bottom: 20px; }
-.save { border-radius: 23px; background-color: #32212e; padding: 0 20px; color: #fff9fc; font-size: 14px; line-height: 44px; }
-.feature-dots { position: absolute; bottom: 4px; left: 0; right: 0; flex-direction: row; justify-content: center; }
-.top-dots { bottom: 48px; }
-.feature-target { width: 25px; height: 36px; align-items: center; justify-content: center; }
+.watch { margin-right: 14px; min-width: 154px; padding: 0 22px; line-height: 46px; background-color: #f54fa4; }
+.feature-meta { margin-bottom: 27px; }
+.save { border-radius: 23px; background-color: #32212e; padding: 0 16px; min-width: 128px; text-align: center; color: #fff9fc; font-size: 14px; line-height: 46px; }
+.feature-dots { position: absolute; bottom: -2px; left: 0; right: 0; flex-direction: row; justify-content: center; }
+
+.feature-target { width: 19px; height: 30px; align-items: center; justify-content: center; }
 .feature-dot { width: 7px; height: 7px; border-radius: 4px; background-color: #b797aa; }
-.feature-current { background-color: #f54fa4; width: 17px; }
+.feature-current { background-color: #f54fa4; width: 9px; }
 .pad-white { color: #fff9fc; }
 .pad-muted { color: #d7c9d6; }
 .pad-accent { color: #ff72b6; }
+.feature-chip { min-width: 102px; text-align: center; max-width: 138px; overflow: hidden; background-color: #392634; border-radius: 15px; color: #fff; padding: 0 12px; line-height: 28px; font-size: 12px; margin-right: 15px; }
+.feature-status { flex: 1; }
+.stage-copy { top: 28.5%; left: 4.7%; }
+.stage-meta { margin-bottom: 7px; }
+.stage-save { color: #402734; background-color: #fce1ef; border: 1px solid #c58eaa; }
+.stage-chip { color: #592f44; background-color: #fce1ef; }
+.art-stage { height: 93%; }
+.fade-stage { bottom: 7%; }
+.art-tint { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: rgba(16,13,19,0.16); pointer-events: none; }
+.stage-watch { line-height: 42px; }
+.save-dark { background-color: #2a202b; border: 1px solid #79516a; }
 </style>

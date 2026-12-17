@@ -33,7 +33,7 @@
             </view>
           </view>
           <view v-else-if="profile" :class="['gift',sent ? 'thanks' : '']">
-            <image :class="['pair',sent ? 'pair-thanks' : '']" src="/static/brand/support-pair.png" mode="aspectFit" />
+            <image :class="['pair',sent ? 'pair-thanks' : '']" src="/static/brand/support-pair.png" mode="aspectFill" />
             <text :class="['gift-title','mb-12',ink]">{{ sent ? '谢谢你的支持！' : profile.name }}</text>
             <text :class="['pad-copy','center',muted]">{{ sent ? '已向' + profile.name + '送出 1 个彩虹圈' : '把喜欢送给创作故事的人' }}</text>
             <view v-if="!sent" :class="['gift-card',dark ? 'pad-panel-dark' : '']">
@@ -43,13 +43,14 @@
             </view>
             <text v-if="!sent" :class="['pad-copy','center','hint',muted]">赠送后，你的昵称和支持数量将显示在守护榜</text>
             <text v-if="sendError" class="amount center">{{ sendError }}</text>
+            <button v-if="sent" class="pad-cta gradient circle-action return-action" @click="back">返回创作者主页</button>
           </view>
         </template>
       </view>
     </scroll-view>
-    <view v-if="creatorId && profile && ledger && !loading && !error" class="reading-width footer">
+    <view v-if="creatorId && profile && ledger && !loading && !error && !sent" class="reading-width footer">
       <button class="pad-cta gradient circle-action" :disabled="sending || (!sent && !ledger.balance && ledger.claimedToday)" @click="confirmGift">
-        {{ sent ? '返回创作者主页' : sending ? '赠送中…' : ledger.balance ? '确认送出' : ledger.claimedToday ? '今日已签到，明天再来' : '去签到' }}
+        {{ sending ? '赠送中…' : ledger.balance ? '确认送出' : ledger.claimedToday ? '今日已签到，明天再来' : '去签到' }}
       </button>
     </view>
     <CheckinSheet v-if="checkin" @close="closeCheckin" />
@@ -134,19 +135,20 @@ async function confirmGift() {
 .coin { width: 56px; height: 56px; }
 .record { min-height: 74px; padding: 8px 4px; }
 .amount { color: #bb1464; font-family: HulaHoopUIBold; font-size: 17px; }
-.gift { align-items: center; padding-top: 30px; }
-.thanks { padding-top: 82px; }
-.pair { width: 112px; height: 96px; margin-bottom: 12px; }
-.pair-thanks { width: 142px; height: 132px; margin-bottom: 40px; }
+.gift { align-items: center; padding-top: 22px; }
+.thanks { padding-top: 91px; }
+.pair { width: 85px; height: 85px; border-radius: 43px; margin-bottom: 20px; }
+.pair-thanks { width: 101px; height: 101px; border-radius: 51px; margin-bottom: 48px; }
 .gift-title { color: #201420; font-family: HulaHoopUIBold; font-size: 23px; line-height: 32px; text-align: center; }
 .center { text-align: center; }
-.gift-card { background-color: #fff; width: 100%; border-radius: 20px; align-items: center; padding: 24px 8px; margin-top: 44px; }
+.gift-card { background-color: #fff; width: 100%; border-radius: 16px; align-items: center; justify-content: center; padding: 18px 8px; min-height: 174px; margin-top: 46px; }
 .hint { font-size: 12px; margin-top: 16px; margin-bottom: 8px; }
 .gradient { background-image: linear-gradient(to bottom, #f964a8, #df2581); }
-.footer { padding: 14px 20px 48px; }
-.circle-action { margin: 0; line-height: 50px; height: 50px; border-radius: 25px; }
+.footer { padding: 14px 20px 76px; }
+.circle-action { margin: 0; line-height: 52px; height: 52px; border-radius: 26px; }
 .pad-dark { background-image: none; }
 .pad-panel-dark { background-color: #1e1921; }
 .pad-white { color: #fff9fc; }
 .pad-accent { color: #ff72b6; }
+.return-action { width: 88.7%; line-height: 50px; height: 50px; margin-top: 133px; }
 </style>

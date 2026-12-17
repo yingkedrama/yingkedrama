@@ -1,6 +1,6 @@
 <template>
   <view :class="['player', wide ? (dark ? 'pad-dark' : 'pad-page') : '']" @touchstart="touchStart" @touchend="touchEnd" @touchcancel="resetTouch" @wheel="wheel">
-    <view :class="['video-frame', wide ? 'video-frame-wide' : '']">
+    <view :class="['video-frame', wide ? 'video-frame-wide' : '', wide && height < 740 ? 'short-video' : '']">
       <!-- #ifdef WEB -->
       <view :id="webVideoId" class="player__video" />
       <!-- #endif -->
@@ -22,24 +22,23 @@
     </view>
     <view v-if="clean && !error" class="clean-exit" role="button" aria-label="退出清屏" @click="clean = false" />
     <view v-if="wide" class="row wide-top">
-      <view class="tap-icon" role="button" aria-label="返回" @click="back">
+      <view :class="['tap-icon','round-back',dark ? 'night-outline' : '']" role="button" aria-label="返回" @click="back">
         <image class="icon" :src="dark ? '/static/glyphs/chevron-left-light.png' : '/static/glyphs/chevron-left.png'" />
       </view>
       <view class="list-info">
         <text :class="['pad-heading','pad-ellipsis',ink]" :max-lines="1">{{ detail?.drama.title || '正在加载' }}</text>
         <text v-if="current" :class="['pad-copy',muted]">第 {{ current.episodeNo }} 集 / 共 {{ episodes.length }} 集</text>
       </view>
-      <text v-if="playback && !error" :class="['pad-soft',dark ? 'pad-soft-dark' : '']" role="button" @click="showPanel('share')">分享</text>
-      <text :class="['tap-icon','close-wide',ink]" role="button" aria-label="返回剧目" @click="returnToDrama">×</text>
+      <text :class="['tap-icon','close-wide',dark ? 'night-outline' : '',ink]" role="button" aria-label="返回剧目" @click="returnToDrama">×</text>
     </view>
-    <view v-if="wide" :class="['directory','pad-panel',dark ? 'pad-panel-dark' : '']" @touchstart.stop="resetTouch" @touchend.stop @wheel.stop>
+    <view v-if="wide" :class="['directory','pad-panel',height < 740 ? 'short-directory' : '',dark ? 'pad-panel-dark' : '']" @touchstart.stop="resetTouch" @touchend.stop @wheel.stop>
       <view class="row mb-12">
         <text :class="['pad-title',ink]">剧集目录</text>
         <text :class="['pad-copy',muted]">共 {{ episodes.length }} 集</text>
       </view>
-      <view class="pad-row mb-12">
+      <view class="pad-row order-bar">
         <text v-for="order in ['正序','倒序']" :key="order" role="button" @click="reversed = order === '倒序'"
-          :class="['order',muted, reversed === (order === '倒序') ? (dark ? 'pad-soft-dark' : 'selected-option') : '']">{{ order }}</text>
+          :class="['order',muted,dark ? 'night-outline' : '', reversed === (order === '倒序') ? (dark ? 'pad-soft-dark' : 'selected-option') : '']">{{ order }}</text>
       </view>
       <scroll-view class="page-scroll" direction="vertical" :scroll-into-view="'item-' + episodeId">
         <view v-for="ep in ordered" :id="'item-' + ep.id" :key="ep.id"
@@ -52,31 +51,45 @@
           </view>
         </view>
       </scroll-view>
+      <text v-if="height >= 740" :class="['pad-copy','directory-tip',muted]">向上滑动，进入下一集</text>
     </view>
-    <view v-if="wide && playback && !error" class="wide-controls">
-      <view class="pad-row controls-bar">
-        <view class="player__play-toggle" role="button" :aria-label="paused ? '播放' : '暂停'" @click="togglePlayback">
-          <image class="player__toggle-icon" :src="paused ? '/static/glyphs/play-light.png' : '/static/glyphs/pause-light.png'" />
+    <view v-if="wide && playback && !error" :class="['wide-controls',height < 740 ? 'short-controls' : '']">
+      <view :class="['pad-row','controls-bar',dark ? 'night-controls' : '']">
+        <view :class="['player__play-toggle','wide-toggle', dark ? 'toggle-dark' : '']" role="button" :aria-label="paused ? '播放' : '暂停'" @click="togglePlayback">
+          <view v-if="paused" class="play-arrow" />
+          <view v-else class="pad-row"><view class="pause-line" /><view class="pause-line" /></view>
+        </view>
+        <view class="list-info">
+          <text class="player__summary pad-ellipsis mb-6" :max-lines="1">{{ current?.title }}</text>
           <text class="player__time">{{ clock(seekValue) }} / {{ clock(durationMs) }}</text>
         </view>
-        <text class="player__summary pad-ellipsis" :max-lines="1">{{ current?.title }}</text>
       </view>
-      <view class="player__seek-area" @touchstart.stop="beginSeekPreview" @touchend.stop @touchcancel.stop="cancelSeekPreview" @click.stop @wheel.stop>
+      <view class="player__seek-area wide-seek" @touchstart.stop="beginSeekPreview" @touchend.stop @touchcancel.stop="cancelSeekPreview" @click.stop @wheel.stop>
         <slider class="player__seek" :value="seekValue" :max="Math.max(1,durationMs)" :step="1" :disabled="durationMs <= 0" :block-size="28" aria-label="播放进度"
-          background-color="#867c89" active-background-color="#f54fa4" track-class="player__seek-track" track-active-class="player__seek-fill" thumb-class="player__seek-handle"
+          :background-color="dark ? '#493849' : '#ebdde8'" active-background-color="#f54fa4" track-class="player__seek-track" track-active-class="player__seek-fill" thumb-class="player__seek-handle"
           @changing="seekPreview" @change="seek" />
       </view>
       <text :class="['pad-heading','pad-ellipsis',ink]" :max-lines="1">{{ detail?.drama.title }} · 第 {{ current?.episodeNo }} 集</text>
-      <text :class="['pad-copy','pad-ellipsis',muted]" :max-lines="1">{{ detail?.drama.summary }}</text>
+      <text :class="['pad-copy','pad-ellipsis','wide-caption',muted]" :max-lines="1">{{ detail?.drama.summary }}</text>
       <view class="pad-row wide-actions">
-        <text :class="['wide-action',ink,liked ? 'hot' : '']" role="button" @click="toggleLike">{{ liked ? '已喜欢' : '♡  喜欢' }}</text>
-        <text :class="['wide-action',ink,favorite ? 'hot' : '']" role="button" @click="toggleFavorite">{{ favorite ? '已追剧' : '＋ 追剧' }}</text>
-        <text :class="['wide-action',ink]" role="button" @click="openSheet">选集</text>
-        <text :class="['wide-action',ink]" role="button" @click="openComments">评论</text>
-        <text :class="['wide-action',ink]" role="button" @click="openChat">群聊</text>
-        <text :class="['wide-action',ink]" role="button" aria-label="播放设置" @click="showPanel('settings')">设置 · {{ qualityLabel }}</text>
+        <view :class="['pad-row','wide-action',dark ? 'night-outline' : '']" role="button" @click="toggleLike">
+          <image class="wide-icon" src="/static/glyphs/tablet-heart.png" />
+          <text :class="['wide-label',muted,liked ? 'hot' : '']">{{ liked ? '已喜欢' : '喜欢' }}</text>
+        </view>
+        <view :class="['pad-row','wide-action',dark ? 'night-outline' : '']" role="button" @click="toggleFavorite">
+          <image class="wide-icon" :src="favorite ? '/static/glyphs/player-follow-active.png' : '/static/glyphs/tablet-add.png'" />
+          <text :class="['wide-label',muted,favorite ? 'hot' : '']">{{ favorite ? '已追剧' : '追剧' }}</text>
+        </view>
+        <view :class="['pad-row','wide-action',dark ? 'night-outline' : '']" role="button" @click="openSheet">
+          <image class="wide-icon" src="/static/glyphs/tablet-grid.png" />
+          <text :class="['wide-label',muted]">选集</text>
+        </view>
+        <view :class="['pad-row','wide-action','quality-action',dark ? 'night-outline' : '']" role="button" aria-label="播放设置" @click="showPanel('settings')">
+          <image class="wide-icon" src="/static/glyphs/tablet-settings.png" />
+          <text :class="['wide-label','pad-ellipsis',muted]" :max-lines="1">清晰度 · {{ qualityLabel }}</text>
+        </view>
       </view>
-      <text :class="['wide-note',dark ? 'pad-soft-dark' : '']">{{ notice || (autoNext ? '已开启自动连播' : '已关闭自动连播') }}</text>
+      <text v-if="height >= 740" :class="['wide-note',dark ? 'night-note' : '']">{{ notice || ((buffering ? '正在缓冲' : paused ? '已暂停' : '正在播放') + (autoNext ? ' · 自动连播已开启' : ' · 自动连播已关闭')) }}</text>
     </view>
     <view v-if="!wide && !clean" :class="['player__top-fade', landscape ? 'player__top-fade-landscape' : '']" />
     <view v-if="!wide && !clean" :class="['player__bottom-fade', feedMode ? 'player__bottom-fade-feed' : '', landscape ? 'player__bottom-fade-landscape' : '']" />
@@ -86,12 +99,12 @@
         <view v-if="!feedMode" class="tap-icon" role="button" aria-label="返回" @click="back"><image class="icon" src="/static/glyphs/chevron-left-light.png" /></view>
         <view class="player__heading-box">
           <view v-if="feedMode" class="player__feed-nav">
-            <text class="player__heading-feed">推荐</text>
+            <view class="feed-active"><text class="player__heading-feed">推荐</text><view class="feed-marker" /></view>
             <text class="player__feed-nav-link" role="button" @click="leaveFeed(false)">发现</text>
             <text class="player__feed-nav-link" role="button" @click="leaveFeed(true)">剧场</text>
           </view>
           <text v-else class="player__heading" :max-lines="1">{{ detail?.drama.title || '正在加载' }}</text>
-          <text v-if="!feedMode && current" class="player__summary">第 {{ current?.episodeNo }} 集 / 共 {{ Math.max(detail?.drama.episodeCount || 0, episodes.length) }} 集</text>
+          <text v-if="!feedMode && current" class="player__summary episode-meta">第 {{ current?.episodeNo }} 集 / 共 {{ Math.max(detail?.drama.episodeCount || 0, episodes.length) }} 集</text>
         </view>
         <text v-if="playback && !error && !landscape" class="top-share" role="button" @click="showPanel('share')">分享</text>
         <text v-if="playback && !error" class="top-more" role="button" aria-label="播放设置" @click="showPanel('settings')">···</text>
@@ -113,14 +126,12 @@
     <button v-if="webBuild && autoplayBlocked && playback && !error && !anySheet()" :class="['primary-button','player__start',wide ? 'start-wide' : '']" @click="togglePlayback">点击播放</button>
     <text v-if="playback && !error && !autoplayBlocked && !anySheet() && !clean && (buffering || (!frameVisible && autoplay))" :class="['player__buffering',wide ? 'buffer-wide' : '']">正在缓冲…</text>
     <view v-if="!loading && !wide && !clean" :class="['player__bottom', feedMode && !landscape ? 'player__bottom-feed' : '', landscape ? 'player__bottom-landscape' : '']">
-      <view :class="['player__caption', !feedMode && !landscape ? 'player__caption-portrait' : '']">
-      <text v-if="feedMode && feedItem && !landscape" class="player__summary mb-6">{{ feedItem.categoryName }} · 第 {{ feedItem.episodeNo }} 集</text>
-      <text :class="['player__title', feedMode && !landscape ? 'player__title-feed' : '']" :max-lines="landscape ? 1 : 2">{{ feedItem?.title || detail?.drama.title }}{{ !feedMode && current ? ' · 第 ' + current.episodeNo + ' 集' : '' }}</text>
-      <text v-if="!landscape" class="player__summary mb-6" :max-lines="2">{{ feedMode ? feedItem?.summary : '向上滑动，进入下一集' }}</text>
-      <text v-if="feedMode && feedItem && !landscape" class="player__hint">上滑看下一条 · 下滑看上一条</text>
+      <view :class="['player__caption', !landscape ? 'player__caption-portrait' : '']">
+        <text class="player__title" :max-lines="landscape ? 1 : 2">{{ feedItem?.title || detail?.drama.title }}{{ current || feedItem ? ' · 第 ' + (feedItem?.episodeNo || current?.episodeNo) + ' 集' : '' }}</text>
+        <text v-if="!landscape" class="player__summary caption-guide">{{ feedMode ? '向上滑动，进入下一条' : '向上滑动，进入下一集' }}</text>
       </view>
       <view v-if="playback && !error" class="player__position">
-        <view class="player__seek-area" @touchstart.stop="beginSeekPreview" @touchend.stop @touchcancel.stop="cancelSeekPreview" @click.stop @wheel.stop>
+        <view class="player__seek-area phone-seek" @touchstart.stop="beginSeekPreview" @touchend.stop @touchcancel.stop="cancelSeekPreview" @click.stop @wheel.stop>
           <slider class="player__seek" :value="seekValue" :max="Math.max(1, durationMs)" :step="1" :disabled="durationMs <= 0"
             :block-size="28" aria-label="播放进度" background-color="#867c89" active-background-color="#f54fa4"
             track-class="player__seek-track" track-active-class="player__seek-fill" thumb-class="player__seek-handle"
@@ -131,7 +142,7 @@
             <image class="player__toggle-icon" :src="paused ? '/static/glyphs/play-light.png' : '/static/glyphs/pause-light.png'" />
             <text class="player__time">{{ clock(durationMs > 0 ? seekValue : positionMs) }} / {{ durationMs > 0 ? clock(durationMs) : '--:--' }}</text>
           </view>
-          <text class="player__quality player__speed" role="button" aria-label="播放倍速" @click="showPanel('settings')">{{ playbackRate }}×</text>
+          <text v-if="playbackRate !== 1" class="player__quality player__speed" role="button" aria-label="播放倍速" @click="showPanel('settings')">{{ playbackRate }}×</text>
           <text v-if="qualities.length > 1" class="player__quality" role="button" @click="quality">清晰度 · {{ qualityLabel }}</text>
           <text v-else-if="selectedQuality" class="player__quality">{{ selectedQuality }}</text>
           <text v-if="playback?.authorization?.p2p" class="player__quality" role="button" @click="togglePeerUpload">{{ peerUpload ? '关闭分片互传' : '开启分片互传' }}</text>
@@ -142,45 +153,51 @@
     <view v-if="playback && !error && !wide && !clean" :class="['player__actions', landscape ? 'player__actions-landscape' : '']" @touchstart.stop="resetTouch" @touchend.stop>
       <view :class="['player__episode-trigger', compactActions ? 'player__trigger-small' : '']" role="button" :aria-label="commentCount === null ? '评论' : '评论 ' + commentCount" @click="openComments">
         <view :class="['player__action-circle', compactActions ? 'player__circle-small' : '']"><image class="player__action-icon" src="/static/glyphs/player-comment.png" /></view>
-        <text class="player__episode-label">{{ commentCount ?? '评论' }}</text>
+        <text class="player__episode-label">评论</text>
       </view>
       <view :class="['player__episode-trigger', compactActions ? 'player__trigger-small' : '']" role="button" :aria-label="(liked ? '取消喜欢' : '喜欢') + (likeCount === null ? '' : ' ' + likeCount)" @click="toggleLike">
         <view :class="['player__action-circle', compactActions ? 'player__circle-small' : '']"><image class="player__action-icon" :src="liked ? '/static/glyphs/player-heart-liked.png' : '/static/glyphs/player-heart.png'" /></view>
-        <text :class="liked ? 'player__selected-label' : 'player__episode-label'">{{ likeCount ?? (liked ? '已喜欢' : '喜欢') }}</text>
+        <text :class="liked ? 'player__selected-label' : 'player__episode-label'">喜欢</text>
       </view>
-      <view :class="['player__episode-trigger', compactActions ? 'player__trigger-small' : '']" role="button" :aria-label="favorite ? '取消追剧' : '追剧'" @click="toggleFavorite"><view :class="['player__action-circle', compactActions ? 'player__circle-small' : '']"><image class="player__action-icon" src="/static/glyphs/player-follow.png" /></view><text :class="favorite ? 'player__selected-label' : 'player__episode-label'">{{ favorite ? '已追剧' : '追剧' }}</text></view>
-      <view :class="['player__episode-trigger', compactActions ? 'player__trigger-small' : '']" role="button" aria-label="本剧群聊" @click="openChat">
-        <view :class="['player__action-circle', compactActions ? 'player__circle-small' : '']"><image class="player__action-icon" src="/static/glyphs/chat-light.png" /></view>
-        <text class="player__episode-label">群聊</text>
-      </view>
+      <view :class="['player__episode-trigger', compactActions ? 'player__trigger-small' : '']" role="button" :aria-label="favorite ? '取消追剧' : '追剧'" @click="toggleFavorite"><view :class="['player__action-circle', compactActions ? 'player__circle-small' : '']"><image class="player__action-icon" :src="favorite ? '/static/glyphs/player-follow-active.png' : '/static/glyphs/player-follow.png'" /></view><text :class="favorite ? 'player__selected-label' : 'player__episode-label'">追剧</text></view>
       <view :class="['player__episode-trigger', compactActions ? 'player__trigger-small' : '']" role="button" aria-label="选集" @click="openSheet"><view :class="['player__action-circle', compactActions ? 'player__circle-small' : '']"><image class="player__action-icon" src="/static/glyphs/player-episodes.png" /></view><text class="player__episode-label">选集</text></view>
     </view>
     <view v-if="panel" class="player__sheet-mask" @click="closePanel" @touchstart.stop @touchend.stop>
       <view class="player__sheet options-sheet" @click.stop>
         <view class="player__sheet-handle" />
-        <scroll-view class="options-scroll" direction="vertical" :style="{ height: Math.min(panel === 'share' ? 270 : 516,height * 0.79) + 'px' }">
+        <scroll-view class="options-scroll" direction="vertical" :style="{ height: Math.min(panel === 'share' ? 266 : 453,height * 0.79) + 'px' }">
           <view v-if="panel === 'settings'">
-            <text class="section-title mb-20">播放设置</text>
-            <text class="pad-title mb-12">播放速度</text>
-            <view class="pad-wrap mb-12">
-              <text v-for="rate in playbackSpeeds" :key="rate" :class="['option',playbackRate === rate ? 'selected-option' : '']" role="button" @click="setSpeed(rate)">{{ rate === 1 ? '1.0' : rate }}×</text>
+            <view class="row settings-title">
+              <text class="section-title">播放设置</text>
+              <text class="pad-copy" role="button" @click="moreSettings = !moreSettings">{{ moreSettings ? '返回' : '更多 ›' }}</text>
             </view>
-            <text v-if="qualities.length" class="pad-title mb-12">清晰度</text>
-            <view v-if="qualities.length" class="pad-row mb-12">
-              <text v-for="value in qualityChoices" :key="value" :class="['option',(qualities.length === 1 || preferredQuality === value) ? 'selected-option' : '']"
-                role="button" @click="setQuality(value)">{{ value === 'auto' ? '自动' : value }}</text>
-            </view>
-            <text class="pad-title mb-12">弹幕</text>
-            <view class="pad-row mb-12">
-              <text v-for="(choice,i) in ['关闭','精简','标准','密集']" :key="choice" :class="['option',density === i ? 'selected-option' : '']" role="button" @click="setDensity(i)">{{ choice }}</text>
-            </view>
-            <text v-if="density && !bulletItems.length" class="pad-copy mb-12">本集还没有可展示的评论</text>
-            <view v-if="!feedMode" class="row mb-16">
-              <text class="pad-title">自动连播</text>
-              <switch :checked="autoNext" color="#f54fa4" @change="toggleAutoNext" />
-            </view>
-            <text v-if="playback?.authorization?.p2p" class="pad-copy mb-16" @click="togglePeerUpload">{{ peerUpload ? '关闭分片互传' : '开启分片互传' }}</text>
-            <text class="pad-copy mb-20" role="button" @click="reportEpisode">举报本集 ›</text>
+            <template v-if="!moreSettings">
+              <text class="pad-title mb-12">播放速度</text>
+              <view class="pad-wrap settings-row">
+                <text v-for="rate in playbackSpeeds" :key="rate" :class="['option',playbackRate === rate ? 'selected-option' : '']" role="button" @click="setSpeed(rate)">{{ rate === 1 ? '1.0' : rate }}×</text>
+              </view>
+              <text v-if="qualities.length" class="pad-title mb-12">清晰度</text>
+              <view v-if="qualities.length" class="pad-wrap settings-row">
+                <text v-for="value in qualityChoices" :key="value" :class="['option',(qualities.length === 1 || preferredQuality === value) ? 'selected-option' : '']"
+                  role="button" @click="setQuality(value)">{{ value === 'auto' ? '自动' : value }}</text>
+              </view>
+              <text class="pad-title mb-12">弹幕</text>
+              <view class="pad-row settings-last">
+                <text v-for="(choice,i) in ['关闭','精简','标准','密集']" :key="choice" :class="['option',density === i ? 'selected-option' : '']" role="button" @click="setDensity(i)">{{ choice }}</text>
+              </view>
+              <text v-if="density && !bulletItems.length" class="pad-copy mb-12">本集还没有可展示的评论</text>
+            </template>
+            <template v-else>
+              <view v-if="!feedMode" class="row mb-16">
+                <text class="pad-title">自动连播</text>
+                <switch :checked="autoNext" color="#f54fa4" @change="toggleAutoNext" />
+              </view>
+              <text v-if="playback?.authorization?.p2p" class="pad-copy mb-16" @click="togglePeerUpload">{{ peerUpload ? '关闭分片互传' : '开启分片互传' }}</text>
+              <text v-if="wide" class="pad-soft mb-20" role="button" @click="showCommentsFromSettings">评论 ›</text>
+              <text class="pad-soft mb-20" role="button" @click="showChatFromSettings">本剧群聊 ›</text>
+              <text class="pad-soft mb-20" role="button" @click="showPanelShare">分享剧目 ›</text>
+              <text class="pad-copy mb-20" role="button" @click="reportEpisode">举报本集 ›</text>
+            </template>
             <view class="row">
               <text class="pad-soft option-action" role="button" @click="clearScreen">清屏观看</text>
               <text class="pad-cta option-action" role="button" @click="closePanel">完成</text>
@@ -188,7 +205,7 @@
           </view>
           <view v-else>
             <text class="section-title pad-ellipsis mb-20" :max-lines="1">分享《{{ feedItem?.title || detail?.drama.title }}》</text>
-            <view class="pad-row mb-20">
+            <view class="pad-row share-card">
               <image class="share-cover" mode="aspectFill" :src="feedItem?.coverUrl || detail?.drama.coverUrl || ''" />
               <view class="list-info">
                 <text class="pad-title mb-6">第 {{ feedItem?.episodeNo || current?.episodeNo }} 集　·　{{ clock(positionMs) }}</text>
@@ -207,18 +224,18 @@
     </view>
     <view v-if="sheet" class="player__sheet-mask" @click="closeSheet" @touchstart.stop @touchend.stop>
       <view class="player__sheet options-sheet" :style="{ height: episodeSheetHeight + 'px' }" @click.stop>
-        <view class="player__sheet-handle" />
-        <view class="row mb-16">
+        <view class="handle-hit" role="button" aria-label="关闭选集" @click="closeSheet"><view class="player__sheet-handle" /></view>
+        <view class="row sheet-head">
           <text class="section-title">选集</text>
-          <text v-if="detail" class="muted-label">{{ dramaProgress(detail.drama, episodes.length) }}</text>
-          <view class="sheet-close" role="button" aria-label="关闭选集" @click="closeSheet"><image class="icon" src="/static/glyphs/sheet-close.png" /></view>
+          <text v-if="detail" class="muted-label">{{ episodeAccessLabel }}</text>
+
         </view>
         <scroll-view class="player__episode-scroll" direction="vertical">
           <EpisodeGrid :episodes="episodes" :current="episodeId" :owned="entitled" @choose="selectFromSheet" />
         </scroll-view>
         <view v-if="nextOffer || wholeOffer" class="row offer-buttons">
-          <text v-if="nextOffer" class="pad-soft option-action" role="button" @click="buy(nextOffer.id)">第 {{ nextOffer.episodeNo }} 集 {{ priceFor(nextOffer.id) }}</text>
-          <text v-if="wholeOffer" class="pad-cta option-action" role="button" @click="buy('')">整剧购买 {{ priceFor('') }}</text>
+          <text v-if="nextOffer" class="pad-soft buy-single" role="button" @click="buy(nextOffer.id)">第 {{ nextOffer.episodeNo }} 集 {{ priceFor(nextOffer.id) }}</text>
+          <text v-if="wholeOffer" class="pad-cta buy-whole" role="button" @click="buy('')">整剧购买 {{ priceFor('') }}</text>
         </view>
         <view class="sheet-safe" />
       </view>
@@ -233,7 +250,7 @@
       :episode-no="feedItem?.episodeNo || current?.episodeNo || 1"
       :title="feedItem?.title || detail?.drama.title || ''" :cover="feedItem?.coverUrl || detail?.drama.coverUrl || ''"
       @count="updateCommentCount" @close="closeComments" />
-    <SupportBubble player :default-top="compactActions ? 108 : 0" :disabled="commentOpen || sheet || chatOpen || !!panel || clean" @open="openSupport" @close="closeSupport" />
+    <SupportBubble player :default-top="compactActions ? 108 : 0" :disabled="wide || commentOpen || sheet || chatOpen || !!panel || clean" @open="openSupport" @close="closeSupport" />
   </view>
 </template>
 <script setup lang="ts">
@@ -278,6 +295,20 @@ const controller = new PlaybackController(service, (generation, text) => {
   episodeId = ref('');
 const { tablet, dark, height, width: screenWidth } = useScreen();
 const panel = ref('');
+const moreSettings = ref(false);
+function showChatFromSettings() {
+  if (!dramaId.value) return;
+  panel.value = '';
+  chatOpen.value = true;
+}
+function showPanelShare() { panel.value = 'share'; }
+const episodeAccessLabel = computed(() => {
+  if (!detail.value) return '';
+  const list = episodes.value;
+  const paid = list.findIndex(ep => ep.accessPolicy === 'paid');
+  const count = dramaProgress(detail.value.drama, list.length).split(' · ')[0];
+  return count + (paid > 0 ? '　·　前 ' + paid + ' 集免费' : paid < 0 && list.length ? '　·　全部免费' : '');
+});
 const clean = ref(false);
 const reversed = ref(false);
 const autoNext = ref(uni.getStorageSync('yingke.autoNext') !== false);
@@ -299,7 +330,7 @@ function updateLayout() {
   landscape.value = windowWidth > windowHeight;
   chatHeight.value = Math.min(530, Math.round(windowHeight * (landscape.value ? 0.88 : 0.62)));
   compactActions.value = !landscape.value && windowHeight < 735;
-  episodeSheetHeight.value = Math.min(498, Math.round(windowHeight * 0.82));
+  episodeSheetHeight.value = Math.min(547, Math.round(windowHeight * 0.82));
 }
 onResize(() => {
   updateLayout();
@@ -976,10 +1007,10 @@ function selectFromSheet(id: string) {
   else void choose(id);
 }
 function closeSheet() { sheet.value = false; resumeAfterOverlay(); }
-function openChat() {
-  if (!dramaId.value || !playback.value || error.value || anySheet()) return;
-  chatOpen.value = true;
-  pauseForOverlay();
+function showCommentsFromSettings() {
+  if (!episodeId.value) return;
+  panel.value = '';
+  commentOpen.value = true;
 }
 function closeChat() {
   if (!chatOpen.value) return;
@@ -989,6 +1020,7 @@ function closeChat() {
 }
 function showPanel(name: string) {
   if (anySheet() || !playback.value || error.value) return;
+  moreSettings.value = false;
   panel.value = name;
   pauseForOverlay();
 }
@@ -1191,19 +1223,22 @@ onUnmounted(() => {
 .pad-dark { background-color: #100d13; }
 .video-frame, .clean-exit { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background-color: #000; }
 .clean-exit { background-color: transparent; z-index: 6; }
-.video-frame-wide { left: 2.7%; right: 31.5%; top: 94px; bottom: 200px; border-radius: 18px; overflow: hidden; }
-.wide-top { position: absolute; top: 32px; left: 2.7%; right: 2.7%; }
-.close-wide { font-size: 26px; color: #241824; line-height: 44px; text-align: center; margin-left: 14px; }
-.directory { position: absolute; top: 94px; bottom: 32px; left: 70.3%; right: 2.7%; padding: 16px; }
-.order { font-size: 12px; line-height: 31px; padding: 0 16px; border-radius: 18px; margin-right: 12px; color: #695b69; }
-.directory-item { padding: 8px 12px; border-radius: 12px; margin-bottom: 6px; min-height: 58px; }
-.directory-no { width: 18%; min-width: 34px; }
+.video-frame-wide { left: 2.7%; right: 31.5%; top: 105px; bottom: 283px; border-radius: 18px; overflow: hidden; }
+.wide-top { position: absolute; top: 40px; left: 2.7%; right: 2.7%; }
+.close-wide { width: 48px; height: 40px; font-size: 22px; color: #241824; line-height: 38px; text-align: center; margin-left: 14px; border: 1px solid #ebdde8; border-radius: 20px; background-color: #fff; }
+.directory { position: absolute; top: 105px; bottom: 70px; left: 70.3%; right: 2.7%; padding: 20px 16px 14px; }
+.order { font-size: 12px; line-height: 30px; padding: 0 16px; border: 1px solid #ebdde8; border-radius: 18px; margin-right: 12px; color: #695b69; }
+.directory-item { padding: 8px 12px; border-radius: 12px; margin-bottom: 8px; min-height: 56px; }
+.directory-no { width: 16%; min-width: 34px; }
 .directory-time { color: #695b69; font-size: 11px; line-height: 17px; }
-.wide-controls { position: absolute; left: 2.7%; right: 31.5%; bottom: 32px; height: 245px; }
-.controls-bar { background-color: rgba(14, 9, 18, 0.62); height: 62px; padding: 0 24px; border-radius: 0 0 18px 18px; justify-content: space-between; }
-.wide-actions { margin-top: 12px; margin-bottom: 14px; justify-content: space-between; }
-.wide-action { width: 15.6%; border-radius: 12px; line-height: 40px; text-align: center; color: #241824; font-size: 13px; border: 1px solid rgba(154, 117, 141, .35); }
-.wide-note { font-size: 11px; color: #695b69; background-color: #fbe3ef; padding: 6px 14px; border-radius: 12px; }
+.wide-controls { position: absolute; left: 2.7%; right: 31.5%; bottom: 70px; height: 297px; }
+.controls-bar { background-color: rgba(23,19,28,0.56); height: 84px; padding: 0 26px; border-radius: 0 0 18px 18px; }
+.wide-actions { margin-top: 20px; margin-bottom: 38px; }
+.wide-action { flex: 1; max-width: 130px; margin-right: 12px; height: 42px; padding-left: 12px; border-radius: 14px; background-color: #fff; border: 1px solid #ebdde8; }
+.wide-icon { width: 18px; height: 18px; margin-right: 8px; flex-shrink: 0; }
+.wide-label { flex: 1; font-size: 12px; color: #584858; }
+.quality-action { margin-right: 0; flex: 1.2; }
+.wide-note { font-size: 11px; line-height: 24px; color: #695b69; background-color: #fbe3ef; padding: 0 14px; border-radius: 12px; }
 .player__video, .player__poster { position: absolute; width: 100%; height: 100%; top: 0; left: 0; }
 .player__top-fade { position: absolute; top: 0; left: 0; right: 0; height: 19%; background-image: linear-gradient(to bottom, rgba(0, 0, 0, .86), rgba(0, 0, 0, .43), rgba(0, 0, 0, 0)); }
 .player__top-fade-landscape { height: 96px; background-image: linear-gradient(to bottom, rgba(0, 0, 0, .5), rgba(0, 0, 0, 0)); }
@@ -1219,15 +1254,15 @@ onUnmounted(() => {
 .player__start { position: absolute; top: 44%; left: 25%; width: 50%; z-index: 4; }
 .player__buffering { position: absolute; top: 46%; left: 0; width: 100%; color: #fff; text-align: center; }
 .player__heading { color: #fff; font-size: 16px; font-family: HulaHoopUIBold; line-height: 22px; }
-.player__heading-feed { color: #ff8bc3; font-size: 25px; line-height: 32px; font-family: HulaHoopUIBold; margin-right: 4px; }
-.player__bottom { z-index: 5; position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 20px 22px; padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
-.player__bottom-feed { min-height: 0; padding-right: 78px; padding-top: 32px; }
+.player__heading-feed { color: #ff409a; font-size: 25px; line-height: 32px; font-family: HulaHoopUIBold; margin-right: 4px; }
+.player__bottom { z-index: 5; position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 20px 22px; padding-bottom: calc(30px + env(safe-area-inset-bottom)); }
+.player__bottom-feed { min-height: 0; padding-right: 20px; padding-top: 12px; }
 .player__bottom-landscape { min-height: 0; padding-top: 4px; padding-bottom: calc(4px + env(safe-area-inset-bottom)); padding-left: calc(20px + env(safe-area-inset-left)); padding-right: calc(20px + env(safe-area-inset-right)); }
 .player__caption-portrait { padding-right: 58px; }
 .player__title { color: #fff; font-size: 18px; font-family: HulaHoopUIBold; line-height: 31px; }
 .player__title-feed { font-size: 28px; line-height: 37px; margin-bottom: 7px; }
 .player__summary { color: #e4d8e0; font-size: 12px; line-height: 18px; }
-.player__actions { z-index: 6; position: absolute; right: 13px; bottom: 19%; }
+.player__actions { z-index: 6; position: absolute; right: 21px; bottom: 18.7%; }
 .player__actions-landscape { flex-direction: row; top: 12px; bottom: auto; right: calc(13px + env(safe-area-inset-right)); }
 .player__episode-trigger { align-items: center; width: 50px; min-height: 76px; }
 .player__action-circle { width: 48px; height: 48px; border-radius: 24px; background-color: rgba(44, 17, 36, .63); align-items: center; justify-content: center; }
@@ -1282,21 +1317,23 @@ onUnmounted(() => {
 .player__return { background-color: #32243a; border: 1px solid #4b394f; line-height: 42px; color: #fff; font-size: 13px; font-family: HulaHoopUIBold; }
 .player__sheet-mask { z-index: 36; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background-color: rgba(16, 11, 21, .64); justify-content: flex-end; }
 .player__sheet { background-color: #fff9fc; border-radius: 25px 25px 0 0; padding: 12px 20px 2px; flex-shrink: 1; background-image: linear-gradient(to bottom, #fff2f8, #ffffff); }
-.player__sheet-handle { background-color: #eaddE7; width: 48px; height: 4px; border-radius: 2px; align-self: center; margin-bottom: 14px; }
+.player__sheet-handle { background-color: #e7d9e1; width: 45px; height: 4px; border-radius: 2px; align-self: center; margin-bottom: 14px; }
 .player__episode-scroll { flex: 1; }
 .start-wide { width: 26%; left: 22%; }
 .buffer-wide { width: 65.8%; left: 2.7%; top: 38%; }
 .top-share, .top-more { font-size: 13px; color: #fff; padding: 8px 14px; border-radius: 20px; background-color: rgba(36, 20, 34, .64); }
 .top-more { font-size: 19px; padding: 5px 10px; background-color: transparent; }
 .options-sheet { width: 100%; max-width: 560px; align-self: center; }
-.option { flex-grow: 1; text-align: center; font-size: 13px; padding: 0 12px; margin: 0 5px 6px 0; line-height: 34px; border-radius: 20px; background-color: #fff; color: #695b69; }
+.option { flex: 1; text-align: center; font-size: 13px; padding: 0 3px; margin: 0 4px; line-height: 34px; border-radius: 17px; background-color: #fff; color: #695b69; }
 .selected-option { background-color: #fbe3ef; color: #bb185f; }
-.option-action { width: 48%; line-height: 44px; padding: 0 4px; }
+.option-action { width: 48%; line-height: 46px; padding: 0 4px; border-radius: 23px; }
 .panel-cancel { padding: 20px 0; text-align: center; color: #695b69; font-size: 14px; }
 .share-cover { width: 58px; height: 76px; border-radius: 9px; margin-right: 16px; }
-.offer-buttons { margin: 14px 0; }
+.offer-buttons { margin: 16px 0 51px; }
 .pad-white { color: #fff9fc; }
 .pad-muted { color: #cbbdca; }
+.round-back { margin-right: 14px; width: 40px; height: 40px; border-radius: 20px; background-color: #fff; border: 1px solid #ebdde8; }
+.night-outline { background-color: #1d171f; border-color: #493746; }
 .pad-soft-dark { color: #ff72b6; background-color: #33232f; }
 .hot { color: #f54fa4; }
 .bullet-overlay { position: absolute; top: 18%; left: 0; bottom: 24%; right: 0; overflow: hidden; pointer-events: none; }
@@ -1305,4 +1342,34 @@ onUnmounted(() => {
   white-space: nowrap; width: max-content;
   /* #endif */
 }
+.wide-toggle { width: 48px; height: 48px; margin-right: 22px; border-radius: 24px; justify-content: center; background-color: #fff; border: 1px solid #ebdde8; }
+.play-arrow { width: 0; height: 0; margin-left: 4px; border-left: 14px solid #f54fa4; border-top: 9px solid transparent; border-bottom: 9px solid transparent; }
+.pause-line { height: 16px; width: 4px; margin: 0 2px; border-radius: 2px; background-color: #f54fa4; }
+.short-video { bottom: 185px; }
+.short-controls { bottom: 14px; height: 255px; }
+.short-directory { bottom: 14px; }
+.episode-meta { margin-top: 6px; }
+.player__heading-box { position: relative; top: 12px; }
+.player__top-feed { margin-top: -6px; }
+.feed-active { align-items: center; }
+.feed-marker { height: 3px; width: 25px; border-radius: 2px; margin-top: 4px; background-color: #ff409a; }
+.caption-guide { margin-top: 6px; margin-bottom: 6px; }
+.settings-title { margin-bottom: 26px; }
+.settings-row { margin: 0 -4px 28px; }
+.settings-last { margin: 0 -4px 50px; }
+.share-card { margin: 6px 0 28px; }
+.handle-hit { align-self: center; width: 88px; height: 32px; }
+.sheet-head { height: 28px; margin-bottom: 12px; }
+.buy-single { width: 45%; line-height: 49px; padding: 0 4px; border-radius: 25px; }
+.buy-whole { width: 52%; line-height: 49px; padding: 0 4px; border-radius: 25px; background-image: linear-gradient(to bottom, #fa66ab, #df1c7e); }
+/* #ifdef WEB */
+.phone-seek { margin: 0 -14px; }
+.wide-seek { margin: -12px -14px 0; }
+/* #endif */
+.toggle-dark { background-color: #1d171f; border-color: #493746; }
+.wide-caption { margin-top: 7px; }
+.night-controls { background-image: linear-gradient(to bottom, rgba(16,12,18,0), rgba(16,12,18,0.83)); background-color: transparent; }
+.order-bar { margin: 4px 0 16px 6px; }
+.directory-tip { margin: 8px 6px 0; }
+.night-note { color: #cbbcc9; background-color: #2a202b; }
 </style>

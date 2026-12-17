@@ -4,35 +4,36 @@
     <image v-if="!tablet" class="profile__backdrop" src="/static/brand/profile-background.png" mode="scaleToFill" />
     <view v-if="!tablet" class="safe-top visual-safe-top" />
     <scroll-view class="page-scroll profile__scroll" direction="vertical">
-      <view :class="tablet ? 'pad-inset' : 'page-content profile__content'">
-        <view class="row profile__heading">
+      <view :class="tablet ? 'pad-inset profile-pad' : 'page-content profile__content'">
+        <view :class="['row','profile__heading',tablet ? 'wide-heading' : '']">
           <text :class="['title','visual-title','profile__page-title',dark ? 'pad-white' : '']">我的</text>
           <view
             class="tap-icon"
             role="button"
             aria-label="设置"
             @click="settings"
-            ><image class="icon" src="/static/glyphs/settings.png"
+            ><image :class="['icon',dark ? 'night-settings' : '']" src="/static/glyphs/settings.png"
           /></view>
         </view>
         <view :class="['profile__identity',tablet ? 'pad-row wide-identity' : '',dark ? 'pad-panel-dark' : '']" role="button" @click="manageAccount">
-          <view :class="['row','profile__identity-row',tablet ? 'list-info' : '']">
+          <view :class="['row','profile__identity-row',tablet ? 'list-info wide-identity-row' : '']">
             <view :class="['profile__avatar',tablet ? 'wide-profile-avatar' : '']"
               ><image
-                class="profile__avatar-icon"
+                :class="['profile__avatar-icon',tablet ? 'wide-avatar-icon' : '']"
                 :src="avatarSource"
                 :mode="showAvatar ? 'aspectFill' : 'aspectFit'"
                 @error="failedAvatarId = avatarId"
             /></view>
-            <view class="profile__intro profile__identity-intro">
+            <view :class="['profile__intro','profile__identity-intro',tablet ? 'wide-intro' : '']">
               <text :class="['profile__name',dark ? 'pad-white' : '']" :max-lines="1">{{
                 displayName
               }}</text>
               <text :class="['profile__description',dark ? 'pad-muted' : '']" :max-lines="1">{{
                 loggedIn ? '今天，也有好故事等你。' : '登录后同步追剧与观看记录'
               }}</text>
+              <text v-if="tablet" :class="['account-chip',dark ? 'pad-white' : '']">{{ loggedIn ? '账号与安全' : '登录 / 注册' }}</text>
             </view>
-            <text :class="['profile__account',dark ? 'pad-white' : '']">{{
+            <text v-if="!tablet" :class="['profile__account',dark ? 'pad-white' : '']">{{
               loggedIn ? '账号与安全 ›' : '登录 / 注册 ›'
             }}</text>
           </view>
@@ -41,12 +42,12 @@
               <text :class="['profile__stat-number',dark ? 'pad-white' : '']">{{ followedCount }}</text>
               <text :class="['profile__stat-text',dark ? 'pad-white' : '']">追剧</text>
             </view>
-            <view class="profile__stat-divider" />
+            <view v-if="!tablet" class="profile__stat-divider" />
             <view class="profile__stat-item" @click.stop="history">
               <text :class="['profile__stat-number',dark ? 'pad-white' : '']">{{ historyCount }}</text>
               <text :class="['profile__stat-text',dark ? 'pad-white' : '']">观看</text>
             </view>
-            <view class="profile__stat-divider" />
+            <view v-if="!tablet" class="profile__stat-divider" />
             <view class="profile__stat-item" role="button" @click.stop="openCircles">
               <text :class="['profile__stat-number',dark ? 'pad-white' : '']">{{ rainbowBalance === null ? '—' : rainbowBalance }}</text>
               <text :class="['profile__stat-text',dark ? 'pad-white' : '']">彩虹圈</text>
@@ -65,98 +66,125 @@
                 <image class="recent-cover" :src="item.coverUrl || ''" mode="aspectFill" />
                 <view class="list-info">
                   <text :class="['pad-title','pad-ellipsis',dark ? 'pad-white' : '']" :max-lines="1">{{ item.title }}</text>
-                  <text :class="['pad-copy',dark ? 'pad-muted' : '']">第 {{ item.episodeNo }} 集 · 看到 {{ clock(item.positionMs) }}</text>
+                  <text :class="['pad-copy',dark ? 'pad-muted' : '']">第 {{ item.episodeNo }} 集 · {{ item.durationMs ? '还剩 ' + clock(Math.max(0,item.durationMs - item.positionMs)) : '看到 ' + clock(item.positionMs) }}</text>
                 </view>
                 <text :class="['pad-copy',dark ? 'pad-muted' : '']">继续播放 ›</text>
               </view>
             </view>
           </view>
           <view :class="tablet ? 'wide-services' : ''">
-        <view v-if="!tablet" class="profile__checkin" role="button" @click="openCheckin">
-          <view class="profile__checkin-trail-frame"><image class="profile__checkin-trail" src="/static/brand/profile-checkin-trail.png" mode="scaleToFill" /></view>
-          <view class="profile__intro">
-            <text :class="['profile__menu-label',dark ? 'pad-white' : '']">签到有礼</text>
-            <text class="profile__description">每日签到领彩虹圈</text>
-          </view>
-          <text class="profile__checkin-action">去签到</text>
-          <image class="profile__checkin-coin" src="/static/brand/rainbow-circle.png" mode="aspectFit" />
-        </view>
-        <view :class="['profile__creator',tablet ? 'wide-creator' : '',dark ? 'pad-panel-dark' : '']" role="button" @click="creatorEnabled ? creatorCenter() : apply()">
-          <text :class="['profile__creator-title',dark ? 'pad-white' : '']">{{ creatorEnabled ? '创作者中心' : '创作者入驻' }}</text>
-          <view class="row profile__creator-row">
-            <image class="profile__entry-icon" src="/static/glyphs/creator-application.png" />
-            <text :class="['profile__description','profile__intro',dark ? 'pad-muted' : '']">{{ creatorEnabled ? '管理作品与创作数据' : '提交资料，申请入驻' }}</text>
-            <text class="profile__checkin-action profile__creator-action">{{ creatorEnabled ? '进入中心' : '立即申请' }}</text>
-          </view>
-        </view>
-        <text v-if="tablet" :class="['pad-heading','mb-10',dark ? 'pad-white' : '']">我的服务</text>
-        <view :class="['profile__menu',twoColumns ? 'wide-menu' : '',dark ? 'pad-panel-dark' : '']">
-          <view v-if="tablet" :class="['profile__menu-row',twoColumns ? 'service-item' : '']" role="button" @click="openCheckin">
-            <image class="profile__entry-icon" src="/static/brand/rainbow-circle.png" />
-            <text :class="['profile__menu-label',dark ? 'pad-white' : '']">签到有礼</text>
-          </view>
-          <view :class="['profile__menu-row',twoColumns ? 'service-item' : '']" role="button" @click="purchases">
-            <image
-              class="profile__entry-icon"
-              src="/static/glyphs/receipt.png"
-            /><text :class="['profile__menu-label',dark ? 'pad-white' : '']">账单</text
-            ><text v-if="!twoColumns" :class="['profile__menu-note',dark ? 'pad-white' : '']">消费明细</text
-            ><view v-if="!tablet" class="profile__menu-divider" /><image
-              v-if="!tablet" class="profile__chevron"
-              src="/static/glyphs/chevron-right.png"
-            />
-          </view>
-          <view :class="['profile__menu-row',twoColumns ? 'service-item' : '']" role="button" @click="history">
-            <image
-              class="profile__entry-icon"
-              src="/static/glyphs/design-history.png"
-            /><text :class="['profile__menu-label',dark ? 'pad-white' : '']">观看记录</text
-            ><text v-if="!twoColumns" :class="['profile__menu-note',dark ? 'pad-white' : '']">最近看过</text
-            ><view v-if="!tablet" class="profile__menu-divider" /><image
-              v-if="!tablet" class="profile__chevron"
-              src="/static/glyphs/chevron-right.png"
-            />
-          </view>
-          <view :class="['profile__menu-row',twoColumns ? 'service-item' : '']" role="button" @click="playSettings">
-            <image
-              class="profile__entry-icon"
-              src="/static/glyphs/volume.png"
-            /><text :class="['profile__menu-label',dark ? 'pad-white' : '']">播放设置</text
-            ><text v-if="!twoColumns" :class="['profile__menu-note',dark ? 'pad-white' : '']">自动连播</text
-            ><view v-if="!tablet" class="profile__menu-divider" /><image
-              v-if="!tablet" class="profile__chevron"
-              src="/static/glyphs/chevron-right.png"
-            />
-          </view>
-          <view
-            :class="['profile__menu-row',twoColumns ? 'service-item' : '']"
-            role="button"
-            @click="support"
-          >
-            <image
-              class="profile__entry-icon"
-              src="/static/glyphs/feedback-info.png"
-            /><text :class="['profile__menu-label',dark ? 'pad-white' : '']">问题与反馈</text
-            ><view v-if="!tablet" class="profile__menu-divider" /><image
-              v-if="!tablet" class="profile__chevron"
-              src="/static/glyphs/chevron-right.png"
-            />
-          </view>
-          <view :class="['profile__menu-row',twoColumns ? 'service-item' : '']" role="button" @click="privacy">
-            <image class="profile__entry-icon" src="/static/glyphs/privacy-shield.png" />
-            <text :class="['profile__menu-label',dark ? 'pad-white' : '']">隐私与条款</text>
-            <view v-if="!tablet" class="profile__menu-divider" /><image v-if="!tablet" class="profile__chevron" src="/static/glyphs/chevron-right.png" />
-          </view>
-          <!-- #ifdef WEB -->
-          <HomeScreenInstall entry="profile" variant="row" />
-          <!-- #endif -->
-        </view>
+            <view v-if="!tablet" class="profile__checkin" role="button" @click="openCheckin">
+              <view class="profile__checkin-trail-frame"><image class="profile__checkin-trail" src="/static/brand/profile-checkin-trail.png" mode="scaleToFill" /></view>
+              <view class="profile__intro">
+                <text :class="['profile__menu-label',dark ? 'pad-white' : '']">签到有礼</text>
+                <text class="profile__description">每日签到领彩虹圈</text>
+              </view>
+              <text class="profile__checkin-action">去签到</text>
+              <image class="profile__checkin-coin" src="/static/brand/rainbow-circle.png" mode="aspectFit" />
+            </view>
+            <text v-if="tablet" :class="['pad-heading','mb-12',dark ? 'pad-white' : '']">创作者中心</text>
+            <view v-if="tablet" :class="['pad-panel','pad-row','wide-creator',dark ? 'pad-panel-dark' : '']" role="button" @click="creatorEnabled ? creatorCenter() : apply()">
+              <view class="list-info">
+                <text :class="['pad-title','mb-6',dark ? 'pad-white' : '']">{{ creatorEnabled ? '管理作品与创作数据' : '创作者入驻' }}</text>
+                <text :class="['pad-copy','mb-12',dark ? 'pad-muted' : '']">{{ creatorEnabled ? '发布作品、查看内容表现' : '提交资料，申请入驻' }}</text>
+                <text :class="['pad-soft','creator-chip',dark ? 'pad-soft-dark' : '']">{{ creatorEnabled ? '进入中心' : '立即申请' }}</text>
+              </view>
+              <image class="creator-mark" src="/static/brand/icon-96.png" />
+            </view>
+            <view v-else class="profile__creator" role="button" @click="creatorEnabled ? creatorCenter() : apply()">
+              <text :class="['profile__creator-title',dark ? 'pad-white' : '']">{{ creatorEnabled ? '创作者中心' : '创作者入驻' }}</text>
+              <view class="row profile__creator-row">
+                <image class="profile__entry-icon" src="/static/glyphs/creator-application.png" />
+                <text :class="['profile__description','profile__intro',dark ? 'pad-muted' : '']">{{ creatorEnabled ? '管理作品与创作数据' : '提交资料，申请入驻' }}</text>
+                <text class="profile__checkin-action profile__creator-action">{{ creatorEnabled ? '进入中心' : '立即申请' }}</text>
+              </view>
+            </view>
+            <text v-if="tablet" :class="['pad-heading','mb-10',dark ? 'pad-white' : '']">我的服务</text>
+            <view :class="['profile__menu',twoColumns ? 'wide-menu' : '',dark ? 'pad-panel-dark' : '']">
+              <view v-if="tablet" :class="['profile__menu-row',twoColumns ? 'service-item' : '']" role="button" @click="openCheckin">
+                <image class="profile__entry-icon" src="/static/brand/rainbow-circle.png" />
+                <view class="list-info">
+                  <text :class="['profile__menu-label',dark ? 'pad-white' : '']">签到有礼</text>
+                  <text v-if="twoColumns" :class="['service-note',dark ? 'pad-muted' : '']">领取彩虹圈</text>
+                </view>
+              </view>
+              <view :class="['profile__menu-row',twoColumns ? 'service-item' : '']" role="button" @click="purchases">
+                <image
+                  class="profile__entry-icon"
+                  src="/static/glyphs/receipt.png"
+                /><view class="list-info">
+                  <text :class="['profile__menu-label',dark ? 'pad-white' : '']">账单</text>
+                  <text v-if="twoColumns" :class="['service-note',dark ? 'pad-muted' : '']">消费明细</text>
+                </view
+                ><text v-if="!twoColumns" :class="['profile__menu-note',dark ? 'pad-white' : '']">消费明细</text
+                ><view v-if="!tablet" class="profile__menu-divider" /><image
+                  v-if="!tablet" class="profile__chevron"
+                  src="/static/glyphs/chevron-right.png"
+                />
+              </view>
+              <view :class="['profile__menu-row',twoColumns ? 'service-item' : '']" role="button" @click="history">
+                <image
+                  class="profile__entry-icon"
+                  src="/static/glyphs/design-history.png"
+                /><view class="list-info">
+                  <text :class="['profile__menu-label',dark ? 'pad-white' : '']">观看记录</text>
+                  <text v-if="twoColumns" :class="['service-note',dark ? 'pad-muted' : '']">最近看过的内容</text>
+                </view
+                ><text v-if="!twoColumns" :class="['profile__menu-note',dark ? 'pad-white' : '']">最近看过</text
+                ><view v-if="!tablet" class="profile__menu-divider" /><image
+                  v-if="!tablet" class="profile__chevron"
+                  src="/static/glyphs/chevron-right.png"
+                />
+              </view>
+              <view :class="['profile__menu-row',twoColumns ? 'service-item' : '']" role="button" @click="playSettings">
+                <image
+                  class="profile__entry-icon"
+                  src="/static/glyphs/volume.png"
+                /><view class="list-info">
+                  <text :class="['profile__menu-label',dark ? 'pad-white' : '']">播放设置</text>
+                  <text v-if="twoColumns" :class="['service-note',dark ? 'pad-muted' : '']">自动连播</text>
+                </view
+                ><text v-if="!twoColumns" :class="['profile__menu-note',dark ? 'pad-white' : '']">自动连播</text
+                ><view v-if="!tablet" class="profile__menu-divider" /><image
+                  v-if="!tablet" class="profile__chevron"
+                  src="/static/glyphs/chevron-right.png"
+                />
+              </view>
+              <view
+                :class="['profile__menu-row',twoColumns ? 'service-item' : '']"
+                role="button"
+                @click="support"
+              >
+                <image
+                  class="profile__entry-icon"
+                  src="/static/glyphs/feedback-info.png"
+                /><view class="list-info">
+                  <text :class="['profile__menu-label',dark ? 'pad-white' : '']">问题与反馈</text>
+                  <text v-if="twoColumns" :class="['service-note',dark ? 'pad-muted' : '']">提交问题</text>
+                </view
+                ><view v-if="!tablet" class="profile__menu-divider" /><image
+                  v-if="!tablet" class="profile__chevron"
+                  src="/static/glyphs/chevron-right.png"
+                />
+              </view>
+              <view :class="['profile__menu-row',twoColumns ? 'service-item' : '']" role="button" @click="privacy">
+                <image class="profile__entry-icon" src="/static/glyphs/privacy-shield.png" />
+                <view class="list-info">
+                  <text :class="['profile__menu-label',dark ? 'pad-white' : '']">隐私与条款</text>
+                  <text v-if="twoColumns" :class="['service-note',dark ? 'pad-muted' : '']">了解隐私政策</text>
+                </view>
+                <view v-if="!tablet" class="profile__menu-divider" /><image v-if="!tablet" class="profile__chevron" src="/static/glyphs/chevron-right.png" />
+              </view>
+              <!-- #ifdef WEB -->
+              <HomeScreenInstall entry="profile" variant="row" />
+              <!-- #endif -->
+            </view>
           </view>
         </view>
       </view>
     </scroll-view>
     <AppTabBar active="profile" :tablet="tablet" />
-    <SupportBubble :default-top="200" />
+    <SupportBubble :disabled="tablet || checkinOpen" :default-top="200" />
     <CheckinSheet v-if="checkinOpen" @close="checkinOpen = false" @state="syncCheckin" />
   </view>
 </template>
@@ -492,21 +520,36 @@ onShow(() => {
 .profile__checkin-action { flex-shrink: 0; }
 .profile__creator { height: auto; min-height: 92px; }
 .pad-page { background-color: #fff9fc; background-image: none; }
-.pad-dark { background-color: #100d13; }
-.wide-identity { height: 122px; min-height: 122px; flex-direction: row; align-items: center; padding: 12px 22px; margin: 0 0 24px; }
-.wide-profile-avatar { width: 82px; height: 82px; margin-top: 0; border-radius: 41px; }
-.wide-stats { width: 42%; margin: 0 0 0 20px; }
+
+.wide-identity { height: 120px; min-height: 120px; flex-direction: row; align-items: center; padding: 14px 23px; margin: 0 0 20px; }
+.wide-profile-avatar { width: 88px; height: 88px; top: 0; margin-top: 0; border-radius: 44px; }
+.wide-stats { width: 43%; margin: 0 0 0 16px; border-top-width: 0; border-left: 1px solid #ebdde8; height: 90px; }
 .wide-main { flex-direction: row; align-items: flex-start; }
 .wide-history { flex: 1; min-width: 0; margin-right: 20px; }
 .history-more { color: #e3388b; font-size: 13px; line-height: 30px; }
-.history-panel { padding: 8px 20px; min-height: 80px; justify-content: center; }
-.history-entry { padding: 12px 0; }
-.recent-cover { width: 75px; height: 100px; border-radius: 10px; margin-right: 14px; }
+.history-panel { padding: 4px 20px; min-height: 80px; justify-content: center; }
+.history-entry { padding: 13px 0; }
+.recent-cover { width: 76px; height: 92px; border-radius: 10px; margin-right: 14px; }
 .wide-menu { flex-direction: row; flex-wrap: wrap; padding: 14px 20px; }
-.service-item { width: 50%; flex-shrink: 0; }
-.wide-services { width: 34%; min-width: 294px; }
-.wide-creator { margin-top: 0; min-height: 144px; justify-content: center; }
+.service-item { width: 50%; height: 63px; flex-shrink: 0; }
+.wide-services { width: 33.6%; min-width: 294px; }
+.wide-creator { margin: 0 0 14px; height: 162px; padding: 18px 22px; }
 .pad-panel-dark { background-color: #1e1921; border-color: #382d3b; background-image: none; }
+
+.profile-pad { padding-top: 0; }
+.wide-heading { min-height: 40px; margin-bottom: 1px; }
+.wide-intro { padding-left: 108px; margin-top: 0; }
+.wide-identity-row { height: 88px; }
+.wide-avatar-icon { width: 82px; height: 82px; border-radius: 41px; }
+.account-chip { align-self: flex-start; line-height: 28px; font-size: 12px; color: #584454; margin-top: 6px; border-radius: 15px; border: 1px solid #ebdde8; padding: 0 19px; }
+.creator-chip { align-self: flex-start; line-height: 32px; font-size: 13px; padding: 0 15px; }
+.creator-mark { width: 72px; height: 72px; border-radius: 20px; }
+.service-note { font-size: 11px; line-height: 17px; color: #786776; }
+.pad-page { background-image: none; background-color: #fff9fc; }
+.pad-dark { background-color: #100d13; }
 .pad-white { color: #fff9fc; }
 .pad-muted { color: #cbbdca; }
+/* #ifdef WEB */
+.night-settings { filter: brightness(2.6); }
+/* #endif */
 </style>

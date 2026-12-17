@@ -7,7 +7,7 @@
     />
     <text :class="['empty-title',dark ? 'empty-white' : '']">{{ title }}</text>
     <text v-if="description.length > 0" :class="['empty-description',dark ? 'empty-white' : '']">{{ description }}</text>
-    <button v-if="action.length > 0" class="empty-action" @click="emit('action')">
+    <button v-if="action.length > 0" :class="['empty-action', illustration === 'search' ? 'try-search' : '']" @click="emit('action')">
       {{ action }}
     </button>
   </view>
@@ -107,7 +107,11 @@ const art = computed(() => {
 }
 .empty-dark { background-color: #1e1921; border-color: #382d3b; }
 .empty-white { color: #fff9fc; }
-.no-match { min-height: 248px; background-color: transparent; border-width: 0; box-shadow: none; margin-bottom: 30px; padding: 16px 0; }
+.no-match { min-height: 266px; background-color: transparent; border-width: 0; box-shadow: none; margin-bottom: 30px; padding: 16px 0; }
 .search-art { width: 76px; height: 76px; margin-bottom: 18px; border-radius: 38px; background-color: #f54fa4; }
-.empty-action { color: #ffffff; padding: 0 28px; max-width: 100%; overflow: hidden; }
+.empty-action { color: #ffffff; padding: 0 28px; overflow: hidden; text-overflow: ellipsis; }
+.try-search { width: 199px; min-width: 0; padding: 0 12px; height: 42px; line-height: 42px; box-shadow: none; }
+/* #ifdef WEB */
+.empty-action { max-width: 100%; white-space: nowrap; }
+/* #endif */
 </style>
