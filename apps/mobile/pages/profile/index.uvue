@@ -176,7 +176,7 @@
                 <view v-if="!tablet" class="profile__menu-divider" /><image v-if="!tablet" class="profile__chevron" src="/static/glyphs/chevron-right.png" />
               </view>
               <!-- #ifdef WEB -->
-              <HomeScreenInstall entry="profile" variant="row" />
+              <HomeScreenInstall entry="profile" :dark="dark" />
               <!-- #endif -->
             </view>
           </view>

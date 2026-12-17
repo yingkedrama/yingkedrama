@@ -51,11 +51,12 @@ for (const file of [
 await cp(join(web, 'build-config.ts'), join(source, 'common/build-config.ts'));
 await mkdir(join(source, 'web'));
 for (const file of [
+  'home-screen',
   'home-screen-install.vue',
   'player-video.ts',
   'media-p2p.ts',
 ]) {
-  await cp(join(web, file), join(source, 'web', file));
+  await cp(join(web, file), join(source, 'web', file), { recursive: true });
 }
 await cp(
   join(mobile, 'node_modules/hls.js/dist/hls.mjs'),
