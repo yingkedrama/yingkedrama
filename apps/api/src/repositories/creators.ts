@@ -39,23 +39,6 @@ export function creatorOptions(search: string, cursor: string | null) {
   );
 }
 
-export function accounts(search: string, cursor: string | null) {
-  return query<
-    CreatorOption & {
-      status: string;
-      createdAt: string;
-      creatorEnabled: boolean;
-    }
-  >(
-    `SELECT u.id,COALESCE(u.display_name,'故事收藏家') AS "displayName",u.status,
-       (to_jsonb(u.created_at)#>>'{}') AS "createdAt",u.creator_enabled AS "creatorEnabled"
-     FROM users u WHERE u.account_kind='registered' AND ($1::uuid IS NULL OR u.id<$1)
-       AND ($2='' OR u.id=$3::uuid OR lower(u.display_name)=lower($2))
-     ORDER BY u.id DESC LIMIT 21`,
-    [cursor, search, uuid.safeParse(search).data ?? null],
-  );
-}
-
 export async function activeCreator(id: string, db?: Db) {
   const [row] = await query(
     `SELECT id FROM users WHERE id=$1 AND status='active' AND account_kind='registered' AND creator_enabled ${db ? 'FOR SHARE' : ''}`,

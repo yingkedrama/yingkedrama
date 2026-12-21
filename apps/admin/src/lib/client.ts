@@ -70,32 +70,45 @@ export async function api<T>(
   }
   return response.json() as Promise<T>;
 }
-export function useResource<T>(path: string | null, refreshMs = 0) {
+export function useResource<T>(
+  path: string | null,
+  refreshMs = 0,
+  postBody?: object,
+) {
   const [resource, setResource] = useState<{
     path: string | null;
+    postBody: object | undefined;
     data: T | null;
     error: string;
     loading: boolean;
-  }>({ path, data: null, error: '', loading: !!path });
+  }>({ path, postBody, data: null, error: '', loading: !!path });
   const [version, setVersion] = useState(0);
   const reload = useCallback(() => setVersion((v) => v + 1), []);
   useEffect(() => {
     if (!path) {
-      setResource({ path, data: null, error: '', loading: false });
+      setResource({ path, postBody, data: null, error: '', loading: false });
       return;
     }
     const controller = new AbortController();
-    setResource((previous) => ({
-      path,
-      data: previous.path === path ? previous.data : null,
-      error: '',
-      // Keep an existing view mounted during polling, especially its video.
-      loading: previous.path !== path || previous.data === null,
-    }));
-    api<T>(path, { signal: controller.signal })
+    setResource((previous) => {
+      const sameRequest =
+        previous.path === path && previous.postBody === postBody;
+      return {
+        path,
+        postBody,
+        data: sameRequest ? previous.data : null,
+        error: '',
+        // Keep an existing view mounted during polling, especially its video.
+        loading: !sameRequest || previous.data === null,
+      };
+    });
+    api<T>(path, {
+      signal: controller.signal,
+      ...(postBody ? { method: 'POST', body: postBody } : {}),
+    })
       .then((data) => {
         if (!controller.signal.aborted)
-          setResource({ path, data, error: '', loading: false });
+          setResource({ path, postBody, data, error: '', loading: false });
       })
       .catch((e: unknown) => {
         if (!controller.signal.aborted)
@@ -106,14 +119,14 @@ export function useResource<T>(path: string | null, refreshMs = 0) {
           }));
       });
     return () => controller.abort();
-  }, [path, version]);
+  }, [path, postBody, version]);
   useEffect(() => {
     if (!refreshMs) return;
     const timer = setInterval(reload, refreshMs);
     return () => clearInterval(timer);
   }, [refreshMs, reload]);
   const current =
-    resource.path === path
+    resource.path === path && resource.postBody === postBody
       ? resource
       : { data: null, error: '', loading: !!path };
   return {

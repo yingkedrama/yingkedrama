@@ -19,10 +19,10 @@ import {
   DiscussionReports,
 } from './pages/community';
 import { Operations, Accounts, Analytics } from './pages/operations';
+import { CommerceUsers } from './pages/commerce-users';
 import {
   CommerceProducts,
   CommerceOrders,
-  CommerceUsers,
   CommerceFinance,
 } from './pages/commerce';
 

@@ -8,6 +8,8 @@
 
 新增 [0003_identity_commerce.sql](../packages/database/migrations/0003_identity_commerce.sql) 与 [0004_payment_reconciliation.sql](../packages/database/migrations/0004_payment_reconciliation.sql)，已在本项目开发库应用。包含正式用户身份、验证码、轮换会话、商品、价格版本、订单、交易、成功核对通知去重、来源权益、退款和补偿租约。细节见[用户账号](user-auth.md)与[购买专题](commerce.md)；尚未实现商店内购。
 
+[0049_admin_user_provisioning.sql](../packages/database/migrations/0049_admin_user_provisioning.sql) 允许 `user_identities.verified_at` 为空，供后台创建账号时预留邮箱。既有唯一约束继续防止地址重复。用户使用邮箱验证码设置首个密码时，在同一事务内填写验证时间与密码摘要。现有表权限保持适用，验证过的邮箱记录无需回写。
+
 新增 [0005](../packages/database/migrations/0005_security.sql)—[0007](../packages/database/migrations/0007_financial_consistency.sql)：加密媒体元数据、摘要播放租约、支付 inbox、任务领取令牌、账单/差异/告警与延迟财务一致性约束。订单价格/商户快照不可变；提交时确保付款事实、订单与来源权益匹配。测试数据删除同样应在一个事务内按引用顺序处理。
 
 新增 [0008_zpay.sql](../packages/database/migrations/0008_zpay.sql)：扩展 ZPAY 订单/交易/inbox 约束，新增加密商户凭证、单例支付配置与唯一退款尝试记录；保留历史商户用于旧订单核对。配置权限、加密主密钥及退款不明处理见 [ZPAY 专题](zpay.md)。

@@ -109,7 +109,7 @@ App Store / Google Play 已实现内购商品映射、原生桥接、服务端�
 - 用户：`/api/v1/commerce/methods`、`products/:dramaId`、`entitlements/:dramaId`、`orders`、`orders/pending`、`orders/:id`、`orders/:id/checkout`、`orders/:id/reconcile`、`orders/:id/cancel`。下单使用 UUID `Idempotency-Key`，用户态全程 bearer 及 `no-store`。`GET /orders/pending` 传 `dramaId` 和可选的 `episodeId`，省略 `episodeId` 表示整剧，返回 `{ order }`，没有重叠的有效待付款订单时 `order` 为 `null`。`POST /orders/:id/cancel` 返回 `{ ok, order }`，按提交时的订单状态更新页面。先部署 API，再更新网页和 App。
 - 网页购买在当前标签页打开受信任的 ZPAY 或 Stripe HTTPS 收银台。`GET /payments/return` 返回不缓存的 303，跳转到固定的呼拉圈网页支付结果页，仅转发合法订单 ID 与 Stripe 的取消提示。ZPAY 回跳可用 `out_trade_no` 还原订单 ID，缺少 ID 时使用购买标签页暂存的本人订单。登录过期后，登录即可恢复核对。取消提示只影响显示，订单状态和播放权益来自服务端核验。
 - 用户订单新增 `dramaId` 与可空的 `episodeId`，取自订单快照。支付结果页从本人订单获取剧集，已购单集返回对应分集，整剧进入该剧播放。App 唤起依赖安装包注册的支付返回链接，受系统浏览器限制时可手动切回 App。上线需同时更新 API、网页及包含链接配置的安装包。
-- 管理：`/admin/api/v1/commerce/products`（GET 可传 UUID `dramaId`）、`products/episodes/:id`、`products/capabilities`、`orders`、`orders/:id/reconcile`、`orders/:id/refund`、`users`、`users/:id`。沿用后台 Cookie、Origin 和 CSRF 校验。
+- 管理：`/admin/api/v1/commerce/products`（GET 可传 UUID `dramaId`）、`products/episodes/:id`、`products/capabilities`、`orders`、`orders/:id/reconcile`、`orders/:id/refund`。`users` 下的管理接口见[用户账号](user-auth.md#接口与运维)。沿用后台 Cookie、Origin 和 CSRF 校验。
 - 启用单集售卖或审核时若需要将该集切为付费且渠道未就绪，返回 `409 PAYMENT_NOT_CONFIGURED`。单集售卖已启用时，请求设为免费返回 `409 EPISODE_ON_SALE`。
 - 审核使用 `GET /admin/api/v1/commerce/products/quotes?status=pending&cursor=` 和 `POST /admin/api/v1/commerce/products/quotes/:id/decision`。通过传 `{ decision: "approve" }`，驳回传 `{ decision: "reject", reason }`。两项都要求 `commerce:write`，写请求沿用后台 CSRF 校验。
 - 财务：`/admin/api/v1/commerce/finance` 下的 `GET runs/issues/alerts/inbox`、`POST runs` 及 `POST retry/:kind/:id`，Cookie、Origin、CSRF 和财务权限均需验证。

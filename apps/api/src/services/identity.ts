@@ -100,7 +100,7 @@ export function identityService(delivery: CodeDelivery) {
       kind: 'email';
       identifier: string;
     }>(
-      "SELECT kind,identifier FROM user_identities WHERE user_id=$1 AND kind='email'",
+      "SELECT kind,identifier FROM user_identities WHERE user_id=$1 AND kind='email' AND verified_at IS NOT NULL",
       [userId],
     );
     if (!contact)
@@ -186,12 +186,9 @@ export function identityService(delivery: CodeDelivery) {
       const proof = await consume(input.challengeId, input.code, 'register');
       const hash = await hashPassword(input.password);
       return transaction(async (db) => {
-        const [u] = await query<{ id: string }>(
-          `INSERT INTO users(display_name,account_kind,password_hash) VALUES($1,'registered',$2) RETURNING id`,
-          [input.displayName, hash],
-          db,
+        const { id } = requireRow(
+          await repo.insertRegisteredUser(db, input.displayName, hash),
         );
-        const id = requireRow(u).id;
         await db.query(
           "INSERT INTO user_identities(user_id,kind,identifier) VALUES($1,'email',$2)",
           [id, proof.identifier],
@@ -213,7 +210,7 @@ export function identityService(delivery: CodeDelivery) {
     ) {
       await limited(remote, input.email);
       const [u] = await query<{ id: string; password_hash: string | null }>(
-        `SELECT u.id,u.password_hash FROM users u JOIN user_identities i ON i.user_id=u.id WHERE i.kind='email' AND i.identifier=$1 AND u.status='active'`,
+        `SELECT u.id,u.password_hash FROM users u JOIN user_identities i ON i.user_id=u.id WHERE i.kind='email' AND i.identifier=$1 AND i.verified_at IS NOT NULL AND u.status='active'`,
         [input.email],
       );
       const valid = await verify(
@@ -275,13 +272,14 @@ export function identityService(delivery: CodeDelivery) {
         );
         if (u) {
           await db.query(
+            "UPDATE user_identities SET verified_at=now() WHERE user_id=$1 AND kind='email' AND identifier=$2 AND verified_at IS NULL",
+            [u.id, proof.identifier],
+          );
+          await db.query(
             'UPDATE users SET password_hash=$2,updated_at=now() WHERE id=$1',
             [u.id, hash],
           );
-          await db.query(
-            'UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1',
-            [u.id],
-          );
+          await repo.revokeUserSessions(db, u.id);
         }
       });
       return { ok: true };
@@ -339,76 +337,19 @@ export function identityService(delivery: CodeDelivery) {
       await consume(input.challengeId, input.code, 'close', actor.userId);
       await transaction(async (db) => {
         await lockUser(db, actor.userId);
-        const [pending] = await query(
-          `SELECT id FROM purchase_orders WHERE user_id=$1 AND status='pending' AND expires_at>now() LIMIT 1`,
-          [actor.userId],
-          db,
-        );
-        if (pending)
-          throw new ApiError(409, 'ORDER_PENDING', '请先完成或取消待付款订单');
-        await db.query(
-          "UPDATE users SET status='closed',closed_at=now(),display_name='已注销用户',password_hash=NULL,avatar_id=NULL,avatar_image=NULL,updated_at=now() WHERE id=$1",
-          [actor.userId],
-        );
-        await db.query('DELETE FROM user_identities WHERE user_id=$1', [
-          actor.userId,
-        ]);
-        await db.query(
-          'UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1',
-          [actor.userId],
-        );
-        await db.query('DELETE FROM favorites WHERE user_id=$1', [
-          actor.userId,
-        ]);
-        await db.query('DELETE FROM drama_ratings WHERE user_id=$1', [
-          actor.userId,
-        ]);
-        await db.query('DELETE FROM daily_checkins WHERE user_id=$1', [
-          actor.userId,
-        ]);
-        await db.query('DELETE FROM rainbow_circle_balances WHERE user_id=$1', [
-          actor.userId,
-        ]);
-        await db.query('DELETE FROM watch_progress WHERE user_id=$1', [
-          actor.userId,
-        ]);
-        await db.query('DELETE FROM fan_members WHERE user_id=$1', [
-          actor.userId,
-        ]);
-        await db.query(
-          'DELETE FROM creator_follows WHERE user_id=$1 OR creator_id=$1',
-          [actor.userId],
-        );
-        await db.query('DELETE FROM drama_likes WHERE user_id=$1', [
-          actor.userId,
-        ]);
-        await db.query('DELETE FROM community_inbox_reads WHERE user_id=$1', [
-          actor.userId,
-        ]);
-        await db.query('DELETE FROM discussion_likes WHERE user_id=$1', [
-          actor.userId,
-        ]);
-        await db.query('DELETE FROM discussion_posts WHERE author_id=$1', [
-          actor.userId,
-        ]);
-        await db.query('DELETE FROM discussion_reports WHERE reporter_id=$1', [
-          actor.userId,
-        ]);
-        await db.query(
-          'DELETE FROM creator_applications WHERE applicant_id=$1',
-          [actor.userId],
-        );
-        await db.query('DELETE FROM support_tickets WHERE user_id=$1', [
-          actor.userId,
-        ]);
-        await db.query('DELETE FROM identity_challenges WHERE actor_id=$1', [
-          actor.userId,
-        ]);
+        await closeAccount(db, actor.userId);
       });
       return { ok: true };
     },
   };
 }
+// The caller locks the account before checking for orders or changing its status.
+export async function closeAccount(db: Db, userId: string) {
+  if (await repo.hasPendingOrder(db, userId))
+    throw new ApiError(409, 'ORDER_PENDING', '请先完成或取消待付款订单');
+  await repo.clearClosedUser(db, userId);
+}
+
 async function lockUser(db: Db, id: string) {
   const [u] = await query(
     "SELECT id FROM users WHERE id=$1 AND status='active' AND account_kind='registered' FOR UPDATE",

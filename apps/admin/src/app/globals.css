@@ -551,6 +551,18 @@ textarea::placeholder {
 .filters .search-input {
   margin-right: auto;
 }
+.commerce-user-search {
+  flex: 1;
+  max-width: 420px;
+}
+.commerce-user-email {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+td.commerce-user-email {
+  min-width: 12rem;
+  max-width: 26rem;
+}
 .table-wrap {
   overflow: auto;
 }

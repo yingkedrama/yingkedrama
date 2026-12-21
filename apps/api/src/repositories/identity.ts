@@ -2,6 +2,36 @@ import { query } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
 import type { UserProfile } from '@shortvideo/contracts';
 import { digest } from '@shortvideo/runtime';
+
+export async function insertRegisteredUser(
+  db: Db,
+  displayName: string,
+  passwordHash: string | null = null,
+) {
+  const [user] = await query<{ id: string }>(
+    `INSERT INTO users(display_name,account_kind,password_hash) VALUES($1,'registered',$2) RETURNING id`,
+    [displayName, passwordHash],
+    db,
+  );
+  return user;
+}
+
+export async function revokeUserSessions(db: Db, userId: string) {
+  await db.query(
+    'UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL',
+    [userId],
+  );
+}
+
+export async function hasPendingOrder(db: Db, userId: string) {
+  const [order] = await query(
+    `SELECT id FROM purchase_orders WHERE user_id=$1 AND status='pending' AND expires_at>now() LIMIT 1`,
+    [userId],
+    db,
+  );
+  return Boolean(order);
+}
+
 export async function profile(
   id: string,
   db?: Db,
@@ -72,4 +102,39 @@ export async function mergeGuest(db: Db, target: string, token?: string) {
     "UPDATE users SET status='closed',closed_at=now() WHERE id=$1",
     [guest.user_id],
   );
+}
+
+export async function clearClosedUser(db: Db, userId: string) {
+  await db.query(
+    "UPDATE users SET status='closed',closed_at=now(),display_name='已注销用户',password_hash=NULL,creator_enabled=false,avatar_id=NULL,avatar_image=NULL,updated_at=now() WHERE id=$1",
+    [userId],
+  );
+  await db.query('DELETE FROM user_identities WHERE user_id=$1', [userId]);
+  await revokeUserSessions(db, userId);
+  await db.query('DELETE FROM favorites WHERE user_id=$1', [userId]);
+  await db.query('DELETE FROM drama_ratings WHERE user_id=$1', [userId]);
+  await db.query('DELETE FROM daily_checkins WHERE user_id=$1', [userId]);
+  await db.query('DELETE FROM rainbow_circle_balances WHERE user_id=$1', [
+    userId,
+  ]);
+  await db.query('DELETE FROM watch_progress WHERE user_id=$1', [userId]);
+  await db.query('DELETE FROM fan_members WHERE user_id=$1', [userId]);
+  await db.query(
+    'DELETE FROM creator_follows WHERE user_id=$1 OR creator_id=$1',
+    [userId],
+  );
+  await db.query('DELETE FROM drama_likes WHERE user_id=$1', [userId]);
+  await db.query('DELETE FROM community_inbox_reads WHERE user_id=$1', [
+    userId,
+  ]);
+  await db.query('DELETE FROM discussion_likes WHERE user_id=$1', [userId]);
+  await db.query('DELETE FROM discussion_posts WHERE author_id=$1', [userId]);
+  await db.query('DELETE FROM discussion_reports WHERE reporter_id=$1', [
+    userId,
+  ]);
+  await db.query('DELETE FROM creator_applications WHERE applicant_id=$1', [
+    userId,
+  ]);
+  await db.query('DELETE FROM support_tickets WHERE user_id=$1', [userId]);
+  await db.query('DELETE FROM identity_challenges WHERE actor_id=$1', [userId]);
 }

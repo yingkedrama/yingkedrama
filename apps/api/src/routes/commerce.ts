@@ -20,8 +20,6 @@ import {
   zpaySettingsInput,
   paymentChannelInput,
   paymentChannelNames,
-  creatorSearch,
-  creatorStatusInput,
 } from '@shortvideo/contracts';
 import type { Variables } from './admin';
 import { registered, identify } from '../services/identity';
@@ -36,8 +34,7 @@ import {
 import { decideQuote, listQuotes } from '../services/product-quotes';
 import { adminDramaPricing, setDramaPricing } from '../services/drama-pricing';
 import * as repo from '../repositories/commerce';
-import { accounts } from '../repositories/creators';
-import { setCreatorEnabled } from '../services/creators';
+import { adminUsers } from './admin-users';
 import { resolveGateways } from '../adapters/payments';
 import {
   readZpaySettings,
@@ -598,66 +595,7 @@ export function adminCommerceRoutes(gateways: GatewaySource) {
     return c.json({ ok: true });
   });
   api.route('/finance', finance);
-  api.get('/users', async (c) => {
-    if (!c.get('session').actor.permissions.includes('users:write'))
-      throw new ApiError(403, 'FORBIDDEN', '需要用户管理权限');
-    const input = z
-      .object({
-        q: creatorSearch.optional(),
-        cursor: uuid.optional(),
-      })
-      .parse(c.req.query());
-    const rows = await accounts(input.q ?? '', input.cursor ?? null);
-    return c.json({
-      items: rows.slice(0, 20),
-      nextCursor: rows.length > 20 ? rows[19]?.id : null,
-    });
-  });
-  api.put('/users/:id/creator', async (c) => {
-    const actor = c.get('session').actor;
-    if (!actor.permissions.includes('users:write'))
-      throw new ApiError(403, 'FORBIDDEN', '需要用户管理权限');
-    const input = creatorStatusInput.parse(await c.req.json());
-    return c.json(
-      await setCreatorEnabled(
-        actor,
-        c.get('requestId'),
-        uuid.parse(c.req.param('id')),
-        input.enabled,
-      ),
-    );
-  });
-  api.put('/users/:id', async (c) => {
-    if (!c.get('session').actor.permissions.includes('users:write'))
-      throw new ApiError(403, 'FORBIDDEN', '需要用户管理权限');
-    const input = z
-      .object({ status: z.enum(['active', 'disabled']) })
-      .strict()
-      .parse(await c.req.json());
-    const id = uuid.parse(c.req.param('id'));
-    await transaction(async (db) => {
-      const result = await db.query(
-        "UPDATE users SET status=$2,updated_at=now() WHERE id=$1 AND status<>'closed' AND account_kind='registered'",
-        [id, input.status],
-      );
-      if (!result.rowCount)
-        throw new ApiError(409, 'USER_UNAVAILABLE', '用户不存在或已注销');
-      await db.query(
-        'UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1',
-        [id],
-      );
-      await audit(
-        db,
-        c.get('session').actor,
-        c.get('requestId'),
-        'user.status',
-        'user',
-        id,
-        { status: input.status },
-      );
-    });
-    return c.json({ ok: true });
-  });
+  api.route('/users', adminUsers);
   return api;
 }
 export function paymentHooks(gateways: GatewaySource) {

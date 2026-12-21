@@ -5,6 +5,27 @@ export const phone = z
   .string()
   .regex(/^\+[1-9]\d{7,14}$/, '手机号需包含国际区号，如 +86138…');
 export const password = z.string().min(12, '密码至少 12 位').max(128);
+const userDisplayName = z.string().trim().min(1).max(80);
+export const adminUserQuery = z.object({
+  q: z.string().trim().min(1).max(254).optional(),
+  cursor: uuid.optional(),
+});
+export const adminUserCreateInput = z.strictObject({
+  email,
+  displayName: userDisplayName,
+});
+export const adminUserStatusInput = z.strictObject({
+  status: z.enum(['active', 'disabled']),
+});
+export interface AdminUser {
+  id: string;
+  displayName: string;
+  email: string | null;
+  emailVerified: boolean;
+  status: 'active' | 'disabled' | 'closed';
+  creatorEnabled: boolean;
+  createdAt: string;
+}
 export const accountChallengePurposes = [
   'bind',
   'close',
@@ -22,7 +43,7 @@ export const proofInput = z
 export const registerInput = proofInput
   .extend({
     password,
-    displayName: z.string().trim().min(1).max(80),
+    displayName: userDisplayName,
     deviceLabel: z.string().max(80).default('我的设备'),
     guestToken: z
       .string()
