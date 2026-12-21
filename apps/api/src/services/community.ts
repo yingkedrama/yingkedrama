@@ -75,6 +75,8 @@ export async function groups(
   cursor: string | null,
   id: string | null = null,
 ) {
+  if (kind === 'creator' && id === null && user === null)
+    return { items: [], nextCursor: null };
   const { items, nextCursor } = page(await repo.groups(kind, user, cursor, id));
   return {
     items: await Promise.all(

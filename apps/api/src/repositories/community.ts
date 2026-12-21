@@ -141,16 +141,19 @@ export function groups(
       ? `SELECT d.id,d.title,d.summary,c.name AS "categoryName",${cover} FROM dramas d
        LEFT JOIN categories c ON c.id=d.category_id
        LEFT JOIN operation_assets a ON a.id=d.cover_asset_id AND a.status='ready' WHERE d.status='published'`
-      : `SELECT u.id,COALESCE(nullif(profile.display_name,''),u.display_name,'创作者') AS title,
-         '与创作者和其他粉丝交流作品' AS summary,NULL::text AS "categoryName",u.avatar_id AS "avatarId",NULL::uuid AS "assetId",NULL::text AS bucket,NULL::text AS "objectKey"
-       FROM users u LEFT JOIN LATERAL (
+      : `SELECT u.id,COALESCE(nullif(u.display_name,''),(
          SELECT display_name FROM creator_applications WHERE applicant_id=u.id AND status='approved'
          ORDER BY created_at DESC,id DESC LIMIT 1
-       ) profile ON true WHERE u.status='active' AND u.creator_enabled AND u.account_kind='registered'`;
+       ),'创作者') AS title,
+         '与创作者和其他粉丝交流作品' AS summary,NULL::text AS "categoryName",u.avatar_id AS "avatarId",NULL::uuid AS "assetId",NULL::text AS bucket,NULL::text AS "objectKey"
+       FROM users u WHERE u.status='active' AND u.creator_enabled AND u.account_kind='registered'`;
   const follows =
     kind === 'drama'
       ? 'SELECT FROM favorites WHERE user_id=$2 AND drama_id=s.id'
       : 'SELECT FROM creator_follows WHERE user_id=$2 AND creator_id=s.id';
+  const membership =
+    'SELECT FROM fan_members WHERE kind=$1 AND subject_id=s.id AND user_id=$2';
+  const creatorList = kind === 'creator' && id === null;
   return query<
     Cover & {
       id: string;
@@ -165,12 +168,13 @@ export function groups(
     }
   >(
     `WITH subjects AS (
-      SELECT * FROM (${source}) available
-      WHERE ($3::uuid IS NULL OR id<$3) AND ($4::uuid IS NULL OR id=$4)
-      ORDER BY id DESC LIMIT 21
+      SELECT s.* FROM (${source}) s
+      WHERE ($3::uuid IS NULL OR s.id<$3) AND ($4::uuid IS NULL OR s.id=$4)
+      ${creatorList ? `AND EXISTS(${follows}) AND EXISTS(${membership})` : ''}
+      ORDER BY s.id DESC LIMIT 21
     )
     SELECT s.*,work.title AS "representativeTitle",EXISTS(${follows}) AS following,
-      EXISTS(SELECT FROM fan_members WHERE kind=$1 AND subject_id=s.id AND user_id=$2) AS joined,
+      EXISTS(${membership}) AS joined,
       coalesce(counts.total,0)::int AS "memberCount"
     FROM subjects s LEFT JOIN (
       SELECT subject_id,count(*) AS total FROM fan_members

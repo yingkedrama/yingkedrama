@@ -122,7 +122,7 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
         [ids.first, '剧集观众甲', false, bearer],
         [ids.second, '剧集观众乙', false, other],
         [ids.creator, '测试放映室', true, creatorToken],
-        [ids.applicant, '新创作者', false, applicant],
+        [ids.applicant, null, false, applicant],
       ] as const) {
         await db.query(
           "INSERT INTO users(id,display_name,account_kind,creator_enabled) VALUES($1,$2,'registered',$3)",
@@ -1012,6 +1012,74 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
       ),
       false,
     );
+
+    const creatorGroups = p + '/groups/creator';
+    const creatorRoom = creatorGroups + '/' + ids.applicant;
+    const listCreatorGroups = async (token?: string, cursor?: string) =>
+      json<{ items: FanSubject[]; nextCursor: string | null }>(
+        await request(
+          creatorGroups + (cursor ? '?cursor=' + cursor : ''),
+          'GET',
+          undefined,
+          token,
+        ),
+      );
+    const emptyGroups = { items: [], nextCursor: null };
+    const setCreatorRoom = async (
+      field: 'follow' | 'membership',
+      enabled: boolean,
+    ) =>
+      json(
+        await request(creatorRoom + '/' + field, 'PUT', { enabled }, bearer),
+      );
+    await setCreatorRoom('follow', true);
+    assert.deepEqual(await listCreatorGroups(bearer), emptyGroups);
+    await setCreatorRoom('membership', true);
+    const joinedGroups = await listCreatorGroups(bearer);
+    assert.deepEqual(
+      joinedGroups.items.map(({ id }) => id),
+      [ids.applicant],
+    );
+    assert.equal(joinedGroups.items[0]?.title, form.displayName);
+    assert.equal(joinedGroups.items[0]?.following, true);
+    assert.equal(joinedGroups.items[0]?.joined, true);
+    await json(
+      await request(creatorRoom + '/follow', 'PUT', { enabled: true }, other),
+    );
+    assert.deepEqual(await listCreatorGroups(other), emptyGroups);
+    assert.deepEqual(await listCreatorGroups(), emptyGroups);
+    assert.deepEqual(
+      await listCreatorGroups(bearer, ids.applicant),
+      emptyGroups,
+    );
+
+    const name = '改名后的创作者';
+    await json(
+      await request(
+        '/api/v1/auth/profile',
+        'PUT',
+        { displayName: name },
+        applicant,
+      ),
+    );
+    assert.equal((await listCreatorGroups(bearer)).items[0]?.title, name);
+    const renamedRoom = await json<FanSubject>(await request(creatorRoom));
+    assert.equal(renamedRoom.title, name);
+    assert.equal(renamedRoom.joined, false);
+    const creatorProfile = p + '/creators/' + ids.applicant;
+    for (const token of [undefined, applicant]) {
+      const renamedCreator = await json<PublicCreator>(
+        await request(creatorProfile, 'GET', undefined, token),
+      );
+      assert.equal(renamedCreator.name, name);
+      assert.equal(renamedCreator.introduction, '补交作品');
+    }
+
+    await setCreatorRoom('follow', false);
+    assert.deepEqual(await listCreatorGroups(bearer), emptyGroups);
+    await setCreatorRoom('follow', true);
+    await setCreatorRoom('membership', false);
+    assert.deepEqual(await listCreatorGroups(bearer), emptyGroups);
 
     const issue = post('客服问题测试');
     const ticket = await json<{ id: string }>(

@@ -18,8 +18,8 @@
           :class="['pad-soft','mr-12','group-pick',dark ? 'pad-soft-dark' : '', selected !== kind ? (dark ? 'unselected-night' : 'unselected') : '']">{{ label(kind) }}</text>
       </view>
       <view class="pad-row">
-        <text :class="['pad-heading','mr-12',dark ? 'pad-white' : '']">猜你喜欢的群聊</text>
-        <text :class="['pad-copy',dark ? 'pad-muted' : '']">和你的追剧偏好相符</text>
+        <text :class="['pad-heading','mr-12',dark ? 'pad-white' : '']">{{ selected === 'creator' ? '我的创作者群聊' : '猜你喜欢的群聊' }}</text>
+        <text :class="['pad-copy',dark ? 'pad-muted' : '']">{{ selected === 'creator' ? '已关注且已加入' : '和你的追剧偏好相符' }}</text>
       </view>
     </view>
     <view v-else class="page-content community-header">
@@ -53,8 +53,8 @@
       <view v-else class="community-intro">
         <image class="community-intro-icon" src="/static/glyphs/community-comment.png" />
         <view class="list-info">
-          <text class="list-title mb-5">找到一起追剧的人</text>
-          <text class="muted-label">进群聊剧情，也能关注喜欢的创作者。</text>
+          <text class="list-title mb-5">我的创作者群聊</text>
+          <text class="muted-label">已关注且已加入的创作者粉丝群。</text>
         </view>
       </view>
       <view class="community-segments">
@@ -86,7 +86,9 @@
           :loading="loading"
           :error="error"
           :empty="!loading && !error && !items.length"
-          empty-illustration="people" empty-title="暂无粉丝群"
+          empty-illustration="people"
+          :empty-title="selected === 'creator' ? '暂无创作者群聊' : '暂无粉丝群'"
+          :empty-description="selected === 'creator' ? '在「发现」搜索创作者，关注后前往主页加入粉丝群。' : ''"
           @retry="load"
         />
         <view v-for="row in groupRows" :key="row.offset">
@@ -125,7 +127,7 @@
             </view>
             <view v-for="n in row.empty" :key="'space-' + n" class="grid-cell group-gap" />
           </view>
-          <view v-if="tablet && row.offset + row.items.length === Math.min(columns * 2, items.length)" :class="['pad-panel','row','group-more',dark ? 'pad-panel-dark' : '']" @click="openDiscover(true)">
+          <view v-if="tablet && selected === 'drama' && row.offset + row.items.length === Math.min(columns * 2, items.length)" :class="['pad-panel','row','group-more',dark ? 'pad-panel-dark' : '']" @click="openDiscover(true)">
             <view class="list-info">
               <text :class="['pad-title',dark ? 'pad-white' : '']">找到更多剧集同好</text>
               <text :class="['pad-copy',dark ? 'pad-muted' : '']">打开剧目详情，加入本剧群聊。</text>
@@ -234,11 +236,17 @@ function select(kind: FanKind) {
 }
 async function load() {
   const id = ++loadId;
+  const user = accountSession()?.user.id;
   loading.value = true;
+  moreBusy.value = false;
   error.value = '';
+  if (selected.value === 'creator') {
+    items.value = [];
+    cursor.value = '';
+  }
   try {
     const result = await community.groups(selected.value);
-    if (id !== loadId) return;
+    if (id !== loadId || accountSession()?.user.id !== user) return;
     items.value = result.items;
     cursor.value = result.nextCursor ?? '';
   } catch (e) {
@@ -250,16 +258,17 @@ async function load() {
 async function more() {
   if (!cursor.value || loading.value || moreBusy.value) return;
   const id = loadId;
+  const user = accountSession()?.user.id;
   moreBusy.value = true;
   try {
     const result = await community.groups(selected.value, cursor.value);
-    if (id !== loadId) return;
+    if (id !== loadId || accountSession()?.user.id !== user) return;
     items.value = [...items.value, ...result.items];
     cursor.value = result.nextCursor ?? '';
   } catch (e) {
     if (id === loadId) uni.showToast({ title: message(e), icon: 'none' });
   } finally {
-    moreBusy.value = false;
+    if (id === loadId) moreBusy.value = false;
   }
 }
 onShow(() => {
