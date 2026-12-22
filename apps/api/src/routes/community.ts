@@ -71,9 +71,10 @@ communityApi.get('/rankings/:kind', async (c) =>
 );
 communityApi.get('/cp-rankings/result', async (c) => {
   const month = cpMonth.optional().parse(c.req.query('month'));
-  return c.json(
-    await budget('community:cp-result', 2, () => cpResult(month ?? null)),
+  const result = await budget('community:cp-result', 2, () =>
+    cpResult(month ?? null),
   );
+  return result ? c.json(result) : c.body(null, 204);
 });
 communityApi.post('/cp-rankings/:id/votes', async (c) => {
   const viewer = await write(c.req.header('authorization'), 'cp-vote', 15);

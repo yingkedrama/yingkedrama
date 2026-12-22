@@ -60,11 +60,16 @@ test('CP votes, score adjustments, cast and monthly prize snapshot use the same 
       }),
       { remoteAddress: '198.51.100.74' },
     );
-    const parsed = await response.json();
+    const parsed =
+      response.status === 204 ? await response.text() : await response.json();
     assert.equal(response.status, status, JSON.stringify(parsed));
     return parsed as T;
   }
   try {
+    assert.equal(
+      await call(api + '/cp-rankings/result?month=' + past, 204),
+      '',
+    );
     await query("INSERT INTO users(id,account_kind) VALUES($1,'registered')", [
       user,
     ]);

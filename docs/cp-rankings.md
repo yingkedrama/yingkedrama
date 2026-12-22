@@ -23,7 +23,7 @@
 
 ## 数据和验收
 
-`GET /api/v1/community/rankings/cp` 返回当期榜单、双头像和有效彩虹圈。打榜使用 `POST /api/v1/community/cp-rankings/:id/votes`。`GET /api/v1/community/cp-rankings/result` 查询最近核定结果，可选 `month=YYYY-MM` 查询指定榜期。运营入口为 `/admin/api/v1/cp-rankings`，写请求沿用管理端 Origin、CSRF 和审计。应用 [0050 迁移](../packages/database/migrations/0050_cp_ranking_cast.sql) 后，按部署流程为 API 角色刷新新表授权。
+`GET /api/v1/community/rankings/cp` 返回当期榜单、双头像和有效彩虹圈。打榜使用 `POST /api/v1/community/cp-rankings/:id/votes`。`GET /api/v1/community/cp-rankings/result` 查询最近核定结果，可选 `month=YYYY-MM` 查询指定榜期。未核定时返回 HTTP 204。运营入口为 `/admin/api/v1/cp-rankings`，写请求沿用管理端 Origin、CSRF 和审计。应用 [0050 迁移](../packages/database/migrations/0050_cp_ranking_cast.sql) 后，按部署流程为 API 角色刷新新表授权。
 
 粉丝群通过社群页进入聊天，消息依时间正序，群公告置顶，加入后可从底部发言，长按消息可点赞或举报。新消息沿用群实时流，翻页可看更早消息。
 
