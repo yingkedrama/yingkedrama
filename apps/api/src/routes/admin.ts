@@ -55,6 +55,7 @@ import { ApiError, conflict } from '../errors';
 import { randomBytes } from 'node:crypto';
 import { adminCommerceRoutes } from './commerce';
 import { adminVerificationSettings } from './verification-settings';
+import { adminCpRanking } from './admin-cp-ranking';
 import { adminCommunity } from './admin-community';
 import { adminAppReleases } from './app-releases';
 import type { GatewaySource } from '../adapters/payments';
@@ -132,6 +133,7 @@ export function admin(gateways: GatewaySource) {
   });
   admin.route('/app-releases', adminAppReleases);
   admin.route('/community', adminCommunity);
+  admin.route('/cp-rankings', adminCpRanking);
   admin.route('/verification-settings', adminVerificationSettings);
   admin.get('/session', (c) => c.json(c.get('session')));
   admin.post('/auth/logout', async (c) => {
@@ -581,7 +583,7 @@ export function admin(gateways: GatewaySource) {
         assetId,
       ]);
       const [a] = await query(
-        `UPDATE operation_assets a SET status='archived',row_version=row_version+1,updated_at=now() WHERE id=$1 AND row_version=$2 AND NOT EXISTS(SELECT 1 FROM dramas WHERE cover_asset_id=a.id OR cp_cover_asset_id=a.id OR cover_source_asset_id=a.id OR ranking_cover_asset_id=a.id OR featured_cover_asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM banners WHERE image_asset_id=a.id) RETURNING id`,
+        `UPDATE operation_assets a SET status='archived',row_version=row_version+1,updated_at=now() WHERE id=$1 AND row_version=$2 AND NOT EXISTS(SELECT 1 FROM dramas WHERE cover_asset_id=a.id OR cp_cover_asset_id=a.id OR cover_source_asset_id=a.id OR ranking_cover_asset_id=a.id OR featured_cover_asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM banners WHERE image_asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM drama_cast WHERE image_asset_id=a.id) RETURNING id`,
         [assetId, input.rowVersion],
         db,
       );

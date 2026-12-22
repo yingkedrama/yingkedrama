@@ -8,6 +8,7 @@ import type {
   Session,
   Drama,
   AdminDrama,
+  CastMember,
   CreatorOption,
   Category,
   Asset,
@@ -454,6 +455,9 @@ export function DramaForm({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const [coverId, setCoverId] = useState(drama?.coverAssetId ?? '');
+  const [cast, setCast] = useState<CastMember[]>(drama?.cast ?? []);
+  const [castUploading, setCastUploading] = useState('');
+  const [castError, setCastError] = useState('');
   const [cpName, setCpName] = useState(drama?.cpName ?? '');
   const [cpCover, setCpCover] = useState(drama?.cpCoverAssetId ?? '');
   const portraits = assets.data?.filter(
@@ -486,7 +490,7 @@ export function DramaForm({
   }
   const attempt = useRef<{ payload: string; key: string } | null>(null);
   const close = () => {
-    if (!busy && !coverUpload) onClose();
+    if (!busy && !coverUpload && !castUploading) onClose();
   };
   const [categoryId, setCategoryId] = useState(drama?.categoryId ?? '');
   const [creator, setCreator] = useState<CreatorOption | null>(
@@ -514,7 +518,7 @@ export function DramaForm({
         className="form-stack"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (busy || coverUpload) return;
+          if (busy || coverUpload || castUploading) return;
           setError('');
           const name = cpName.trim();
           if (!name && uploadedCpCover?.id === cpCover) {
@@ -530,6 +534,7 @@ export function DramaForm({
             creatorUserId: creator?.id ?? null,
             cpName: name || null,
             cpCoverAssetId: name && cpCover ? cpCover : null,
+            cast: cast.map(({ imageUrl: _, ...member }) => member),
             ...(drama ? { rowVersion: drama.rowVersion } : {}),
           };
           const payload = JSON.stringify(body);
@@ -571,6 +576,157 @@ export function DramaForm({
             defaultValue={drama?.summary}
           />
         </Field>
+        <fieldset
+          className="form-stack cast-editor"
+          disabled={busy || !!castUploading}
+        >
+          <legend>角色与演员</legend>
+          {cast.map((member, index) => (
+            <div key={member.id} className="cast-editor-row">
+              <div className="cast-editor-fields">
+                <Field label="演员名">
+                  <input
+                    required
+                    maxLength={80}
+                    value={member.actorName}
+                    onChange={(event) =>
+                      setCast(
+                        cast.map((row) =>
+                          row.id === member.id
+                            ? { ...row, actorName: event.target.value }
+                            : row,
+                        ),
+                      )
+                    }
+                  />
+                </Field>
+                <Field label="角色名">
+                  <input
+                    required
+                    maxLength={80}
+                    value={member.characterName}
+                    onChange={(event) =>
+                      setCast(
+                        cast.map((row) =>
+                          row.id === member.id
+                            ? { ...row, characterName: event.target.value }
+                            : row,
+                        ),
+                      )
+                    }
+                  />
+                </Field>
+              </div>
+              {member.imageUrl && (
+                <img
+                  className="cast-preview"
+                  src={member.imageUrl}
+                  alt={member.characterName || '官方人设图'}
+                />
+              )}
+              {canUploadCover && (
+                <Field label="官方人设图">
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={async (event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = '';
+                      if (!file) return;
+                      setCastUploading(member.id);
+                      setCastError('');
+                      try {
+                        const assetId = await uploadFile(
+                          file,
+                          'image',
+                          () => {},
+                        );
+                        const catalog = await api<Asset[]>('/assets');
+                        const imageUrl =
+                          catalog.find((asset) => asset.id === assetId)?.url ??
+                          null;
+                        setCast((rows) =>
+                          rows.map((row) =>
+                            row.id === member.id
+                              ? { ...row, imageAssetId: assetId, imageUrl }
+                              : row,
+                          ),
+                        );
+                      } catch (failure) {
+                        setCastError(errorText(failure));
+                      } finally {
+                        setCastUploading('');
+                      }
+                    }}
+                  />
+                </Field>
+              )}
+              {member.imageAssetId && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() =>
+                    setCast(
+                      cast.map((row) =>
+                        row.id === member.id
+                          ? { ...row, imageAssetId: null, imageUrl: null }
+                          : row,
+                      ),
+                    )
+                  }
+                >
+                  移除图片
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={index === 0}
+                onClick={() => {
+                  const rows = [...cast];
+                  const previous = rows[index - 1];
+                  if (previous) {
+                    rows[index - 1] = member;
+                    rows[index] = previous;
+                    setCast(rows);
+                  }
+                }}
+              >
+                上移
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() =>
+                  setCast(cast.filter((row) => row.id !== member.id))
+                }
+              >
+                移除角色
+              </Button>
+            </div>
+          ))}
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={cast.length >= 30}
+            onClick={() =>
+              setCast([
+                ...cast,
+                {
+                  id: crypto.randomUUID(),
+                  actorName: '',
+                  characterName: '',
+                  imageAssetId: null,
+                  imageUrl: null,
+                },
+              ])
+            }
+          >
+            添加角色
+          </Button>
+          {castUploading && <p role="status">正在上传官方人设图…</p>}
+          {castError && <Notice error>{castError}</Notice>}
+        </fieldset>
         <Field
           label="题材"
           hint={categories.error || '在左侧「题材管理」新增或启用题材。'}
@@ -608,7 +764,7 @@ export function DramaForm({
           <select
             value={cpCover}
             onChange={(event) => setCpCover(event.target.value)}
-            disabled={busy || coverUpload}
+            disabled={busy || coverUpload || !!castUploading}
           >
             <option value="">沿用剧目封面</option>
             {cpCover && !portraits?.some((asset) => asset.id === cpCover) && (
@@ -632,7 +788,7 @@ export function DramaForm({
           <div className="field">
             <span>上传 CP 榜图片 · 3:4</span>
             <PortraitPicker
-              disabled={busy || coverUpload}
+              disabled={busy || coverUpload || !!castUploading}
               onSelect={(file) => void uploadCpCover(file)}
             />
           </div>
@@ -753,11 +909,14 @@ export function DramaForm({
             type="button"
             variant="secondary"
             onClick={close}
-            disabled={busy || coverUpload}
+            disabled={busy || coverUpload || !!castUploading}
           >
             取消
           </Button>
-          <Button type="submit" disabled={busy || coverUpload}>
+          <Button
+            type="submit"
+            disabled={busy || coverUpload || !!castUploading}
+          >
             {busy ? '保存中…' : drama ? '保存剧目' : '创建并继续'}
           </Button>
         </div>

@@ -197,18 +197,26 @@ function DramaChoices({
 
 export function BannerForm({
   banner,
+  initialTarget,
   dramas,
   onClose,
   onSaved,
 }: {
   banner: Banner | null;
+  initialTarget?: { id: string; title: string };
   dramas: Drama[];
   onClose: () => void;
   onSaved: () => void;
 }) {
   const assets = useResource<Asset[]>('/assets');
-  const library = useSavedDramas(dramas, banner ? [banner.targetDramaId] : []);
-  const [title, setTitle] = useState(banner?.title ?? '');
+  const initialTargetId = banner?.targetDramaId ?? initialTarget?.id ?? '';
+  const library = useSavedDramas(
+    dramas,
+    initialTargetId ? [initialTargetId] : [],
+  );
+  const [title, setTitle] = useState(
+    banner?.title ?? initialTarget?.title ?? '',
+  );
   const [imageId, setImageId] = useState(banner?.imageAssetId ?? '');
   const [target, setTarget] = useState<Drama | null>(null);
   const [status, setStatus] = useState(banner?.status ?? 'draft');
@@ -218,9 +226,8 @@ export function BannerForm({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const drama =
-    target ?? library.items.find((d) => d.id === banner?.targetDramaId);
-  const targetId = target?.id ?? banner?.targetDramaId ?? '';
+  const drama = target ?? library.items.find((d) => d.id === initialTargetId);
+  const targetId = target?.id ?? initialTargetId;
   const image = assets.data?.find((a) => a.id === imageId);
   const imageUrl =
     image?.url ?? (imageId === banner?.imageAssetId ? banner.imageUrl : null);
@@ -409,10 +416,19 @@ export function BannerForm({
                 <div className={styles.chosen}>
                   <Cover
                     url={drama?.coverUrl ?? null}
-                    title={drama?.title ?? banner?.dramaTitle ?? ''}
+                    title={
+                      drama?.title ??
+                      banner?.dramaTitle ??
+                      initialTarget?.title ??
+                      ''
+                    }
                   />
                   <div>
-                    <b>{drama?.title ?? banner?.dramaTitle}</b>
+                    <b>
+                      {drama?.title ??
+                        banner?.dramaTitle ??
+                        initialTarget?.title}
+                    </b>
                     <small>
                       {drama?.categoryName ?? '轮播点击后跳转至此剧目'}
                     </small>

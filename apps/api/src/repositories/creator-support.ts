@@ -61,7 +61,11 @@ export async function ledger(id: string) {
       LEFT JOIN LATERAL (SELECT display_name FROM creator_applications WHERE applicant_id=u.id AND status='approved'
        ORDER BY created_at DESC,id DESC LIMIT 1) a ON TRUE
       WHERE g.sender_id=$1 ORDER BY g.created_at DESC,g.id DESC LIMIT 30)
-    ORDER BY created_at DESC,id DESC LIMIT 30
+      UNION ALL
+    (SELECT v.id::text,'CP 打榜 · '||d.title,-v.circles,v.created_at
+      FROM cp_votes v JOIN dramas d ON d.id=v.drama_id
+      WHERE v.user_id=$1 ORDER BY v.created_at DESC,v.id DESC LIMIT 30)
+  ORDER BY created_at DESC,id DESC LIMIT 30
   ) SELECT coalesce((SELECT balance FROM rainbow_circle_balances WHERE user_id=$1),0) AS balance,
     EXISTS(SELECT FROM daily_checkins WHERE user_id=$1 AND reward_date=(now() AT TIME ZONE 'Asia/Shanghai')::date) AS "claimedToday",
     coalesce(json_agg(json_build_object('id',id,'label',label,'delta',delta,'createdAt',created_at)

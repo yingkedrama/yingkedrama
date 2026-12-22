@@ -1,0 +1,36 @@
+<template>
+  <view v-if="members.length" class="cast">
+    <text :class="['cast-title',dark?'cast-light':'']">演员名单</text>
+    <scroll-view class="cast-scroll" direction="horizontal" :show-scrollbar="false">
+      <view class="cast-row">
+        <view v-for="member in members" :key="member.id" class="cast-person" :aria-label="member.actorName+'（'+member.characterName+'）'">
+          <image v-if="member.imageUrl && !failed.includes(member.id)" class="cast-avatar" :src="member.imageUrl" mode="aspectFill" @error="unavailable(member.id)" />
+          <view v-else class="cast-avatar cast-fallback"><text class="cast-initial">{{ member.characterName.slice(0,1) }}</text></view>
+          <text :class="['cast-name',dark?'cast-light':'']" :max-lines="1">{{ member.actorName }}</text>
+          <text :class="['cast-character',dark?'cast-muted-light':'']" :max-lines="1">（{{ member.characterName }}）</text>
+        </view>
+      </view>
+    </scroll-view>
+  </view>
+</template>
+<script setup lang="ts">
+import { ref } from 'vue';
+import type { CastMember } from '../common/types';
+defineProps<{ members: CastMember[]; dark?: boolean }>();
+const failed=ref<string[]>([]);
+function unavailable(id:string) { if(!failed.value.includes(id)) failed.value=[...failed.value,id]; }
+</script>
+<style>
+.cast { margin: 12px 0 17px; }
+.cast-title { color: #251625; font-family: HulaHoopUIBold; font-size: 14px; margin-bottom: 10px; }
+.cast-scroll { width: 100%; }
+.cast-row { flex-direction: row; }
+.cast-person { width: 74px; flex-shrink: 0; align-items: center; margin-right: 7px; }
+.cast-avatar { width: 52px; height: 52px; border-radius: 27px; background-color: #f0ddea; }
+.cast-fallback { align-items: center; justify-content: center; }
+.cast-initial { color: #77395a; font-size: 16px; }
+.cast-name { text-align: center; color: #2f1c2b; font-family: HulaHoopUIBold; font-size: 12px; margin-top: 5px; }
+.cast-character { text-align: center; color: #806576; font-size: 11px; margin-top: 2px; }
+.cast-light { color: #fff4fb; }
+.cast-muted-light { color: #dbc3d2; }
+</style>

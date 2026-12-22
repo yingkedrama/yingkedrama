@@ -1,142 +1,342 @@
 <template>
   <view class="page rankings">
-    <view class="ranking-hero">
+    <view class="ranking-background">
       <image v-if="headerCover" class="ranking-hero-image" :src="headerCover" mode="aspectFill" />
       <view class="ranking-shade" />
-      <view class="safe-top" />
-      <view class="ranking-toolbar">
-        <view class="ranking-back" role="button" aria-label="返回" @click="back">
-          <image class="ranking-back-icon" src="/static/glyphs/chevron-left-light.png" />
-        </view>
-      </view>
-      <text class="ranking-title">{{ activeLabel }}</text>
-      <text class="ranking-description">{{ description }}</text>
-      <view class="ranking-tabs">
-        <view v-for="tab in tabs" :key="tab.id"
-          :class="['ranking-tab', kind === tab.id ? 'ranking-tab-active' : '']"
-          role="button" @click="change(tab.id)">
-          <text :class="['ranking-tab-text', kind === tab.id ? 'ranking-tab-selected' : '']">{{ tab.label }}</text>
-        </view>
-      </view>
     </view>
-    <scroll-view class="page-scroll ranking-sheet" direction="vertical">
+    <scroll-view class="page-scroll" direction="vertical" :show-scrollbar="false">
       <view class="ranking-content">
-        <Feedback :loading="loading" :error="error" :empty="!loading && !error && !items.length"
+        <view class="safe-top" />
+        <view class="ranking-toolbar">
+          <view class="ranking-back" role="button" aria-label="返回" @click="back">
+            <image class="ranking-back-icon" src="/static/glyphs/chevron-left-light.png" />
+          </view>
+          <text v-if="isCp" class="ranking-rules" role="button" @click="showRules">打榜规则 ›</text>
+        </view>
+        <text class="ranking-title">{{ activeLabel }}</text>
+        <text class="ranking-description">{{ description }}</text>
+        <view class="ranking-tabs">
+          <view v-for="tab in tabs" :key="tab.id" :class="['ranking-tab',kind===tab.id?'ranking-tab-active':'']"
+            role="button" @click="change(tab.id)">
+            <text :class="['ranking-tab-text',kind===tab.id?'ranking-tab-selected':'']">{{ tab.label }}</text>
+          </view>
+        </view>
+        <Feedback :loading="loading && !items.length" :error="error" :empty="!loading && !error && !items.length"
           empty-illustration="discover" empty-title="暂无榜单内容" @retry="load" />
-        <view v-for="(item, index) in items" :key="item.id" class="ranking-card" role="button"
-          :aria-label="item.title" @click="openDrama(item.id)">
-          <image v-if="item.coverUrl" class="ranking-cover" :src="item.coverUrl" mode="aspectFill" />
-          <view v-else class="ranking-cover" />
-          <view :class="['ranking-number', index === 0 ? 'ranking-first' : index === 1 ? 'ranking-second' : index === 2 ? 'ranking-third' : '']">
-            <text class="ranking-number-label">{{ index + 1 }}</text>
+        <view v-if="podium.length" class="podium">
+          <view v-for="place in podium" :key="place.rank" :class="['podium-column',place.rank===1?'podium-winner':'']">
+            <view :class="['podium-card',place.rank===1?'podium-gold':place.rank===2?'podium-blue':'podium-bronze']"
+              role="button" :aria-label="place.item.dramaTitle" @click="openDrama(place.item.id)">
+              <image v-if="place.item.coverUrl" class="podium-cover" :src="place.item.coverUrl" mode="aspectFill" />
+              <view :class="['podium-fade',place.rank===1?'fade-gold':place.rank===2?'fade-blue':'fade-bronze']" />
+              <image class="podium-frame" :src="frame(place.rank)" mode="scaleToFill" />
+              <view :class="['podium-copy',isCp?'podium-cp-copy':'']">
+                <CpAvatars v-if="isCp" :item="place.item" :large="place.rank===1" />
+                <text :class="['podium-name',place.rank===2?'podium-blue-text':place.rank===3?'podium-bronze-text':'']"
+                  :max-lines="1">{{ place.item.title }}</text>
+                <text v-if="isCp" class="podium-drama" :max-lines="1">{{ place.item.dramaTitle }}</text>
+                <text v-else class="podium-detail" :max-lines="1">{{ place.item.categoryName || '精选短剧' }}</text>
+                <text class="podium-score" :max-lines="1">{{ isCp ? count(place.item.score)+' 圈' : progress(place.item) }}</text>
+              </view>
+            </view>
+            <image :class="['podium-badge',place.rank===1?'podium-badge-first':'']" :src="badge(place.rank)"
+              :aria-label="'第 '+place.rank+' 名'" mode="aspectFit" />
+            <text v-if="isCp" class="podium-vote" role="button" :aria-label="'为 '+place.item.title+' 打榜'"
+              @click="openVote(place.item)">打榜</text>
           </view>
-          <view class="ranking-copy">
-            <text class="ranking-item-title" :max-lines="1">{{ item.title }}</text>
-            <text class="ranking-item-detail" :max-lines="1">{{ detail(item) }}</text>
-            <text class="ranking-score">{{ score(item) }}</text>
+        </view>
+        <view v-for="(item,index) in rows" :key="item.id" class="ranking-row">
+          <view class="ranking-row-main" role="button" :aria-label="item.dramaTitle" @click="openDrama(item.id)">
+            <text class="ranking-number">{{ index+4 }}</text>
+            <CpAvatars v-if="isCp" :item="item" />
+            <image v-else-if="item.coverUrl" class="ranking-cover" :src="item.coverUrl" mode="aspectFill" />
+            <view v-else class="ranking-cover" />
+            <view class="ranking-copy">
+              <text class="ranking-item-title" :max-lines="1">{{ item.title }}</text>
+              <text class="ranking-item-detail" :max-lines="1">{{ detail(item) }}</text>
+            </view>
           </view>
+          <view v-if="isCp" class="ranking-row-action">
+            <text class="ranking-score">{{ count(item.score) }} 圈</text>
+            <text class="ranking-vote" role="button" :aria-label="'为 '+item.title+' 打榜'" @click="openVote(item)">打榜</text>
+          </view>
+          <text v-else class="ranking-score">{{ progress(item) }}</text>
         </view>
       </view>
     </scroll-view>
-    <AppTabBar active="discover" :tablet="tablet" nested />
+    <view v-if="rulesOpen" class="ranking-overlay" @click="rulesOpen=false">
+      <view class="ranking-sheet" @click.stop>
+        <view class="ranking-sheet-title">
+          <text class="ranking-sheet-heading">CP 榜打榜规则</text>
+          <text class="ranking-close" role="button" aria-label="关闭规则" @click="rulesOpen=false">×</text>
+        </view>
+        <scroll-view class="ranking-rule-scroll" direction="vertical">
+          <text class="ranking-sheet-copy">按北京时间自然月计算。登录后可为参榜剧目投入彩虹圈，每投入 1 个增加 1 圈。</text>
+          <text class="ranking-sheet-copy">排名按有效彩虹圈总数排序。运营可调整剧目圈数，调整会影响最终排名与奖励。总数相同时依次按用户有效投入和剧目发布时间排序。</text>
+          <text class="ranking-sheet-copy">月底截止打榜，运营核定后公示有效总数大于 0 的前五名。获奖名单以核定结果为准。</text>
+          <view v-for="reward in rewards" :key="reward.rank" class="ranking-reward">
+            <text class="ranking-reward-rank">第 {{ reward.rank }} 名</text>
+            <view class="ranking-reward-copy">
+              <text class="ranking-reward-total">{{ reward.total }} 元{{ reward.banner?'　·　上 Banner':'' }}</text>
+              <text class="ranking-reward-detail">{{ reward.arivo }} ARIVO 算力费 + {{ reward.cash }} 元现金</text>
+            </view>
+          </view>
+          <view v-if="result" class="ranking-results">
+            <text class="ranking-sheet-heading">{{ result.month }} 获奖名单</text>
+            <text v-if="!result.winners.length" class="ranking-sheet-copy">本期无获奖剧目。</text>
+            <text v-for="winner in result.winners" :key="winner.dramaId" class="ranking-sheet-copy">第 {{ winner.rank }} 名　{{ winner.dramaTitle }} · {{ count(winner.score) }} 圈</text>
+          </view>
+          <text v-if="resultError" class="ranking-sheet-error" role="button" @click="showRules">获奖名单加载失败，点击重试</text>
+        </scroll-view>
+      </view>
+    </view>
+    <view v-if="selected" class="ranking-overlay" @click="closeVote">
+      <view class="ranking-sheet" @click.stop>
+        <view class="ranking-sheet-title">
+          <text class="ranking-sheet-heading">为 {{ selected.title }} 打榜</text>
+          <text class="ranking-close" role="button" aria-label="关闭打榜" @click="closeVote">×</text>
+        </view>
+        <text class="ranking-sheet-copy">{{ selected.dramaTitle }} · {{ selected.cpMonth }} 月榜</text>
+        <text v-if="walletLoading" class="ranking-sheet-copy">正在读取彩虹圈余额…</text>
+        <template v-else-if="balance>=0">
+          <text class="ranking-sheet-copy">可用 {{ balance }} 圈{{ amount>0 && amount<=balance?' · 投入后剩余 '+(balance-amount)+' 圈':'' }}</text>
+          <input class="ranking-input" type="number" :disabled="retrying || sending" :value="draft" aria-label="投入彩虹圈数量" @input="editAmount" />
+          <text v-if="amount>0 && amount<=balance" class="ranking-sheet-copy">本次增加 {{ amount }} 圈</text>
+        </template>
+        <text v-if="voteError" class="ranking-sheet-error">{{ voteError }}</text>
+        <button v-if="balance===0 || (balance>0 && amount>balance)" class="ranking-confirm" @click="checkinOpen=true">去签到</button>
+        <button v-else-if="balance<0 && !walletLoading" class="ranking-confirm" @click="wallet">重新读取余额</button>
+        <button v-else class="ranking-confirm" :disabled="sending || walletLoading || amount<1" @click="submitVote">{{ sending?'正在提交…':retrying?'重试本次打榜':'确认投入' }}</button>
+      </view>
+    </view>
+    <CheckinSheet v-if="checkinOpen" @close="closeCheckin" />
   </view>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { onLoad, onUnload } from '@dcloudio/uni-app';
-import { useScreen } from '../../common/screen';
-import AppTabBar from '../../components/app-tab-bar.uvue';
+import { onBackPress, onLoad, onUnload } from '@dcloudio/uni-app';
+import CheckinSheet from '../../components/checkin-sheet.uvue';
+import CpAvatars from '../../components/cp-avatars.uvue';
 import Feedback from '../../components/feedback.uvue';
-import { community, message, openDrama } from '../../common/api';
+import { accountSession,clientId, community, message, NetworkError, openDrama,openLogin } from '../../common/api';
 import { openDiscover } from '../../common/discover-navigation';
-import type { RankingItem, RankingKind } from '../../common/types';
+import type { CpResult,RankingItem, RankingKind } from '../../common/types';
 
-const { tablet } = useScreen();
 const tabs: { id: RankingKind; label: string }[] = [
-  { id: 'popular', label: '热门榜' },
-  { id: 'new', label: '新剧榜' },
-  { id: 'cp', label: 'CP 榜' },
+  { id: 'popular', label: '热门榜' }, { id: 'new', label: '新剧榜' }, { id: 'cp', label: 'CP 榜' },
 ];
-const kind = ref<RankingKind>('popular');
-const items = ref<RankingItem[]>([]);
-const loading = ref(false);
-const error = ref('');
-const activeLabel = computed(() => tabs.find((tab) => tab.id === kind.value)?.label ?? '热门榜');
-const description = computed(() => kind.value === 'new' ? '按上新时间排序' : kind.value === 'cp' ? '按关联剧近 30 天可见评论数排序' : '按近 30 天有效播放排序');
-const headerCover = computed(() => items.value[0]?.coverUrl ?? '');
-let request = 0;
+const rewards = [
+  {rank:1,total:'5,000',arivo:'2,000',cash:'3,000',banner:true},
+  {rank:2,total:'3,000',arivo:'1,000',cash:'2,000',banner:true},
+  {rank:3,total:'1,200',arivo:'500',cash:'700',banner:false},
+  {rank:4,total:'800',arivo:'400',cash:'400',banner:false},
+  {rank:5,total:'500',arivo:'300',cash:'200',banner:false},
+];
+const kind=ref<RankingKind>('popular');
+const items=ref<RankingItem[]>([]);
+const loading=ref(false), error=ref('');
+const isCp=computed(()=>kind.value==='cp');
+const activeLabel=computed(()=>tabs.find((tab)=>tab.id===kind.value)?.label ?? '热门榜');
+const description=computed(()=>isCp.value ? (items.value[0]?.cpMonth ? items.value[0].cpMonth+' 月榜 · 按有效彩虹圈排序' : '按本月有效彩虹圈排序') : kind.value==='new' ? '按上新时间排序' : '按剧集热度排序');
+const headerCover=computed(()=>items.value[0]?.coverUrl ?? '');
+const podium=computed(()=>{
+  const places: {rank:number;item:RankingItem}[]=[];
+  for (const rank of [2,1,3]) {
+    const item=items.value[rank-1];
+    if (item) places.push({rank,item});
+  }
+  return places;
+});
+const rows=computed(()=>items.value.slice(3));
+const rulesOpen=ref(false),resultError=ref(false);
+const result=ref<CpResult|null>(null);
+const selected=ref<RankingItem|null>(null),balance=ref(-1),draft=ref('1');
+const walletLoading=ref(false),sending=ref(false),voteError=ref(''),checkinOpen=ref(false),retrying=ref(false);
+const amount=computed(()=>{
+  const value=Number(draft.value);
+  return Number.isInteger(value) && value>0 && value<=2147483647 ? value : 0;
+});
+let request=0, walletRequest=0;
+let pending='';
+let pendingAmount=0;
+let pendingDrama='';
+let pendingMonth='';
+let pendingUser='';
+
 async function load() {
-  const current = ++request;
-  loading.value = true;
-  error.value = '';
+  const current=++request;
+  loading.value=true;error.value='';
   try {
-    const rows = await community.rankings(kind.value);
-    if (request === current) items.value = rows;
+    const data=await community.rankings(kind.value);
+    if (request===current) items.value=data;
   } catch (failure) {
-    if (request === current) error.value = message(failure);
+    if (request===current) error.value=message(failure);
   } finally {
-    if (request === current) loading.value = false;
+    if (request===current) loading.value=false;
   }
 }
 function change(next: RankingKind) {
-  if (kind.value === next) return;
-  kind.value = next;
-  items.value = [];
-  void load();
+  if (kind.value===next) return;
+  kind.value=next;items.value=[];void load();
 }
-function detail(item: RankingItem) {
-  const topic = item.categoryName ?? '精选短剧';
-  return kind.value === 'cp' ? '《' + item.dramaTitle + '》 · ' + topic
-    : topic + ' · ' + (item.seriesStatus === 'completed' ? '已完结' : '连载中');
+function frame(rank:number) {
+  if(rank===1)return '/static/rankings/frame-gold.png';
+  if(rank===2)return '/static/rankings/frame-blue.png';
+  return '/static/rankings/frame-bronze.png';
 }
-function count(value: number) { return value >= 10000 ? (value / 10000).toFixed(1) + ' 万' : String(value); }
-function score(item: RankingItem) {
-  if (kind.value === 'new') return (item.seriesStatus === 'completed' ? '全 ' : '更新至 ') + item.publishedCount + ' 集';
-  return count(item.score) + (kind.value === 'cp' ? ' 条评论' : ' 次播放');
+function badge(rank:number) {
+  if(rank===1)return '/static/rankings/top-1.png';
+  if(rank===2)return '/static/rankings/top-2.png';
+  return '/static/rankings/top-3.png';
 }
-function back() { uni.navigateBack({ fail: () => openDiscover() }); }
-onLoad((options) => {
-  if (options?.kind === 'new' || options?.kind === 'cp') kind.value = options.kind;
+function detail(item:RankingItem) {
+  const topic=item.categoryName ?? '精选短剧';
+  return isCp.value ? '《'+item.dramaTitle+'》　'+topic : topic+' · '+(item.seriesStatus==='completed'?'已完结':'连载中');
+}
+function progress(item:RankingItem) {
+  return (item.seriesStatus==='completed'?'全 ':'更新至 ')+item.publishedCount+' 集';
+}
+function count(value:number) { return String(value); }
+async function showRules() {
+  rulesOpen.value=true;resultError.value=false;
+  try { result.value=await community.cpResult(); } catch { resultError.value=true; }
+}
+async function wallet() {
+  const current=++walletRequest;
+  walletLoading.value=true;voteError.value='';
+  try {
+    const ledger=await community.circles();
+    if(current===walletRequest) balance.value=ledger.balance;
+  } catch(failure) { if(current===walletRequest) voteError.value=message(failure); }
+  finally { if(current===walletRequest) walletLoading.value=false; }
+}
+function openVote(item:RankingItem) {
+  const session=accountSession();
+  if(!session){openLogin();return;}
+  if(!item.cpMonth){uni.showToast({title:'请刷新榜单后再打榜',icon:'none'});return;}
+  if(retrying.value && pendingUser===session.user.id && pendingMonth===item.cpMonth && pendingDrama!==item.id){
+    uni.showToast({title:'请先重试上一笔打榜',icon:'none'});return;
+  }
+  retrying.value=retrying.value && pendingUser===session.user.id && pendingMonth===item.cpMonth;
+  selected.value=item;
+  if(retrying.value){draft.value=String(pendingAmount);voteError.value='暂未收到打榜结果，请重试本次打榜。';return;}
+  draft.value='1';pending='';pendingAmount=0;balance.value=-1;void wallet();
+}
+function closeVote() {
+  if(sending.value)return;
+  walletRequest++;
+  selected.value=null;
+}
+function editAmount(event:{detail:{value:string}}) {draft.value=event.detail.value;}
+function closeCheckin() {checkinOpen.value=false;void wallet();}
+async function submitVote() {
+  const item=selected.value;
+  const month=item?.cpMonth;
+  const quantity=amount.value;
+  if(sending.value||!item||!month||quantity<1||quantity>balance.value)return;
+  if(!pending || pendingAmount!==quantity){
+    pending=clientId();pendingAmount=quantity;pendingDrama=item.id;pendingMonth=month;pendingUser=accountSession()?.user.id ?? '';
+  }
+  voteError.value='';sending.value=true;
+  try {
+    const receipt=await community.cpVote(item.id,month,pending,quantity);
+    retrying.value=false;
+    balance.value=receipt.balance;
+    selected.value=null;
+    uni.showToast({title:'打榜成功',icon:'none'});
+    await load();
+  } catch(failure) {
+    retrying.value=!(failure instanceof NetworkError) || failure.status===0 || failure.status>=500 || (retrying.value && failure.status===429);
+    if(failure instanceof NetworkError && failure.code==='CIRCLES_INSUFFICIENT') await wallet();
+    voteError.value=retrying.value?'暂未收到打榜结果，请重试本次打榜。':message(failure);
+    if(failure instanceof NetworkError && failure.code==='CP_MONTH_CHANGED') {selected.value=null;await load();uni.showToast({title:'已进入新榜期，请重新打榜',icon:'none'});}
+  } finally {sending.value=false;}
+}
+function back(){uni.navigateBack({fail:()=>openDiscover()});}
+onBackPress(()=>{
+  if(checkinOpen.value){closeCheckin();return true;}
+  if(selected.value){closeVote();return true;}
+  if(rulesOpen.value){rulesOpen.value=false;return true;}
+  return false;
+});
+onLoad((options)=>{
+  if(options?.kind==='new'||options?.kind==='cp')kind.value=options.kind;
   void load();
 });
-onUnload(() => { request++; });
+onUnload(()=>{request++;walletRequest++;});
 </script>
 
 <style>
-.rankings { background-color: #fff8fc; background-image: none; }
-.ranking-hero {
-  position: relative;
-  background-color: #2d1727;
-  overflow: hidden;
-  padding: 0 20px 35px;
-}
-.ranking-hero-image, .ranking-shade { position: absolute; top: 0; bottom: 0; left: 0; right: 0; width: 100%; height: 100%; }
-.ranking-shade { background-image: linear-gradient(to bottom, rgba(23,13,21,0.28), #291625); }
-.ranking-toolbar { height: 52px; align-items: flex-start; }
-.ranking-back { width: 44px; height: 44px; align-items: center; justify-content: center; background-color: rgba(29,18,29,0.46); border: 1px solid #75566d; border-radius: 22px; }
+.rankings { background-color: #fbf4fa; background-image: none; }
+.ranking-background { position: absolute; left: 0; right: 0; top: 0; height: 344px; background-color: #412830; overflow: hidden; }
+.ranking-hero-image, .ranking-shade { position: absolute; width: 100%; height: 100%; left: 0; top: 0; }
+.ranking-shade { background-image: linear-gradient(to bottom, rgba(20,10,17,0.50) 0%, rgba(24,15,25,0.38) 55%, #fbf4fa 94%); }
+.ranking-content { width: 100%; max-width: 650px; align-self: center; padding-bottom: 22px; }
+.ranking-toolbar { height: 58px; flex-direction: row; align-items: center; justify-content: space-between; padding: 0 17px; }
+.ranking-back { width: 44px; height: 44px; align-items: center; justify-content: center; background-color: rgba(29,18,29,0.42); border: 1px solid rgba(255,255,255,0.22); border-radius: 23px; }
 .ranking-back-icon { width: 18px; height: 18px; }
-.ranking-title { text-align: center; margin-top: 14px; color: #fff9fc; font-size: 32px; font-family: HulaHoopUIBold; }
-.ranking-description { text-align: center; margin: 5px 0 22px; color: #ead7e5; font-size: 12px; }
-.ranking-tabs { flex-direction: row; align-items: center; border: 1px solid #67435c; border-radius: 22px; padding: 4px; background-color: rgba(40,20,36,0.76); }
-.ranking-tab { flex: 1; min-height: 35px; border-radius: 19px; align-items: center; justify-content: center; }
+.ranking-rules { padding: 8px 10px; border: 1px solid rgba(255,255,255,0.26); border-radius: 16px; color: #fff1f7; font-size: 12px; background-color: rgba(29,18,29,0.38); }
+.ranking-title { margin-top: 10px; line-height: 39px; text-align: center; color: #fff9fc; font-size: 32px; font-family: HulaHoopUIBold; }
+.ranking-description { text-align: center; margin: 5px 0 21px; line-height: 17px; color: #fff0f6; font-size: 12px; }
+.ranking-tabs { margin: 0 20px; flex-direction: row; align-items: center; border: 1px solid rgba(255,255,255,0.30); border-radius: 24px; padding: 4px; background-color: rgba(33,20,35,0.72); }
+.ranking-tab { flex: 1; height: 36px; border-radius: 19px; align-items: center; justify-content: center; }
 .ranking-tab-active { background-color: #ffe8f3; }
-.ranking-tab-text { color: #f5e5ef; font-size: 12px; font-family: HulaHoopUIBold; }
+.ranking-tab-text { color: #fff6fb; font-size: 12px; font-family: HulaHoopUIBold; }
 .ranking-tab-selected { color: #841044; }
-.ranking-content { padding: 16px 20px 4px; width: 100%; max-width: 720px; align-self: center; }
-.ranking-card { position: relative; min-height: 88px; flex-direction: row; align-items: center; padding: 8px 12px 8px 10px; margin-bottom: 10px; border: 1px solid #f2dce8; border-radius: 14px; background-color: #ffffff; }
-.ranking-cover { width: 52px; height: 69px; flex-shrink: 0; border-radius: 8px; margin-right: 12px; background-color: #f6e0ee; }
-.ranking-number { position: absolute; top: 4px; left: 6px; z-index: 1; width: 22px; height: 22px; align-items: center; justify-content: center; border-radius: 7px; background-color: #fff; }
-.ranking-number-label { font-family: HulaHoopUIBold; font-size: 13px; line-height: 18px; color: #251624; }
-.ranking-first { background-color: #fff0bb; }
-.ranking-second { background-color: #f0e7fb; }
-.ranking-third { background-color: #fae5f0; }
-.ranking-copy { flex: 1; min-width: 0; }
-.ranking-item-title { font-family: HulaHoopUIBold; font-size: 15px; color: #251624; }
-.ranking-item-detail { margin: 5px 0; font-size: 12px; color: #695b69; }
-.ranking-score { font-family: HulaHoopUIBold; color: #bd155f; font-size: 12px; }
+.podium { flex-direction: row; justify-content: center; align-items: flex-end; padding: 0 11px; margin-top: 7px; min-height: 255px; }
+.podium-column { flex: 1; max-width: 185px; min-width: 0; position: relative; margin: 0 2px; padding-top: 31px; }
+.podium-winner { flex: 1.14; padding-top: 25px; align-self: flex-start; }
+.podium-card { position: relative; height: 218px; border-radius: 18px; overflow: hidden; align-items: center; justify-content: flex-end; }
+.podium-gold { background-color: #fff1d2; height: 237px; }
+.podium-blue { background-color: #edf1fc; }
+.podium-bronze { background-color: #ffe9e5; }
+.podium-cover { position: absolute; width: 100%; height: 100%; left: 0; top: 0; }
+.podium-fade { position: absolute; width: 100%; height: 100%; left: 0; top: 0; }
+.fade-gold { background-image: linear-gradient(to bottom, rgba(255,239,211,0) 26%, #fff0d4 72%); }
+.fade-blue { background-image: linear-gradient(to bottom, rgba(234,239,255,0) 26%, #edf1fc 72%); }
+.fade-bronze { background-image: linear-gradient(to bottom, rgba(255,233,224,0) 26%, #ffe9e5 72%); }
+.podium-frame { position: absolute; width: 100%; height: 100%; left: 0; top: 0; }
+.podium-badge { position: absolute; width: 78px; height: 34px; top: 5px; align-self: center; }
+.podium-badge-first { width: 91px; height: 39px; top: 0; }
+.podium-copy { align-items: center; padding: 0 4px 24px; width: 100%; }
+.podium-cp-copy { padding-bottom: 21px; }
+.podium-name { margin-top: 3px; font-size: 13px; line-height: 17px; color: #60340e; text-align: center; font-family: HulaHoopUIBold; }
+.podium-blue-text { color: #263a63; }
+.podium-bronze-text { color: #70372f; }
+.podium-drama { margin-top: 2px; font-size: 12px; line-height: 16px; color: #392c38; text-align: center; font-family: HulaHoopUIBold; }
+.podium-detail { margin-top: 4px; font-size: 10px; line-height: 14px; color: #80616c; text-align: center; }
+.podium-score { margin-top: 4px; font-size: 10px; line-height: 15px; color: #864361; text-align: center; }
+.podium-vote { align-self: center; margin-top: 3px; padding: 4px 16px; border-radius: 14px; font-size: 11px; color: #86164d; background-color: #ffe5f2; font-family: HulaHoopUIBold; }
+.ranking-row { margin: 0 21px 0 25px; min-height: 85px; flex-direction: row; align-items: center; }
+.ranking-row-main { flex: 1; min-width: 0; min-height: 80px; flex-direction: row; align-items: center; }
+.ranking-number { width: 25px; color: #bc759f; text-align: left; font-size: 16px; font-family: HulaHoopUIBold; flex-shrink: 0; }
+.ranking-cover { width: 48px; height: 64px; flex-shrink: 0; border-radius: 8px; background-color: #ecd8e6; }
+.ranking-copy { flex: 1; min-width: 0; margin-left: 14px; }
+.ranking-item-title { line-height: 20px; font-family: HulaHoopUIBold; font-size: 15px; color: #211622; }
+.ranking-item-detail { margin-top: 3px; line-height: 15px; font-size: 11px; color: #866778; }
+.ranking-score { font-size: 12px; color: #ad2c6b; font-family: HulaHoopUIBold; text-align: right; }
+.ranking-row-action { align-items: flex-end; margin-left: 8px; }
+.ranking-vote { padding: 4px 10px; margin-top: 5px; border-radius: 13px; color: #86164d; font-size: 11px; background-color: #ffe5f2; }
+.ranking-overlay { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background-color: rgba(26,13,23,0.56); justify-content: flex-end; align-items: center; }
+.ranking-sheet { width: 100%; max-width: 580px; border-radius: 25px 25px 0 0; padding: 17px 21px 25px; background-color: #fff7fc; }
+.ranking-sheet-title { align-items: center; justify-content: space-between; flex-direction: row; }
+.ranking-sheet-heading { font-family: HulaHoopUIBold; color: #361b2b; font-size: 19px; flex-shrink: 1; }
+.ranking-close { width: 38px; padding: 6px 9px; color: #74465e; font-size: 24px; text-align: center; }
+.ranking-rule-scroll { height: 390px; }
+.ranking-sheet-copy { color: #68455b; font-size: 13px; line-height: 19px; margin: 6px 0; }
+.ranking-sheet-error { color: #ad2052; font-size: 13px; margin: 6px 0; }
+.ranking-reward { margin-top: 7px; border-radius: 12px; background-color: #fae7f2; padding: 8px; flex-direction: row; align-items: center; }
+.ranking-reward-rank { width: 56px; color: #821548; font-family: HulaHoopUIBold; font-size: 13px; }
+.ranking-reward-copy { flex: 1; }
+.ranking-reward-total { color: #472336; font-size: 13px; font-family: HulaHoopUIBold; }
+.ranking-reward-detail { color: #745565; font-size: 11px; margin-top: 2px; }
+.ranking-results { margin-top: 13px; }
+.ranking-input { height: 46px; border: 1px solid #e4b2cf; border-radius: 12px; background-color: #fff; padding: 0 12px; color: #32162a; }
+.ranking-confirm { width: 100%; height: 47px; line-height: 47px; background-color: #a51a61; color: #fff; font-size: 15px; border-radius: 24px; margin: 12px 0 0; }
 /* #ifdef WEB */
-.ranking-item-title, .ranking-item-detail { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.podium-card {
+  clip-path: polygon(0 9%, 3% 7%, 50% 0, 97% 7%, 100% 9%, 100% 92%, 97% 94%, 50% 100%, 3% 94%, 0 92%);
+}
 /* #endif */
-.ranking-sheet { margin-top: -18px; background-color: #fff8fc; border-radius: 22px 22px 0 0; }
 </style>

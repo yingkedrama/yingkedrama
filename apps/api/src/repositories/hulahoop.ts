@@ -51,31 +51,44 @@ export async function addCheckin(
   );
 }
 
-const rankingActivity = {
-  popular: `SELECT p.drama_id,count(DISTINCT p.playback_session_id)::float8 AS score
-     FROM playback_events p JOIN episodes e ON e.id=p.episode_id AND e.status='published'
-     WHERE p.event_type='start' AND p.received_at>=now()-INTERVAL '30 days'
-     GROUP BY p.drama_id`,
-  new: 'SELECT NULL::uuid AS drama_id,0::float8 AS score WHERE FALSE',
-  cp: `SELECT e.drama_id,count(*)::float8 AS score
-     FROM discussion_posts p JOIN episodes e ON e.id=p.episode_id AND e.status='published'
-     JOIN dramas d ON d.id=e.drama_id AND d.cp_name IS NOT NULL AND d.status='published'
-     WHERE p.hidden_at IS NULL AND p.created_at>=now()-INTERVAL '30 days' GROUP BY e.drama_id`,
-} satisfies Record<RankingKind, string>;
+type CpAvatar = Cover & { name: string };
+type RankingRow = Omit<RankingItem, 'coverUrl' | 'cpAvatars'> &
+  Cover & { avatars?: CpAvatar[] };
 
-export function ranking(kind: RankingKind) {
-  return query<Omit<RankingItem, 'coverUrl'> & Cover>(
-    `WITH activity AS (${rankingActivity[kind]})
+export function currentRankingMonth() {
+  return new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 7);
+}
+export function ranking(kind: RankingKind, month = currentRankingMonth()) {
+  const activity =
+    kind === 'popular'
+      ? `SELECT p.drama_id,count(DISTINCT p.playback_session_id)::float8 AS score
+       FROM playback_events p JOIN episodes e ON e.id=p.episode_id AND e.status='published'
+       WHERE p.event_type='start' AND p.received_at>=now()-INTERVAL '30 days'
+       GROUP BY p.drama_id`
+      : 'SELECT NULL::uuid AS drama_id,0::float8 AS score WHERE FALSE';
+  return query<RankingRow>(
+    `WITH activity AS (${activity})
      SELECT d.id,CASE WHEN $1='cp' THEN d.cp_name ELSE d.title END AS title,
        d.title AS "dramaTitle",c.name AS "categoryName",d.series_status AS "seriesStatus",
        (SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND e.status='published') AS "publishedCount",
-       COALESCE(r.score,0) AS score,a.id AS "assetId",a.bucket,a.object_key AS "objectKey"
+       CASE WHEN $1='cp' THEN COALESCE(s.score,0)::float8 ELSE COALESCE(r.score,0) END AS score,
+       a.id AS "assetId",a.bucket,a.object_key AS "objectKey",
+       CASE WHEN $1='cp' THEN $2::text END AS "cpMonth",
+       CASE WHEN $1='cp' THEN COALESCE(avatars.covers,'[]'::jsonb) ELSE '[]'::jsonb END AS avatars
      FROM dramas d
      JOIN operation_assets a ON a.id=CASE WHEN $1='cp' THEN COALESCE(d.cp_cover_asset_id,d.ranking_cover_asset_id,d.cover_asset_id) ELSE COALESCE(d.ranking_cover_asset_id,d.cover_asset_id) END
      LEFT JOIN categories c ON c.id=d.category_id
      LEFT JOIN activity r ON r.drama_id=d.id
-     WHERE d.status='published' AND a.status='ready' AND ($1<>'cp' OR d.cp_name IS NOT NULL)
-     ORDER BY score DESC,d.published_at DESC,d.id DESC LIMIT 20`,
-    [kind],
+     LEFT JOIN cp_month_scores s ON $1='cp' AND s.month=($2||'-01')::date AND s.drama_id=d.id
+     LEFT JOIN LATERAL (
+       SELECT jsonb_agg(jsonb_build_object('name',p.character_name,'assetId',pa.id,'bucket',pa.bucket,'objectKey',pa.object_key)
+         ORDER BY CASE WHEN p.id=d.cp_first_cast_id THEN 0 ELSE 1 END) AS covers
+       FROM drama_cast p LEFT JOIN operation_assets pa ON pa.id=p.image_asset_id AND pa.status='ready'
+       WHERE p.drama_id=d.id AND p.id IN (d.cp_first_cast_id,d.cp_second_cast_id)
+     ) avatars ON $1='cp'
+     WHERE d.status='published' AND a.status='ready'
+       AND ($1<>'cp' OR (d.cp_name IS NOT NULL AND COALESCE(d.cp_enabled,true)))
+     ORDER BY score DESC,COALESCE(s.user_circles,0) DESC,d.published_at DESC,d.id DESC LIMIT 20`,
+    [kind, month],
   );
 }

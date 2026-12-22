@@ -447,7 +447,8 @@ test('HulaHoop feed, discussion, purchase grants and operator workflows', async 
     const cp = await json<RankingItem[]>(await request(p + '/rankings/cp'));
     const ownCp = cp.find((item) => item.id === ids.drama);
     assert.equal(ownCp?.title, '测试 CP');
-    assert.equal(ownCp?.score, 1);
+    assert.equal(ownCp?.score, 0);
+    assert.match(ownCp?.cpMonth ?? '', /^20\d{2}-\d{2}$/);
     assert.equal(
       (await readRankRows('cp')).find((item) => item.id === ids.drama)?.assetId,
       ids.cpCover,

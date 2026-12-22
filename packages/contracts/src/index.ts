@@ -1,4 +1,5 @@
 export * from './hulahoop';
+export * from './cp-ranking';
 export * from './community';
 export * from './money';
 export * from './product-quotes';
@@ -6,6 +7,7 @@ export * from './drama-pricing';
 export * from './transcode-queue';
 export * from './episode-upload';
 import { z } from 'zod';
+import { castInput } from './cp-ranking';
 import { seriesFilter } from './community';
 import {
   maxDramaEpisodes,
@@ -27,10 +29,12 @@ export const permissions = [
   'users:write',
   'finance:reconcile',
   'community:moderate',
+  'cp:manage',
   'support:write',
 ] as const;
 export type Permission = (typeof permissions)[number];
 export const permissionLabels: Record<Permission, string> = {
+  'cp:manage': '配置 CP 榜、调整彩虹圈及核定月奖',
   'community:moderate': '处理粉丝群与评论举报',
   'support:write': '处理客服工单',
   'finance:reconcile': '执行财务核对与失败重试',
@@ -85,6 +89,7 @@ export const dramaInput = z
     categoryId: uuid.nullable().default(null),
     coverAssetId: uuid.nullable().default(null),
     creatorUserId: uuid.nullable().optional(),
+    cast: castInput.optional(),
     cpName: z.string().trim().min(1).max(80).nullable().optional(),
     cpCoverAssetId: uuid.nullable().optional(),
   })
@@ -94,7 +99,7 @@ export const creatorDramaInput = dramaInput
   .pick({ title: true, summary: true, categoryId: true })
   .extend({ seriesStatus: dramaSeriesStatus.optional() });
 export const creatorDramaUpdate = creatorDramaInput.extend({
-  ...dramaInput.pick({ cpName: true, cpCoverAssetId: true }).shape,
+  ...dramaInput.pick({ cpName: true, cpCoverAssetId: true, cast: true }).shape,
   coverAssetId: uuid.nullable(),
   rowVersion,
 });
@@ -365,6 +370,7 @@ export interface DramaCpSettings extends DramaCoverSettings {
   cpName: string | null;
   cpCoverAssetId: string | null;
   cpCoverUrl: string | null;
+  cast?: import('./cp-ranking').CastMember[];
 }
 export interface AdminDrama extends Drama, DramaCpSettings {
   creatorUserId: string | null;

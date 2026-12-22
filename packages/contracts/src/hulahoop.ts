@@ -11,6 +11,8 @@ export interface RankingItem {
   seriesStatus: 'ongoing' | 'completed';
   publishedCount: number;
   score: number;
+  cpMonth?: string;
+  cpAvatars?: { name: string; url: string | null }[];
 }
 
 export interface CheckinState {

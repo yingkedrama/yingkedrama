@@ -7,6 +7,7 @@ import { api, setSession, errorText } from '../lib/client';
 import { Button, Icon, Notice, State } from './ui';
 import { Dashboard, Dramas } from './pages/content';
 import { DramaEditor } from './pages/drama-workspace';
+import { CpRankings } from './pages/cp-rankings';
 import { Categories } from './pages/categories';
 import { Uploads, Review, Assets } from './pages/media';
 import { TranscodeQueue } from './transcode-queue';
@@ -45,6 +46,12 @@ const navigation: {
     label: '剧集管理',
     icon: 'clapperboard',
     permissions: dramaPermissions,
+  },
+  {
+    path: '/cp-rankings',
+    label: 'CP 榜管理',
+    icon: 'chart-no-axes-combined',
+    permissions: ['cp:manage'],
   },
   {
     path: '/categories',
@@ -246,6 +253,9 @@ export function AdminApp() {
         ) : (
           <Dramas session={session} />
         );
+        break;
+      case '/cp-rankings':
+        page = <CpRankings permissions={session.actor.permissions} />;
         break;
       case '/categories':
         page = <Categories />;

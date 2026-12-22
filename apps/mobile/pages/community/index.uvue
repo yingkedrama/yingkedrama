@@ -3,7 +3,7 @@
     <TabletHeader v-if="tablet" active="community" :dark="dark" />
     <view v-else class="safe-top visual-safe-top" />
     <view v-if="tablet" class="wide-head">
-      <text :class="['title',dark ? 'pad-white' : '']">社区</text>
+      <text :class="['title',dark ? 'pad-white' : '']">群聊</text>
       <text :class="['pad-copy','mb-16',dark ? 'pad-muted' : '']">和喜欢同一部剧的人，一起聊聊</text>
       <view :class="['pad-panel','pad-row','message-bar',dark ? 'pad-panel-dark' : '']">
         <text :class="['pad-title','list-info',dark ? 'pad-white' : '']">互动消息</text>
@@ -24,7 +24,7 @@
     </view>
     <view v-else class="page-content community-header">
       <view class="row community-heading">
-        <text class="title visual-title community-title">社区</text>
+        <text class="title visual-title community-title">群聊</text>
         <view
           class="tap-icon notice-button"
           role="button"
@@ -127,13 +127,6 @@
             </view>
             <view v-for="n in row.empty" :key="'space-' + n" class="grid-cell group-gap" />
           </view>
-          <view v-if="tablet && selected === 'drama' && row.offset + row.items.length === Math.min(columns * 2, items.length)" :class="['pad-panel','row','group-more',dark ? 'pad-panel-dark' : '']" @click="openDiscover(true)">
-            <view class="list-info">
-              <text :class="['pad-title',dark ? 'pad-white' : '']">找到更多剧集同好</text>
-              <text :class="['pad-copy',dark ? 'pad-muted' : '']">打开剧目详情，加入本剧群聊。</text>
-            </view>
-            <text :class="['pad-soft',dark ? 'pad-soft-dark' : '']">发现剧集</text>
-          </view>
         </view>
         <button
           v-if="cursor"
@@ -152,7 +145,6 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { openDiscover } from '../../common/discover-navigation';
 import TabletHeader from '../../components/tablet-header.uvue';
 import { useScreen } from '../../common/screen';
 import { gridRows } from '../../common/poster-layout';
@@ -164,7 +156,6 @@ import {
   accountSession, avatarUrl,
   community,
   message,
-  openCreator,
   openGroup,
   openLogin,
 } from '../../common/api';
@@ -176,8 +167,8 @@ import type {
   InboxKind,
 } from '../../common/types';
 
-const { tablet, dark, width } = useScreen();
-const columns = computed(() => tablet.value ? (width.value >= 1010 ? 3 : 2) : 1);
+const { tablet, dark } = useScreen();
+const columns = 1;
 const kinds: FanKind[] = ['drama', 'creator'];
 const selected = ref<FanKind>('drama');
 const items = ref<FanSubject[]>([]);
@@ -206,8 +197,7 @@ function openInbox(kind: InboxKind) {
   uni.navigateTo({ url: '/pages/community-inbox/index?kind=' + kind });
 }
 function openSubject(group: FanSubject) {
-  if (group.kind === 'creator') openCreator(group.id);
-  else openGroup(group.kind, group.id);
+  openGroup(group.kind, group.id);
 }
 async function loadInbox() {
   const request = ++inboxRequest;
@@ -461,7 +451,7 @@ onShow(() => {
 .message-bar { padding: 15px 24px; margin-bottom: 16px; }
 .message-count { font-family: HulaHoopUIBold; font-size: 16px; line-height: 44px; color: #ee4095; }
 .unselected { background-color: #fff; color: #695b69; }
-.wide-group { min-height: 142px; padding: 10px; margin-bottom: 16px; flex-shrink: 0; }
+.wide-group { min-height: 84px; padding: 10px; margin-bottom: 12px; flex-shrink: 0; }
 .wide-avatar { width: 82px; height: 120px; }
 .wide-title { font-size: 16px; line-height: 24px; }
 .wide-link { font-size: 13px; line-height: 18px; padding: 8px 16px; min-width: 96px; text-align: center; }

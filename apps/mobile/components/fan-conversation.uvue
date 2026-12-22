@@ -9,33 +9,41 @@
     </view>
     <view v-if="!compact" class="page-content fan-head">
       <template v-if="group">
-        <view class="pink-card fan-subject mb-10">
+        <view class="fan-subject">
           <image v-if="group.coverUrl || group.avatarId" class="fan-cover" :src="group.avatarId ? avatarUrl(group.avatarId) : group.coverUrl || ''" mode="aspectFill" />
+          <view v-else class="fan-cover fan-cover-placeholder"><text class="fan-kind">{{ group.title.slice(0,1) }}</text></view>
           <view class="list-info">
-            <text class="fan-kind mb-5">{{ kind === 'drama' ? '剧集粉丝群' : '创作者粉丝群' }}</text>
             <text class="section-title mb-5" :max-lines="1">{{ group.title }}</text>
-            <text class="muted-label fan-brief" :max-lines="1">{{ group.summary }}</text>
+            <text class="muted-label">{{ group.memberCount }} 位成员</text>
           </view>
+          <text class="fan-action" role="button" @click="toggle('follow')">{{ group.following ? '已关注' : '关注' }}</text>
+          <text v-if="group.joined" class="fan-action" role="button" @click="toggle('membership')">退群</text>
         </view>
-        <view class="segment-row mb-16">
-          <button class="secondary-button fan-action" :disabled="sending" @click="toggle('follow')">{{ group.following ? '已关注' : kind === 'drama' ? '关注剧集' : '关注创作者' }}</button>
-          <button class="primary-button fan-action fan-action-last" :disabled="sending" @click="toggle('membership')">{{ group.joined ? '退出粉丝群' : '加入粉丝群' }}</button>
-        </view>
-        <text class="fan-chat-title">群聊</text>
         <text v-if="group.joined && !connected" class="muted-label">正在连接实时消息…</text>
       </template>
     </view>
-    <scroll-view class="page-scroll" direction="vertical">
+    <view v-if="group" class="fan-notice">
+      <text class="fan-notice-label">群公告</text>
+      <text class="fan-notice-copy">聊到后续剧情时，请先提醒大家有剧透。</text>
+    </view>
+    <scroll-view class="page-scroll fan-history" direction="vertical" :scroll-into-view="anchor">
       <Feedback :loading="loading" :error="error" :compact="compact" @retry="load" />
       <view v-if="group" class="page-content fan-messages">
         <text v-if="compact && group.joined && !connected" class="muted-label mb-5">正在连接实时消息…</text>
-        <view class="message-line fan-announcement"><view class="fan-announcement-icon"><text class="fan-announcement-glyph">群</text></view><view class="list-info"><text class="message-author">群公告</text><text class="message-body">欢迎新朋友！聊到后续剧情时，请先提醒大家有剧透。</text></view></view>
-        <DiscussionRow v-for="post in posts" :key="post.id" :post="post" compact />
         <button v-if="cursor" class="secondary-button mb-10" @click="older">更早消息</button>
-        <view v-if="!posts.length && !loading && !error" class="message-line fan-announcement">
-          <view class="fan-announcement-icon"><text class="fan-announcement-glyph">今</text></view>
-          <view class="list-info"><text class="message-author">今晚聊话题</text><text class="message-body">{{ group.kind === 'drama' ? '《' + group.title + '》哪一幕最打动你？' : '最想和大家聊哪部作品？' }}</text></view>
+        <view v-for="post in chronological" :key="post.id" class="fan-message">
+          <view class="fan-message-avatar"><text class="fan-announcement-glyph">{{ post.displayName.slice(0,1) }}</text></view>
+          <view class="fan-message-copy">
+            <view class="fan-message-meta">
+              <text class="fan-message-name">{{ post.displayName }}</text>
+              <text class="fan-message-time">{{ chatTime(post.createdAt) }}</text>
+              <text v-if="post.likeCount" class="fan-message-time">{{ post.likeCount }} 赞</text>
+            </view>
+            <text class="fan-bubble" @longpress="postActions(post)">{{ post.body }}</text>
+          </view>
         </view>
+        <text v-if="!posts.length && !loading && !error" class="muted-label">暂无消息</text>
+        <view :id="endAnchor" class="fan-end" />
       </view>
     </scroll-view>
     <view v-if="group" :class="['fan-compose', compact ? '' : 'fan-compose-full']">
@@ -43,18 +51,21 @@
         <input class="form-input compose-input" :value="draft" maxlength="500" placeholder="聊聊剧情和作品" @input="edit" />
         <button class="secondary-button compose-button" :disabled="sending || !draft.trim()" @click="send">发送</button>
       </view>
-      <button v-else-if="compact" class="primary-button join-chat" :disabled="sending" @click="toggle('membership')">{{ sending ? '正在加入…' : '加入群聊后发言' }}</button>
-      <text v-else class="muted-label">加入群聊后即可发言</text>
+      <button v-else class="primary-button join-chat" :disabled="sending" @click="toggle('membership')">{{ sending ? '正在加入…' : '加入群聊后发言' }}</button>
     </view>
   </view>
 </template>
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { onPageShow, onPageHide } from '@dcloudio/uni-app';
 import Feedback from './feedback.uvue';
-import DiscussionRow from './discussion-row.uvue';
 import { accountSession, avatarUrl, apiBase, clientId, community, message, openLogin, streamCredential } from '../common/api';
+// #ifdef WEB
 import { startGroupEvents, stopGroupEvents } from '../uni_modules/hulahoop-events';
+// #endif
+// #ifndef WEB
+import { GroupEventBytes } from '../common/group-event-bytes';
+// #endif
 import { GroupEventDecoder } from '../common/group-events';
 import type { DiscussionPost, FanKind, FanSubject } from '../common/types';
 
@@ -63,6 +74,13 @@ const loading = ref(true);
 const error = ref('');
 const connected = ref(false);
 const posts = ref<DiscussionPost[]>([]);
+const chronological = computed(() => [...posts.value].sort((left,right) => {
+  const earlier=left.sequence ?? '0';
+  const later=right.sequence ?? '0';
+  return earlier===later ? 0 : greater(earlier,later) ? 1 : -1;
+}));
+const anchor=ref('');
+const endAnchor='group-chat-end';
 const cursor = ref('');
 const sending = ref(false);
 const props = defineProps<{ kind: FanKind; subjectId: string; compact?: boolean; initialText?: string }>();
@@ -85,8 +103,31 @@ function greater(a: string, b: string) {
 }
 function include(post: DiscussionPost, advance: boolean) {
   if (advance && post.sequence && greater(post.sequence, after)) after = post.sequence;
-  if (!posts.value.some((item) => item.id === post.id)) posts.value = [post, ...posts.value];
+  if (!posts.value.some((item) => item.id === post.id)) { posts.value = [post, ...posts.value]; void bottom(); }
 }
+async function bottom() { anchor.value=''; await nextTick(); if (visible) anchor.value=endAnchor; }
+function chatTime(value: string) {
+  const time=new Date(value);
+  return String(time.getHours()).padStart(2,'0')+':'+String(time.getMinutes()).padStart(2,'0');
+}
+function postActions(post: DiscussionPost) {
+  if (!accountSession()) {openLogin();return;}
+  uni.showActionSheet({
+    itemList:[post.liked ? '取消点赞' : '点赞','举报这条消息'],
+    success:({tapIndex})=>{
+      if(tapIndex===0){
+        void community.postLike(post.id,!post.liked).then((state)=>{
+          posts.value=posts.value.map((item)=>item.id===post.id ? {...item,liked:state.liked,likeCount:state.likeCount ?? 0} : item);
+        }).catch((failure)=>uni.showToast({title:message(failure),icon:'none'}));
+        return;
+      }
+      void community.report(post.id,'不适当的群聊消息')
+        .then(()=>uni.showToast({title:'已提交举报',icon:'none'}))
+        .catch((failure)=>uni.showToast({title:message(failure),icon:'none'}));
+    },
+  });
+}
+
 function stop() {
   version++;
   connected.value = false;
@@ -108,34 +149,60 @@ async function connect(delay = 800) {
     const token = await streamCredential();
     if (current !== version || !visible || !token || accountSession()?.user.id !== startAccount) return;
     const decoder = new GroupEventDecoder();
+    const acceptChunk = (chunk: string) => {
+      if (current !== version || !visible || accountSession()?.user.id !== startAccount) return;
+      try {
+        decoder.push(chunk, (event) => {
+          if (event.event === 'ready') connected.value = true;
+          else if (event.event === 'message') include(JSON.parse(event.data) as DiscussionPost, true);
+          else if (event.event === 'refresh') void load();
+          else if (event.event === 'reconnect') connected.value = false;
+        });
+      } catch {
+        const stop = stopRequest;
+        stopRequest = null;
+        retry(Math.min(12000, delay * 2));
+        stop?.();
+      }
+    };
+    const ended = (status: number) => {
+      if (current !== version || !stopRequest) return;
+      stopRequest = null;
+      if (status === 401 || status === 403 || status === 404) void load();
+      else retry(status === 200 ? 400 : Math.min(12000, delay * 2));
+    };
+    const url = apiBase() + community.groupEventPath(kind, id, after);
+    // #ifdef WEB
     const streamId = clientId();
     stopRequest = () => stopGroupEvents(streamId);
-    startGroupEvents(
-      streamId,
-      apiBase() + community.groupEventPath(kind, id, after),
-      token,
-      (chunk: string) => {
-        if (current !== version || !visible || accountSession()?.user.id !== startAccount) return;
-        try {
-          decoder.push(chunk, (event) => {
-            if (event.event === 'ready') connected.value = true;
-            else if (event.event === 'message') include(JSON.parse(event.data) as DiscussionPost, true);
-            else if (event.event === 'refresh') void load();
-            else if (event.event === 'reconnect') connected.value = false;
-          });
-        } catch {
-          stopGroupEvents(streamId);
-          stopRequest = null;
-          retry(Math.min(12000, delay * 2));
-        }
-      },
-      (status: number) => {
-        if (current !== version) return;
-        stopRequest = null;
-        if (status === 401 || status === 403 || status === 404) void load();
-        else retry(status === 200 ? 400 : Math.min(12000, delay * 2));
-      },
-    );
+    startGroupEvents(streamId, url, token, acceptChunk, ended);
+    // #endif
+    // #ifndef WEB
+    const bytes = new GroupEventBytes();
+    const utf8 = new TextDecoder('utf-8');
+    const request = uni.request({
+      url,
+      method: 'GET',
+      header: { Authorization: 'Bearer ' + token, Accept: 'text/event-stream' },
+      enableChunked: true,
+      responseType: 'arraybuffer',
+      timeout: 55000,
+      success: (response) => ended(response.statusCode),
+      fail: () => ended(0),
+    });
+    const listener = request.onChunkReceived(({data}) => {
+      try {
+        bytes.push(data, (frame) => acceptChunk(utf8.decode(frame)));
+      } catch {
+        ended(0);
+        request.abort();
+      }
+    });
+    stopRequest = () => {
+      request.offChunkReceived(listener);
+      request.abort();
+    };
+    // #endif
   } catch { retry(Math.min(12000, delay * 2)); }
 }
 async function load() {
@@ -160,6 +227,7 @@ async function load() {
     after = page.items[0]?.sequence ?? '0';
     cursor.value = page.nextCursor ?? '';
     loading.value = false;
+    void bottom();
     if (info.joined) void connect();
   } catch (e) {
     if (current === version && visible) { group.value = null; error.value = message(e); loading.value = false; }
@@ -226,17 +294,26 @@ onUnmounted(hide);
 .compact-title { padding: 0 16px 10px 20px; }
 .join-chat { height: 42px; line-height: 42px; border-radius: 21px; font-size: 14px; }
 .fan-head { padding-top: 0; padding-bottom: 0; }
-.fan-subject { flex-direction: row; align-items: center; min-height: 106px; padding: 14px; margin-bottom: 12px; border-radius: 20px; }
-.fan-cover { margin-right: 13px; width: 57px; height: 76px; flex-shrink: 0; border-radius: 12px; }
-.fan-kind { color: #ac2065; font-size: 11px; font-family: HulaHoopUIBold; }
-.fan-action { color: #c91b6a; margin-right: 8px; flex: 1; min-width: 0; height: 38px; line-height: 38px; font-size: 12px; font-family: HulaHoopUIBold; }
-.fan-action-last { margin-right: 0; color: #ffffff; }
-.fan-chat-title { margin-top: 8px; margin-bottom: 6px; color: #251c24; font-size: 16px; font-family: HulaHoopUIBold; }
-.fan-messages { padding-top: 6px; }
+.fan-subject { flex-direction: row; align-items: center; min-height: 66px; padding: 6px 0 12px; }
+.fan-cover { margin-right: 12px; width: 43px; height: 43px; flex-shrink: 0; border-radius: 22px; }
+.fan-cover-placeholder { align-items: center; justify-content: center; background-color: #f0d7e5; }
+.fan-kind { color: #ac2065; font-size: 13px; font-family: HulaHoopUIBold; }
+.fan-action { color: #981954; margin-left: 5px; padding: 7px 9px; border-radius: 15px; background-color: #f8e5f0; font-size: 12px; }
+.fan-notice { margin: 1px 19px 7px; padding: 8px 10px; border-radius: 10px; background-color: #fff0f7; flex-direction: row; align-items: center; }
+.fan-notice-label { color: #8b2157; font-family: HulaHoopUIBold; margin-right: 7px; font-size: 12px; }
+.fan-notice-copy { color: #715364; font-size: 12px; flex: 1; }
+.fan-history { background-color: #f8f1f7; }
+.fan-messages { padding-top: 11px; }
+.fan-message { flex-direction: row; align-items: flex-start; margin-bottom: 12px; }
+.fan-message-avatar { width: 34px; height: 34px; border-radius: 17px; margin-right: 8px; background-color: #f3d7e8; align-items: center; justify-content: center; flex-shrink: 0; }
+.fan-message-copy { flex: 1; align-items: flex-start; min-width: 0; }
+.fan-message-meta { flex-direction: row; align-items: center; margin-bottom: 4px; }
+.fan-message-name { color: #65495b; font-size: 12px; margin-right: 9px; }
+.fan-message-time { color: #8f7584; font-size: 10px; }
+.fan-bubble { color: #2b1b27; font-size: 14px; line-height: 20px; padding: 8px 11px; border-radius: 12px; background-color: #fff; flex-shrink: 1; }
+.fan-end { height: 1px; }
 .fan-compose { padding: 12px 20px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
-.fan-compose-full { padding-bottom: calc(38px + env(safe-area-inset-bottom)); }
-.fan-announcement { flex-direction: row; align-items: flex-start; margin-bottom: 12px; }
-.fan-announcement-icon { width: 30px; height: 30px; border-radius: 15px; margin-right: 10px; background-color: #fae9f3; align-items: center; justify-content: center; }
+.fan-compose-full { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
 .fan-announcement-glyph { color: #d51b69; font-size: 12px; font-family: HulaHoopUIBold; }
 
 .fan-brief { overflow: hidden; text-overflow: ellipsis;

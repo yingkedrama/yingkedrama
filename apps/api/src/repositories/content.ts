@@ -545,7 +545,7 @@ export async function episodes(
 }
 export const assets = () =>
   query<AssetRow>(
-    `SELECT a.id,a.name,a.bucket,a.object_key AS "objectKey",a.mime_type AS "mimeType",a.size_bytes::text AS "sizeBytes",a.width,a.height,a.status,a.row_version::text AS "rowVersion",(to_jsonb(a.created_at)#>>'{}') AS "createdAt",((SELECT count(*) FROM dramas WHERE cover_asset_id=a.id OR cp_cover_asset_id=a.id OR cover_source_asset_id=a.id OR ranking_cover_asset_id=a.id OR featured_cover_asset_id=a.id)+(SELECT count(*) FROM banners WHERE image_asset_id=a.id))::int AS "referenceCount" FROM operation_assets a ORDER BY a.id DESC LIMIT 100`,
+    `SELECT a.id,a.name,a.bucket,a.object_key AS "objectKey",a.mime_type AS "mimeType",a.size_bytes::text AS "sizeBytes",a.width,a.height,a.status,a.row_version::text AS "rowVersion",(to_jsonb(a.created_at)#>>'{}') AS "createdAt",((SELECT count(*) FROM dramas WHERE cover_asset_id=a.id OR cp_cover_asset_id=a.id OR cover_source_asset_id=a.id OR ranking_cover_asset_id=a.id OR featured_cover_asset_id=a.id)+(SELECT count(*) FROM banners WHERE image_asset_id=a.id)+(SELECT count(*) FROM drama_cast WHERE image_asset_id=a.id))::int AS "referenceCount" FROM operation_assets a ORDER BY a.id DESC LIMIT 100`,
   );
 export const banners = async (db?: Db) =>
   query<BannerRow>(

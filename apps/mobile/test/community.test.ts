@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { discoverySwipe, playbackSwipe } from '../common/gesture';
 import { GroupEventDecoder } from '../common/group-events';
+import { GroupEventBytes } from '../common/group-event-bytes';
 import type { GroupEvent } from '../common/group-events';
 
 test('discovery only opens the feed for an interior, clearly horizontal left swipe', () => {
@@ -45,6 +46,29 @@ test('real-time frames decode across native chunk boundaries and preserve Unicod
   ]);
   assert.throws(
     () => decoder.push('x'.repeat(17000), () => {}),
+    /群聊消息响应过大/,
+  );
+});
+
+test('native SSE waits for complete frames before decoding multibyte characters', () => {
+  const parser = new GroupEventBytes();
+  const events = new GroupEventDecoder();
+  const result: GroupEvent[] = [];
+  const ready = 'event: ready\ndata: {}\n\n';
+  const message = 'event: message\r\ndata: {"body":"追剧🌈"}\r\n\r\n';
+  for (const byte of Buffer.from(ready + message, 'utf8')) {
+    parser.push(Uint8Array.of(byte).buffer, (frame) => {
+      events.push(Buffer.from(frame).toString('utf8'), (event) =>
+        result.push(event),
+      );
+    });
+  }
+  assert.deepEqual(result, [
+    { event: 'ready', data: '{}' },
+    { event: 'message', data: '{"body":"追剧🌈"}' },
+  ]);
+  assert.throws(
+    () => parser.push(new Uint8Array(17_000).fill(65).buffer, () => {}),
     /群聊消息响应过大/,
   );
 });

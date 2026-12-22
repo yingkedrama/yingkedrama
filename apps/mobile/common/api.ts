@@ -47,6 +47,8 @@ import type {
   CheckinState,
   RankingKind,
   RankingItem,
+  CpVoteReceipt,
+  CpResult,
   SupportMessage,
   SupportTicket,
 } from './types';
@@ -994,6 +996,18 @@ export const community = {
     browse<CursorPage<FeedItem>>('/recommendations/episodes', cursor),
   rankings: (kind: RankingKind) =>
     request<RankingItem[]>(communityBase + '/rankings/' + kind, 'GET', null),
+  cpResult: () =>
+    request<CpResult | null>(
+      communityBase + '/cp-rankings/result',
+      'GET',
+      null,
+    ),
+  cpVote: (id: string, month: string, clientId: string, circles: number) =>
+    accountRequest<CpVoteReceipt>(
+      communityBase + '/cp-rankings/' + id + '/votes',
+      'POST',
+      { month, clientId, circles },
+    ),
   checkin: (claim = false) =>
     accountRequest<CheckinState>(
       communityBase + '/checkin',

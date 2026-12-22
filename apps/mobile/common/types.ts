@@ -38,7 +38,13 @@ export type DramaPage = {
   nextCursor: string | null;
   creators?: CreatorMatch[];
 };
-export type Detail = { drama: Drama; episodes: Episode[] };
+export type CastMember = {
+  id: string;
+  actorName: string;
+  characterName: string;
+  imageUrl: string | null;
+};
+export type Detail = { drama: Drama; episodes: Episode[]; cast?: CastMember[] };
 export type SeriesStatus = 'ongoing' | 'completed';
 export type SeriesFilter = 'all' | SeriesStatus;
 export type LibraryItem = {
@@ -241,6 +247,23 @@ export type RankingItem = {
   seriesStatus: SeriesStatus;
   publishedCount: number;
   score: number;
+  cpMonth?: string;
+  cpAvatars?: { name: string; url: string | null }[];
+};
+export type CpVoteReceipt = {
+  id: string;
+  month: string;
+  balance: number;
+  score: number;
+};
+export type CpResult = {
+  month: string;
+  winners: {
+    dramaId: string;
+    dramaTitle: string;
+    rank: number;
+    score: number;
+  }[];
 };
 export type CheckinState = {
   rewardDate: string;

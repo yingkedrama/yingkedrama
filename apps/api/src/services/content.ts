@@ -45,6 +45,7 @@ import { ApiError, conflict, requireRow } from '../errors';
 import { idempotent } from './idempotency';
 import { invalidateCatalog } from './catalog-snapshot';
 import { assetUrl } from './asset-delivery';
+import { dramaCast, saveDramaCast } from './drama-cast';
 import { invalidateCpRanking, invalidateRankings } from './hulahoop';
 
 export async function catalog(
@@ -133,6 +134,7 @@ export async function signDramaEditor<T extends repo.DramaEditorRow>(row: T) {
     await signDrama(row);
   return {
     ...drama,
+    cast: await dramaCast(row.id),
     coverSourceAssetId: sourceCover?.id ?? null,
     rankingCoverAssetId: rankingCover?.id ?? null,
     featuredCoverAssetId: row.featuredCover?.id ?? null,
@@ -298,6 +300,7 @@ export async function createDrama(
           )
         )[0],
       );
+      if (input.cast) await saveDramaCast(db, row.id, input.cast);
       await audit(db, actor, requestId, 'drama.create', 'drama', row.id, {
         creatorUserId,
       });
@@ -364,6 +367,7 @@ export async function updateDrama(
       db,
     );
     if (!row) throw conflict();
+    if (input.cast) await saveDramaCast(db, id, input.cast);
     const homeRevision = await changed(db, 'home', 'default');
     if (coverChanged)
       await enqueueCacheInvalidation(db, 'drama', id, row.rowVersion);
@@ -383,7 +387,7 @@ export async function updateDrama(
       advanceCacheRevision(redis, key('drama:' + id), row.rowVersion),
       advanceCacheRevision(redis, key('home:default'), homeRevision),
     ]);
-  } else if (cpChanged) invalidateCpRanking();
+  } else if (cpChanged || input.cast) invalidateCpRanking();
   return { id: row.id };
 }
 export async function updateDramaSeriesStatus(

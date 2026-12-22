@@ -32,7 +32,9 @@
 
 [0029_creator_product_quotes.sql](../packages/database/migrations/0029_creator_product_quotes.sql) 新增 `creator_product_quotes`，保留申请人、分集归属、动作、提交时的商品版本及观看规则、审核结果和驳回原因。部分唯一索引限制同一创作者和商品的一条待审申请。审核与商品、价格、观看规则和审计同事务提交。部署时先迁移并刷新 API 角色表权限，媒体及支付进程无需访问申请表。
 
-[0030_hulahoop_engagement.sql](../packages/database/migrations/0030_hulahoop_engagement.sql) 新增每日签到、彩虹圈余额及剧目 CP 榜配置。签到以账号和北京时间业务日期唯一，领取时锁账号并在同一事务更新记录与余额。榜单索引按最近 30 天播放开始事件及可见评论查询。新增表仅授权 API，旧迁移与奖励以外的订单账务数据继续独立维护。
+[0030_hulahoop_engagement.sql](../packages/database/migrations/0030_hulahoop_engagement.sql) 新增每日签到、彩虹圈余额及剧目 CP 榜配置。签到以账号和北京时间业务日期唯一，领取时锁账号并在同一事务更新记录与余额。热门榜索引按最近 30 天播放开始事件查询。新增表仅授权 API，旧迁移与奖励以外的订单账务数据继续独立维护。
+
+[0050_cp_ranking_cast.sql](../packages/database/migrations/0050_cp_ranking_cast.sql) 新增剧目角色、CP 双角色绑定、本期有效分、打榜回执、运营调整流水与月奖快照。彩虹圈扣减和计分由同一事务提交，排行写入与月末核定使用榜期锁。表和权限见 [CP 榜专题](cp-rankings.md)。
 
 [0031_blob_multipart_uploads.sql](../packages/database/migrations/0031_blob_multipart_uploads.sql) 为私有 Blob 新增 `blob-multipart` 协议和 `source_blob_etag`。该协议固定 10 MiB 分片，完成时保存对象 ETag 和实际大小。存量独立分片清单沿用原约束。
 
@@ -176,3 +178,7 @@ Redis 故障时的数据库回源受 [缓存规范](cache.md) 的并发和速率
 2. `pnpm infra:cloud-db --snapshot` 校验角色及已应用迁移的摘要，用只读一致性事务分批导出 app 表的原始 JSON 行及序列信息。AES-256-GCM 加密，读回验证认证标签和 SHA-256。备份在忽略目录中，密钥须单独保管。这是加法迁移前的数据快照，完整恢复演练仍需独立进行。
 3. `pnpm infra:cloud-db --migrate` 执行并复跑确认摘要。随后 `pnpm infra:cloud-db --community-grants` 仅刷新三张新增表并复核三种受限身份。API 对赠送表只有查询和插入权限，对累计表增加更新权限，评分允许增删改查。支付和媒体角色均无新增表访问权。失败时保留原版服务，修复后重复核验再推送，不能使用运行身份建表。
 4. 本地执行两次 `pnpm db:migrate`，用 [App 验收](mobile.md#手机与平板本地验收)中的社区测试核对约束和接口。无需客户端迁移配置。
+
+## CP 榜与剧目演员
+
+部署 [0050](../packages/database/migrations/0050_cp_ranking_cast.sql) 前沿用上面的生产数据库快照流程。迁移并复跑后执行 `pnpm infra:cloud-db --cp-grants`。仅 API 身份可读写这五张表。演员名单支持删除后批量替换，月榜分数允许更新，投票、调分流水和结算结果只允许查询与追加。脚本核对支付和媒体身份及 PUBLIC 对新增表均无权限。权限验证通过后再部署 API，核对公开 CP 榜和演员名单。业务约束见 [CP 榜](cp-rankings.md)。

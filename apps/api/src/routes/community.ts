@@ -1,3 +1,6 @@
+import { cpMonth, cpVoteInput } from '@shortvideo/contracts';
+import { cpResult } from '../repositories/cp-ranking';
+import { voteForCp } from '../services/cp-ranking';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { digest, rateLimit } from '@shortvideo/runtime';
@@ -66,6 +69,21 @@ const groupFrom = (
 communityApi.get('/rankings/:kind', async (c) =>
   c.json(await ranking(rankingKind.parse(c.req.param('kind')))),
 );
+communityApi.get('/cp-rankings/result', async (c) => {
+  const month = cpMonth.optional().parse(c.req.query('month'));
+  return c.json(
+    await budget('community:cp-result', 2, () => cpResult(month ?? null)),
+  );
+});
+communityApi.post('/cp-rankings/:id/votes', async (c) => {
+  const viewer = await write(c.req.header('authorization'), 'cp-vote', 15);
+  const id = contentId.parse(c.req.param('id')).toLowerCase();
+  const input = cpVoteInput.parse(await c.req.json());
+  return c.json(
+    await budget('community:cp-vote', 4, () => voteForCp(viewer, id, input)),
+    201,
+  );
+});
 communityApi.get('/checkin', async (c) =>
   c.json(await dailyCheckin(await user(c.req.header('authorization')), false)),
 );

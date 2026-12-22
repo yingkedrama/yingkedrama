@@ -43,6 +43,7 @@ const ranks = new Map<
   RankingKind,
   {
     pending: ReturnType<typeof repo.ranking>;
+    month: string;
     expiresAt: number;
   }
 >();
@@ -56,10 +57,12 @@ export function invalidateCpRanking() {
 }
 
 export async function ranking(kind: RankingKind) {
+  const month = repo.currentRankingMonth();
   let entry = ranks.get(kind);
-  if (!entry || entry.expiresAt <= Date.now()) {
+  if (!entry || entry.month !== month || entry.expiresAt <= Date.now()) {
     const next = {
-      pending: budget('hulahoop:ranking', 2, () => repo.ranking(kind)),
+      pending: budget('hulahoop:ranking', 2, () => repo.ranking(kind, month)),
+      month,
       expiresAt: Infinity,
     };
     ranks.set(kind, next);
@@ -73,5 +76,17 @@ export async function ranking(kind: RankingKind) {
     );
     entry = next;
   }
-  return Promise.all((await entry.pending).map(withCover));
+  return Promise.all(
+    (await entry.pending).map(async ({ avatars, cpMonth, ...row }) => {
+      const item = await withCover(row);
+      if (kind !== 'cp') return item;
+      const cpAvatars = await Promise.all(
+        (avatars ?? []).map(async (avatar) => {
+          const { name, coverUrl } = await withCover(avatar);
+          return { name, url: coverUrl };
+        }),
+      );
+      return { ...item, cpMonth, cpAvatars };
+    }),
+  );
 }

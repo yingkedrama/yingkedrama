@@ -8,14 +8,12 @@
       </view>
     </view>
     <FanConversation v-if="id" :key="id" :kind="kind" :subject-id="id" />
-    <SupportBubble :default-top="234" />
   </view>
 </template>
 <script setup lang="ts">
 import { ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import FanConversation from '../../components/fan-conversation.uvue';
-import SupportBubble from '../../components/support-bubble.uvue';
 import type { FanKind } from '../../common/types';
 
 const kind = ref<FanKind>('drama');
@@ -29,5 +27,5 @@ onLoad((options) => {
 <style>
 @import '../../common/account-visual.css';
 .fan-head { padding-top: 0; padding-bottom: 0; }
-.fan-title { margin-bottom: 24px; }
+.fan-title { margin-bottom: 10px; }
 </style>

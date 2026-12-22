@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type {
   Category,
+  CastMember,
   CreatorDramaDetail,
   Drama,
   DramaSeriesStatus,
@@ -21,6 +22,7 @@ import {
   PortraitPicker,
 } from '@shortvideo/cover-cropper';
 import { prepareUpload } from '../lib/studio-upload';
+import { DramaCastEditor } from './drama-cast';
 import { BatchUpload } from './batch-upload';
 import { CreatorPricingPanel } from './creator-pricing';
 import { studioError, useStudioData, useRequestKey } from '../lib/studio-state';
@@ -385,6 +387,8 @@ function DramaSettings({
 }) {
   const categories = useStudioData<Category[]>('studio/categories', onExit);
   const cpImage = useImageUpload(path);
+  const [cast, setCast] = useState<CastMember[]>(drama.cast ?? []);
+  const [castUploading, setCastUploading] = useState(false);
   const [cpName, setCpName] = useState(drama.cpName ?? '');
   const [useDramaCover, setUseDramaCover] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -399,7 +403,7 @@ function DramaSettings({
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || castUploading) return;
     const input = readMetadata(event.currentTarget);
     const name = cpName.trim();
     setError('');
@@ -419,6 +423,7 @@ function DramaSettings({
         {
           ...input,
           coverAssetId: drama.coverAssetId,
+          cast: cast.map(({ imageUrl: _, ...member }) => member),
           cpName: name || null,
           cpCoverAssetId,
           rowVersion: drama.rowVersion,
@@ -536,11 +541,21 @@ function DramaSettings({
             )}
           </div>
         </fieldset>
+        <DramaCastEditor
+          rows={cast}
+          change={setCast}
+          path={path}
+          disabled={busy}
+          uploadState={setCastUploading}
+        />
         {cpImage.progress !== null && (
           <UploadProgress label="CP 榜图片上传" value={cpImage.progress} />
         )}
         <ErrorNotice error={error} />
-        <button className="primary" disabled={busy || !categories.data}>
+        <button
+          className="primary"
+          disabled={busy || castUploading || !categories.data}
+        >
           {busy ? '正在保存…' : '保存剧目资料'}
         </button>
       </form>

@@ -1,3 +1,4 @@
+import { dramaCast } from '../services/drama-cast';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -226,6 +227,7 @@ publicApi.get('/dramas/:id', async (c) => {
   );
   return c.json({
     drama: await signDrama(row),
+    cast: (await dramaCast(id)).map(({ imageAssetId: _, ...member }) => member),
     episodes: episodes.map((e) => ({
       id: e.id,
       dramaId: e.dramaId,

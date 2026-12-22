@@ -31,6 +31,7 @@ import {
 } from './content';
 import { idempotent } from './idempotency';
 import { invalidateCatalog } from './catalog-snapshot';
+import { saveDramaCast } from './drama-cast';
 import { invalidateCpRanking, invalidateRankings } from './hulahoop';
 
 export const creatorKey = (actor: CreatorActor) => 'creator:' + actor.id;
@@ -211,6 +212,8 @@ export async function editDrama(
         cpCoverAssetId,
       }),
     );
+    if (input.cast)
+      await saveDramaCast(db, dramaId, input.cast, creatorKey(actor));
     const homeRevision =
       existing.status === 'published'
         ? await changed(db, 'home', 'default')
@@ -231,7 +234,7 @@ export async function editDrama(
   const { row, homeRevision, cpChanged, coverChanged } = result;
   if (homeRevision) {
     if (coverChanged) invalidateRankings();
-    else if (cpChanged) invalidateCpRanking();
+    else if (cpChanged || input.cast) invalidateCpRanking();
     await Promise.allSettled([
       advanceCacheRevision(redis, key('drama:' + dramaId), row.rowVersion),
       advanceCacheRevision(redis, key('home:default'), homeRevision),

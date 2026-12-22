@@ -1,0 +1,28 @@
+<template>
+  <view :class="['cp-avatars',large ? 'cp-avatars-large' : '']">
+    <view :class="['cp-avatar',large ? 'cp-avatar-large' : '']">
+      <image v-if="first?.url" class="cp-avatar-image" :src="first.url" mode="aspectFill" />
+      <text v-else class="cp-avatar-fallback">{{ first?.name?.slice(0,1) || '♡' }}</text>
+    </view>
+    <view :class="['cp-avatar','cp-avatar-second',large ? 'cp-avatar-large' : '']">
+      <image v-if="second?.url" class="cp-avatar-image" :src="second.url" mode="aspectFill" />
+      <text v-else class="cp-avatar-fallback">{{ second?.name?.slice(0,1) || '♡' }}</text>
+    </view>
+  </view>
+</template>
+<script setup lang="ts">
+import { computed } from 'vue';
+import type { RankingItem } from '../common/types';
+const props = defineProps<{ item: RankingItem; large?: boolean }>();
+const first = computed(() => props.item.cpAvatars?.[0] ?? null);
+const second = computed(() => props.item.cpAvatars?.[1] ?? null);
+</script>
+<style>
+.cp-avatars { width: 87px; height: 48px; flex-direction: row; align-items: center; flex-shrink: 0; }
+.cp-avatars-large { width: 97px; height: 54px; }
+.cp-avatar { width: 48px; height: 48px; border-radius: 25px; border: 1px solid #fff; background-color: #ecd5e4; overflow: hidden; align-items: center; justify-content: center; }
+.cp-avatar-large { width: 54px; height: 54px; border-radius: 28px; }
+.cp-avatar-second { margin-left: -9px; }
+.cp-avatar-image { width: 100%; height: 100%; }
+.cp-avatar-fallback { color: #6c3b59; font-size: 16px; font-family: HulaHoopUIBold; }
+</style>

@@ -1696,3 +1696,24 @@ legend {
   max-width: 580px;
   margin-top: 16px;
 }
+
+.cast-editor {
+  padding: 12px;
+  border: 1px solid var(--line, #dce1eb);
+  border-radius: 10px;
+}
+.cast-editor-row {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line, #dce1eb);
+}
+.cast-editor-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.cast-preview {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 50%;
+}
