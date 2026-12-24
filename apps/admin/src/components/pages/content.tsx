@@ -143,7 +143,7 @@ export function Dashboard({ session }: { session: Session }) {
               text: '查看失败原因，修复后重新处理',
               status: 'failed',
               count: stats.data?.failed ?? 0,
-              url: '/uploads',
+              url: '/uploads/',
               show: can(session, 'media:upload'),
             },
             {
@@ -259,7 +259,7 @@ export function Dramas({ session }: { session: Session }) {
         subtitle="选择一部剧目，完成资料、原片上传、定价和验收发布。"
       >
         {can(session, 'media:upload') && (
-          <Link href="/uploads" className="button secondary">
+          <Link href="/uploads/" className="button secondary">
             处理队列
           </Link>
         )}

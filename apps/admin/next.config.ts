@@ -1,6 +1,8 @@
 import type { NextConfig } from 'next';
 const config: NextConfig = {
   reactStrictMode: true,
+  // The production reverse proxy adds a slash to /uploads. Do not redirect it back.
+  skipTrailingSlashRedirect: true,
   outputFileTracingRoot: process.cwd() + '/../..',
   output: 'standalone',
   productionBrowserSourceMaps: false,
