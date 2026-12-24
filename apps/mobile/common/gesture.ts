@@ -1,6 +1,11 @@
 export type Point = { x: number; y: number };
-export function discoverySwipe(start: Point, end: Point, width: number) {
-  const horizontal = start.x - end.x;
+export function discoverySwipe(
+  start: Point,
+  end: Point,
+  width: number,
+  direction: 1 | -1 = 1,
+) {
+  const horizontal = (start.x - end.x) * direction;
   const vertical = Math.abs(start.y - end.y);
   return (
     start.x > 28 &&

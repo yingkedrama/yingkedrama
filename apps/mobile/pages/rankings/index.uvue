@@ -25,7 +25,7 @@
           empty-illustration="discover" empty-title="暂无榜单内容" @retry="load" />
         <view v-if="podium.length" class="podium">
           <view v-for="place in podium" :key="place.rank" :class="['podium-column',place.rank===1?'podium-winner':'']">
-            <view :class="['podium-card',place.rank===1?'podium-gold':place.rank===2?'podium-blue':'podium-bronze']"
+            <view :style="cardSize(place.rank)" :class="['podium-card',place.rank===1?'podium-gold':place.rank===2?'podium-blue':'podium-bronze']"
               role="button" :aria-label="place.item.dramaTitle" @click="openDrama(place.item.id)">
               <image v-if="place.item.coverUrl" class="podium-cover" :src="place.item.coverUrl" mode="aspectFill" />
               <view :class="['podium-fade',place.rank===1?'fade-gold':place.rank===2?'fade-blue':'fade-bronze']" />
@@ -136,6 +136,13 @@ const rewards = [
 const kind=ref<RankingKind>('popular');
 const items=ref<RankingItem[]>([]);
 const loading=ref(false), error=ref('');
+import { useScreen } from '../../common/screen';
+const {width:viewport} = useScreen();
+const podiumWidth = computed(()=>Math.min(158, (Math.min(viewport.value,650)-34)/3.14));
+function cardSize(rank:number){
+  const width = podiumWidth.value * (rank === 1 ? 1.14 : 1);
+  return {width:width+'px',height:width*436/240+'px'};
+}
 const isCp=computed(()=>kind.value==='cp');
 const activeLabel=computed(()=>tabs.find((tab)=>tab.id===kind.value)?.label ?? '热门榜');
 const description=computed(()=>isCp.value ? (items.value[0]?.cpMonth ? items.value[0].cpMonth+' 月榜 · 按有效彩虹圈排序' : '按本月有效彩虹圈排序') : kind.value==='new' ? '按上新时间排序' : '按剧集热度排序');
@@ -284,22 +291,22 @@ onUnload(()=>{request++;walletRequest++;});
 .ranking-tab-active { background-color: #ffe8f3; }
 .ranking-tab-text { color: #fff6fb; font-size: 12px; font-family: HulaHoopUIBold; }
 .ranking-tab-selected { color: #841044; }
-.podium { flex-direction: row; justify-content: center; align-items: flex-end; padding: 0 11px; margin-top: 7px; min-height: 255px; }
-.podium-column { flex: 1; max-width: 185px; min-width: 0; position: relative; margin: 0 2px; padding-top: 31px; }
-.podium-winner { flex: 1.14; padding-top: 25px; align-self: flex-start; }
-.podium-card { position: relative; height: 218px; border-radius: 18px; overflow: hidden; align-items: center; justify-content: flex-end; }
-.podium-gold { background-color: #fff1d2; height: 237px; }
+.podium { flex-direction: row; justify-content: center; align-items: flex-end; padding: 0 11px; margin-top: 7px; margin-bottom: 12px; }
+.podium-column { flex-shrink: 0; position: relative; margin: 0 2px; padding-top: 31px; }
+.podium-winner { padding-top: 25px; }
+.podium-card { position: relative; overflow: hidden; align-items: center; justify-content: flex-end; }
+.podium-gold { background-color: #fff1d2; }
 .podium-blue { background-color: #edf1fc; }
 .podium-bronze { background-color: #ffe9e5; }
-.podium-cover { position: absolute; width: 100%; height: 100%; left: 0; top: 0; }
+.podium-cover { position: absolute; width: 100%; height: 78%; left: 0; top: 0; }
 .podium-fade { position: absolute; width: 100%; height: 100%; left: 0; top: 0; }
-.fade-gold { background-image: linear-gradient(to bottom, rgba(255,239,211,0) 26%, #fff0d4 72%); }
-.fade-blue { background-image: linear-gradient(to bottom, rgba(234,239,255,0) 26%, #edf1fc 72%); }
-.fade-bronze { background-image: linear-gradient(to bottom, rgba(255,233,224,0) 26%, #ffe9e5 72%); }
+.fade-gold { background-image: linear-gradient(to bottom, rgba(255,239,211,0) 39%, #fff0d4 73%); }
+.fade-blue { background-image: linear-gradient(to bottom, rgba(234,239,255,0) 39%, #edf1fc 73%); }
+.fade-bronze { background-image: linear-gradient(to bottom, rgba(255,233,224,0) 39%, #ffe9e5 73%); }
 .podium-frame { position: absolute; width: 100%; height: 100%; left: 0; top: 0; }
 .podium-badge { position: absolute; width: 78px; height: 34px; top: 5px; align-self: center; }
 .podium-badge-first { width: 91px; height: 39px; top: 0; }
-.podium-copy { align-items: center; padding: 0 4px 24px; width: 100%; }
+.podium-copy { align-items: center; padding: 0 4px 19px; width: 100%; }
 .podium-cp-copy { padding-bottom: 21px; }
 .podium-name { margin-top: 3px; font-size: 13px; line-height: 17px; color: #60340e; text-align: center; font-family: HulaHoopUIBold; }
 .podium-blue-text { color: #263a63; }

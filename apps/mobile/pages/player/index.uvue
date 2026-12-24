@@ -1,13 +1,13 @@
 <template>
   <view :class="['player', wide ? (dark ? 'pad-dark' : 'pad-page') : '']" @touchstart="touchStart" @touchend="touchEnd" @touchcancel="resetTouch" @wheel="wheel">
-    <view :class="['video-frame', wide ? 'video-frame-wide' : '', wide && height < 740 ? 'short-video' : '']">
+    <view :style="frameStyle" :class="['video-frame', wide ? 'video-frame-wide' : '', wide && height < 740 ? 'short-video' : '']">
       <!-- #ifdef WEB -->
       <view :id="webVideoId" class="player__video" />
       <!-- #endif -->
       <!-- #ifndef WEB -->
       <video v-for="active in activeVideos" :key="videoId" :id="videoId" class="player__video"
-        :src="active.url" :autoplay="autoplay" :controls="false" :loop="feedMode"
-        :show-fullscreen-btn="false" :initial-time="startSeconds" :object-fit="nativeVideoFit"
+        :src="active.url" :autoplay="autoplay" :controls="nativeFull" @fullscreenchange="nativeFull = $event.detail.fullScreen" :loop="feedMode"
+        :show-fullscreen-btn="nativeFull" :initial-time="startSeconds" :object-fit="nativeVideoFit"
         :show-center-play-btn="false" @timeupdate="active.revision === sourceRevision && onTimeUpdate(active.generation, $event)"
         @loadedmetadata="loadedSource(active.revision)"
         @waiting="active.revision === sourceRevision && onWaiting(active.generation)"
@@ -20,7 +20,11 @@
           :style="{ top: line.top + 'px', transform: 'translateX(' + line.x + 'px)' }">{{ line.body }}</text>
       </view>
     </view>
-    <view v-if="clean && !error" class="clean-exit" role="button" aria-label="退出清屏" @click="clean = false" />
+    <view v-if="stacked && playback && !error && !autoplayBlocked && !anySheet()" role="button" aria-label="横屏全屏" class="expand-video"
+      :style="{top: expandTop + 'px'}" @touchstart.stop="resetTouch" @touchend.stop @click.stop="expandVideo">
+      <text class="expand-label">⛶  全屏</text>
+    </view>
+    <view v-if="clean && !error"  class="clean-exit" role="button" aria-label="退出清屏" @click="clean = false" />
     <view v-if="wide" class="row wide-top">
       <view :class="['tap-icon','round-back',dark ? 'night-outline' : '']" role="button" aria-label="返回" @click="back">
         <image class="icon" :src="dark ? '/static/glyphs/chevron-left-light.png' : '/static/glyphs/chevron-left.png'" />
@@ -150,7 +154,7 @@
       </view>
       <text v-if="notice" class="player__notice">{{ notice }}</text>
     </view>
-    <view v-if="playback && !error && !wide && !clean" :class="['player__actions', landscape ? 'player__actions-landscape' : '']" @touchstart.stop="resetTouch" @touchend.stop>
+    <view v-if="playback && !error && !wide && !clean" :class="['player__actions', stacked ? 'player__actions-row' : '', landscape ? 'player__actions-landscape' : '']" @touchstart.stop="resetTouch" @touchend.stop>
       <view :class="['player__episode-trigger', compactActions ? 'player__trigger-small' : '']" role="button" :aria-label="commentCount === null ? '评论' : '评论 ' + commentCount" @click="openComments">
         <view :class="['player__action-circle', compactActions ? 'player__circle-small' : '']"><image class="player__action-icon" src="/static/glyphs/player-comment.png" /></view>
         <text class="player__episode-label">评论</text>
@@ -250,7 +254,7 @@
       :episode-no="feedItem?.episodeNo || current?.episodeNo || 1"
       :title="feedItem?.title || detail?.drama.title || ''" :cover="feedItem?.coverUrl || detail?.drama.coverUrl || ''"
       @count="updateCommentCount" @close="closeComments" />
-    <SupportBubble player :default-top="compactActions ? 108 : 0" :disabled="wide || commentOpen || sheet || chatOpen || !!panel || clean" @open="openSupport" @close="closeSupport" />
+    <SupportBubble player :dock-top="stacked ? expandTop : 0" :default-top="compactActions ? 108 : 0" :disabled="wide || commentOpen || sheet || chatOpen || !!panel || clean" @open="openSupport" @close="closeSupport" />
   </view>
 </template>
 <script setup lang="ts">
@@ -267,7 +271,7 @@ import { accountSession, clientId, clock, community, openLogin, openPlayer, shop
 import { dramaProgress } from '../../common/drama';
 import { backToDiscover, discoverTheaterKey, openDiscover } from '../../common/discover-navigation';
 import { webBuild } from '../../common/build-config';
-import { playbackSwipe } from '../../common/gesture';
+import { playbackSwipe, discoverySwipe } from '../../common/gesture';
 import type { Point } from '../../common/gesture';
 import { PlaybackController } from '../../common/playback-controller';
 import type { ActivePlayback } from '../../common/playback-controller';
@@ -319,6 +323,40 @@ function toggleAutoNext(event: { detail: { value: boolean } }) {
 const feedMode = ref(false);
 const autoplayBlocked = ref(false);
 const landscape = ref(false);
+const horizontalClip = computed(() => {
+  const media = playback.value?.authorization;
+  return (media?.videoHeight ?? 0) > 0 && (media?.videoWidth ?? 0) > (media?.videoHeight ?? 0);
+});
+const stacked = computed(() => horizontalClip.value && !landscape.value && !clean.value);
+const frameLayout = computed(() => {
+  const media = playback.value?.authorization;
+  if (!stacked.value || !media?.videoWidth || !media.videoHeight) return null;
+  // Reserve the action row and the two-line title even on short phones.
+  const insets = uni.getWindowInfo().safeAreaInsets;
+  const reserved = 336 + (insets?.bottom ?? 0);
+  const header = Math.max(90, (insets?.top ?? 0) + 64);
+  const available = Math.max(76, height.value - reserved - header);
+  const size = Math.min(available, screenWidth.value * media.videoHeight / media.videoWidth);
+  const top = Math.min(height.value * 0.30, header + available - size);
+  return {top: Math.round(top), end: Math.round(top+size)};
+});
+const frameStyle = computed(() => {
+  const frame = frameLayout.value;
+  return frame ? {top:frame.top+'px',bottom:(height.value-frame.end)+'px'} : {};
+});
+const expandTop = computed(() => {
+  const end = frameLayout.value?.end ?? 0;
+  return end + 4;
+});
+const nativeFull = ref(false);
+function expandVideo(){
+  // #ifdef WEB
+  void webVideo?.fullscreen().catch(()=>uni.showToast({title:'浏览器不支持全屏，请旋转设备',icon:'none'}));
+  // #endif
+  // #ifndef WEB
+  context()?.requestFullScreen({direction:90});
+  // #endif
+}
 const wide = computed(() => tablet.value && landscape.value && !feedMode.value && !clean.value);
 const ink = computed(() => dark.value ? 'pad-white' : '');
 const muted = computed(() => dark.value ? 'pad-muted' : '');
@@ -967,6 +1005,10 @@ function touchEnd(e: { changedTouches: { clientX: number; clientY: number }[] })
   const touch = e.changedTouches[0];
   resetTouch();
   if (!start || !touch || !canSwipe()) return;
+  if (feedMode.value && !landscape.value && !clean.value && discoverySwipe(start,{x:touch.clientX,y:touch.clientY},uni.getWindowInfo().windowWidth)) {
+    leaveFeed(false);
+    return;
+  }
   const direction = playbackSwipe(start, { x: touch.clientX, y: touch.clientY });
   if (direction > 0) next();
   if (direction < 0) previous();
@@ -1046,6 +1088,9 @@ function shareToGroup() {
 }
 const shareDraft = ref('');
 onBackPress(() => {
+  // #ifndef WEB
+  if (nativeFull.value) { context()?.exitFullScreen(); return true; }
+  // #endif
   if (panel.value) { closePanel(); return true; }
   if (clean.value) { clean.value = false; return true; }
   if (sheet.value) { closeSheet(); return true; }
@@ -1222,6 +1267,8 @@ onUnmounted(() => {
 .pad-page { background-color: #fff9fc; }
 .pad-dark { background-color: #100d13; }
 .video-frame, .clean-exit { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background-color: #000; }
+.expand-video { position:absolute; right:14px; height:44px; width:84px; justify-content:center; align-items:center; z-index:6; }
+.expand-label { background-color:rgba(40,36,43,.86); border-radius:15px; font-size:13px; line-height:30px; padding:0 13px; color:#fff; }
 .clean-exit { background-color: transparent; z-index: 6; }
 .video-frame-wide { left: 2.7%; right: 31.5%; top: 105px; bottom: 283px; border-radius: 18px; overflow: hidden; }
 .wide-top { position: absolute; top: 40px; left: 2.7%; right: 2.7%; }
@@ -1263,6 +1310,7 @@ onUnmounted(() => {
 .player__title-feed { font-size: 28px; line-height: 37px; margin-bottom: 7px; }
 .player__summary { color: #e4d8e0; font-size: 12px; line-height: 18px; }
 .player__actions { z-index: 6; position: absolute; right: 21px; bottom: 18.7%; }
+.player__actions-row { left: 12px; right: 12px; bottom: calc(198px + env(safe-area-inset-bottom)); flex-direction: row; justify-content: space-around; }
 .player__actions-landscape { flex-direction: row; top: 12px; bottom: auto; right: calc(13px + env(safe-area-inset-right)); }
 .player__episode-trigger { align-items: center; width: 50px; min-height: 76px; }
 .player__action-circle { width: 48px; height: 48px; border-radius: 24px; background-color: rgba(44, 17, 36, .63); align-items: center; justify-content: center; }
@@ -1278,6 +1326,7 @@ onUnmounted(() => {
 .player__seek-area { min-height: 44px; justify-content: center; }
 .player__seek { margin: 0; width: 100%; }
 .player__seek-track, .player__seek-fill { height: 3px; border-radius: 2px; }
+.player__seek-fill { background-color: #f54fa4; }
 .player__seek-handle { background-color: #f54fa4; width: 20px; height: 20px; border-radius: 10px; box-shadow: none; }
 /* #ifdef WEB */
 .player__video, .player__poster, .player__top-fade, .player__bottom-fade { pointer-events: none; }
@@ -1349,7 +1398,7 @@ onUnmounted(() => {
 .short-controls { bottom: 14px; height: 255px; }
 .short-directory { bottom: 14px; }
 .episode-meta { margin-top: 6px; }
-.player__heading-box { position: relative; top: 12px; }
+.player__heading-box { justify-content: center; }
 .player__top-feed { margin-top: -6px; }
 .feed-active { align-items: center; }
 .feed-marker { height: 3px; width: 25px; border-radius: 2px; margin-top: 4px; background-color: #ff409a; }

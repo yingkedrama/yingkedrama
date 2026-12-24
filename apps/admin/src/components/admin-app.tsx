@@ -139,7 +139,7 @@ const navigation: {
   },
   {
     path: '/community-reports',
-    label: '内容举报',
+    label: '社区内容管理',
     icon: 'shield-check',
     permissions: ['community:moderate'],
   },

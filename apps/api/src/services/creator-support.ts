@@ -44,10 +44,11 @@ export async function updates(
   creator: string,
   viewer: string | null,
   cursor: string | null,
+  mixed = false,
 ) {
   if (!(await publicCreator(creator, viewer))) throw unavailable();
   const { items, nextCursor } = page(
-    await repo.updates(creator, viewer, cursor),
+    await repo.updates(creator, viewer, cursor, mixed),
     12,
   );
   return { items: await Promise.all(items.map(withCover)), nextCursor };

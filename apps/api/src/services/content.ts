@@ -1005,3 +1005,24 @@ export async function saveRecommendation(
     return s;
   });
 }
+
+export async function saveOfficialGroup(
+  actor: Actor,
+  requestId: string,
+  input: import('@shortvideo/contracts').OfficialGroup,
+) {
+  return transaction(async (db) => {
+    if (!(await repo.updateOfficialGroup(db, input)))
+      throw new ApiError(409, 'VERSION_CONFLICT', '配置已变更，请刷新后再试');
+    await audit(
+      db,
+      actor,
+      requestId,
+      'official_group.save',
+      'official_group',
+      'default',
+      { enabled: input.enabled },
+    );
+    return { ok: true };
+  });
+}

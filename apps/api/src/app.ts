@@ -73,6 +73,7 @@ export function createApp(
     const avatarUpload =
       c.req.method === 'POST' &&
       (rawPath === '/api/v1/auth/avatar' ||
+        rawPath === '/api/v1/creator/studio/background' ||
         rawPath === '/api/v1/creator/web/avatar');
     const handle = async () => {
       if (!['GET', 'HEAD'].includes(c.req.method)) {

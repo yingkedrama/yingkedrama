@@ -14,13 +14,14 @@ import { Brand, Login } from './login';
 
 import { ReportExport } from './report-export';
 import { Overview, WorkTable } from './reports';
+import { Publications } from './publications';
 import { Studio } from './studio';
 
 interface WorksPage extends Page<CreatorWork> {
   workCount?: number;
 }
 
-type View = 'overview' | 'works' | 'studio';
+type View = 'overview' | 'works' | 'studio' | 'publications';
 type Result =
   | { tab: 'overview'; data: CreatorOverview }
   | { tab: 'works'; data: WorksPage };
@@ -97,7 +98,7 @@ function Workspace({
   const cursor = cursors.at(-1) ?? '';
 
   useEffect(() => {
-    if (tab === 'studio') return;
+    if (tab === 'studio' || tab === 'publications') return;
     const controller = new AbortController();
     const query =
       '?days=' +
@@ -205,9 +206,12 @@ function Workspace({
     }
   }
 
-  const title = { overview: '数据概览', works: '我的作品', studio: '剧目管理' }[
-    tab
-  ];
+  const title = {
+    overview: '数据概览',
+    works: '我的作品',
+    studio: '剧目管理',
+    publications: '主页与动态',
+  }[tab];
   const isEmpty =
     (result?.tab === 'overview' && result.data.workCount === 0) ||
     (result?.tab === 'works' && !cursor && result.data.items.length === 0);
@@ -234,6 +238,12 @@ function Workspace({
             onClick={() => changeTab('studio')}
           >
             剧目管理
+          </button>
+          <button
+            aria-current={tab === 'publications' ? 'page' : undefined}
+            onClick={() => changeTab('publications')}
+          >
+            主页与动态
           </button>
         </nav>
         <div className="identity">
@@ -299,7 +309,9 @@ function Workspace({
             </div>
           </div>
         )}
-        {tab === 'studio' ? (
+        {tab === 'publications' ? (
+          <Publications />
+        ) : tab === 'studio' ? (
           <Studio onExit={onExit} initialDramaId={initialDramaId} />
         ) : (
           <main className="content" aria-busy={busy}>

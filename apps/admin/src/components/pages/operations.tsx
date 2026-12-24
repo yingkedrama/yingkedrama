@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import type {
+  OfficialGroup,
   Session,
   Banner,
   Recommendation,
@@ -72,6 +73,7 @@ export function Operations({ session }: { session: Session }) {
           </Button>
         )}
       </PageHeader>
+      {can(session, 'banner:write') && <GroupSettings />}
       <div className={`operations-layout ${styles.page}`}>
         <div>
           {can(session, 'banner:write') && (
@@ -687,5 +689,88 @@ function PlaybackPerformance() {
         )}
       </State>
     </section>
+  );
+}
+
+function GroupSettings() {
+  const group = useResource<OfficialGroup>('/official-group');
+  const [busy, setBusy] = useState(false),
+    [message, setMessage] = useState('');
+  const current = group.data;
+  if (!current) return <p>{group.error || '正在读取交流群配置…'}</p>;
+  return (
+    <details className={`panel ${styles.groupSettings}`}>
+      <summary>
+        官方 QQ 交流群 · {current.enabled ? '已启用' : '未启用'}
+      </summary>
+      <form
+        key={current.revision}
+        className={styles.groupFields}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const form = new FormData(e.currentTarget);
+          setBusy(true);
+          setMessage('');
+          try {
+            await api('/official-group', {
+              method: 'POST',
+              body: {
+                revision: current.revision,
+                enabled: form.has('enabled'),
+                name: form.get('name'),
+                number: form.get('number'),
+                url: form.get('url'),
+              },
+            });
+            group.reload();
+            setMessage('配置已保存');
+          } catch (error) {
+            setMessage(errorText(error));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <label className="field">
+          <span>群名称</span>
+          <input
+            name="name"
+            required
+            maxLength={40}
+            defaultValue={current.name}
+          />
+        </label>
+        <label className="field">
+          <span>群号</span>
+          <input
+            name="number"
+            inputMode="numeric"
+            maxLength={12}
+            defaultValue={current.number}
+          />
+        </label>
+        <label className="field">
+          <span>官方邀请链接</span>
+          <input
+            name="url"
+            type="url"
+            maxLength={512}
+            defaultValue={current.url}
+          />
+        </label>
+        <label className={styles.groupToggle}>
+          <input
+            name="enabled"
+            type="checkbox"
+            defaultChecked={current.enabled}
+          />
+          在「我的」展示
+        </label>
+        <Button type="submit" disabled={busy}>
+          保存交流群
+        </Button>
+        <span role="status">{message}</span>
+      </form>
+    </details>
   );
 }

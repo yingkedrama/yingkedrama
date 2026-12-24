@@ -311,6 +311,33 @@ export function SupportDesk() {
 }
 
 export function DiscussionReports() {
+  const [tab, setTab] = useState(0);
+  return (
+    <>
+      <PageHeader
+        title="社区内容管理"
+        subtitle="审核创作者动态、动态评论和用户举报。操作将写入审计记录。"
+      />
+      <div className="toolbar">
+        {['内容举报', '创作者动态', '动态评论'].map((title, i) => (
+          <Button
+            key={title}
+            variant={tab === i ? 'primary' : 'secondary'}
+            onClick={() => setTab(i)}
+          >
+            {title}
+          </Button>
+        ))}
+      </div>
+      {tab === 0 ? (
+        <ReportQueue />
+      ) : (
+        <PublicationReview key={tab} comments={tab === 2} />
+      )}
+    </>
+  );
+}
+function ReportQueue() {
   const queue = useQueue<DiscussionReport>('reports');
   const mutation = useMutation();
   const decide = (id: string, hide: boolean) =>
@@ -320,10 +347,6 @@ export function DiscussionReports() {
     });
   return (
     <>
-      <PageHeader
-        title="内容举报"
-        subtitle="查看用户举报的分集评论与群消息，处理结果会写入审计。"
-      />
       {mutation.error && <Notice error>{mutation.error}</Notice>}
       <div className="panel">
         <State
@@ -364,5 +387,64 @@ export function DiscussionReports() {
         />
       </div>
     </>
+  );
+}
+
+function PublicationReview({ comments }: { comments: boolean }) {
+  const resource = comments ? 'publication-comments' : 'publications';
+  const queue =
+    useQueue<import('@shortvideo/contracts').PublicationRow>(resource);
+  const action = useMutation();
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <h2>{comments ? '动态评论' : '创作者动态'}</h2>
+      </div>
+      {action.error && <Notice error>{action.error}</Notice>}
+      <State
+        loading={queue.loading}
+        error={queue.error}
+        empty={!queue.data?.items.length}
+        emptyText="暂无内容"
+        retry={queue.reload}
+      >
+        {queue.data?.items.map((post) => (
+          <article key={post.id} className="community-admin-entry">
+            <h3>
+              {post.name || '用户'} · {post.title}{' '}
+              {post.episodeNo ? '第 ' + post.episodeNo + ' 集' : ''}
+            </h3>
+            <p className="muted">
+              {dateText(post.createdAt)} · {post.hidden ? '已隐藏' : '可见'}
+            </p>
+            <blockquote
+              style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+            >
+              {post.body}
+            </blockquote>
+            <Button
+              disabled={action.busy}
+              variant={post.hidden ? 'secondary' : 'danger'}
+              onClick={() =>
+                void action.run(async () => {
+                  await api('/community/' + resource + '/' + post.id, {
+                    method: 'PUT',
+                    body: { revision: post.revision, hidden: !post.hidden },
+                  });
+                  queue.reload();
+                })
+              }
+            >
+              {post.hidden ? '恢复展示' : '隐藏' + (comments ? '评论' : '动态')}
+            </Button>
+          </article>
+        ))}
+      </State>
+      <PageButtons
+        next={queue.data?.nextCursor ?? null}
+        advance={queue.setCursor}
+        reset={queue.reset}
+      />
+    </section>
   );
 }

@@ -20,6 +20,7 @@ import { ApiError, requireRow } from '../errors';
 import type { Variables } from './admin';
 import { identify } from '../services/identity';
 import { createPlayback, renewPlayback } from '../services/media';
+import { readBackground } from '../services/publications';
 import { readAvatar } from '../services/avatars';
 import { removeHistory } from '../services/watch-history';
 import type { Identity } from '../services/identity';
@@ -47,6 +48,13 @@ publicApi.get('/avatars/:id', async (c) => {
     'Cross-Origin-Resource-Policy': 'same-origin',
   });
 });
+publicApi.get('/creator-backgrounds/:id', async (c) => {
+  const image = await readBackground(uuid.parse(c.req.param('id')));
+  return c.body(new Uint8Array(image), 200, {
+    'Content-Type': 'image/webp',
+    'X-Content-Type-Options': 'nosniff',
+  });
+});
 const readCategories = memoizeCatalog('categories', () =>
   cache.get(
     'categories:default',
@@ -68,6 +76,19 @@ const readCategories = memoizeCatalog('categories', () =>
     120000,
   ),
 );
+publicApi.get('/official-group', async (c) => {
+  const group = await repo.officialGroup();
+  return c.json(
+    group?.enabled
+      ? {
+          enabled: true,
+          name: group.name,
+          number: group.number,
+          url: group.url,
+        }
+      : { enabled: false, name: '', number: '', url: '' },
+  );
+});
 publicApi.get('/categories', async (c) => {
   const data = await readCategories();
   if (

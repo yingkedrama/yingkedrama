@@ -18,3 +18,8 @@ function openBrowser(url:string):boolean {
   return true
  }catch(error){return false}
 }
+
+export function openGroupInvite(url:string):boolean {
+  if(!url.startsWith('https://qun.qq.com/')&&!url.startsWith('https://qm.qq.com/'))return false
+  return openBrowser(url)
+}

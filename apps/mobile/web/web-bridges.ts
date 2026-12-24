@@ -181,3 +181,13 @@ export function startGroupEvents(
     }
   })();
 }
+
+export function openGroupInvite(url: string) {
+  if (
+    !url.startsWith('https://qun.qq.com/') &&
+    !url.startsWith('https://qm.qq.com/')
+  )
+    return false;
+  window.location.assign(url);
+  return true;
+}

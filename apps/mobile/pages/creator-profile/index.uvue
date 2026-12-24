@@ -5,7 +5,7 @@
         <image
           v-if="cover"
           class="creator-hero-image"
-          :src="cover"
+          :src="cover" @error="cover = cover === fallbackCover ? '' : fallbackCover"
           mode="aspectFill"
         />
         <view :class="['creator-hero-shade',dark ? 'night-shade' : '']" />
@@ -69,10 +69,7 @@
               >
               <text :class="['muted-label',muted]">{{ profile.works.length ? '聊聊《' + profile.works[0].title + '》的最新一集' : '聊聊作品和最新一集' }}</text>
             </view>
-            <image
-              class="creator-chevron"
-              src="/static/glyphs/chevron-right.png"
-            />
+            <text class="room-arrow">›</text>
           </view>
           <view class="row creator-works-heading">
             <text v-for="(title,i) in ['作品','动态','守护榜']" :key="title" :class="['creator-tab',dark ? 'night-tab' : '',tab === i ? 'creator-selected' : '']" role="button" @click="changeTab(i)">{{ title }}</text>
@@ -125,18 +122,20 @@
             <template v-if="tab === 1">
               <view v-for="item in updates" :key="item.id" class="update">
                 <text :class="['pad-copy','mb-12',muted]">{{ displayTime(item.createdAt) }}　·　{{ profile.name }}</text>
-                <text :class="['pad-title','mb-16',ink]" :max-lines="3">{{ item.body || '《' + item.title + '》更新到第 ' + item.episodeNo + ' 集' }}</text>
-                <view class="pad-row mb-12" role="button" @click="openDrama(item.id)">
-                  <image class="update-cover" :src="item.coverUrl || ''" mode="aspectFill" />
-                  <view class="list-info">
-                    <text :class="['pad-title','mb-10',ink]" :max-lines="1">{{ item.title }}</text>
-                    <text :class="['pad-copy','mb-10',muted]">{{ item.categoryName || '精选短剧' }}　/　第 {{ item.episodeNo }} 集</text>
-                    <text :class="['update-link',accent]">查看剧目　›</text>
-                  </view>
-                </view>
+                <text :class="['pad-title','mb-16',ink]">{{ item.body || '《' + item.title + '》更新到第 ' + item.episodeNo + ' 集' }}</text>
                 <view class="pad-row">
-                  <text :class="['update-link',accent]" role="button" @click="openEpisodeComments(item.id,item.episodeId)">查看评论 {{ item.commentCount }}</text>
-                  <text :class="['update-link','like-update',accent]" role="button" @click="likeUpdate(item)">{{ item.liked ? '已喜欢' : '喜欢' }} {{ item.likeCount }}</text>
+                  <image class="update-cover" :src="item.coverUrl || ''" mode="aspectFill" @click="openDrama(item.dramaId || item.id)" />
+                  <view class="list-info">
+                    <view class="pad-row" role="button" @click="openDrama(item.dramaId || item.id)">
+                      <text :class="['pad-title','list-info',ink]" :max-lines="1">{{ item.title }}</text>
+                      <text :class="['update-link',accent]">查看剧目 ›</text>
+                    </view>
+                    <text :class="['pad-copy','mb-10',muted]" :max-lines="1">{{ item.categoryName || '精选短剧' }}　/　{{ item.episodeNo ? '第 '+item.episodeNo+' 集' : '已更新 '+item.total+' 集' }}</text>
+                    <view class="pad-row update-actions">
+                      <text :class="['update-link',accent]" role="button" @click="showReplies(item)">查看评论 {{ item.commentCount }}</text>
+                      <text :class="['update-link',accent]" role="button" @click="likeUpdate(item)">{{ item.liked ? '已喜欢' : '喜欢' }} {{ item.likeCount }}</text>
+                    </view>
+                  </view>
                 </view>
               </view>
               <button v-if="updatesCursor" class="secondary-button" :disabled="pending" @click="loadSection(true)">查看更多动态</button>
@@ -152,20 +151,37 @@
         </template>
       </view>
     </scroll-view>
+    <view v-if="thread" class="sheet-mask" @click="closeReplies">
+      <view class="sheet-panel reading-width reply-panel" @click.stop>
+        <view class="row mb-10"><text class="section-title list-info">动态评论</text><text class="text-button" role="button" @click="closeReplies">关闭</text></view>
+        <scroll-view class="page-scroll" direction="vertical">
+          <view v-for="entry in replies" :key="entry.id" class="reply-entry">
+            <text class="muted-label">{{entry.name}} · {{displayTime(entry.createdAt)}}</text>
+            <text class="body-copy">{{entry.body}}</text>
+          </view>
+          <text v-if="!reading && !replyError && !replies.length" class="muted-label">还没有评论，写下第一条吧</text>
+          <text v-if="reading" class="muted-label">正在加载…</text>
+          <button v-if="nextReply && !reading" class="secondary-button" @click="readReplies(nextReply)">查看更多评论</button>
+        </scroll-view>
+        <text v-if="replyError" class="error-copy" @click="readReplies('')">{{replyError}} · 重新加载</text>
+        <textarea class="reply-input" :maxlength="500" :value="draft" placeholder="写下你的评论" @input="editReply" />
+        <button class="primary-button" :disabled="sending || !draft.trim()" @click="submitReply">{{sending?'发送中…':'发送评论'}}</button><view class="sheet-safe"/>
+      </view>
+    </view>
     <view v-if="profile && tab === 2 && !own" class="reading-width gift-footer">
-      <button class="pad-cta send" @click="send">送彩虹圈支持他</button>
+      <button class="pad-cta send" @click="send">送彩虹圈支持创作者</button>
     </view>
   </view>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { onLoad, onResize, onShow, onUnload, onReady } from '@dcloudio/uni-app';
+import { onBackPress, onLoad, onResize, onShow, onUnload, onReady } from '@dcloudio/uni-app';
 import { gridRows, layoutViewportWidth, posterColumnWidth, posterHeight } from '../../common/poster-layout';
 import Feedback from '../../components/feedback.uvue';
 import {
-  accountSession,
-  avatarUrl,
+  accountSession, clientId,
+  avatarUrl, backgroundUrl,
   community,
   message,
   openDrama,openEpisodeComments,
@@ -174,7 +190,7 @@ import {
 } from '../../common/api';
 import { useScreen } from '../../common/screen';
 import { displayTime } from '../../common/catalog';
-import type { PublicCreator,CreatorUpdate,Guardian } from '../../common/types';
+import type { PublicationReply,PublicCreator,CreatorUpdate,Guardian } from '../../common/types';
 const { dark } = useScreen();
 const ink = computed(() => dark.value ? 'pad-white' : '');
 const muted = computed(() => dark.value ? 'pad-muted' : '');
@@ -208,12 +224,48 @@ async function loadSection(append: boolean) {
   } catch (e) { if (n === section) sectionError.value = message(e); }
   finally { if (n === section) pending.value = false; }
 }
+const thread=ref<CreatorUpdate|null>(null),replies=ref<PublicationReply[]>([]);
+const nextReply=ref(''),draft=ref(''),replyError=ref(''),reading=ref(false),sending=ref(false);
+let replyKey='',replyRequest=0;
+function closeReplies(){
+  replyRequest++; thread.value=null; replies.value=[]; nextReply.value=''; draft.value='';replyKey='';replyError.value='';reading.value=false;
+}
+onBackPress(()=>{if(!thread.value)return false;closeReplies();return true;});
+function editReply(e:{detail:{value:string}}){draft.value=e.detail.value;replyKey='';}
+function showReplies(item:CreatorUpdate){
+  if(!item.manual){openEpisodeComments(item.dramaId||item.id,item.episodeId);return;}
+  closeReplies();thread.value=item;void readReplies('');
+}
+async function readReplies(cursor:string){
+  const active=thread.value;if(!active)return;
+  const n=++replyRequest;reading.value=true;replyError.value='';
+  try{
+    const result=await community.publicationReplies(active.id,cursor);
+    if(n!==replyRequest)return;
+    replies.value=cursor?[...replies.value,...result.items]:result.items;
+    nextReply.value=result.nextCursor??'';
+  }catch(e){if(n===replyRequest)replyError.value=message(e);}
+  finally{if(n===replyRequest)reading.value=false;}
+}
+async function submitReply(){
+  if(!accountSession()){openLogin();return;}
+  const active=thread.value,body=draft.value.trim();if(!active||!body||sending.value)return;
+  const key=replyKey||clientId();replyKey=key;sending.value=true;
+  try{
+    await community.publicationReply(active.id,key,body);
+    if(thread.value!==active)return;
+    active.commentCount++;
+    if(replyKey===key){draft.value='';replyKey='';}
+    await readReplies('');
+  }catch(e){if(thread.value===active)replyError.value=message(e);}
+  finally{sending.value=false;}
+}
 async function likeUpdate(item: CreatorUpdate) {
   if (!accountSession()) { openLogin(); return; }
   if (liking.value) return;
   liking.value = item.id;
   try {
-    const next = await community.like(item.id,!item.liked);
+    const next = item.manual ? await community.publicationLike(item.id,!item.liked) : await community.like(item.id,!item.liked);
     item.liked = next.liked; item.likeCount = next.likeCount ?? item.likeCount;
   } catch (e) { uni.showToast({title:message(e),icon:'none'}); }
   finally { liking.value = ''; }
@@ -227,7 +279,7 @@ function measureViewport() { viewportWidth.value = Math.min(680, layoutViewportW
 onReady(measureViewport);
 onResize(measureViewport);
 const heroHeight = computed(() => Math.min(360, Math.round(viewportWidth.value * 0.77)));
-const posterWidth = computed(() => posterColumnWidth(viewportWidth.value, 40, 14));
+const posterWidth = computed(() => posterColumnWidth(viewportWidth.value, 40, 9));
 const workHeight = computed(() => posterHeight(posterWidth.value));
 
 const profile = ref<PublicCreator | null>(null);
@@ -240,7 +292,7 @@ const avatarSource = computed(() => {
 const loading = ref(false);
 const saving = ref(false);
 const error = ref('');
-const cover = ref('');
+const cover = ref(''),fallbackCover=ref('');
 let id = '';
 let request = 0;
 let viewer = '';
@@ -252,13 +304,14 @@ onLoad((options) => {
   id = options?.id ?? '';
 });
 onShow(() => {
+  if (viewer !== (accountSession()?.user.id ?? '')) closeReplies();
   own.value = id === accountSession()?.user.id;
   void loadSection(false);
   if (!profile.value || viewer !== (accountSession()?.user.id ?? ''))
     void load('');
 });
 onUnload(() => {
-  section++; request++;
+  section++; request++; replyRequest++;
 });
 async function load(cursor: string) {
   if (loading.value) return;
@@ -279,8 +332,10 @@ async function load(cursor: string) {
       cursor && initial
         ? { ...next, works: [...initial.works, ...next.works] }
         : next;
-    if (!cursor)
-      cover.value = next.works.find((work) => work.featuredCoverUrl)?.featuredCoverUrl ?? next.works.find((work) => work.coverUrl)?.coverUrl ?? '';
+    if (!cursor) {
+      fallbackCover.value = next.works.find((work) => work.featuredCoverUrl)?.featuredCoverUrl ?? next.works.find((work) => work.coverUrl)?.coverUrl ?? '';
+      cover.value=next.backgroundId?backgroundUrl(next.backgroundId):fallbackCover.value;
+    }
   } catch (e) {
     if (request === current) {
       failed = cursor;
@@ -379,7 +434,7 @@ async function follow() {
   border-radius: 22px;
   font-size: 13px;
   color: #ffffff;
-  background-color: #e32983;
+  background-color: #f54fa4;
   font-family: HulaHoopUIBold;
 }
 .creator-followed {
@@ -434,7 +489,7 @@ async function follow() {
 .creator-poster { margin-bottom: 5px; }
 .creator-work-title { font-size: 14px; line-height: 20px; font-family: HulaHoopUIBold; color: #201420; margin-bottom: 3px; }
 
-.work-gap { margin-left: 14px; }
+.work-gap { margin-left: 9px; }
 .creator-identity { margin-bottom: 8px; }
 .creator-intro { margin-bottom: 12px; }
 .creator-room { margin-bottom: 18px; }
@@ -444,19 +499,23 @@ async function follow() {
 
 .creator-page { background-image: linear-gradient(to bottom, #fff4f9, #fbf6f9, #fffbfd); }
 .creator-follow { min-width: 76px; }
+.room-arrow { color:#de287e; font-size:23px; line-height:32px; }
 .creator-room-info { top: -5px; }
 .creator-room-title { margin-bottom: 5px; }
 .creator-tab { flex: 1; margin: 0 3px; text-align: center; line-height: 34px; background-color: #ffffff; font-size: 13px; color: #695b69; border-radius: 20px; }
 .night-tab { background-color: #251d29; color: #f3deee; }
 .creator-selected { color: #b7175f; background-color: #fce3ef; font-family: HulaHoopUIBold; }
-.creator-works-heading { margin: 0 -11px 26px; }
+.creator-works-heading { margin: 0 -11px 28px; }
 .update { margin: 0 -8px 24px; }
 .update-cover { width: 96px; height: 128px; margin-right: 16px; border-radius: 12px; background-color: #f7e2ef; }
 .update-link { font-family: HulaHoopUIBold; font-size: 14px; color: #b8125e; line-height: 32px; }
-.like-update { margin-left: 54px; }
-.guardian { min-height: 58px; margin: 0 -10px; }
-.guardian-no { width: 38px; }
-.gift-footer { padding: 12px 20px 52px; }
+.update-actions { justify-content: space-between; }
+.reply-panel { height: 72%; padding-bottom: 16px; }
+.reply-entry { padding: 10px 0; border-bottom: 1px solid #f5e6ee; }
+.reply-input { width:100%; height:76px; padding:10px; margin:12px 0; border-radius:12px; background-color:#fff; color:#201420; font-size:14px; }
+.guardian { min-height: 56px; margin: 0 -10px; }
+.guardian-no { width: 38px; font-weight: 600; }
+.gift-footer { padding: 12px 20px 24px; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 .send { line-height: 48px; height: 48px; margin: 0; background-image: linear-gradient(to bottom, #fa68a8, #e12380); }
 .pad-dark { background-color: #100d13; background-image: none; }
 .night-shade { background-image: linear-gradient(to bottom, rgba(16,13,19,0), #100d13); }

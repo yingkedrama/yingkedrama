@@ -168,6 +168,7 @@ export interface InboxItem {
   section: 'episode' | 'system' | null;
 }
 export interface PublicCreator {
+  backgroundId?: string | null;
   id: string;
   avatarId: string | null;
   name: string;
@@ -193,6 +194,9 @@ export type CircleLedger = {
 };
 export type Guardian = { name: string; count: number };
 export type CreatorUpdate = {
+  dramaId?: string;
+  manual?: boolean;
+  total?: number;
   id: string;
   title: string;
   coverUrl: string | null;
@@ -223,3 +227,40 @@ export const giftInput = z.object({ clientId: contentId }).strict();
 export const ratingInput = z
   .object({ score: z.number().int().min(1).max(10) })
   .strict();
+
+export const publicationInput = z
+  .object({
+    dramaId: contentId,
+    episodeNo: z.number().int().positive().nullable(),
+    body: z.string().trim().min(1).max(1000),
+  })
+  .strict();
+const revision = z.number().int().nonnegative();
+export const editPublication = z.union([
+  publicationInput.extend({ revision }),
+  z.object({ deleted: z.literal(true), revision }).strict(),
+]);
+export const publicationComment = z
+  .object({ clientId: contentId, body: z.string().trim().min(1).max(500) })
+  .strict();
+export const moderatePublication = z
+  .object({ hidden: z.boolean(), revision })
+  .strict();
+export type PublicationInput = z.infer<typeof publicationInput>;
+export type PublicationRow = {
+  id: string;
+  title: string;
+  name: string;
+  body: string;
+  createdAt: string;
+  revision: number;
+  hidden: boolean;
+  dramaId: string;
+  episodeNo: number | null;
+};
+export type PublicationReply = {
+  id: string;
+  body: string;
+  name: string;
+  createdAt: string;
+};

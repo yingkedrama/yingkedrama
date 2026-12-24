@@ -24,7 +24,10 @@
       <CatalogFilter :era="era" :plot="plot" v-if="filtersOpen" :category="category" :categories="categories" :series="series" :dark="dark" @apply="apply" />
       <view v-if="!tablet && !category" class="theater-heading">
         <text class="theater-heading__title">热门推荐</text>
-        <text class="muted-label" role="button" @click="sort">{{ sorting }} ﹀</text>
+        <view class="sort-button" role="button" :aria-label="sorting" @click="sort">
+          <text class="sort-label">{{ sorting }}</text>
+          <view class="sort-chevron" />
+        </view>
       </view>
       <view v-if="category && !tablet" class="genre-gap" />
       <Feedback :dark="dark"
@@ -159,6 +162,9 @@ void load();
 @import '../common/tablet.css';
 .theater-content { padding: 16px 16px 20px; }
 .theater-pad { padding: 8px 56px 36px; }
+.sort-button { flex-direction:row; align-items:center; justify-content:center; min-height:44px; padding:0 5px 0 12px; }
+.sort-label { color:#786776; font-size:13px; line-height:20px; }
+.sort-chevron { width:7px; height:7px; margin-left:7px; margin-bottom:3px; border-bottom:1.5px solid #786776; border-right:1.5px solid #786776; transform:rotate(45deg); }
 .theater-heading { flex-direction: row; justify-content: space-between; align-items: center; height: 58px; }
 .theater-heading__title { color: #201420; font-size: 19px; line-height: 24px; font-family: HulaHoopUIBold; }
 .genre-gap { height: 32px; }

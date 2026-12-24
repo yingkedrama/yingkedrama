@@ -643,3 +643,30 @@
     flex-wrap: wrap;
   }
 }
+
+.groupSettings {
+  margin-bottom: 18px;
+}
+.groupSettings summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.groupFields {
+  display: grid;
+  gap: 16px;
+  align-items: end;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  padding-top: 20px;
+}
+.groupToggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+}
+.groupFields [role='status'] {
+  grid-column: 1 / -1;
+}
+.groupFields [role='status']:empty {
+  display: none;
+}

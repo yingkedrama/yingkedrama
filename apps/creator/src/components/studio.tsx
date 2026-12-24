@@ -1,4 +1,5 @@
 'use client';
+import { validDramaTitle, dramaTitleHint } from '@shortvideo/contracts';
 
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -68,6 +69,9 @@ function Metadata({
   drama?: Drama;
   categories: Category[] | null;
 }) {
+  const [titleInvalid, setTitleInvalid] = useState(
+    !validDramaTitle(drama?.title ?? ''),
+  );
   const selected = drama?.categoryId;
   const [categoryId, setCategoryId] = useState(selected ?? '');
   return (
@@ -76,10 +80,28 @@ function Metadata({
         剧目名称
         <input
           name="title"
+          aria-invalid={titleInvalid}
+          aria-describedby={titleInvalid ? 'drama-title-error' : undefined}
+          onChange={(event) => {
+            const invalid = !validDramaTitle(event.currentTarget.value);
+            event.currentTarget.setCustomValidity(
+              invalid ? dramaTitleHint : '',
+            );
+            setTitleInvalid(invalid);
+          }}
           required
           maxLength={150}
           defaultValue={drama?.title}
         />
+        {titleInvalid && (
+          <small
+            id="drama-title-error"
+            role="alert"
+            style={{ color: '#b42349' }}
+          >
+            {dramaTitleHint}
+          </small>
+        )}
       </label>
       <label>
         题材
@@ -305,6 +327,7 @@ function CreateDrama({
     setError('');
     const input = readMetadata(event.currentTarget);
     if (!input.title) return setError('请输入剧目名称');
+    if (!validDramaTitle(input.title)) return setError(dramaTitleHint);
     setBusy(true);
     try {
       const row = await request<{ id: string }>(
@@ -408,6 +431,7 @@ function DramaSettings({
     const name = cpName.trim();
     setError('');
     if (!input.title) return setError('请输入剧目名称');
+    if (!validDramaTitle(input.title)) return setError(dramaTitleHint);
     if (!name && cpImage.file)
       return setError('请填写 CP 名称后保存图片，或点「沿用剧目封面」撤销选图');
     setBusy(true);

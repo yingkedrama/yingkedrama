@@ -89,27 +89,37 @@ export function updates(
   id: string,
   viewer: string | null,
   cursor: string | null,
+  mixed = false,
+  db?: Db,
 ) {
   return query<Cover & Omit<CreatorUpdate, 'coverUrl'>>(
     `WITH releases AS (
-    SELECT d.id,d.title,d.cover_asset_id,d.category_id,d.summary,e.id AS episode,e.episode_no,e.published_at
+    SELECT d.id,d.id AS drama,false AS manual,d.title,d.cover_asset_id,d.category_id,d.summary,e.id AS episode,e.episode_no,e.published_at
     FROM dramas d JOIN users u ON u.id=d.creator_user_id AND u.status='active' AND u.creator_enabled
     JOIN LATERAL (SELECT id,episode_no,published_at FROM episodes WHERE drama_id=d.id AND status='published'
       ORDER BY published_at DESC,id DESC LIMIT 1) e ON true
     WHERE d.creator_user_id=$1 AND d.status='published'
+  UNION ALL
+    SELECT p.id,d.id,true,d.title,d.cover_asset_id,d.category_id,p.body,coalesce(p.episode_id,last.id),coalesce(ep.episode_no,0),p.created_at
+    FROM creator_publications p JOIN dramas d ON d.id=p.drama_id AND d.creator_user_id=p.creator_id AND d.status='published'
+    JOIN users u ON u.id=p.creator_id AND u.status='active' AND u.creator_enabled
+    JOIN LATERAL (SELECT id FROM episodes WHERE drama_id=d.id AND status='published' ORDER BY published_at DESC,id DESC LIMIT 1) last ON true
+    LEFT JOIN episodes ep ON ep.id=p.episode_id AND ep.drama_id=d.id AND ep.status='published'
+    WHERE $4::boolean AND p.creator_id=$1 AND NOT p.deleted AND NOT p.hidden AND (p.episode_id IS NULL OR ep.id IS NOT NULL)
   ), page AS (SELECT * FROM releases WHERE $3::uuid IS NULL OR (published_at,id)<
       (SELECT published_at,id FROM releases WHERE id=$3) ORDER BY published_at DESC,id DESC LIMIT 13)
-  SELECT r.id,r.title,r.episode AS "episodeId",r.episode_no AS "episodeNo",r.published_at::text AS "createdAt",
+  SELECT r.id,r.manual,r.drama AS "dramaId",(SELECT count(*)::int FROM episodes WHERE drama_id=r.drama AND status='published') AS total,r.title,r.episode AS "episodeId",r.episode_no AS "episodeNo",r.published_at::text AS "createdAt",
     c.name AS "categoryName",a.id AS "assetId",a.bucket,a.object_key AS "objectKey",
-    coalesce((SELECT p.body FROM discussion_posts p WHERE p.author_id=$1 AND p.episode_id=r.episode
-      AND p.hidden_at IS NULL AND p.reply_to IS NULL ORDER BY p.created_at DESC,p.id DESC LIMIT 1),r.summary,'') AS body,
-    (SELECT count(*)::int FROM discussion_posts p JOIN users v ON v.id=p.author_id AND v.status='active'
-      WHERE p.episode_id=r.episode AND p.hidden_at IS NULL) AS "commentCount",
-    (SELECT count(*)::int FROM drama_likes l WHERE l.drama_id=r.id) AS "likeCount",
-    EXISTS(SELECT FROM drama_likes l WHERE l.drama_id=r.id AND l.user_id=$2) AS liked
+    CASE WHEN r.manual THEN r.summary ELSE coalesce((SELECT p.body FROM discussion_posts p WHERE p.author_id=$1 AND p.episode_id=r.episode
+      AND p.hidden_at IS NULL AND p.reply_to IS NULL ORDER BY p.created_at DESC,p.id DESC LIMIT 1),r.summary,'') END AS body,
+    CASE WHEN r.manual THEN (SELECT count(*)::int FROM publication_comments pc JOIN users v ON v.id=pc.author_id AND v.status='active' WHERE pc.publication_id=r.id AND NOT pc.hidden) ELSE (SELECT count(*)::int FROM discussion_posts p JOIN users v ON v.id=p.author_id AND v.status='active'
+      WHERE p.episode_id=r.episode AND p.hidden_at IS NULL) END AS "commentCount",
+    CASE WHEN r.manual THEN (SELECT count(*)::int FROM publication_likes WHERE publication_id=r.id) ELSE (SELECT count(*)::int FROM drama_likes l WHERE l.drama_id=r.id) END AS "likeCount",
+    CASE WHEN r.manual THEN EXISTS(SELECT FROM publication_likes WHERE publication_id=r.id AND user_id=$2) ELSE EXISTS(SELECT FROM drama_likes l WHERE l.drama_id=r.id AND l.user_id=$2) END AS liked
     FROM page r LEFT JOIN categories c ON c.id=r.category_id LEFT JOIN operation_assets a ON a.id=r.cover_asset_id AND a.status='ready'
     ORDER BY r.published_at DESC,r.id DESC`,
-    [id, viewer, cursor],
+    [id, viewer, cursor, mixed],
+    db,
   );
 }
 

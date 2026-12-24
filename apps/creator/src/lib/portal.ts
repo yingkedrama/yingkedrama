@@ -32,6 +32,9 @@ const unavailable = () =>
 const coverPreview =
   /^GET studio\/dramas\/[\da-f-]{36}\/covers\/(poster|ranking|featured|cp|source)$/;
 const studioRoutes = [
+  /^(GET|POST|PATCH) studio\/background$/,
+  /^(GET|POST) studio\/publications$/,
+  /^PATCH studio\/publications\/[a-f0-9-]{36}$/i,
   coverPreview,
   /^GET studio\/(categories|dramas)$/,
   /^POST studio\/dramas$/,
@@ -77,6 +80,7 @@ export async function portal(request: NextRequest, action: string) {
     case 'POST login':
     case 'POST logout':
     case 'POST avatar':
+    case 'GET background':
     case 'GET avatar':
     case 'GET session':
     case 'GET export':
@@ -138,7 +142,7 @@ export async function portal(request: NextRequest, action: string) {
       return unavailable();
 
     const headers = new Headers({ Accept: 'application/json' });
-    if (!publicAction && route !== 'GET avatar')
+    if (!publicAction && route !== 'GET avatar' && route !== 'GET background')
       headers.set('authorization', 'Bearer ' + credential);
     if (secure || process.env.VERCEL === '1') {
       const secret = process.env.GATEWAY_AUTH_SECRET_FILE
@@ -161,7 +165,7 @@ export async function portal(request: NextRequest, action: string) {
       headers.set('x-forwarded-for', ip);
     }
 
-    const avatarRead = route === 'GET avatar';
+    const avatarRead = route === 'GET avatar' || route === 'GET background';
     const avatarId = avatarRead
       ? uuid.safeParse(request.nextUrl.searchParams.get('id'))
       : undefined;
@@ -171,7 +175,11 @@ export async function portal(request: NextRequest, action: string) {
         ? action
         : 'web/' + action;
     const url = new URL(
-      avatarId?.success ? '/api/v1/avatars/' + avatarId.data : prefix + path,
+      avatarId?.success
+        ? (action === 'background'
+            ? '/api/v1/creator-backgrounds/'
+            : '/api/v1/avatars/') + avatarId.data
+        : prefix + path,
       upstream,
     );
     if (avatarRead) headers.set('Accept', 'image/webp');
@@ -201,7 +209,7 @@ export async function portal(request: NextRequest, action: string) {
       url.search = request.nextUrl.search;
     } else if (studio && request.nextUrl.search) {
       const schema =
-        route === 'GET studio/dramas'
+        route === 'GET studio/dramas' || route === 'GET studio/publications'
           ? creatorDramaQuery
           : request.method === 'GET' && action.endsWith('/pricing')
             ? creatorProductQuoteQuery
@@ -224,7 +232,7 @@ export async function portal(request: NextRequest, action: string) {
       if (!parsed.success) return invalid();
       body = JSON.stringify(parsed.data);
       headers.set('content-type', 'application/json');
-    } else if (route === 'POST avatar') {
+    } else if (route === 'POST avatar' || route === 'POST studio/background') {
       const type = request.headers.get('content-type');
       if (!type?.startsWith('multipart/form-data;')) return invalid();
       const bytes = await limitedBody(request, maxAvatarBodyBytes, 10000);

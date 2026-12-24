@@ -7,6 +7,7 @@ import { digest, rateLimit } from '@shortvideo/runtime';
 import { budget } from '@shortvideo/runtime/security';
 import {
   communityPage,
+  publicationComment,
   giftInput,
   ratingInput,
   rankingKind,
@@ -119,13 +120,18 @@ communityApi.get('/creators/:id/guardians', async (c) => {
     await budget('community:guardians', 3, () => support.guardians(creator)),
   );
 });
-communityApi.get('/creators/:id/updates', async (c) => {
+communityApi.get('/creators/:id/:feed{updates|timeline}', async (c) => {
   const creator = contentId.parse(c.req.param('id'));
   const viewer = await optionalUser(c.req.header('authorization'));
   const cursor = cursorFrom(c.req.query());
   return c.json(
     await budget('community:updates', 3, () =>
-      support.updates(creator, viewer, cursor),
+      support.updates(
+        creator,
+        viewer,
+        cursor,
+        c.req.param('feed') === 'timeline',
+      ),
     ),
   );
 });
@@ -461,5 +467,34 @@ communityApi.post('/support/:id', async (c) =>
       supportInput.parse(await c.req.json()),
     ),
     201,
+  ),
+);
+
+import * as publications from '../services/publications';
+communityApi.get('/publications/:id/comments', async (c) =>
+  c.json(
+    await publications.replies(
+      contentId.parse(c.req.param('id')),
+      cursorFrom(c.req.query()),
+    ),
+  ),
+);
+communityApi.post('/publications/:id/comments', async (c) =>
+  c.json(
+    await publications.reply(
+      contentId.parse(c.req.param('id')),
+      await write(c.req.header('authorization'), 'publication-comment', 15),
+      publicationComment.parse(await c.req.json()),
+    ),
+    201,
+  ),
+);
+communityApi.put('/publications/:id/like', async (c) =>
+  c.json(
+    await publications.like(
+      contentId.parse(c.req.param('id')),
+      await write(c.req.header('authorization'), 'publication-like', 60),
+      toggleInput.parse(await c.req.json()).enabled,
+    ),
   ),
 );

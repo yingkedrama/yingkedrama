@@ -1,3 +1,4 @@
+import * as publications from '../services/publications';
 import { saveDramaCovers } from '../services/drama-covers';
 import { dramaCoverSetInput } from '@shortvideo/contracts';
 import { Hono } from 'hono';
@@ -6,6 +7,8 @@ import { digest, rateLimit } from '@shortvideo/runtime';
 import { budget } from '@shortvideo/runtime/security';
 import {
   completedParts,
+  publicationInput,
+  editPublication,
   creatorCoverSlot,
   creatorDramaInput,
   creatorDramaQuery,
@@ -46,6 +49,42 @@ export function creatorStudioRoutes() {
     });
   });
 
+  api.get('/publications', async (c) =>
+    c.json(
+      await publications.list(
+        c.get('creator').id,
+        creatorDramaQuery.parse(c.req.query()).cursor ?? null,
+      ),
+    ),
+  );
+  api.post('/publications', async (c) =>
+    c.json(
+      await publications.create(
+        c.get('creator').id,
+        uuid.parse(c.req.header('idempotency-key')),
+        publicationInput.parse(await c.req.json()),
+      ),
+      201,
+    ),
+  );
+  api.patch('/publications/:id', async (c) =>
+    c.json(
+      await publications.change(
+        c.get('creator').id,
+        uuid.parse(c.req.param('id')),
+        editPublication.parse(await c.req.json()),
+      ),
+    ),
+  );
+  api.get('/background', async (c) =>
+    c.json(await publications.backgroundInfo(c.get('creator').id)),
+  );
+  api.post('/background', async (c) =>
+    c.json(await publications.saveBackground(c.get('creator').id, c.req.raw)),
+  );
+  api.patch('/background', async (c) =>
+    c.json(await publications.clearBackground(c.get('creator').id)),
+  );
   api.get('/categories', async (c) => c.json(await categories()));
   api.get('/dramas', async (c) => {
     const { cursor } = creatorDramaQuery.parse(c.req.query());

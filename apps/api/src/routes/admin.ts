@@ -26,6 +26,7 @@ import {
   uploadInput,
   uploadPartBatch,
   completedParts,
+  officialGroupInput,
   bannerInput,
   recommendationInput,
   creatorSearch,
@@ -51,7 +52,7 @@ import {
   fileGrantsEnabled,
   advanceOperatorFileVersion,
 } from '../services/upload-file-grants';
-import { ApiError, conflict } from '../errors';
+import { ApiError, conflict, requireRow } from '../errors';
 import { randomBytes } from 'node:crypto';
 import { adminCommerceRoutes } from './commerce';
 import { adminVerificationSettings } from './verification-settings';
@@ -604,6 +605,18 @@ export function admin(gateways: GatewaySource) {
     });
     return c.json({ ok: true });
   });
+  admin.get('/official-group', permit('banner:write'), async (c) =>
+    c.json(requireRow(await repo.officialGroup())),
+  );
+  admin.post('/official-group', permit('banner:write'), async (c) =>
+    c.json(
+      await content.saveOfficialGroup(
+        c.get('session').actor,
+        c.get('requestId'),
+        officialGroupInput.parse(await c.req.json()),
+      ),
+    ),
+  );
   admin.get('/banners', permit('banner:write'), async (c) =>
     c.json(
       await Promise.all(

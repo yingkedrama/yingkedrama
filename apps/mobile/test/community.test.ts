@@ -5,7 +5,19 @@ import { GroupEventDecoder } from '../common/group-events';
 import { GroupEventBytes } from '../common/group-event-bytes';
 import type { GroupEvent } from '../common/group-events';
 
-test('discovery only opens the feed for an interior, clearly horizontal left swipe', () => {
+test('tab changes respect the requested direction and ignore edges and diagonal drags', () => {
+  assert.equal(
+    discoverySwipe({ x: 65, y: 300 }, { x: 260, y: 305 }, 393, -1),
+    true,
+  );
+  assert.equal(
+    discoverySwipe({ x: 10, y: 300 }, { x: 260, y: 305 }, 393, -1),
+    false,
+  );
+  assert.equal(
+    discoverySwipe({ x: 65, y: 300 }, { x: 260, y: 540 }, 393, -1),
+    false,
+  );
   assert.equal(
     discoverySwipe({ x: 330, y: 300 }, { x: 100, y: 338 }, 393),
     true,

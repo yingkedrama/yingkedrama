@@ -61,7 +61,7 @@
         </template>
       </view>
     </scroll-view>
-    <view v-if="theaterReady" v-show="tab === 'theater'" class="page-scroll"><Theater :selected="currentGenre" @genres="genres = $event" @category="currentGenre = $event" :width="viewportWidth" :tablet="tablet" :dark="dark" @scrolled="theaterScrolled = $event">
+    <view v-if="theaterReady" v-show="tab === 'theater'" class="page-scroll" @touchstart="startSwipe" @touchend="endSwipe" @touchcancel="cancelSwipe"><Theater :selected="currentGenre" @genres="genres = $event" @category="currentGenre = $event" :width="viewportWidth" :tablet="tablet" :dark="dark" @scrolled="theaterScrolled = $event">
       <TabletFeature v-if="tablet" :items="highlights" :height="Math.max(300, Math.round(height * 0.33))" :theater="true" :dark="dark" :active="pageVisible && tab === 'theater' && !checkinOpen" />
     </Theater></view>
     <AppTabBar active="discover" :tablet="tablet" />
@@ -183,7 +183,12 @@ const tab = ref('recommend');
 const theaterReady = ref(false);
 const showDiscovery = () => { tab.value = 'recommend'; };
 const theater = () => { currentGenre.value = ''; theaterReady.value = true; tab.value = 'theater'; };
-const openFeed = () => uni.navigateTo({ url: '/pages/player/index?mode=feed' });
+let openingFeed = false;
+function openFeed(){
+  if (openingFeed || checkinOpen.value) return;
+  openingFeed = true;
+  uni.navigateTo({url:'/pages/player/index?mode=feed',complete:()=>{openingFeed=false;}});
+}
 let startPoint: Point | null = null;
 function startSwipe(e: { touches: { clientX: number; clientY: number }[] }) {
   const touch = e.touches[0];
@@ -194,7 +199,16 @@ function endSwipe(e: { changedTouches: { clientX: number; clientY: number }[] })
   const start = startPoint;
   startPoint = null;
   const touch = e.changedTouches[0];
-  if (!tablet.value && start && touch && discoverySwipe(start, { x: touch.clientX, y: touch.clientY }, uni.getWindowInfo().windowWidth)) openFeed();
+  if (tablet.value || !start || !touch || checkinOpen.value || !pageVisible.value) return;
+  const end = { x:touch.clientX, y:touch.clientY };
+  const width = uni.getWindowInfo().windowWidth;
+  if (discoverySwipe(start,end,width,-1)) {
+    if (tab.value === 'theater') showDiscovery();
+    else openFeed();
+  } else if (tab.value !== 'theater' && discoverySwipe(start,end,width)) {
+    theaterReady.value = true;
+    tab.value = 'theater';
+  }
 }
 const play = (id: string) => openPlayer(id);
 onShow(() => {

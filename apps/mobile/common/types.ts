@@ -220,6 +220,7 @@ export type InboxItem = {
   section: 'episode' | 'system' | null;
 };
 export type PublicCreator = {
+  backgroundId?: string | null;
   id: string;
   avatarId?: string | null;
   name: string;
@@ -282,6 +283,9 @@ export type CircleLedger = {
 };
 export type Guardian = { name: string; count: number };
 export type CreatorUpdate = {
+  dramaId?: string;
+  manual?: boolean;
+  total?: number;
   id: string;
   title: string;
   coverUrl: string | null;
@@ -307,4 +311,11 @@ export type ReviewPage = {
   items: DramaReview[];
   popular: DramaReview[];
   nextCursor: string | null;
+};
+
+export type PublicationReply = {
+  id: string;
+  body: string;
+  name: string;
+  createdAt: string;
 };

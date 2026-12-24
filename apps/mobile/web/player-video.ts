@@ -206,7 +206,30 @@ export function mountWebVideo(
       if (!disposed) options.onError();
     });
   }
+  const restoreControls = () => {
+    if (document.fullscreenElement !== video) video.controls = false;
+  };
+  video.addEventListener('fullscreenchange', restoreControls, events);
+  video.addEventListener('webkitendfullscreen', restoreControls, events);
   return {
+    async fullscreen() {
+      const ios = video as HTMLVideoElement & {
+        webkitEnterFullscreen?: () => void;
+      };
+      video.controls = true;
+      try {
+        if (!video.requestFullscreen && ios.webkitEnterFullscreen)
+          return ios.webkitEnterFullscreen();
+        await video.requestFullscreen();
+        const orientation = screen.orientation as ScreenOrientation & {
+          lock?: (mode: string) => Promise<void>;
+        };
+        await orientation?.lock?.('landscape').catch(() => {});
+      } catch (error) {
+        video.controls = false;
+        throw error;
+      }
+    },
     play,
     seek,
     playbackRate(next: number) {

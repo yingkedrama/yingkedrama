@@ -82,9 +82,19 @@ export type CatalogPage = {
   nextCursor: string | null;
   creators?: CreatorMatch[];
 };
+export const dramaTitleHint =
+  '剧名首尾请勿添加书名号，例如直接填写「长夜微光」。';
+export function validDramaTitle(value: string) {
+  return !/^[《》〈〉]|[《》〈〉]$/u.test(value.trim());
+}
 export const dramaInput = z
   .object({
-    title: z.string().trim().min(1).max(150),
+    title: z
+      .string()
+      .trim()
+      .min(1)
+      .max(150)
+      .refine(validDramaTitle, dramaTitleHint),
     summary: z.string().max(5000).default(''),
     categoryId: uuid.nullable().default(null),
     coverAssetId: uuid.nullable().default(null),
@@ -609,3 +619,27 @@ export const dramaCoverSetInput = z.union([
   z.object({ rowVersion, featuredAssetId: uuid }).strict(),
 ]);
 export type DramaCoverUpdate = z.infer<typeof dramaCoverSetInput>;
+
+export const officialGroupInput = z
+  .object({
+    enabled: z.boolean(),
+    name: z.string().trim().min(1).max(40),
+    number: z
+      .string()
+      .trim()
+      .regex(/^(?:[1-9]\d{4,11})?$/, '请填写正确的 QQ 群号'),
+    url: z
+      .string()
+      .trim()
+      .max(512)
+      .regex(
+        /^(?:https:\/\/(?:qm|qun)\.qq\.com\/[^\s\\]+)?$/,
+        '请使用 QQ 官方邀请链接',
+      ),
+    revision: z.number().int().nonnegative(),
+  })
+  .strict()
+  .refine((v) => !v.enabled || !!(v.number && v.url), {
+    message: '启用前请填写群号和邀请链接',
+  });
+export type OfficialGroup = z.infer<typeof officialGroupInput>;

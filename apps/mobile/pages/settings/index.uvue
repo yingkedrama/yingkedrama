@@ -46,13 +46,6 @@
             <text class="settings-label">自动播放下一集</text>
             <switch :checked="autoNext" color="#f54fa4" @change="toggle" />
           </view>
-          <view class="pink-card row mb-10" role="button" @click="updates">
-            <text class="settings-label">检查更新</text>
-            <image
-              class="settings-chevron"
-              src="/static/glyphs/chevron-right.png"
-            />
-          </view>
           <text class="muted-label">呼拉圈 HulaHoop</text>
         </view>
       </view>
@@ -75,7 +68,7 @@ const security = () =>
   });
 const autoNext = ref(uni.getStorageSync('yingke.autoNext') !== false);
 const support = () => uni.navigateTo({ url: '/pages/support/index' });
-const updates = () => uni.navigateTo({ url: '/pages/update/index' });
+
 const back = () => uni.navigateBack();
 const toggle = (e: { detail: { value: boolean } }) => {
   autoNext.value = e.detail.value;

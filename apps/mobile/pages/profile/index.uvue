@@ -105,7 +105,6 @@
                 <image class="profile__entry-icon" src="/static/brand/rainbow-circle.png" />
                 <view class="list-info">
                   <text :class="['profile__menu-label',dark ? 'pad-white' : '']">签到有礼</text>
-                  <text v-if="twoColumns" :class="['service-note',dark ? 'pad-muted' : '']">领取彩虹圈</text>
                 </view>
               </view>
               <view :class="['profile__menu-row',twoColumns ? 'service-item' : '']" role="button" @click="purchases">
@@ -114,9 +113,7 @@
                   src="/static/glyphs/receipt.png"
                 /><view class="list-info">
                   <text :class="['profile__menu-label',dark ? 'pad-white' : '']">账单</text>
-                  <text v-if="twoColumns" :class="['service-note',dark ? 'pad-muted' : '']">消费明细</text>
                 </view
-                ><text v-if="!twoColumns" :class="['profile__menu-note',dark ? 'pad-white' : '']">消费明细</text
                 ><view v-if="!tablet" class="profile__menu-divider" /><image
                   v-if="!tablet" class="profile__chevron"
                   src="/static/glyphs/chevron-right.png"
@@ -128,9 +125,7 @@
                   src="/static/glyphs/design-history.png"
                 /><view class="list-info">
                   <text :class="['profile__menu-label',dark ? 'pad-white' : '']">观看记录</text>
-                  <text v-if="twoColumns" :class="['service-note',dark ? 'pad-muted' : '']">最近看过的内容</text>
                 </view
-                ><text v-if="!twoColumns" :class="['profile__menu-note',dark ? 'pad-white' : '']">最近看过</text
                 ><view v-if="!tablet" class="profile__menu-divider" /><image
                   v-if="!tablet" class="profile__chevron"
                   src="/static/glyphs/chevron-right.png"
@@ -160,18 +155,28 @@
                   src="/static/glyphs/feedback-info.png"
                 /><view class="list-info">
                   <text :class="['profile__menu-label',dark ? 'pad-white' : '']">问题与反馈</text>
-                  <text v-if="twoColumns" :class="['service-note',dark ? 'pad-muted' : '']">提交问题</text>
                 </view
                 ><view v-if="!tablet" class="profile__menu-divider" /><image
                   v-if="!tablet" class="profile__chevron"
                   src="/static/glyphs/chevron-right.png"
                 />
               </view>
+              <view v-if="group" :class="['profile__menu-row',twoColumns ? 'service-item' : '']" role="button" @click="groupOpen = true">
+                <image class="profile__entry-icon" src="/static/glyphs/chat.png" />
+                <view class="list-info"><text :class="['profile__menu-label',dark ? 'pad-white' : '']">加入官方交流群</text></view>
+                <view v-if="!tablet" class="profile__menu-divider" /><image v-if="!tablet" class="profile__chevron" src="/static/glyphs/chevron-right.png" />
+              </view>
+              <view  :class="['profile__menu-row',twoColumns ? 'service-item' : '']" role="button" @click="updates">
+                <image class="profile__entry-icon" src="/static/glyphs/settings.png" />
+                <view class="list-info"><text :class="['profile__menu-label',dark ? 'pad-white' : '']">检查更新</text></view>
+                <text v-if="updateState.update || storeUpdate.release" class="group-update">有新版本</text>
+                <text v-else-if="updateState.info" class="profile__menu-note">v{{updateState.info.versionName}}</text>
+                <view v-if="!tablet" class="profile__menu-divider" /><image v-if="!tablet" class="profile__chevron" src="/static/glyphs/chevron-right.png" />
+              </view>
               <view :class="['profile__menu-row',twoColumns ? 'service-item' : '']" role="button" @click="privacy">
                 <image class="profile__entry-icon" src="/static/glyphs/privacy-shield.png" />
                 <view class="list-info">
                   <text :class="['profile__menu-label',dark ? 'pad-white' : '']">隐私与条款</text>
-                  <text v-if="twoColumns" :class="['service-note',dark ? 'pad-muted' : '']">了解隐私政策</text>
                 </view>
                 <view v-if="!tablet" class="profile__menu-divider" /><image v-if="!tablet" class="profile__chevron" src="/static/glyphs/chevron-right.png" />
               </view>
@@ -184,7 +189,21 @@
       </view>
     </scroll-view>
     <AppTabBar active="profile" :tablet="tablet" />
-    <SupportBubble :disabled="tablet || checkinOpen" :default-top="200" />
+    <SupportBubble :disabled="tablet || checkinOpen || groupOpen" :default-top="200" />
+    <view v-if="groupOpen && group" class="sheet-mask" @click="groupOpen = false">
+      <view class="sheet-panel reading-width" @click.stop>
+        <view class="row mb-16">
+          <view class="list-info">
+            <text class="profile__menu-label">{{ group.name }}</text>
+            <text class="muted-label">QQ 群号 {{ group.number }}</text>
+          </view>
+          <text role="button" class="text-button" @click="groupOpen = false">关闭</text>
+        </view>
+        <button class="primary-button mb-10" @click="joinGroup">立即加入 QQ 群</button>
+        <button class="secondary-button mb-16" @click="copyGroup">复制群号</button>
+        <view class="sheet-safe" />
+      </view>
+    </view>
     <CheckinSheet v-if="checkinOpen" @close="checkinOpen = false" @state="syncCheckin" />
   </view>
 </template>
@@ -204,6 +223,19 @@ import type { CheckinState, HistoryItem } from '../../common/types';
 import { clock, openPlayer, service, account, accountSession, avatarUrl, openLogin, community } from '../../common/api';
 const { tablet, dark, width } = useScreen();
 const twoColumns = computed(() => tablet.value && width.value >= 1024);
+import { openGroupInvite } from '../../uni_modules/yingke-checkout';
+const group = ref<{name:string; number:string; url:string} | null>(null);
+const groupOpen = ref(false);
+function copyGroup() {
+  if (group.value) uni.setClipboardData({ data: group.value.number });
+}
+function joinGroup() {
+  if (group.value && !openGroupInvite(group.value.url)) {
+    uni.showToast({title:'请复制群号后在 QQ 中搜索',icon:'none'});
+  }
+}
+import { updateState, storeUpdate } from '../../common/updates';
+const updates = () => uni.navigateTo({url:'/pages/update/index'});
 const records = ref<HistoryItem[]>([]);
 const historyFailed = ref(false);
 const loggedIn = ref(false),
@@ -238,6 +270,7 @@ const playSettings = () =>
   uni.navigateTo({ url: '/pages/settings/index?playback=1' });
 const checkinOpen = ref(false);
 onBackPress(() => {
+  if (groupOpen.value) { groupOpen.value = false; return true; }
   if (!checkinOpen.value) return false;
   checkinOpen.value = false;
   return true;
@@ -258,6 +291,12 @@ let profileRequest = 0;
 onShow(() => {
   const current = accountSession();
   const request = ++profileRequest;
+  groupOpen.value = false;
+  group.value = null;
+  void service.officialGroup().then(value => {
+    if (request === profileRequest && value.enabled) group.value = value;
+  }).catch(() => {});
+
   loggedIn.value = current !== null;
   avatarId.value = current?.user.avatarId ?? '';
   failedAvatarId.value = '';
@@ -424,6 +463,7 @@ onShow(() => {
   border-style: solid;
   border-color: #f0e5eb;
 }
+.group-update {color:#d82f80;font-size:12px;margin-right:6px;}
 .profile__menu-row {
   flex-direction: row;
   align-items: center;

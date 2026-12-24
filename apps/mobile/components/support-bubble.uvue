@@ -41,12 +41,13 @@ import { accountSession, clientId, community, message, openLogin } from '../comm
 
 const sheetHeight = ref(Math.min(530, Math.round(uni.getWindowInfo().windowHeight * 0.82)));
 onPageShow(() => { sheetHeight.value = Math.min(530, Math.round(uni.getWindowInfo().windowHeight * 0.82)); });
-const props = defineProps({ always: Boolean, opened: Boolean, player: Boolean, disabled: Boolean, defaultTop: Number });
+const props = defineProps({ always: Boolean, opened: Boolean, player: Boolean, disabled: Boolean, defaultTop: Number, dockTop: Number });
 const emit = defineEmits(['open', 'close']);
 const enabled = ref(true);
 const localOpen = ref(false);
 const top = ref<number | null>(null);
 const positionStyle = computed(() => {
+  if (props.dockTop) return { top: props.dockTop + 'px', left: '16px', right: 'auto' };
   const defaultPosition = props.defaultTop || (props.player ? Math.max(uni.getWindowInfo().statusBarHeight, 40) + 103 : 0);
   const position = top.value ?? (defaultPosition ? clamp(defaultPosition) : null);
   return position === null ? {} : { top: position - 3 + 'px' };
@@ -83,6 +84,7 @@ function start(e: { touches: { clientY: number }[] }) {
   dragging = false;
 }
 function move(e: { touches: { clientY: number }[] }) {
+  if (props.dockTop) return;
   const dy = (e.touches[0]?.clientY ?? startY) - startY;
   if (Math.abs(dy) > 7 || dragging) {
     dragging = true;
@@ -90,6 +92,7 @@ function move(e: { touches: { clientY: number }[] }) {
   }
 }
 function finish() {
+  if (props.dockTop) return;
   if (dragging && top.value !== null) uni.setStorageSync('hulahoop.support.top', top.value);
 }
 function openFromTap() {

@@ -33,6 +33,7 @@ import type {
   Guardian,
   ReviewPage,
   CreatorUpdate,
+  PublicationReply,
   CommentPage,
   CommentReceipt,
   LikeState,
@@ -136,6 +137,8 @@ export interface AccountProfile {
   creatorEnabled?: boolean;
   avatarId?: string | null;
 }
+export const backgroundUrl = (id: string) =>
+  apiBase() + '/creator-backgrounds/' + id;
 export const avatarUrl = (id: string) => apiBase() + '/avatars/' + id;
 
 type AvatarResponse = {
@@ -770,6 +773,12 @@ export const creator = {
 };
 export const service = {
   peerState: setNativePeerState,
+  officialGroup: () =>
+    request<{ enabled: boolean; name: string; number: string; url: string }>(
+      '/official-group',
+      'GET',
+      null,
+    ),
   home: () => request<Home>('/home', 'GET', null),
   categories: () => request<Category[]>('/categories', 'GET', null),
   dramas: (
@@ -974,10 +983,27 @@ export const community = {
       'POST',
       { clientId },
     ),
+  publicationReplies: (id: string, cursor = '') =>
+    browse<CursorPage<PublicationReply>>(
+      '/publications/' + id + '/comments',
+      cursor,
+    ),
+  publicationReply: (id: string, clientId: string, body: string) =>
+    accountRequest<{ id: string }>(
+      communityBase + '/publications/' + id + '/comments',
+      'POST',
+      { clientId, body },
+    ),
+  publicationLike: (id: string, enabled: boolean) =>
+    accountRequest<LikeState>(
+      communityBase + '/publications/' + id + '/like',
+      'PUT',
+      { enabled },
+    ),
   guardians: (id: string) =>
     browse<Guardian[]>('/creators/' + id + '/guardians'),
   updates: (id: string, cursor = '') =>
-    browse<CursorPage<CreatorUpdate>>('/creators/' + id + '/updates', cursor),
+    browse<CursorPage<CreatorUpdate>>('/creators/' + id + '/timeline', cursor),
   reviews: (id: string, cursor = '') =>
     browse<ReviewPage>('/dramas/' + id + '/reviews', cursor),
   rate: (id: string, score: number) =>

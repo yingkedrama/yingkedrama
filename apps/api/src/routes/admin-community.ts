@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import {
   communityPage,
+  moderatePublication,
   contentId,
   creatorDecision,
   reportDecision,
@@ -84,3 +85,22 @@ adminCommunity.put('/support/:id/close', permit('support:write'), async (c) =>
     ),
   ),
 );
+
+import * as publications from '../services/publications';
+for (const path of ['/publications', '/publication-comments']) {
+  const comments = path === '/publication-comments';
+  adminCommunity.get(path, permit('community:moderate'), async (c) =>
+    c.json(await publications.list(null, cursor(c.req.query()), comments)),
+  );
+  adminCommunity.put(path + '/:id', permit('community:moderate'), async (c) =>
+    c.json(
+      await publications.moderate(
+        c.get('session').actor,
+        c.get('requestId'),
+        comments,
+        contentId.parse(c.req.param('id')),
+        moderatePublication.parse(await c.req.json()),
+      ),
+    ),
+  );
+}

@@ -83,6 +83,7 @@ export function readInboxThrough(
 
 export async function publicCreator(id: string, viewer: string | null) {
   const [profile] = await query<{
+    backgroundId: string | null;
     id: string;
     avatarId: string | null;
     name: string;
@@ -92,7 +93,7 @@ export async function publicCreator(id: string, viewer: string | null) {
     following: boolean;
   }>(
     `SELECT u.id,u.avatar_id AS "avatarId",coalesce(nullif(u.display_name,''),a.display_name,'创作者') AS name,
-      coalesce(a.introduction,'') AS introduction,
+      coalesce(a.introduction,'') AS introduction,(SELECT id FROM creator_backgrounds WHERE creator_id=u.id) AS "backgroundId",
       (SELECT count(*)::int FROM creator_follows f JOIN users v ON v.id=f.user_id AND v.status='active' WHERE f.creator_id=u.id) AS followers,
       (SELECT count(*)::int FROM dramas d WHERE d.creator_user_id=u.id AND d.status='published') AS "workCount",
       EXISTS(SELECT FROM creator_follows f WHERE f.creator_id=u.id AND f.user_id=$2) AS following

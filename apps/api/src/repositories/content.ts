@@ -661,3 +661,22 @@ export async function analytics(days: number): Promise<Analytics> {
   if (!report) throw new Error('Missing analytics report');
   return report;
 }
+
+export async function officialGroup() {
+  return (
+    await query<import('@shortvideo/contracts').OfficialGroup>(
+      'SELECT enabled,name,number,url,revision FROM official_group WHERE singleton',
+    )
+  )[0];
+}
+export async function updateOfficialGroup(
+  db: Db,
+  input: import('@shortvideo/contracts').OfficialGroup,
+) {
+  return (
+    await db.query(
+      'UPDATE official_group SET enabled=$1,name=$2,number=$3,url=$4,revision=revision+1 WHERE singleton AND revision=$5 RETURNING revision',
+      [input.enabled, input.name, input.number, input.url, input.revision],
+    )
+  ).rowCount;
+}

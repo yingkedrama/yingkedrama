@@ -16,3 +16,8 @@ function openBrowser(url:string):boolean {
  UIApplication.shared.open(uri!)
  return true
 }
+
+export function openGroupInvite(url:string):boolean {
+  if(!url.startsWith('https://qun.qq.com/')&&!url.startsWith('https://qm.qq.com/'))return false
+  return openBrowser(url)
+}

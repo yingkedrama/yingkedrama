@@ -1,4 +1,5 @@
 'use client';
+import { validDramaTitle, dramaTitleHint } from '@shortvideo/contracts';
 import { PortraitPicker } from '@shortvideo/cover-cropper';
 import { isPortraitCover } from '@shortvideo/contracts/cover-profiles';
 import Link from 'next/link';
@@ -450,6 +451,9 @@ export function DramaForm({
   onClose: () => void;
   onSaved: (id: string) => void;
 }) {
+  const [titleInvalid, setTitleInvalid] = useState(
+    !validDramaTitle(drama?.title ?? ''),
+  );
   const categories = useResource<Category[]>('/categories'),
     assets = useResource<Asset[]>('/assets');
   const [busy, setBusy] = useState(false),
@@ -526,6 +530,8 @@ export function DramaForm({
             return;
           }
           const f = new FormData(e.currentTarget);
+          if (!validDramaTitle(String(f.get('title') ?? '')))
+            return setError(dramaTitleHint);
           const body = {
             title: f.get('title'),
             summary: f.get('summary'),
@@ -562,11 +568,29 @@ export function DramaForm({
         <Field label="剧名">
           <input
             name="title"
+            aria-invalid={titleInvalid}
+            aria-describedby={titleInvalid ? 'drama-title-error' : undefined}
+            onChange={(event) => {
+              const invalid = !validDramaTitle(event.currentTarget.value);
+              event.currentTarget.setCustomValidity(
+                invalid ? dramaTitleHint : '',
+              );
+              setTitleInvalid(invalid);
+            }}
             required
             maxLength={150}
             defaultValue={drama?.title}
             placeholder="给故事一个名字"
           />
+          {titleInvalid && (
+            <small
+              id="drama-title-error"
+              role="alert"
+              style={{ color: '#b42349' }}
+            >
+              {dramaTitleHint}
+            </small>
+          )}
         </Field>
         <Field label="剧情简介">
           <textarea

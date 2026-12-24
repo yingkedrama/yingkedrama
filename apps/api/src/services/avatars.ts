@@ -9,13 +9,13 @@ import type { Identity } from './identity';
 const invalidImage = () =>
   new ApiError(400, 'INVALID_AVATAR', '请选择有效的静态 JPG、PNG 或 WebP 图片');
 
-async function normalizeAvatar(request: Request) {
+export async function normalizeAvatar(request: Request, background = false) {
   if (!request.headers.get('content-type')?.startsWith('multipart/form-data;'))
     throw invalidImage();
   const form = await request.formData().catch(() => {
     throw invalidImage();
   });
-  const file = form.get('avatar');
+  const file = form.get(background ? 'background' : 'avatar');
   let fields = 0;
   form.forEach(() => {
     fields++;
@@ -23,7 +23,11 @@ async function normalizeAvatar(request: Request) {
   if (!(file instanceof File) || file.size === 0 || fields !== 1)
     throw invalidImage();
   if (file.size > maxAvatarBytes)
-    throw new ApiError(413, 'AVATAR_TOO_LARGE', '头像图片最大 3 MB');
+    throw new ApiError(
+      413,
+      'AVATAR_TOO_LARGE',
+      background ? '背景图最大 3 MB' : '头像图片最大 3 MB',
+    );
 
   try {
     const image = sharp(await file.arrayBuffer(), {
@@ -37,10 +41,11 @@ async function normalizeAvatar(request: Request) {
       throw invalidImage();
     const normalized = await image
       .autoOrient()
-      .resize(256, 256, { fit: 'cover' })
+      .resize(background ? 1179 : 256, background ? 909 : 256, { fit: 'cover' })
       .webp({ quality: 82 })
       .toBuffer();
-    if (normalized.length > 131072) throw invalidImage();
+    if (normalized.length > (background ? 1048576 : 131072))
+      throw invalidImage();
     return normalized;
   } catch {
     throw invalidImage();

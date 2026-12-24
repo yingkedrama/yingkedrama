@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 // This checkout's managed database only. Never load the local Docker environment.
 const snapshotOnly = process.argv[3] === '--snapshot';
 const grantsOnly = process.argv[3] === '--community-grants';
+const releaseGrantsOnly = process.argv[3] === '--publication-grants';
 const cpGrantsOnly = process.argv[3] === '--cp-grants';
 const destination = process.argv[3] === '--destination';
 const migrate = process.argv[3] === '--migrate';
@@ -18,10 +19,11 @@ if (
     !migrate &&
     !snapshotOnly &&
     !grantsOnly &&
-    !cpGrantsOnly)
+    !cpGrantsOnly &&
+    !releaseGrantsOnly)
 )
   throw new Error(
-    'Expected no arguments, --destination, --migrate, --snapshot, --community-grants or --cp-grants',
+    'Expected no arguments, --destination, --migrate, --snapshot, --community-grants, --cp-grants or --publication-grants',
   );
 const folder = new URL(
   destination
@@ -33,14 +35,22 @@ const pg = createRequire(
   new URL('../packages/database/package.json', import.meta.url),
 )('pg');
 
-async function cpRankingGrants(db) {
-  const grants = {
-    drama_cast: ['SELECT', 'INSERT', 'DELETE'],
-    cp_month_scores: ['SELECT', 'INSERT', 'UPDATE'],
-    cp_votes: ['SELECT', 'INSERT'],
-    cp_score_adjustments: ['SELECT', 'INSERT'],
-    cp_month_results: ['SELECT', 'INSERT'],
-  };
+async function restrictedGrants(db) {
+  const grants = releaseGrantsOnly
+    ? {
+        official_group: ['SELECT', 'UPDATE'],
+        creator_backgrounds: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'],
+        creator_publications: ['SELECT', 'INSERT', 'UPDATE'],
+        publication_likes: ['SELECT', 'INSERT', 'DELETE'],
+        publication_comments: ['SELECT', 'INSERT', 'UPDATE'],
+      }
+    : {
+        drama_cast: ['SELECT', 'INSERT', 'DELETE'],
+        cp_month_scores: ['SELECT', 'INSERT', 'UPDATE'],
+        cp_votes: ['SELECT', 'INSERT'],
+        cp_score_adjustments: ['SELECT', 'INSERT'],
+        cp_month_results: ['SELECT', 'INSERT'],
+      };
   const roles = ['yingke_api', 'yingke_worker', 'yingke_payments', 'public'];
   for (const [table, permissions] of Object.entries(grants)) {
     const name = 'app.' + pg.escapeIdentifier(table);
@@ -71,7 +81,7 @@ async function cpRankingGrants(db) {
           (role === 'yingke_api' && permissions.includes(permission)),
       )
     )
-      throw new Error('CP ranking grant check failed');
+      throw new Error('Restricted grant check failed for ' + table);
   }
 }
 
@@ -83,7 +93,12 @@ const ownerUrl = new URL(
 );
 if (
   !ownerUrl.hostname.endsWith('.neon.tech') ||
-  ((destination || migrate || snapshotOnly || grantsOnly || cpGrantsOnly) &&
+  ((destination ||
+    migrate ||
+    snapshotOnly ||
+    grantsOnly ||
+    cpGrantsOnly ||
+    releaseGrantsOnly) &&
     !ownerUrl.hostname.endsWith('.ap-southeast-1.aws.neon.tech')) ||
   ownerUrl.username !== values.MIGRATION_PGUSER ||
   ownerUrl.hostname !== values.MIGRATION_PGHOST_UNPOOLED ||
@@ -118,7 +133,7 @@ if (migrate) {
 }
 const record = new URL('database-identities.json', folder);
 let identities;
-if (snapshotOnly || grantsOnly || cpGrantsOnly) {
+if (snapshotOnly || grantsOnly || cpGrantsOnly || releaseGrantsOnly) {
   const { snapshot, communityGrants } = await import('./cloud-community.mjs');
   const db = new pg.Client({
     connectionString: ownerUrl.href,
@@ -154,7 +169,7 @@ if (snapshotOnly || grantsOnly || cpGrantsOnly) {
     if (snapshotOnly) await snapshot(db, folder, pg);
     else {
       await db.query('BEGIN');
-      if (cpGrantsOnly) await cpRankingGrants(db);
+      if (cpGrantsOnly || releaseGrantsOnly) await restrictedGrants(db);
       else await communityGrants(db);
       await db.query('COMMIT');
       console.log('Verified restricted table privileges');
