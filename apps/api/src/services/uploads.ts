@@ -35,6 +35,8 @@ import { readAdminSession } from './auth';
 
 const DIRECT_CHUNK = 10 * 1024 * 1024;
 const RELAY_CHUNK = 3 * 1024 * 1024;
+// Blob recommends multipart above 100 MB. Keep the transport fixed on retries.
+const BLOB_SINGLE_PUT_BYTES = 100_000_000;
 type UploadActor = Actor | (CreatorActor & { dramaId: string });
 const uploadActorKey = (actor: UploadActor) =>
   actor.role === 'creator' ? creatorKey(actor) : actor.id;
@@ -152,6 +154,7 @@ export async function ticket(
   input: z.infer<typeof uploadInput>,
   preferDirect = false,
   supportsBlob = false,
+  supportsBlobMultipart = false,
 ): Promise<UploadTicket> {
   const configuredChunk = Number(
     process.env.UPLOAD_RELAY_CHUNK_BYTES ?? DIRECT_CHUNK,
@@ -197,6 +200,10 @@ export async function ticket(
             ? blobUploadBucket()
             : null;
         const uploadChunk = blobBucket ? DIRECT_CHUNK : chunk;
+        const blobTransport =
+          supportsBlobMultipart && input.sizeBytes > BLOB_SINGLE_PUT_BYTES
+            ? 'blob-multipart'
+            : 'blob-put';
         const id = randomUUID(),
           bucket =
             blobBucket ??
@@ -221,7 +228,7 @@ export async function ticket(
             input.name,
             uploadChunk,
             blobBucket
-              ? 'blob-put'
+              ? blobTransport
               : input.kind === 'video' && uploadChunk === RELAY_CHUNK
                 ? 'objects'
                 : 'multipart',

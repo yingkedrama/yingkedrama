@@ -208,6 +208,7 @@ export function creatorStudioRoutes() {
       uploadInput.parse(await c.req.json()),
       c.req.query('direct') === '1',
       c.req.query('checksum') === 'sha256',
+      c.req.query('blobMultipart') === '1',
     );
     if (ticket.url && !ticket.directFile) {
       ticket.url =

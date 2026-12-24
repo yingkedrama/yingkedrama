@@ -113,6 +113,7 @@ export function createBlobMultipartTransfer(
             if (grant === used) await refresh();
           } else if (
             error.status === 0 ||
+            error.status === 408 ||
             error.status === 429 ||
             error.status >= 500
           ) {

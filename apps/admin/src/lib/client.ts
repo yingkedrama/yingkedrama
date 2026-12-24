@@ -242,8 +242,10 @@ export function createFileUpload(
         () =>
           api<BlobMultipartGrant>(`/uploads/${current.id}/renew`, {
             method: 'POST',
+            ...(signal ? { signal } : {}),
           }),
         onProgress,
+        signal,
       );
     } else if (current.method === 'PUT') {
       if (!fileUploaded && current.url) {
