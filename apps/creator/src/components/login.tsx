@@ -1,5 +1,6 @@
 'use client';
 
+import { brand, brandIcon } from '../lib/brand';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import type { CreatorWebProfile } from '@shortvideo/contracts';
@@ -8,9 +9,9 @@ import { message, request } from '../lib/client';
 export function Brand() {
   return (
     <div className="brand">
-      <img src="/creator-mark.png" alt="" width={48} height={48} />
+      <img src={brandIcon} alt="" width={48} height={48} />
       <div>
-        <strong>呼拉圈</strong>
+        <strong>{brand.name}</strong>
         <span>创作者平台</span>
       </div>
     </div>
@@ -52,10 +53,17 @@ export function Login({
       <section className="login-intro">
         <Brand />
         <div className="login-art" aria-hidden="true">
-          <img src="/login-mascots.png" alt="" width={428} height={229} />
+          <img
+            src={
+              brand.id === 'ouba' ? '/ouba-mascots.png' : '/login-mascots.png'
+            }
+            alt=""
+            width={428}
+            height={229}
+          />
         </div>
         <div className="login-intro-copy">
-          <h1>呼拉圈创作者平台</h1>
+          <h1>{brand.name}创作者平台</h1>
           <p>查看每部作品的净销售额、播放表现和观众增长。</p>
         </div>
       </section>
@@ -63,7 +71,9 @@ export function Login({
         <form onSubmit={signIn} className="login-form">
           <header>
             <h2>登录创作者工作台</h2>
-            <p className="muted">使用已开通创作者身份的呼拉圈 App 账号登录。</p>
+            <p className="muted">
+              使用已开通创作者身份的{brand.name} App 账号登录。
+            </p>
           </header>
           {(error || notice) && (
             <p className="notice" role="alert">
@@ -102,8 +112,8 @@ export function Login({
           <div className="login-help">
             <strong>还没开通创作者身份？</strong>
             <p>
-              在呼拉圈 App 的「我的 → 创作者入驻」申请开通。注册或找回密码也可在
-              App 内完成。
+              在{brand.name} App 的「我的 →
+              创作者入驻」申请开通。注册或找回密码也可在 App 内完成。
             </p>
           </div>
         </form>

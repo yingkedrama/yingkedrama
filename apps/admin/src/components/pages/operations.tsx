@@ -12,7 +12,9 @@ import type {
   Page,
   Permission,
 } from '@shortvideo/contracts';
-import { permissions, permissionLabels } from '@shortvideo/contracts';
+import { permissions, permissionLabelsFor } from '@shortvideo/contracts';
+import { brand } from '../../lib/brand';
+import { reward } from '../../lib/reward';
 import { api, useResource, errorText, dateText } from '../../lib/client';
 import {
   Badge,
@@ -34,6 +36,8 @@ import {
 import styles from '../operations.module.css';
 
 const emptyDramas: Drama[] = [];
+
+const permissionLabels = permissionLabelsFor(reward.name);
 
 export function Operations({ session }: { session: Session }) {
   const banners = useResource<Banner[]>(
@@ -196,7 +200,7 @@ export function Operations({ session }: { session: Session }) {
           </div>
           <div className="phone-preview">
             <h2>
-              呼拉圈 <Icon name="search" />
+              {brand.name} <Icon name="search" />
             </h2>
             <p>推荐　 新剧　 都市　 甜宠</p>
             {preview ? (
@@ -472,7 +476,7 @@ export function Analytics() {
     );
     const a = document.createElement('a');
     a.href = url;
-    a.download = `呼拉圈播放趋势-${days}天.csv`;
+    a.download = `${brand.name}播放趋势-${days}天.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };

@@ -1,5 +1,6 @@
 'use client';
 
+import { reward } from '../../lib/reward';
 import { useState } from 'react';
 import type {
   CastMember,
@@ -68,7 +69,7 @@ export function CpRankings({ permissions }: { permissions: Permission[] }) {
     <>
       <PageHeader
         title="CP 榜管理"
-        subtitle="配置参榜剧集、调整有效彩虹圈和核定月奖"
+        subtitle={'配置参榜剧集、调整有效' + reward.name + '和核定月奖'}
       />
       <section className="panel">
         <form
@@ -128,7 +129,7 @@ export function CpRankings({ permissions }: { permissions: Permission[] }) {
                       <tr>
                         <th>名次</th>
                         <th>剧目</th>
-                        <th>有效彩虹圈</th>
+                        <th>有效{reward.name}</th>
                         <th>现金</th>
                         <th>ARIVO 算力费</th>
                         <th>Banner</th>
@@ -179,7 +180,7 @@ export function CpRankings({ permissions }: { permissions: Permission[] }) {
                       <th>参榜</th>
                       <th>用户投入</th>
                       <th>运营调整</th>
-                      <th>有效彩虹圈</th>
+                      <th>有效{reward.name}</th>
                       <th>操作</th>
                     </tr>
                   </thead>
@@ -214,7 +215,7 @@ export function CpRankings({ permissions }: { permissions: Permission[] }) {
                               variant="ghost"
                               onClick={() => setEdit({ entry, mode: 'score' })}
                             >
-                              调整圈数
+                              调整{reward.scoreUnit}数
                             </Button>
                           )}
                           {entry.scoreVersion !== '0' && (
@@ -291,7 +292,8 @@ export function CpRankings({ permissions }: { permissions: Permission[] }) {
           }}
         >
           <p>
-            按当前有效彩虹圈数保存最终前五名与奖励。本期核定完成后锁定圈数。
+            按当前有效{reward.name}数保存最终前五名与奖励。本期核定完成后锁定
+            {reward.scoreUnit}数。
           </p>
           <Button
             type="button"
@@ -454,7 +456,7 @@ function ScoreEditor({
           rowVersion: entry.scoreVersion,
         },
       });
-      saved('有效彩虹圈已调整。');
+      saved('有效' + reward.name + '已调整。');
     } catch (failure) {
       setError(errorText(failure));
     } finally {
@@ -463,7 +465,7 @@ function ScoreEditor({
   }
   return (
     <Modal
-      title={'调整有效彩虹圈 · ' + entry.title}
+      title={'调整有效' + reward.name + ' · ' + entry.title}
       onClose={() => {
         if (!busy) close();
       }}
@@ -476,7 +478,7 @@ function ScoreEditor({
         }}
       >
         <p>
-          {month} 榜期 · 当前 {number(entry.score)} 圈
+          {month} 榜期 · 当前 {number(entry.score)} {reward.scoreUnit}
         </p>
         <Field label="调整后的总数">
           <input
@@ -504,7 +506,7 @@ function ScoreEditor({
         {ready && (
           <p>
             差额 {total >= entry.score ? '+' : ''}
-            {number(total - entry.score)} 圈 ·{' '}
+            {number(total - entry.score)} {reward.scoreUnit} ·{' '}
             {preview.rank ? '预计第 ' + preview.rank + ' 名' : '剧目暂未参榜'}
             。本次调整计入月奖。
           </p>

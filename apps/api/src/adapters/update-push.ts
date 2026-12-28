@@ -1,3 +1,4 @@
+import { brand } from '../brand';
 import { createHash } from 'node:crypto';
 
 export interface UpdatePushMessage {
@@ -187,12 +188,12 @@ export function createUpdatePushSender(
     const state = authentication;
     const body = JSON.stringify({
       request_id: message.requestId,
-      group_name: 'HulaHoopAppUpdates',
+      group_name: brand.id === 'ouba' ? 'OubaAppUpdates' : 'HulaHoopAppUpdates',
       audience: 'all',
       settings: { ttl: 86400000 },
       push_message: {
         notification: {
-          title: '呼拉圈发现新版本',
+          title: brand.name + '发现新版本',
           body: (
             '版本 ' +
             message.versionName +

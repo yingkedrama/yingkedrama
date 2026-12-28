@@ -1,3 +1,4 @@
+import { rewardFor } from '@shortvideo/contracts/reward';
 import { transaction } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
 import { cpRewards } from '@shortvideo/contracts';
@@ -126,7 +127,8 @@ export async function voteForCp(
       throw new ApiError(
         409,
         'CIRCLES_INSUFFICIENT',
-        '彩虹圈不足，去签到领取吧',
+        rewardFor(process.env.NEXT_PUBLIC_REWARD_BRAND).name +
+          '不足，去签到领取吧',
       );
     return result;
   });

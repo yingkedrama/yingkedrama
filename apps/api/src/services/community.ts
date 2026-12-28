@@ -1,3 +1,4 @@
+import { brand } from '../brand';
 import { query, transaction } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
 import { key, redis } from '@shortvideo/runtime';
@@ -230,11 +231,11 @@ export async function createPost(
         replyTo: string | null;
       }
     >(
-      `SELECT ${repo.postColumns},EXISTS(SELECT FROM discussion_likes l WHERE l.post_id=p.id AND l.user_id=$1) AS liked,
+      `SELECT ${repo.postColumns('$3')},EXISTS(SELECT FROM discussion_likes l WHERE l.post_id=p.id AND l.user_id=$1) AS liked,
         p.episode_id AS "episodeId",p.group_kind AS "groupKind",p.group_id AS "groupId",p.reply_to AS "replyTo",
         p.hidden_at IS NOT NULL AS hidden FROM discussion_posts p JOIN users u ON u.id=p.author_id
        WHERE p.author_id=$1 AND p.client_id=$2`,
-      [user, input.clientId],
+      [user, input.clientId, brand.name + '用户'],
       db,
     );
     if (existing) {
@@ -281,7 +282,7 @@ export async function createPost(
           `WITH p AS (
         INSERT INTO discussion_posts (author_id,client_id,episode_id,group_kind,group_id,message_sequence,body,reply_to)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *
-      ) SELECT ${repo.postColumns} FROM p JOIN users u ON u.id=p.author_id`,
+      ) SELECT ${repo.postColumns('$9')} FROM p JOIN users u ON u.id=p.author_id`,
           [
             user,
             input.clientId,
@@ -291,6 +292,7 @@ export async function createPost(
             sequence,
             input.body,
             input.replyTo ?? null,
+            brand.name + '用户',
           ],
           db,
         )

@@ -1,3 +1,4 @@
+import { brand } from '../brand';
 import { query } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
 import type {
@@ -77,11 +78,11 @@ export async function ledger(id: string) {
 
 export function guardians(creator: string) {
   return query<Guardian>(
-    `SELECT coalesce(u.display_name,'呼拉圈用户') AS name,count(*)::int AS count
+    `SELECT coalesce(u.display_name,$2::text) AS name,count(*)::int AS count
     FROM rainbow_circle_gifts g JOIN users u ON u.id=g.sender_id AND u.status='active'
     JOIN users c ON c.id=g.creator_id AND c.status='active' AND c.creator_enabled
     WHERE g.creator_id=$1 GROUP BY u.id ORDER BY count(*) DESC,min(g.created_at),u.id LIMIT 50`,
-    [creator],
+    [creator, brand.name + '用户'],
   );
 }
 
@@ -146,7 +147,7 @@ export function reviews(
   hot = false,
 ) {
   return query<DramaReview>(
-    `SELECT ${postColumns},e.id AS "episodeId",e.episode_no AS "episodeNo",
+    `SELECT ${postColumns('$5')},e.id AS "episodeId",e.episode_no AS "episodeNo",
     EXISTS(SELECT FROM discussion_likes l WHERE l.user_id=$2 AND l.post_id=p.id) AS liked
     FROM discussion_posts p JOIN users u ON u.id=p.author_id AND u.status='active'
     JOIN episodes e ON e.id=p.episode_id AND e.status='published'
@@ -155,7 +156,7 @@ export function reviews(
     AND ($3::uuid IS NULL OR (p.created_at,p.id)<(SELECT x.created_at,x.id FROM discussion_posts x
       JOIN episodes ep ON ep.id=x.episode_id WHERE x.id=$3 AND ep.drama_id=$1))
     ORDER BY ${hot ? '"likeCount" DESC,' : ''}p.created_at DESC,p.id DESC LIMIT $4`,
-    [id, viewer, cursor, hot ? 2 : 21],
+    [id, viewer, cursor, hot ? 2 : 21, brand.name + '用户'],
   );
 }
 

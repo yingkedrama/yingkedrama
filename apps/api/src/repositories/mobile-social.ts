@@ -1,3 +1,4 @@
+import { brand } from '../brand';
 import { query } from '@shortvideo/database';
 import type { InboxKind, InboxItem } from '@shortvideo/contracts';
 import type { Cover } from './community';
@@ -11,19 +12,19 @@ const postVisibility = `LEFT JOIN episodes e ON e.id=p.episode_id
    OR (creator.status='active' AND creator.creator_enabled))`;
 
 const itemQueries: Record<InboxKind, string> = {
-  comment: `SELECT reply.id,reply.created_at,coalesce(actor.display_name,'呼拉圈用户') AS title,
+  comment: `SELECT reply.id,reply.created_at,coalesce(actor.display_name,$7::text || '用户') AS title,
     '回复了你：' || reply.body AS body,d.id AS drama_id,e.id AS episode_id,
     NULL::uuid AS creator_id,NULL::uuid AS group_id,NULL::text AS group_kind,NULL::text AS section
     FROM discussion_posts p JOIN discussion_posts reply ON reply.reply_to=p.id AND reply.hidden_at IS NULL
     JOIN users actor ON actor.id=reply.author_id
     ${postVisibility} AND p.author_id=$1 AND reply.author_id<>$1`,
-  like: `SELECT l.id,l.created_at,coalesce(actor.display_name,'呼拉圈用户') AS title,
+  like: `SELECT l.id,l.created_at,coalesce(actor.display_name,$7::text || '用户') AS title,
     '赞了你的' || CASE WHEN p.episode_id IS NULL THEN '群聊消息' ELSE '评论' END || '「' || p.body || '」' AS body,
     e.drama_id,e.id AS episode_id,NULL::uuid AS creator_id,p.group_id,p.group_kind,NULL::text AS section
     FROM discussion_posts p JOIN discussion_likes l ON l.post_id=p.id
     JOIN users actor ON actor.id=l.user_id
     ${postVisibility} AND p.author_id=$1 AND l.user_id<>$1`,
-  follow: `SELECT f.user_id AS id,f.followed_at AS created_at,coalesce(u.display_name,'呼拉圈用户') AS title,
+  follow: `SELECT f.user_id AS id,f.followed_at AS created_at,coalesce(u.display_name,$7::text || '用户') AS title,
     '关注了你' AS body,NULL::uuid AS drama_id,NULL::uuid AS episode_id,
     CASE WHEN u.creator_enabled THEN u.id END AS creator_id,
     NULL::uuid AS group_id,NULL::text AS group_kind,NULL::text AS section
@@ -37,7 +38,7 @@ const itemQueries: Record<InboxKind, string> = {
     JOIN episodes e ON e.drama_id=d.id AND e.status='published' AND e.published_at>=f.created_at
     WHERE f.user_id=$1
     UNION ALL
-    SELECT a.id,a.reviewed_at,'呼拉圈系统消息',
+    SELECT a.id,a.reviewed_at,$7::text || '系统消息',
       CASE WHEN a.status='approved' THEN '你的创作者入驻申请已通过。' ELSE '你的创作者入驻申请需要补充资料。' END,
       NULL,NULL,NULL,NULL,NULL,'system'
     FROM creator_applications a WHERE a.applicant_id=$1 AND a.status IN ('approved','rejected')`,
@@ -65,7 +66,7 @@ export function inboxItems(
        AND ($3::timestamptz IS NULL OR (i.created_at,i.id)<($3::timestamptz,$4::uuid))
        AND (NOT $6::boolean OR i.created_at>coalesce(r.seen_at,'-infinity'))
      ORDER BY i.created_at DESC,i.id DESC LIMIT $5`,
-    [user, kind, beforeAt ?? null, beforeId ?? null, limit, unread],
+    [user, kind, beforeAt ?? null, beforeId ?? null, limit, unread, brand.name],
   );
 }
 

@@ -7,7 +7,16 @@ import { pipeline } from 'node:stream/promises';
 import assert from 'node:assert/strict';
 
 const root = new URL('../', import.meta.url);
-const folder = new URL('.local/data-migration/', root);
+const ouba =
+  process.argv.length === 6 &&
+  process.argv[4] === '--brand' &&
+  process.argv[5] === 'ouba';
+if (ouba && !['neon-login', 'neon-logout'].includes(process.argv[3]))
+  throw new Error('Invalid brand operation');
+const folder = new URL(
+  ouba ? '.local/cloud/ouba/' : '.local/data-migration/',
+  root,
+);
 const destination = new URL('destination/', folder);
 const command = process.argv[3];
 const plan = JSON.parse(await readFile(new URL('plan.json', folder), 'utf8'));

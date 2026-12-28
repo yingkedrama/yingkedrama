@@ -1405,3 +1405,18 @@ td {
     grid-template-columns: minmax(0, 2fr) minmax(180px, 1fr);
   }
 }
+
+:root[data-brand='ouba'] {
+  --canvas: #f8f5fe;
+  --ink: #171719;
+  --muted: #786a91;
+  --line: #e6dbff;
+  --accent: #7e54b9;
+  --accent-hover: #694398;
+  --tint: #f1ecf8;
+  --tint-light: #f8f5fe;
+  --plum: #1f1c22;
+  --plum-text: #e6dbff;
+  --pink: #8e76c9;
+  --pink-light: #c7b8ed;
+}

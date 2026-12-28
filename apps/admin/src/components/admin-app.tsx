@@ -1,4 +1,5 @@
 'use client';
+import { brand, brandIcon } from '../lib/brand';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -316,10 +317,10 @@ export function AdminApp() {
       <aside className="sidebar">
         <Link href="/" className="brand">
           <span className="brand-mark">
-            <img src="/brand.png" alt="" width={38} height={38} />
+            <img src={brandIcon} alt="" width={38} height={38} />
           </span>
           <span>
-            <strong>呼拉圈</strong>
+            <strong>{brand.name}</strong>
             <small>运营管理平台</small>
           </span>
         </Link>
@@ -402,9 +403,9 @@ function Login({
       <section className="login-story">
         <div className="brand">
           <span className="brand-mark">
-            <img src="/brand.png" alt="" width={40} height={40} />
+            <img src={brandIcon} alt="" width={40} height={40} />
           </span>
-          <strong>呼拉圈 · 内容工作区</strong>
+          <strong>{brand.name} · 内容工作区</strong>
         </div>
         <div className="story-copy">
           <span className="eyebrow">让每个好故事，都有自己的舞台</span>
@@ -420,7 +421,7 @@ function Login({
           </p>
         </div>
         <img src="/design/night.jpg" alt="" className="login-poster" />
-        <small>呼拉圈 HulaHoop · 运营管理平台</small>
+        <small>{brand.title} · 运营管理平台</small>
       </section>
       <section className="login-form">
         <form
@@ -484,7 +485,7 @@ function Login({
           </Button>
           <small>账号由系统管理员分配。如需开通权限，请联系管理员。</small>
         </form>
-        <footer>呼拉圈 · 好故事，随时入戏。</footer>
+        <footer>{brand.name} · 好故事，随时入戏。</footer>
       </section>
     </main>
   );

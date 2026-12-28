@@ -11,11 +11,21 @@ const require = createRequire(
 );
 const s3 = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
+const ouba =
+  process.argv.length === 5 &&
+  process.argv[3] === '--brand' &&
+  process.argv[4] === 'ouba';
+const originals = ouba ? 'ouba-originals' : 'yingke-originals';
+const assets = ouba ? 'ouba-media' : 'yingke-media';
 const destination = process.argv[3] === '--destination';
-if (process.argv[3] && !destination)
+if (process.argv[3] && !destination && !ouba)
   throw new Error('Expected no arguments or --destination');
 const folder = new URL(
-  destination ? '../.local/data-migration/destination/' : '../.local/cloud/',
+  ouba
+    ? '../.local/cloud/ouba/'
+    : destination
+      ? '../.local/data-migration/destination/'
+      : '../.local/cloud/',
   import.meta.url,
 );
 const {
@@ -33,6 +43,15 @@ if (
   )
 )
   throw new Error('Invalid private storage layout');
+if (ouba) {
+  const { destination: target } = JSON.parse(
+    await readFile(new URL('plan.json', folder), 'utf8'),
+  );
+  assert.equal(uploadBranch, target.branches.uploads);
+  assert.equal(mediaBranch, target.branches.media);
+  assert.equal(adminOrigin, 'https://admin.oouba.tv');
+  assert.equal(creatorOrigin, 'https://creator.oouba.tv');
+}
 const uploadOrigins = [...new Set([adminOrigin, creatorOrigin])];
 const clients = [];
 async function identity(path, branch) {
@@ -87,10 +106,10 @@ const crossMedia = client({
 });
 const id = randomUUID();
 const original = {
-  Bucket: 'yingke-originals',
+  Bucket: originals,
   Key: 'originals/security-check-' + id,
 };
-const media = { Bucket: 'yingke-media', Key: 'videos/security-check-' + id };
+const media = { Bucket: assets, Key: 'videos/security-check-' + id };
 const payload = Buffer.from('private cloud storage verification ' + id);
 const cleanup = [];
 let step = 'initialize';
@@ -203,7 +222,7 @@ try {
     throw error;
   }
   step = 'upload CORS';
-  for (const Bucket of ['yingke-originals', 'yingke-media']) {
+  for (const Bucket of [originals, assets]) {
     await uw.send(
       new s3.PutBucketCorsCommand({
         Bucket,
@@ -212,9 +231,7 @@ try {
             {
               AllowedOrigins: uploadOrigins,
               AllowedMethods:
-                Bucket === 'yingke-originals'
-                  ? ['PUT']
-                  : ['GET', 'HEAD', 'PUT'],
+                Bucket === originals ? ['PUT'] : ['GET', 'HEAD', 'PUT'],
               AllowedHeaders: ['content-type', 'range', 'x-amz-*'],
               ExposeHeaders: ['ETag', 'Content-Length', 'Content-Range'],
               MaxAgeSeconds: 300,

@@ -1,3 +1,4 @@
+import { reward } from './reward';
 import { credentials } from './credentials';
 import { developmentBuild, productionApiBase, webBuild } from './build-config';
 import {
@@ -66,7 +67,13 @@ export class NetworkError extends Error {
     message: string,
     public code = '',
   ) {
-    super(message);
+    super(
+      code === 'CIRCLES_INSUFFICIENT'
+        ? reward.name + '不足，去签到领取吧'
+        : code === 'SELF_GIFT'
+          ? '不能给自己送' + reward.name
+          : message,
+    );
   }
 }
 function request<T>(

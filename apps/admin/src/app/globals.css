@@ -1717,3 +1717,12 @@ legend {
   object-fit: cover;
   border-radius: 50%;
 }
+
+:root[data-brand='ouba'] {
+  --primary: #7e54b9;
+  --tint: #f1ecf8;
+  --text: #171719;
+  --muted: #786a91;
+  --bg: #f8f5fe;
+  --line: #e6dbff;
+}

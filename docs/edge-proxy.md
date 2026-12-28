@@ -1,6 +1,18 @@
 # 香港入口代理与 Vercel 回源
 
-## 范围和责任
+## 双品牌入口（2026-12-27 UTC）
+
+呼拉圈六域和藕吧的 `api`、`admin`、`creator`、`app`、`media` 五个 `oouba.tv` 子域使用同一台香港主机。Cloudflare 配置 DNS only A，藕吧介绍站、呼拉圈 www 和下载入口保持原样。公网逐项核对 `X-Hulaquan-Edge: hk` 或 `X-Ouba-Edge: hk`，两站的内部路由均返回 404，匿名后台会话均返回 401。两站 `app` 域的 `/api/v1/` 由 Nginx 根据固定映射直接使用本品牌 API 的 Host、SNI 与连接池，避免 Vercel Web 重写后再次经过香港。共用主机会造成共同故障，必要时各自回退到原 Vercel 目标。
+
+12 月 26 日 01:14 UTC 启动期间无法解析 API upstream，Nginx 因此退出。校验配置后恢复服务，增加 systemd 的 `Restart=on-failure` 与 30 秒重试，未重启主机。诊断用 `pnpm infra:edge --action diagnose`，确认 DNS、证书和配置正常后用 `--action restore` 启动并检查状态。
+
+藕吧在主机首次取得五域证书 `ouba-edge` 后，使用同一 SSH 控制连接执行 `pnpm infra:edge --action apply-ouba`。安装脚本仅从本机藕吧 gateway 生产配置读取网关身份并校验出口地址，拒绝复用原品牌身份。独立的域名映射、TLS、鉴权、APK 缓存区和刷新定时器由 [配置生成器](../scripts/edge-ouba.mjs) 创建。先核对源站别名、证书、Nginx 语法与本机回源结果，再切 DNS。切换后由 Certbot 通过 `/var/www/acme` 自动续期，使用 `certbot renew --cert-name ouba-edge --dry-run` 验证。2026-12-27 五域续期演练成功。藕吧后台与创作者 BFF 的内部 API 为 `https://ouba-api.vercel.app`，网关使用该 API 和 `ouba-admin.vercel.app`。变更别名需同步检查对应项目的生产访问保护。
+
+## 临时直连记录（2026-12-26 UTC）
+
+呼拉圈六个业务域名在原香港入口出现 TLS 连接失败，Web 同源首页转发报 502，Vercel 原始 API 返回 200。经确认将主域及 `app`、`admin`、`creator`、`media`、`api` 六条 A 记录改为 Vercel 推荐 IPv4，保持 DNS only，未修改 www、下载和邮件记录。复测六个域名成功，creator 保留跳转至主域。未重启或停用代理服务器。原入口的根因未确定，切回前先检查主机、证书、HTTPS 回源和真实 IP，再按私有记录恢复。原始 DNS 记录保存在本机 `.local/ouba-cloud/old-*.json`。藕吧独立直连，见[双品牌部署](brand-isolation-plan.md)。
+
+## 原香港代理范围和责任
 
 六个业务域名经香港野草云 Nginx 终止 HTTPS，再使用 HTTPS 回源各自的 Vercel 项目：`hulaquan.tv`、`creator.hulaquan.tv`、`admin.hulaquan.tv`、`api.hulaquan.tv`、`media.hulaquan.tv`、`app.hulaquan.tv`。Cloudflare 对这些记录只提供 DNS。`www.hulaquan.tv` 是既有 Cloudflare Pages 导航站，邮件验证记录也保持原样。
 

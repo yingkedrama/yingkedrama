@@ -125,3 +125,38 @@ test('stream rejects truncated and oversized data', async () => {
     await assert.rejects(response.arrayBuffer());
   }
 });
+
+test('Ouba deployment accepts only Ouba hosts and always contacts its own gateway', async () => {
+  const { relaySource } = await import('./apk-relay-build.mjs');
+  const { deploymentBrand } = await import('./cloud-brand.mjs');
+  const code = await relaySource(deploymentBrand(['--brand', 'ouba']));
+  const { relayApk: ouba } = await import(
+    'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
+  );
+  let count = 0;
+  const upstream = async (target, options) => {
+    count++;
+    assert.equal(target, 'https://media.oouba.tv' + path);
+    assert.equal(options.headers.get('User-Agent'), 'Ouba-APK-Relay/1');
+    return valid();
+  };
+  for (const host of [
+    'download.oouba.tv',
+    'ouba-apk-download.yingkedrama.workers.dev',
+  ]) {
+    const req = new Request('https://' + host + path);
+    assert.equal(await (await ouba(req, upstream)).text(), 'apk');
+    assert.equal((await relayApk(req, upstream)).status, 404);
+  }
+  for (const host of [
+    'download.hulaquan.tv',
+    'hulaquan-apk-download.yingkedrama.workers.dev',
+    'media.oouba.tv',
+  ]) {
+    assert.equal(
+      (await ouba(new Request('https://' + host + path), upstream)).status,
+      404,
+    );
+  }
+  assert.equal(count, 2);
+});

@@ -1,5 +1,24 @@
 # APK 下载链路与性能排查
 
+## 双品牌下载入口（2026-12-27 UTC）
+
+| 品牌   | Cloudflare Worker       | 更新接口返回的域名     | 固定回源            |
+| ------ | ----------------------- | ---------------------- | ------------------- |
+| 藕吧   | `ouba-apk-download`     | `download.oouba.tv`    | `media.oouba.tv`    |
+| 呼拉圈 | `hulaquan-apk-download` | `download.hulaquan.tv` | `media.hulaquan.tv` |
+
+两个 Worker 分开部署。由具备该服务发布权限的人员执行以下命令生成藕吧脚本，在对应 Worker 的 Edit code 发布 `.local/edge/ouba-apk-download.mjs`，核对 Production 自定义域名。关闭 Include Invocation logs、Traces 与自动 Cache。公开根路径返回 404，使用更新接口生成临时下载凭证。禁止把链接写进日志或文档。
+
+```bash
+pnpm infra:edge --action test-relay
+pnpm infra:edge --brand ouba --action build-relay
+pnpm infra:edge --brand ouba --action probe-relay
+```
+
+切换前先运行探测，成功后只更新 `ouba-api` 的 Production 变量 `APP_DOWNLOAD_PUBLIC_BASE_URL=https://download.oouba.tv` 并重新部署当前 API。再次探测并检查 `.local/edge/ouba-apk-relay-acceptance.json` 中的 `returnedOrigin` 和 `relayPassed`。视频仍使用 `MEDIA_PUBLIC_BASE_URL=https://media.oouba.tv`。回滚前先检查媒体直连下载，确认可用后将 APK 变量恢复为该媒体地址并重新部署藕吧 API，保留 Worker 直至旧链接过期。呼拉圈的命令省略 `--brand ouba`。
+
+藕吧正式版 0.1.1（2）切换前后均通过完整包摘要、HEAD、两次单 Range 字节对照和异常请求拒绝测试。切换后 API 与 Web 同源查询均返回独立下载域名。对照中旧媒体地址曾返回 503，部署期间香港 API 入口曾返回 502，复测 API 恢复 200、原媒体单 Range 恢复 206。未在用户手机上验证下载。
+
 ## 责任与入口
 
 本专题仅涉及 Android 安装包。视频继续使用 `MEDIA_PUBLIC_BASE_URL`；更新 API 可通过独立的 `APP_DOWNLOAD_PUBLIC_BASE_URL` 返回 APK 地址。该值必须是没有路径、查询、用户信息或末尾斜杠的 HTTPS origin；为空时沿用原媒体入口。版本、有效期、签名、大小、SHA-256 和发行证书仍由 API 决定，客户端继续核验完整文件和证书。

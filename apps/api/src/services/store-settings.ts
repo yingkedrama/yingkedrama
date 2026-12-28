@@ -1,3 +1,4 @@
+import { brand } from '../brand';
 import { createPrivateKey, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { query, transaction } from '@shortvideo/database';
@@ -49,8 +50,8 @@ export async function readStoreSettings(
   const fields =
     row?.public_config.fields ??
     (provider === 'app_store'
-      ? { bundleId: 'com.yingke.drama' }
-      : { packageName: 'com.yingke.drama' });
+      ? { bundleId: brand.scheme }
+      : { packageName: brand.scheme });
   const base =
     row?.public_config.publicBaseUrl ??
     process.env.PAYMENT_PUBLIC_BASE_URL ??

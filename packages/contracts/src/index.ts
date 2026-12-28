@@ -33,23 +33,28 @@ export const permissions = [
   'support:write',
 ] as const;
 export type Permission = (typeof permissions)[number];
-export const permissionLabels: Record<Permission, string> = {
-  'cp:manage': '配置 CP 榜、调整彩虹圈及核定月奖',
-  'community:moderate': '处理粉丝群与评论举报',
-  'support:write': '处理客服工单',
-  'finance:reconcile': '执行财务核对与失败重试',
-  'media:upload': '上传原片与查看处理状态',
-  'content:write': '创建、编辑剧目与分集，管理题材',
-  'content:publish': '验收、打回、发布与上下架内容',
-  'banner:write': '管理首页轮播',
-  'asset:write': '上传与管理运营图片',
-  'recommendation:write': '管理推荐位',
-  'analytics:read': '查看运营数据',
-  'commerce:write': '管理商品和价格',
-  'orders:read': '查看订单与交易',
-  'refunds:write': '申请和查询退款',
-  'users:write': '管理用户状态与创作者身份',
-};
+export function permissionLabelsFor(
+  rewardName: string,
+): Record<Permission, string> {
+  return {
+    'cp:manage': '配置 CP 榜、调整' + rewardName + '及核定月奖',
+    'community:moderate': '处理粉丝群与评论举报',
+    'support:write': '处理客服工单',
+    'finance:reconcile': '执行财务核对与失败重试',
+    'media:upload': '上传原片与查看处理状态',
+    'content:write': '创建、编辑剧目与分集，管理题材',
+    'content:publish': '验收、打回、发布与上下架内容',
+    'banner:write': '管理首页轮播',
+    'asset:write': '上传与管理运营图片',
+    'recommendation:write': '管理推荐位',
+    'analytics:read': '查看运营数据',
+    'commerce:write': '管理商品和价格',
+    'orders:read': '查看订单与交易',
+    'refunds:write': '申请和查询退款',
+    'users:write': '管理用户状态与创作者身份',
+  };
+}
+export const permissionLabels = permissionLabelsFor('彩虹圈');
 export const uuid = z.uuid();
 export const rowVersion = z.string().regex(/^[1-9]\d{0,17}$/);
 export const contentStatus = z.enum([
@@ -467,6 +472,8 @@ export interface Recommendation {
 }
 export type PlaybackQuality = '480p' | '720p';
 export interface Playback {
+  /** Server UUID used for playback events, tracing and session-scoped release. */
+  playbackSessionId: string;
   qualities?: PlaybackQuality[];
   adaptive?: boolean;
   videoWidth?: number;

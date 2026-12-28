@@ -117,7 +117,7 @@
             <Feedback :dark="dark" compact :loading="pending && !updates.length && !guardians.length" :error="sectionError"
               :empty="!pending && !sectionError && (tab === 1 ? !updates.length : !guardians.length)"
               :empty-illustration="tab === 1 ? 'update' : 'support'" :empty-title="tab === 1 ? '暂时没有新动态' : '暂时还没有人上榜'"
-              :empty-description="tab === 1 ? '剧集更新后，会在这里看到最新消息。' : '送出彩虹圈，成为第一位守护者吧。'"
+              :empty-description="tab === 1 ? '剧集更新后，会在这里看到最新消息。' : '送出' + incentive.name + '，成为第一位守护者吧。'"
               @retry="loadSection(false)" />
             <template v-if="tab === 1">
               <view v-for="item in updates" :key="item.id" class="update">
@@ -144,7 +144,7 @@
             <view v-for="(person,i) in guardians" :key="i" class="pad-row guardian">
               <text :class="['pad-title','guardian-no',ink]">{{ (i < 9 ? '0' : '') + (i + 1) }}</text>
               <text :class="['pad-title','list-info','pad-ellipsis',ink]" :max-lines="1">{{ person.name }}</text>
-              <text :class="['update-link',accent]">{{ person.count }} 彩虹圈</text>
+              <text :class="['update-link',accent]">{{ person.count }} {{ incentive.name }}</text>
             </view>
             </template>
           </template>
@@ -169,12 +169,13 @@
       </view>
     </view>
     <view v-if="profile && tab === 2 && !own" class="reading-width gift-footer">
-      <button class="pad-cta send" @click="send">送彩虹圈支持创作者</button>
+      <button class="pad-cta send" @click="send">送{{ incentive.name }}支持创作者</button>
     </view>
   </view>
 </template>
 
 <script setup lang="ts">
+import { reward as incentive } from '../../common/reward';
 import { computed, ref } from 'vue';
 import { onBackPress, onLoad, onResize, onShow, onUnload, onReady } from '@dcloudio/uni-app';
 import { gridRows, layoutViewportWidth, posterColumnWidth, posterHeight } from '../../common/poster-layout';

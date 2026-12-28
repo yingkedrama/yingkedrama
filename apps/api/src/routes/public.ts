@@ -11,7 +11,6 @@ import {
   seriesFilter,
   uuid,
 } from '@shortvideo/contracts';
-import type { Playback } from '@shortvideo/contracts';
 import * as repo from '../repositories/content';
 import { catalog, signDrama, signBanner } from '../services/content';
 import { memoizeCatalog } from '../services/catalog-snapshot';
@@ -19,7 +18,11 @@ import { assetUrl } from '../services/asset-delivery';
 import { ApiError, requireRow } from '../errors';
 import type { Variables } from './admin';
 import { identify } from '../services/identity';
-import { createPlayback, renewPlayback } from '../services/media';
+import {
+  createPlayback,
+  releasePlayback,
+  renewPlayback,
+} from '../services/media';
 import { readBackground } from '../services/publications';
 import { readAvatar } from '../services/avatars';
 import { removeHistory } from '../services/watch-history';
@@ -446,9 +449,10 @@ publicApi.post('/me/playback-sessions/:id/renew', async (c) => {
   );
 });
 publicApi.delete('/me/playback-sessions/:id', async (c) => {
-  await query(
-    'UPDATE playback_sessions SET revoked_at=now() WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL',
-    [uuid.parse(c.req.param('id')), c.get('userId')],
+  await releasePlayback(
+    c.get('identity'),
+    c.req.header('authorization') ?? '',
+    uuid.parse(c.req.param('id')),
   );
   return c.json({ ok: true });
 });

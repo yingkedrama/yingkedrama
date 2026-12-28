@@ -3,7 +3,9 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 
-export async function probeApkRelay(root) {
+export async function probeApkRelay(root, brand) {
+  const download = brand.media.replace(/^media\./, 'download.');
+  const hosts = [brand.media, download];
   const directory = await mkdtemp(join(root, '.local/edge/apk-relay-probe-'));
   const report = {
     checkedAt: new Date().toISOString(),
@@ -98,7 +100,8 @@ export async function probeApkRelay(root) {
   try {
     // Lookup has a separately bounded response; never log its signed URL.
     const response = await fetch(
-      'https://api.hulaquan.tv/api/v1/app-updates/check?versionCode=1&sdk=36&channel=direct_android',
+      brand.api +
+        '/app-updates/check?versionCode=1&sdk=36&channel=direct_android',
       { signal: AbortSignal.timeout(20000) },
     );
     if (!response.ok) throw new Error('APK update lookup failed');
@@ -112,9 +115,12 @@ export async function probeApkRelay(root) {
       throw new Error('Invalid APK metadata');
     const source = new URL(update.downloadUrl);
     if (
-      !['media.hulaquan.tv', 'download.hulaquan.tv'].includes(source.host) ||
+      !hosts.includes(source.host) ||
       source.protocol !== 'https:' ||
       source.search ||
+      source.username ||
+      source.password ||
+      source.hash ||
       !/^\/app-downloads\/[a-f0-9-]{36}\/\d{10}\/[a-f0-9]{64}$/.test(
         source.pathname,
       )
@@ -122,7 +128,7 @@ export async function probeApkRelay(root) {
       throw new Error('Unexpected APK diagnostic URL');
     report.versionCode = update.versionCode;
     report.returnedOrigin = source.origin;
-    const relay = 'https://download.hulaquan.tv' + source.pathname;
+    const relay = 'https://' + download + source.pathname;
     let securityPassed = true;
     for (const [label, target, options, expected] of [
       ['head', relay, { head: true }, 200],
@@ -143,7 +149,7 @@ export async function probeApkRelay(root) {
         sample.headers['cache-control'] === 'private, no-store';
     }
     for (let i = 0; i < 2; i++) {
-      for (const host of ['media.hulaquan.tv', 'download.hulaquan.tv'])
+      for (const host of hosts)
         await request(
           host + '-range-' + (i + 1),
           'https://' + host + source.pathname,
@@ -159,7 +165,7 @@ export async function probeApkRelay(root) {
           .digest('hex')
       : null;
     report.relayRangesPassed = report.samples
-      .filter((s) => s.label.startsWith('download.hulaquan.tv-range-'))
+      .filter((s) => s.label.startsWith(download + '-range-'))
       .every(
         (s) =>
           s.exit === 0 &&
@@ -180,7 +186,13 @@ export async function probeApkRelay(root) {
     if (!report.relayPassed) throw new Error('APK relay acceptance failed');
   } finally {
     await writeFile(
-      join(root, '.local/edge/apk-relay-acceptance.json'),
+      join(
+        root,
+        '.local/edge',
+        brand.id === 'ouba'
+          ? 'ouba-apk-relay-acceptance.json'
+          : 'apk-relay-acceptance.json',
+      ),
       JSON.stringify(report, null, 2) + '\n',
       { mode: 0o600 },
     );

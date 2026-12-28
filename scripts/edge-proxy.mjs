@@ -1,27 +1,34 @@
 import { readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
+import { deploymentBrand } from './cloud-brand.mjs';
 import { isIP } from 'node:net';
 import { resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const args = process.argv.slice(3).filter((value) => value !== '--');
+const brandArgs = args[0] === '--brand' ? args.splice(0, 2) : [];
 if (
+  (brandArgs.length && !['probe-relay', 'build-relay'].includes(args[1])) ||
   args.length !== 2 ||
   args[0] !== '--action' ||
   ![
     'apply',
+    'apply-ouba',
+    'diagnose',
+    'restore',
     'check',
     'probe-services',
     'probe-downloads',
     'test-download-cache',
     'probe-transport',
+    'build-relay',
     'probe-relay',
     'test-relay',
   ].includes(args[1])
 )
   throw new Error(
-    'Usage: pnpm infra:edge --action apply|check|probe-services|probe-downloads|test-download-cache|probe-transport|probe-relay|test-relay',
+    'Usage: pnpm infra:edge --action apply|apply-ouba|diagnose|restore|check|probe-services|probe-downloads|test-download-cache|probe-transport|probe-relay|test-relay|build-relay (build-relay and probe-relay accept --brand before --action)',
   );
 if (args[1] === 'test-relay') {
   execFileSync(process.execPath, ['--test', 'scripts/apk-relay.test.mjs'], {
@@ -30,9 +37,14 @@ if (args[1] === 'test-relay') {
   });
   process.exit(0);
 }
+if (args[1] === 'build-relay') {
+  const { buildRelay } = await import('./apk-relay-build.mjs');
+  await buildRelay(root, deploymentBrand(brandArgs));
+  process.exit(0);
+}
 if (args[1] === 'probe-relay') {
   const { probeApkRelay } = await import('./apk-relay-probe.mjs');
-  await probeApkRelay(root);
+  await probeApkRelay(root, deploymentBrand(brandArgs));
   process.exit(0);
 }
 const target = JSON.parse(
@@ -69,6 +81,35 @@ function remote(script, capture = false) {
     stdio: ['pipe', capture ? 'pipe' : 'inherit', 'inherit'],
     encoding: 'utf8',
   });
+}
+if (args[1] === 'apply-ouba') {
+  const { installOuba } = await import('./edge-ouba.mjs');
+  await installOuba(root, ssh, remote);
+  process.exit(0);
+}
+if (args[1] === 'diagnose') {
+  remote(`set -eu
+systemctl show nginx -p Result -p ActiveState -p SubState -p ExecMainStatus -p ActiveEnterTimestamp -p InactiveEnterTimestamp
+systemctl is-enabled nginx hulaquan-origin-refresh.timer certbot.timer || true
+ss -lnpt '( sport = :80 or sport = :443 )'
+journalctl -u nginx -n 150 --no-pager | grep -E 'emerg|Failed to start|failed with result|Starting A high|Stopping A high' | tail -15
+ls -l /etc/nginx/conf.d /etc/letsencrypt/live
+for name in hulaquan ouba; do
+  cert="/etc/letsencrypt/live/$name-edge/fullchain.pem"
+  if [ -f "$cert" ]; then openssl x509 -in "$cert" -noout -dates -subject; fi
+done
+df -h /
+nginx -t
+`);
+  process.exit(0);
+}
+if (args[1] === 'restore') {
+  remote(`set -eu
+nginx -t
+systemctl start nginx
+systemctl is-active nginx
+`);
+  process.exit(0);
 }
 if (args[1] === 'probe-transport') {
   const { transportProbeScript } = await import('./edge-transport-probe.mjs');

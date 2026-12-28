@@ -12,7 +12,13 @@ class TestVideo extends EventTarget {
   crossOrigin = '';
   preload = '';
   loop = false;
-  style = { cssText: '', objectFit: '', display: '' };
+  style = { cssText: '', objectFit: '', display: '', setProperty() {} };
+  getAttribute() {
+    return this.src;
+  }
+  querySelector() {
+    return null;
+  }
   parentNode: object | null = null;
   readyState = 1;
   duration = 60;
@@ -44,10 +50,43 @@ class TestVideo extends EventTarget {
 
 test('Safari uses native HLS even with MSE and keeps speed across metadata and teardown', (t) => {
   const video = new TestVideo();
-  const host = { querySelector: () => video, append: () => {} };
+  const mark = {
+    style: { cssText: '' },
+    childNodes: [{}],
+    firstChild: { nodeType: 3 },
+    setAttribute() {},
+    remove() {},
+    textContent: '',
+  };
+  const host = {
+    querySelector: () => video,
+    closest: () => null,
+    append: () => {},
+    isConnected: true,
+    firstElementChild: video,
+    lastElementChild: mark,
+    childElementCount: 2,
+  };
+  let changed = () => {};
+  class Observer {
+    constructor(check: () => void) {
+      changed = check;
+    }
+    observe() {}
+    disconnect() {}
+  }
+  Object.defineProperty(globalThis, 'MutationObserver', {
+    value: Observer,
+    configurable: true,
+  });
+  Object.defineProperty(globalThis, 'window', {
+    value: new EventTarget(),
+    configurable: true,
+  });
   const document = Object.assign(new EventTarget(), {
     hidden: false,
     getElementById: () => host,
+    createElement: () => mark,
   });
   const ua =
     'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1';
@@ -61,13 +100,21 @@ test('Safari uses native HLS even with MSE and keeps speed across metadata and t
     configurable: true,
   });
   t.after(() => {
+    Reflect.deleteProperty(globalThis, 'MutationObserver');
+    Reflect.deleteProperty(globalThis, 'window');
     Reflect.deleteProperty(globalThis, 'document');
     Reflect.deleteProperty(globalThis, 'navigator');
     Reflect.deleteProperty(globalThis, 'location');
   });
   let ended = 0,
     errors = 0;
+  let interruptions = 0;
   const player = mountWebVideo('player', {
+    session: '01234567-89ab-4000-8000-00000000000a',
+    onInterrupt() {
+      interruptions++;
+    },
+    onExpanded() {},
     url: 'https://example.test/index.m3u8',
     autoplay: true,
     loop: false,
@@ -112,6 +159,15 @@ test('Safari uses native HLS even with MSE and keeps speed across metadata and t
     2,
     'replaying the same episode restores normal error handling',
   );
+  changed();
+  assert.equal(interruptions, 0);
+  mark.textContent = 'changed';
+  changed();
+  changed();
+  assert.equal(interruptions, 1);
+  assert.equal(video.paused, true);
+  assert.equal(video.src, '');
+  assert.equal(video.style.display, 'none');
   player.dispose();
   video.dispatchEvent(new Event('ended'));
   video.dispatchEvent(new Event('error'));

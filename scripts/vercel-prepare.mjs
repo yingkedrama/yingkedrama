@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve, join } from 'node:path';
 import {
@@ -6,8 +6,10 @@ import {
   createVercelGatewayContext,
   createVercelFunctionContext,
 } from './vercel-context.mjs';
+import { deploymentBrand, scopedDirectory } from './cloud-brand.mjs';
 const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
 const args = process.argv.slice(3).filter((value) => value !== '--');
+const brand = deploymentBrand(args);
 const options = new Map();
 for (let i = 0; i < args.length; i += 2) {
   const name = args[i],
@@ -34,7 +36,7 @@ if (
   throw new Error(
     'Usage: pnpm infra:vercel --service api|admin|creator|media-worker|payments|gateway [--region sin1] [--profile standard|hobby|pro]',
   );
-const parent = join(root, '.local/vercel');
+const parent = scopedDirectory(root, 'vercel', brand);
 await mkdir(parent, { recursive: true, mode: 0o700 });
 const directory = await mkdtemp(join(parent, service + '-'));
 const report = ['api', 'admin', 'creator'].includes(service)
@@ -48,6 +50,17 @@ const report = ['api', 'admin', 'creator'].includes(service)
         region,
         profile,
       );
+if (service === 'gateway' && brand.id === 'ouba') {
+  const file = join(directory, 'gateway/infra/images/gateway/nginx.conf');
+  const config = (await readFile(file, 'utf8')).replace(
+    "'https://app.hulaquan.tv'",
+    "'" + brand.web + "'",
+  );
+  if (config.includes('hulaquan.tv') || !config.includes("'" + brand.web + "'"))
+    throw new Error('Invalid gateway web origin');
+  await writeFile(file, config);
+}
+report.brand = brand.id;
 await writeFile(
   join(directory, 'context-report.json'),
   JSON.stringify(report, null, 2),

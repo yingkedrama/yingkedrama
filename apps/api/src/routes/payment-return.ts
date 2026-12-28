@@ -1,3 +1,4 @@
+import { brand } from '../brand';
 import { Hono } from 'hono';
 import { z } from 'zod';
 
@@ -12,8 +13,5 @@ export const paymentReturn = new Hono().get('/', (c) => {
   if (c.req.query('cancelled') === '1') result.set('cancelled', '1');
   c.header('Cache-Control', 'no-store');
   c.header('Referrer-Policy', 'no-referrer');
-  return c.redirect(
-    'https://app.hulaquan.tv/#/pages/purchases/index?' + result,
-    303,
-  );
+  return c.redirect(brand.web + '/#/pages/purchases/index?' + result, 303);
 });

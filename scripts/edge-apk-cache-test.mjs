@@ -83,6 +83,7 @@ error_log ''' + str(directory/'error.log') + ''' crit;
 events { worker_connections 128; }
 http {
   access_log off;
+  map $host $edge_origin_host { default $host; }
   include ''' + str(directory/'apk-cache.conf') + ''';
   upstream fixture_auth { server 127.0.0.1:''' + str(servers[0].server_port) + '''; }
   upstream fixture_origin { server 127.0.0.1:''' + str(servers[1].server_port) + '''; }

@@ -36,7 +36,7 @@
                   :max-lines="1">{{ place.item.title }}</text>
                 <text v-if="isCp" class="podium-drama" :max-lines="1">{{ place.item.dramaTitle }}</text>
                 <text v-else class="podium-detail" :max-lines="1">{{ place.item.categoryName || '精选短剧' }}</text>
-                <text class="podium-score" :max-lines="1">{{ isCp ? count(place.item.score)+' 圈' : progress(place.item) }}</text>
+                <text class="podium-score" :max-lines="1">{{ isCp ? count(place.item.score)+' '+incentive.scoreUnit : progress(place.item) }}</text>
               </view>
             </view>
             <image :class="['podium-badge',place.rank===1?'podium-badge-first':'']" :src="badge(place.rank)"
@@ -57,7 +57,7 @@
             </view>
           </view>
           <view v-if="isCp" class="ranking-row-action">
-            <text class="ranking-score">{{ count(item.score) }} 圈</text>
+            <text class="ranking-score">{{ count(item.score) }} {{ incentive.scoreUnit }}</text>
             <text class="ranking-vote" role="button" :aria-label="'为 '+item.title+' 打榜'" @click="openVote(item)">打榜</text>
           </view>
           <text v-else class="ranking-score">{{ progress(item) }}</text>
@@ -71,8 +71,8 @@
           <text class="ranking-close" role="button" aria-label="关闭规则" @click="rulesOpen=false">×</text>
         </view>
         <scroll-view class="ranking-rule-scroll" direction="vertical">
-          <text class="ranking-sheet-copy">按北京时间自然月计算。登录后可为参榜剧目投入彩虹圈，每投入 1 个增加 1 圈。</text>
-          <text class="ranking-sheet-copy">排名按有效彩虹圈总数排序。运营可调整剧目圈数，调整会影响最终排名与奖励。总数相同时依次按用户有效投入和剧目发布时间排序。</text>
+          <text class="ranking-sheet-copy">按北京时间自然月计算。登录后可为参榜剧目投入{{ incentive.name }}，每投入 1 {{ incentive.unit }}增加 1 {{ incentive.scoreUnit }}。</text>
+          <text class="ranking-sheet-copy">排名按有效{{ incentive.name }}总数排序。运营可调整剧目{{ incentive.scoreUnit }}数，调整会影响最终排名与奖励。总数相同时依次按用户有效投入和剧目发布时间排序。</text>
           <text class="ranking-sheet-copy">月底截止打榜，运营核定后公示有效总数大于 0 的前五名。获奖名单以核定结果为准。</text>
           <view v-for="reward in rewards" :key="reward.rank" class="ranking-reward">
             <text class="ranking-reward-rank">第 {{ reward.rank }} 名</text>
@@ -84,7 +84,7 @@
           <view v-if="result" class="ranking-results">
             <text class="ranking-sheet-heading">{{ result.month }} 获奖名单</text>
             <text v-if="!result.winners.length" class="ranking-sheet-copy">本期无获奖剧目。</text>
-            <text v-for="winner in result.winners" :key="winner.dramaId" class="ranking-sheet-copy">第 {{ winner.rank }} 名　{{ winner.dramaTitle }} · {{ count(winner.score) }} 圈</text>
+            <text v-for="winner in result.winners" :key="winner.dramaId" class="ranking-sheet-copy">第 {{ winner.rank }} 名　{{ winner.dramaTitle }} · {{ count(winner.score) }} {{ incentive.scoreUnit }}</text>
           </view>
           <text v-if="resultError" class="ranking-sheet-error" role="button" @click="showRules">获奖名单加载失败，点击重试</text>
         </scroll-view>
@@ -97,11 +97,11 @@
           <text class="ranking-close" role="button" aria-label="关闭打榜" @click="closeVote">×</text>
         </view>
         <text class="ranking-sheet-copy">{{ selected.dramaTitle }} · {{ selected.cpMonth }} 月榜</text>
-        <text v-if="walletLoading" class="ranking-sheet-copy">正在读取彩虹圈余额…</text>
+        <text v-if="walletLoading" class="ranking-sheet-copy">正在读取{{ incentive.name }}余额…</text>
         <template v-else-if="balance>=0">
-          <text class="ranking-sheet-copy">可用 {{ balance }} 圈{{ amount>0 && amount<=balance?' · 投入后剩余 '+(balance-amount)+' 圈':'' }}</text>
-          <input class="ranking-input" type="number" :disabled="retrying || sending" :value="draft" aria-label="投入彩虹圈数量" @input="editAmount" />
-          <text v-if="amount>0 && amount<=balance" class="ranking-sheet-copy">本次增加 {{ amount }} 圈</text>
+          <text class="ranking-sheet-copy">可用 {{ balance }} {{ incentive.balanceUnit }}{{ amount>0 && amount<=balance?' · 投入后剩余 '+(balance-amount)+' '+incentive.balanceUnit:'' }}</text>
+          <input class="ranking-input" type="number" :disabled="retrying || sending" :value="draft" :aria-label="'投入'+incentive.name+'数量'" @input="editAmount" />
+          <text v-if="amount>0 && amount<=balance" class="ranking-sheet-copy">本次增加 {{ amount }} {{ incentive.scoreUnit }}</text>
         </template>
         <text v-if="voteError" class="ranking-sheet-error">{{ voteError }}</text>
         <button v-if="balance===0 || (balance>0 && amount>balance)" class="ranking-confirm" @click="checkinOpen=true">去签到</button>
@@ -114,6 +114,7 @@
 </template>
 
 <script setup lang="ts">
+import { reward as incentive } from '../../common/reward';
 import { computed, ref } from 'vue';
 import { onBackPress, onLoad, onUnload } from '@dcloudio/uni-app';
 import CheckinSheet from '../../components/checkin-sheet.uvue';
@@ -145,7 +146,7 @@ function cardSize(rank:number){
 }
 const isCp=computed(()=>kind.value==='cp');
 const activeLabel=computed(()=>tabs.find((tab)=>tab.id===kind.value)?.label ?? '热门榜');
-const description=computed(()=>isCp.value ? (items.value[0]?.cpMonth ? items.value[0].cpMonth+' 月榜 · 按有效彩虹圈排序' : '按本月有效彩虹圈排序') : kind.value==='new' ? '按上新时间排序' : '按剧集热度排序');
+const description=computed(()=>isCp.value ? (items.value[0]?.cpMonth ? items.value[0].cpMonth+' 月榜 · 按有效'+incentive.name+'排序' : '按本月有效'+incentive.name+'排序') : kind.value==='new' ? '按上新时间排序' : '按剧集热度排序');
 const headerCover=computed(()=>items.value[0]?.coverUrl ?? '');
 const podium=computed(()=>{
   const places: {rank:number;item:RankingItem}[]=[];

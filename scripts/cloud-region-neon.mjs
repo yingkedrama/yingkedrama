@@ -10,15 +10,29 @@ import { Transform, Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import assert from 'node:assert/strict';
 
-const folder = new URL('../.local/data-migration/', import.meta.url);
+const ouba = process.argv[4] === '--brand' && process.argv[5] === 'ouba';
+if (ouba && process.argv[3] !== 'neon-provision')
+  throw new Error('Unsupported brand command');
+const folder = new URL(
+  ouba ? '../.local/cloud/ouba/' : '../.local/data-migration/',
+  import.meta.url,
+);
 const plan = JSON.parse(await readFile(new URL('plan.json', folder), 'utf8'));
 const project = plan.destination.project;
-const sourceProject = plan.source.project;
-const branches = plan.destination.branches;
+const sourceProject = ouba ? project : plan.source.project;
+if (ouba) {
+  const target = JSON.parse(
+    await readFile(new URL('api/neon-target.json', folder), 'utf8'),
+  );
+  assert.equal(target.name, 'ouba-production-sin1');
+  assert.equal(target.externalResourceId, project);
+  assert.equal(plan.destination.storageCell, target.host.split('.')[1]);
+}
+const branches = plan.destination.branches ?? {};
 for (const id of [project, sourceProject]) assert.match(id, /^[a-z0-9-]+$/);
 for (const id of [
   ...Object.values(branches),
-  ...Object.values(plan.source.branches),
+  ...Object.values(ouba ? {} : plan.source.branches),
 ])
   assert.match(id, /^br-[a-z0-9-]+$/);
 assert.match(plan.destination.storageCell, /^c-\d+$/);
@@ -66,6 +80,46 @@ if (command === 'neon-provision') {
   const target = (await neon('/projects/' + project)).project;
   assert.equal(target.region_id, 'aws-ap-southeast-1');
   assert.equal(target.org_id, plan.destination.organization);
+  if (ouba) {
+    assert.equal(target.name, 'ouba-production-sin1');
+    const path = '/projects/' + project + '/branches';
+    for (const key of ['uploads', 'media']) {
+      const name = 'ouba-' + key;
+      const list = (await neon(path)).branches;
+      const main = list.find((b) => b.default);
+      assert.ok(main);
+      const branch =
+        list.find((b) => b.name === name) ??
+        (
+          await neon(path, 'POST', {
+            branch: { name, parent_id: main.id, schema_only: true },
+          })
+        ).branch;
+      assert.equal(branch.parent_id, main.id);
+      assert.equal(branch.project_id, project);
+      branches[key] = branch.id;
+      console.log('Checked storage branch:', name);
+      const bucketsPath = path + '/' + branch.id + '/buckets';
+      for (const bucket of key === 'uploads'
+        ? ['ouba-originals', 'ouba-media']
+        : ['ouba-media']) {
+        const get = async () =>
+          (await neon(bucketsPath)).buckets.find((b) => b.name === bucket);
+        if (!(await get()))
+          await neon(bucketsPath, 'POST', {
+            name: bucket,
+            access_level: 'private',
+          });
+        assert.equal((await get()).access_level, 'private');
+        console.log('Checked private bucket:', bucket);
+      }
+    }
+    assert.notEqual(branches.uploads, branches.media);
+    plan.destination.branches = branches;
+    await writeFile(new URL('plan.json', folder), JSON.stringify(plan), {
+      mode: 0o600,
+    });
+  }
   const roles = [
     [
       'api-upload-writer-sin1',
@@ -135,7 +189,7 @@ if (command === 'neon-provision') {
         '.ap-southeast-1.aws.neon.tech',
       AWS_REGION: 'ap-southeast-1',
     };
-    const destination = new URL('destination/' + file, folder);
+    const destination = new URL((ouba ? '' : 'destination/') + file, folder);
     await mkdir(new URL('./', destination), { recursive: true, mode: 0o700 });
     await writeFile(
       destination,
@@ -153,12 +207,17 @@ if (command === 'neon-provision') {
     });
   }
   await writeFile(
-    new URL('destination/storage-layout.json', folder),
+    new URL(
+      ouba ? 'storage-layout.json' : 'destination/storage-layout.json',
+      folder,
+    ),
     JSON.stringify({
       uploadBranch: branches.uploads,
       mediaBranch: branches.media,
-      adminOrigin: 'https://admin.hulaquan.tv',
-      creatorOrigin: 'https://hulaquan.tv',
+      adminOrigin: ouba
+        ? 'https://admin.oouba.tv'
+        : 'https://admin.hulaquan.tv',
+      creatorOrigin: ouba ? 'https://creator.oouba.tv' : 'https://hulaquan.tv',
     }),
     { mode: 0o600 },
   );

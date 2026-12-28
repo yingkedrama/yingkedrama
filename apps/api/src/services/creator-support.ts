@@ -1,3 +1,4 @@
+import { rewardFor } from '@shortvideo/contracts/reward';
 import { transaction } from '@shortvideo/database';
 import type { CircleReceipt, ReviewPage } from '@shortvideo/contracts';
 import { ApiError, requireRow } from '../errors';
@@ -11,7 +12,11 @@ export function gift(
   key: string,
 ): Promise<CircleReceipt> {
   if (sender === creator)
-    throw new ApiError(400, 'SELF_GIFT', '不能给自己送彩虹圈');
+    throw new ApiError(
+      400,
+      'SELF_GIFT',
+      '不能给自己送' + rewardFor(process.env.NEXT_PUBLIC_REWARD_BRAND).name,
+    );
   return transaction(async (db) => {
     const accounts = await repo.lockAccounts(db, sender, creator);
     if (!accounts.some((a) => a.id === sender))
@@ -29,7 +34,8 @@ export function gift(
       throw new ApiError(
         409,
         'CIRCLES_INSUFFICIENT',
-        '彩虹圈不足，去签到领取吧',
+        rewardFor(process.env.NEXT_PUBLIC_REWARD_BRAND).name +
+          '不足，去签到领取吧',
       );
     return receipt;
   });

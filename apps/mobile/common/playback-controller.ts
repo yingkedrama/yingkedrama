@@ -200,6 +200,17 @@ export class PlaybackController {
         a.positionMs,
       );
   }
+  interrupt(generation: number) {
+    const active = this.active;
+    if (!active || active.generation !== generation || this.leaseEnded)
+      return false;
+    this.stopLease();
+    this.active = null;
+    this.leaseEnded = true;
+    ++this.generation;
+    this.release(active);
+    return true;
+  }
   hide() {
     if (this.hidden || this.disposed) return;
     this.stopLease();

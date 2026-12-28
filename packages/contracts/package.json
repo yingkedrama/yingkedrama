@@ -6,6 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./blob-multipart-upload": "./src/blob-multipart-upload.ts",
+    "./brand": "./src/brand.ts",
+    "./reward": "./src/reward.ts",
     "./cover-profiles": "./src/cover-profiles.ts"
   },
   "dependencies": {

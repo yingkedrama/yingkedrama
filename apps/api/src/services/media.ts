@@ -70,6 +70,25 @@ export function playbackQualities(
   return [];
 }
 
+function playbackIdentity(identity: Identity, bearer: string) {
+  return identity.sessionId
+    ? 'session:' + identity.sessionId
+    : 'guest:' + digest(bearer.slice(7));
+}
+
+// The session ID is a visible trace reference. Only its originating login
+// or guest device may release it, even when two devices share an account.
+export async function releasePlayback(
+  identity: Identity,
+  bearer: string,
+  id: string,
+) {
+  await query(
+    'UPDATE playback_sessions SET revoked_at=now() WHERE id=$1 AND user_id=$2 AND identity_ref=$3 AND revoked_at IS NULL',
+    [id, identity.userId, playbackIdentity(identity, bearer)],
+  );
+}
+
 export async function createPlayback(
   identity: Identity,
   bearer: string,
@@ -80,9 +99,7 @@ export async function createPlayback(
     const origin = mediaOrigin();
     const token = randomBytes(32).toString('hex'),
       id = randomUUID();
-    const ref = identity.sessionId
-      ? 'session:' + identity.sessionId
-      : 'guest:' + digest(bearer.slice(7));
+    const ref = playbackIdentity(identity, bearer);
     const checkPeers =
       preferAndroidPeer && !!identity.sessionId && androidPeerAvailable();
     const freePeers = peerServiceEnabled();
@@ -306,9 +323,7 @@ export async function renewPlayback(
   id: string,
 ) {
   return budget('media', 4, async () => {
-    const ref = identity.sessionId
-      ? 'session:' + identity.sessionId
-      : 'guest:' + digest(bearer.slice(7));
+    const ref = playbackIdentity(identity, bearer);
     return transaction(async (db) => {
       const [session] = await query<{
         episode_id: string;

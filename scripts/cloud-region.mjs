@@ -25,6 +25,16 @@ await mkdir(folder, { recursive: true, mode: 0o700 });
 await chmod(folder, 0o700);
 const command = process.argv[3];
 if (
+  process.argv.slice(3).some((arg) => arg.startsWith('--brand')) &&
+  !(
+    process.argv.length === 6 &&
+    process.argv[4] === '--brand' &&
+    process.argv[5] === 'ouba' &&
+    ['neon-login', 'neon-logout', 'neon-provision'].includes(command)
+  )
+)
+  throw new Error('Unsupported brand or region operation');
+if (
   ['prepare-cutover', 'source-freeze', 'apply-cutover-env'].includes(command)
 ) {
   await import('./cloud-region-cutover.mjs');

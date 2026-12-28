@@ -5,7 +5,7 @@
       <view class="tap-icon circle-back" role="button" aria-label="返回" @click="back">
         <image class="icon" :src="dark ? '/static/glyphs/chevron-left-light.png' : '/static/glyphs/chevron-left.png'" />
       </view>
-      <text :class="['pad-heading',ink]">{{ !creatorId ? '我的彩虹圈' : sent ? '赠送成功' : '送彩虹圈' }}</text>
+      <text :class="['pad-heading',ink]">{{ !creatorId ? '我的' + incentive.name : sent ? '赠送成功' : '送' + incentive.name }}</text>
     </view>
     <scroll-view class="page-scroll reading-width" direction="vertical">
       <view class="page-content">
@@ -14,16 +14,16 @@
           <view v-if="!creatorId">
             <view class="row wallet">
               <view class="list-info">
-                <text class="pad-title mb-10">可用彩虹圈</text>
+                <text class="pad-title mb-10">可用{{ incentive.name }}</text>
                 <view class="pad-row">
                   <text class="balance">{{ ledger.balance }}</text>
-                  <image class="coin" src="/static/brand/rainbow-circle.png" mode="aspectFit" />
+                  <image class="coin" :src="incentive.icon" mode="aspectFit" />
                 </view>
               </view>
               <text class="pad-cta gradient" role="button" @click="checkin = true">{{ ledger.claimedToday ? '今日已签到' : '去签到' }}</text>
             </view>
             <text :class="['pad-heading','mb-12',ink]">最近记录</text>
-            <Feedback :dark="dark" :empty="!ledger.items.length" compact empty-illustration="support" empty-title="还没有彩虹圈记录" empty-description="每日签到，领取你的第一份奖励。" />
+            <Feedback :dark="dark" :empty="!ledger.items.length" compact empty-illustration="support" :empty-title="'还没有' + incentive.name + '记录'" empty-description="每日签到，领取你的第一份奖励。" />
             <view v-for="entry in ledger.items" :key="entry.id" class="row record">
               <view class="list-info">
                 <text :class="['pad-title','pad-ellipsis','mb-6',ink]" :max-lines="1">{{ entry.label }}</text>
@@ -33,13 +33,13 @@
             </view>
           </view>
           <view v-else-if="profile" :class="['gift',sent ? 'thanks' : '']">
-            <image :class="['pair',sent ? 'pair-thanks' : '']" src="/static/brand/support-pair.png" mode="aspectFill" />
+            <image :class="['pair',sent ? 'pair-thanks' : '']" :src="incentive.giftArt" :mode="incentive.giftMode" />
             <text :class="['gift-title','mb-12',ink]">{{ sent ? '谢谢你的支持！' : profile.name }}</text>
-            <text :class="['pad-copy','center',muted]">{{ sent ? '已向' + profile.name + '送出 1 个彩虹圈' : '把喜欢送给创作故事的人' }}</text>
+            <text :class="['pad-copy','center',muted]">{{ sent ? '已向' + profile.name + '送出 1 ' + incentive.unit + incentive.name : '把喜欢送给创作故事的人' }}</text>
             <view v-if="!sent" :class="['gift-card',dark ? 'pad-panel-dark' : '']">
-              <image class="coin mb-12" src="/static/brand/rainbow-circle.png" mode="aspectFit" />
-              <text :class="['pad-heading','mb-12',ink]">送出 1 个彩虹圈</text>
-              <text :class="['pad-copy',muted]">{{ ledger.balance ? '当前拥有 ' + ledger.balance + ' 个　·　赠送后剩余 ' + (ledger.balance - 1) + ' 个' : '彩虹圈不足，签到可以领取奖励' }}</text>
+              <image class="coin mb-12" :src="incentive.icon" mode="aspectFit" />
+              <text :class="['pad-heading','mb-12',ink]">送出 1 {{ incentive.unit }}{{ incentive.name }}</text>
+              <text :class="['pad-copy',muted]">{{ ledger.balance ? '当前拥有 ' + ledger.balance + ' ' + incentive.unit + '　·　赠送后剩余 ' + (ledger.balance - 1) + ' ' + incentive.unit : incentive.name + '不足，签到可以领取奖励' }}</text>
             </view>
             <text v-if="!sent" :class="['pad-copy','center','hint',muted]">赠送后，你的昵称和支持数量将显示在守护榜</text>
             <text v-if="sendError" class="amount center">{{ sendError }}</text>
@@ -57,6 +57,7 @@
   </view>
 </template>
 <script setup lang="ts">
+import { reward as incentive } from '../../common/reward';
 import { computed, ref } from 'vue';
 import { onLoad, onShow, onUnload, onBackPress } from '@dcloudio/uni-app';
 import Feedback from '../../components/feedback.uvue';
@@ -95,8 +96,8 @@ async function load() {
     viewer = id; key = clientId(); ledger.value = null; profile.value = null; sent.value = false; sendError.value = '';
   }
   error.value = ''; loading.value = false;
-  if (!id) { error.value = '请先登录后查看彩虹圈'; return; }
-  if (id === creatorId.value) { error.value = '不能给自己送彩虹圈'; return; }
+  if (!id) { error.value = '请先登录后查看' + incentive.name; return; }
+  if (id === creatorId.value) { error.value = '不能给自己送' + incentive.name; return; }
   loading.value = true;
   try {
     const wallet = await community.circles();

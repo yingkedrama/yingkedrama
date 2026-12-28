@@ -1,3 +1,4 @@
+import { brand } from '../brand';
 import { createHash, randomUUID } from 'node:crypto';
 import { query, transaction } from '@shortvideo/database';
 import { env, storage, digest } from '@shortvideo/runtime';
@@ -23,8 +24,7 @@ import {
 } from '../repositories/app-release-notifications';
 import { dispatchReleaseNotifications } from './app-release-notifications';
 export const RELEASE_CHUNK = 3 * 1024 * 1024;
-const packageName = () =>
-  process.env.APP_ANDROID_PACKAGE_NAME ?? 'com.yingke.drama';
+const packageName = () => process.env.APP_ANDROID_PACKAGE_NAME ?? brand.scheme;
 const configuredCertificate = () => {
   const cert = process.env.APP_ANDROID_CERT_SHA256 ?? '';
   if (!/^[a-f0-9]{64}$/.test(cert))

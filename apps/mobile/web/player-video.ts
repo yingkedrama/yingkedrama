@@ -1,4 +1,5 @@
 import Hls from 'hls.js';
+import { guardVideo } from './player-guard';
 import { peerLoader, WebPeers } from './media-p2p';
 import type { P2pOptions } from './media-p2p';
 
@@ -23,6 +24,9 @@ export function mountWebVideo(
   id: string,
   options: {
     url: string;
+    session: string;
+    onInterrupt: () => void;
+    onExpanded: (expanded: boolean) => void;
     autoplay: boolean;
     rate?: number;
     loop: boolean;
@@ -50,6 +54,8 @@ export function mountWebVideo(
   // WebKit applies autoplay permission to the element. Keep it across source changes.
   const video = host.querySelector('video') ?? document.createElement('video');
   video.playsInline = true;
+  video.disablePictureInPicture = true;
+  video.controls = false;
   video.crossOrigin = 'anonymous';
   video.preload = 'metadata';
   video.loop = options.loop;
@@ -206,29 +212,55 @@ export function mountWebVideo(
       if (!disposed) options.onError();
     });
   }
-  const restoreControls = () => {
-    if (document.fullscreenElement !== video) video.controls = false;
-  };
-  video.addEventListener('fullscreenchange', restoreControls, events);
-  video.addEventListener('webkitendfullscreen', restoreControls, events);
+  const player = host.closest<HTMLElement>('.player');
+  const syncFullscreen = () =>
+    options.onExpanded(!!player && document.fullscreenElement === player);
+  document.addEventListener('fullscreenchange', syncFullscreen, events);
+  const unguard = guardVideo(host, video, options.session, () => {
+    dispose();
+    options.onInterrupt();
+  });
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    unguard();
+    listeners.abort();
+    if (frameCallback !== undefined)
+      video.cancelVideoFrameCallback(frameCallback);
+    video.pause();
+    hls?.destroy();
+    peers?.close();
+    video.style.display = 'none';
+    video.removeAttribute('src');
+    video.load();
+    if (
+      document.fullscreenElement &&
+      (document.fullscreenElement === player ||
+        document.fullscreenElement === video)
+    )
+      void document.exitFullscreen().catch(() => {});
+    options.onExpanded(false);
+  }
   return {
-    async fullscreen() {
-      const ios = video as HTMLVideoElement & {
-        webkitEnterFullscreen?: () => void;
-      };
-      video.controls = true;
-      try {
-        if (!video.requestFullscreen && ios.webkitEnterFullscreen)
-          return ios.webkitEnterFullscreen();
-        await video.requestFullscreen();
-        const orientation = screen.orientation as ScreenOrientation & {
-          lock?: (mode: string) => Promise<void>;
-        };
-        await orientation?.lock?.('landscape').catch(() => {});
-      } catch (error) {
-        video.controls = false;
-        throw error;
+    async fullscreen(expand: boolean) {
+      if (!expand) {
+        if (player && document.fullscreenElement === player)
+          await document.exitFullscreen();
+        options.onExpanded(false);
+        return;
       }
+      // Video-only fullscreen drops every DOM overlay. Keep the inline
+      // player with its own controls on browsers lacking container fullscreen.
+      if (!player?.requestFullscreen || !document.fullscreenEnabled) {
+        options.onExpanded(true);
+        return;
+      }
+      await player.requestFullscreen();
+      if (disposed || document.fullscreenElement !== player) return;
+      const orientation = screen.orientation as ScreenOrientation & {
+        lock?: (mode: string) => Promise<void>;
+      };
+      await orientation?.lock?.('landscape').catch(() => {});
     },
     play,
     seek,
@@ -245,17 +277,6 @@ export function mountWebVideo(
       requestedFit = fit;
       applyFit();
     },
-    dispose() {
-      disposed = true;
-      listeners.abort();
-      if (frameCallback !== undefined)
-        video.cancelVideoFrameCallback(frameCallback);
-      video.pause();
-      hls?.destroy();
-      peers?.close();
-      video.style.display = 'none';
-      video.removeAttribute('src');
-      video.load();
-    },
+    dispose,
   };
 }

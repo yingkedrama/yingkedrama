@@ -224,3 +224,41 @@ test('changing episode during a pending authorization retry never starts the old
   assert.equal(controller.active?.episodeId, 'new');
   controller.dispose();
 });
+
+test('an integrity failure revokes once and stops renewals, never resumes on show and cannot hit a later episode', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  const releases: string[] = [];
+  let renewed = 0;
+  const controller = new PlaybackController({
+    playback: async (id) => ({
+      ...authorization(id),
+      expiresAt: new Date(Date.now() + 180000).toISOString(),
+    }),
+    progress: async () => assert.fail('interrupted playback must not flush'),
+    renew: async () => {
+      renewed++;
+      return { expiresAt: new Date(Date.now() + 180000).toISOString() };
+    },
+    release: async (session) => {
+      releases.push(session);
+    },
+  });
+  const first = await controller.select('one');
+  assert.ok(first);
+  assert.ok(controller.interrupt(first.generation));
+  assert.equal(controller.interrupt(first.generation), false);
+  controller.hide();
+  assert.equal(controller.show(), null);
+  assert.equal(controller.current(first.generation), false);
+  t.mock.timers.tick(61000);
+  await Promise.resolve();
+  assert.deepEqual(releases, ['session-one']);
+  const next = await controller.select('two');
+  assert.ok(next);
+  assert.equal(controller.interrupt(first.generation), false);
+  assert.ok(controller.current(next.generation));
+  assert.equal(renewed, 0);
+  controller.interrupt(next.generation);
+  controller.dispose();
+  assert.deepEqual(releases, ['session-one', 'session-two']);
+});

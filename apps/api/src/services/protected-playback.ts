@@ -1,3 +1,4 @@
+import { brand } from '../brand';
 import { androidPeerAvailable } from './media-p2p-config';
 import { createCipheriv, randomBytes, randomUUID } from 'node:crypto';
 import { query, transaction } from '@shortvideo/database';
@@ -99,7 +100,7 @@ function requireStrictBridge(peerStrict: boolean, strictBridge: boolean) {
     throw new ApiError(
       403,
       'PLAYBACK_UPGRADE_REQUIRED',
-      '请更新呼拉圈 App 后重新打开本集',
+      '请更新' + brand.name + ' App 后重新打开本集',
     );
 }
 

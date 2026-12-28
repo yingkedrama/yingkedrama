@@ -1,3 +1,4 @@
+import { brand } from '../brand';
 import nodemailer from 'nodemailer';
 import { verificationPublicFields } from '@shortvideo/contracts';
 import { ApiError } from '../errors';
@@ -9,9 +10,11 @@ export interface CodeDelivery {
   send(kind: 'email', identifier: string, code: string): Promise<void>;
 }
 
-const subject = '呼拉圈 · 账号验证码';
+const subject = brand.name + ' · 账号验证码';
 const emailText = (code: string) =>
-  '【呼拉圈】您的验证码是 ' +
+  '【' +
+  brand.name +
+  '】您的验证码是 ' +
   code +
   '，10 分钟内有效。请勿向他人透露。若非本人操作，请忽略。';
 
@@ -40,7 +43,7 @@ export async function sendUsingVerificationChannel(
         'content-type': 'application/json',
       },
       body: JSON.stringify({
-        from: '呼拉圈 <' + from + '>',
+        from: brand.name + ' <' + from + '>',
         to: [identifier],
         subject,
         text: emailText(code),

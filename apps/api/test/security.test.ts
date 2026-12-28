@@ -499,6 +499,77 @@ test('durable payment recovery, fenced claims and authoritative encrypted media 
       },
     );
     await t.test(
+      'guest playback release validates the device and preserves the existing trace event',
+      async () => {
+        const app = createApp({ gateways });
+        const device = await app.request('/api/v1/devices', { method: 'POST' });
+        assert.equal(device.status, 201);
+        const guest = (await device.json()) as {
+          userId: string;
+          token: string;
+        };
+        const episode = randomUUID();
+        const event = randomUUID();
+        try {
+          await query(
+            "INSERT INTO episodes(id,drama_id,episode_no,title,media_asset_id,active_media_version_id,status,published_at,access_policy) VALUES($1,$2,2,'guest',$3,$4,'published',now(),'free')",
+            [episode, ids.drama, ids.media, ids.version],
+          );
+          const headers = { authorization: 'Bearer ' + guest.token };
+          const response = await app.request('/api/v1/me/playback/' + episode, {
+            method: 'POST',
+            headers,
+          });
+          assert.equal(response.status, 200);
+          const playback = (await response.json()) as {
+            playbackSessionId: string;
+            url: string;
+          };
+          const path =
+            '/api/v1/me/playback-sessions/' + playback.playbackSessionId;
+          const events = await app.request('/api/v1/me/events', {
+            method: 'POST',
+            headers: { ...headers, 'content-type': 'application/json' },
+            body: JSON.stringify([
+              {
+                id: event,
+                playbackSessionId: playback.playbackSessionId,
+                eventType: 'start',
+                occurredAt: new Date().toISOString(),
+              },
+            ]),
+          });
+          assert.ok(events.ok);
+          await app.request(path, {
+            method: 'DELETE',
+            headers: { authorization: first.bearer },
+          });
+          await authorizeMedia(tokenFrom(playback.url));
+          assert.equal(
+            (await app.request(path, { method: 'DELETE', headers })).status,
+            200,
+          );
+          await assert.rejects(authorizeMedia(tokenFrom(playback.url)), {
+            code: 'MEDIA_UNAUTHORIZED',
+          });
+          const trace = playback.playbackSessionId
+            .replaceAll('-', '')
+            .toUpperCase();
+          const rows = await query(
+            'SELECT user_id,episode_id FROM playback_events WHERE id=$1 AND playback_session_id=$2::uuid',
+            [event, trace],
+          );
+          assert.deepEqual(rows, [
+            { user_id: guest.userId, episode_id: episode },
+          ]);
+        } finally {
+          await query('DELETE FROM playback_events WHERE id=$1', [event]);
+          await query('DELETE FROM users WHERE id=$1', [guest.userId]);
+          await query('DELETE FROM episodes WHERE id=$1', [episode]);
+        }
+      },
+    );
+    await t.test(
       'two devices, replacement, expiry, publication, session revocation and refund are authoritative',
       async () => {
         const second = sessions[1],
@@ -510,6 +581,31 @@ test('durable payment recovery, fenced claims and authoritative encrypted media 
           createPlayback(third.identity, third.bearer, ids.episode),
           { code: 'PLAYBACK_DEVICE_LIMIT' },
         );
+        const app = createApp({ gateways });
+        const interrupted = a;
+        const release = (authorization: string) =>
+          app.request(
+            '/api/v1/me/playback-sessions/' + interrupted.playbackSessionId,
+            { method: 'DELETE', headers: { authorization } },
+          );
+        assert.equal((await release(second.bearer)).status, 200);
+        await authorizeMedia(tokenFrom(interrupted.url));
+        assert.equal((await release(first.bearer)).status, 200);
+        assert.equal((await release(first.bearer)).status, 200);
+        await assert.rejects(authorizeMedia(tokenFrom(interrupted.url)), {
+          code: 'MEDIA_UNAUTHORIZED',
+        });
+        await assert.rejects(
+          renewPlayback(
+            first.identity,
+            first.bearer,
+            interrupted.playbackSessionId,
+          ),
+          { code: 'MEDIA_UNAUTHORIZED' },
+        );
+        await authorizeMedia(tokenFrom(b.url));
+        a = await createPlayback(first.identity, first.bearer, ids.episode);
+        assert.notEqual(a.playbackSessionId, interrupted.playbackSessionId);
         const old = a;
         a = await createPlayback(first.identity, first.bearer, ids.episode);
         await assert.rejects(authorizeMedia(tokenFrom(old.url)), {

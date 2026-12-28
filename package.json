@@ -53,6 +53,7 @@
     "infra:cloud-cover-images": "node scripts/infra.mjs cloud-cover-images",
     "infra:cloud-region": "node scripts/infra.mjs cloud-region",
     "publish:check": "node scripts/check-publish.mjs",
+    "test:brands": "node --test scripts/mobile-brand.test.mjs scripts/mobile-reward.test.mjs",
     "test:vercel": "node --test scripts/vercel-api.test.mjs"
   },
   "devDependencies": {

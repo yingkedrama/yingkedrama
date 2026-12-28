@@ -1,3 +1,4 @@
+import { brand } from '../brand';
 import { query } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
 import type {
@@ -204,7 +205,9 @@ export function episodeSubject(episodeId: string, db?: Db) {
   );
 }
 
-export const postColumns = `p.id,COALESCE(u.display_name,'呼拉圈用户') AS "displayName",
+export const postColumns = (
+  fallback: '$3' | '$4' | '$5' | '$6' | '$9',
+) => `p.id,COALESCE(u.display_name,${fallback}::text) AS "displayName",
   p.body,p.message_sequence::text AS sequence,p.created_at::text AS "createdAt",
   (SELECT count(*)::int FROM discussion_likes l WHERE l.post_id=p.id) AS "likeCount"`;
 
@@ -264,13 +267,13 @@ export function comments(
   viewer: string | null,
 ) {
   return query<DiscussionPost>(
-    `SELECT ${postColumns}, EXISTS(SELECT FROM discussion_likes l WHERE l.user_id=$3 AND l.post_id=p.id) AS liked
+    `SELECT ${postColumns('$4')}, EXISTS(SELECT FROM discussion_likes l WHERE l.user_id=$3 AND l.post_id=p.id) AS liked
      FROM discussion_posts p JOIN users u ON u.id=p.author_id
      WHERE p.episode_id=$1 AND p.hidden_at IS NULL AND u.status='active'
      AND ($2::uuid IS NULL OR (p.created_at,p.id)<
        (SELECT created_at,id FROM discussion_posts WHERE id=$2 AND episode_id=$1))
      ORDER BY p.created_at DESC,p.id DESC LIMIT 21`,
-    [episodeId, cursor, viewer],
+    [episodeId, cursor, viewer, brand.name + '用户'],
   );
 }
 
@@ -281,12 +284,12 @@ export function groupPosts(
   viewer: string | null,
 ) {
   return query<DiscussionPost>(
-    `SELECT ${postColumns}, EXISTS(SELECT FROM discussion_likes l WHERE l.user_id=$5 AND l.post_id=p.id) AS liked
+    `SELECT ${postColumns('$6')}, EXISTS(SELECT FROM discussion_likes l WHERE l.user_id=$5 AND l.post_id=p.id) AS liked
      FROM discussion_posts p JOIN users u ON u.id=p.author_id
      WHERE p.group_kind=$1 AND p.group_id=$2 AND p.hidden_at IS NULL AND u.status='active'
      AND ($3::bigint IS NULL OR p.message_sequence<$3) AND ($4::bigint IS NULL OR p.message_sequence>$4)
      ORDER BY p.message_sequence ${after === null ? 'DESC' : 'ASC'} LIMIT 21`,
-    [group.kind, group.id, before, after, viewer],
+    [group.kind, group.id, before, after, viewer, brand.name + '用户'],
   );
 }
 

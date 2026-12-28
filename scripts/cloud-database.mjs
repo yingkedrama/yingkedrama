@@ -5,6 +5,8 @@ import { parseEnv } from 'node:util';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
+const ouba = process.argv[3] === '--brand' && process.argv[4] === 'ouba';
+if (ouba) process.argv.splice(3, 2);
 // This checkout's managed database only. Never load the local Docker environment.
 const snapshotOnly = process.argv[3] === '--snapshot';
 const grantsOnly = process.argv[3] === '--community-grants';
@@ -26,17 +28,19 @@ if (
     'Expected no arguments, --destination, --migrate, --snapshot, --community-grants, --cp-grants or --publication-grants',
   );
 const folder = new URL(
-  destination
-    ? '../.local/data-migration/destination/api/'
-    : '../.local/cloud/api/',
+  ouba
+    ? '../.local/cloud/ouba/api/'
+    : destination
+      ? '../.local/data-migration/destination/api/'
+      : '../.local/cloud/api/',
   import.meta.url,
 );
 const pg = createRequire(
   new URL('../packages/database/package.json', import.meta.url),
 )('pg');
 
-async function restrictedGrants(db) {
-  const grants = releaseGrantsOnly
+async function restrictedGrants(db, publications = releaseGrantsOnly) {
+  const grants = publications
     ? {
         official_group: ['SELECT', 'UPDATE'],
         creator_backgrounds: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'],
@@ -109,6 +113,23 @@ if (
   throw new Error(
     'Managed migration target does not match the provisioned resource',
   );
+if (ouba) {
+  const target = JSON.parse(
+    await readFile(new URL('neon-target.json', folder), 'utf8'),
+  );
+  if (
+    destination ||
+    snapshotOnly ||
+    target.name !== 'ouba-production-sin1' ||
+    target.externalResourceId !== values.MIGRATION_NEON_PROJECT_ID ||
+    !values.MIGRATION_NEON_PROJECT_ID ||
+    target.host !== ownerUrl.hostname ||
+    !ownerUrl.hostname.endsWith('.ap-southeast-1.aws.neon.tech') ||
+    new URL(values.MIGRATION_DATABASE_URL).hostname !==
+      target.host.replace('.', '-pooler.')
+  )
+    throw new Error('Unverified Ouba database');
+}
 if (migrate) {
   const result = spawnSync(
     process.execPath,
@@ -331,7 +352,10 @@ try {
   }
   const { communityGrants } = await import('./cloud-community.mjs');
   await communityGrants(owner);
-  if (files.includes('0050_cp_ranking_cast.sql')) await cpRankingGrants(owner);
+  if (files.includes('0050_cp_ranking_cast.sql'))
+    await restrictedGrants(owner, false);
+  if (files.includes('0052_creator_publications.sql'))
+    await restrictedGrants(owner, true);
   await owner.query('COMMIT');
   transaction = false;
   for (const name of ['api', 'worker', 'payments']) {

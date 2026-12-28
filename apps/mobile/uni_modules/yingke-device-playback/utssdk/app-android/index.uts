@@ -7,3 +7,8 @@ export const devicePlaybackCall: DevicePlaybackCall = (request: string, callback
   }
   callback(DevicePlayback.handle(context, request))
 }
+
+export function protectPlayerWindow(owner: string, enabled: boolean): void {
+  const activity = UTSAndroid.getUniActivity()
+  if (activity != null) PlayerWindow.setProtected(activity, owner, enabled)
+}

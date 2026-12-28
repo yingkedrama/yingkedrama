@@ -1,3 +1,4 @@
+import { brand } from '../brand';
 import { Hono } from 'hono';
 import { budget } from '@shortvideo/runtime/security';
 import { digest, rateLimit } from '@shortvideo/runtime';
@@ -19,7 +20,7 @@ import { replaceAvatar } from '../services/avatars';
 const authLimit = () => new ApiError(429, 'AUTH_LIMIT', '请求过于频繁');
 const statsLimit = () =>
   new ApiError(429, 'RATE_LIMIT', '操作过于频繁，请稍后重试');
-const deviceLabel = '呼拉圈创作者平台';
+const deviceLabel = brand.name + '创作者平台';
 const creatorRequired = () =>
   new ApiError(403, 'CREATOR_REQUIRED', '此账号尚未开通创作者身份');
 

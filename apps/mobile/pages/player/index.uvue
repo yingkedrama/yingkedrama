@@ -6,13 +6,16 @@
       <!-- #endif -->
       <!-- #ifndef WEB -->
       <video v-for="active in activeVideos" :key="videoId" :id="videoId" class="player__video"
-        :src="active.url" :autoplay="autoplay" :controls="nativeFull" @fullscreenchange="nativeFull = $event.detail.fullScreen" :loop="feedMode"
+        :src="active.url" :autoplay="autoplay" :controls="nativeFull" @fullscreenchange="nativeFullscreen($event.detail.fullScreen)" :loop="feedMode"
         :show-fullscreen-btn="nativeFull" :initial-time="startSeconds" :object-fit="nativeVideoFit"
         :show-center-play-btn="false" @timeupdate="active.revision === sourceRevision && onTimeUpdate(active.generation, $event)"
         @loadedmetadata="loadedSource(active.revision)"
         @waiting="active.revision === sourceRevision && onWaiting(active.generation)"
         @play="active.revision === sourceRevision && onPlay(active.generation)" @pause="active.revision === sourceRevision && onPause(active.generation)"
-        @ended="active.revision === sourceRevision && onEnded(active.generation)" @error="active.revision === sourceRevision && onVideoError(active.generation)" />
+        @ended="active.revision === sourceRevision && onEnded(active.generation)" @error="active.revision === sourceRevision && onVideoError(active.generation)">
+        <text v-if="markPosition && playback && !paused && !error" class="playback-mark"
+          :style="{left:(markPosition.x * 50 + 6) + '%',top:(markPosition.y * 100) + '%'}">{{ traceLabel(playback.authorization.playbackSessionId) }}</text>
+      </video>
       <!-- #endif -->
       <image v-if="(!frameVisible || error) && (feedItem?.coverUrl || detail?.drama.coverUrl)" class="player__poster" :src="feedItem?.coverUrl || detail?.drama.coverUrl || ''" :mode="feedMode && !landscape ? 'aspectFill' : 'aspectFit'" />
       <view v-if="!clean && !error && frameVisible && density && !panel && !commentOpen && !sheet && !chatOpen" class="bullet-overlay">
@@ -24,6 +27,11 @@
       :style="{top: expandTop + 'px'}" @touchstart.stop="resetTouch" @touchend.stop @click.stop="expandVideo">
       <text class="expand-label">⛶  全屏</text>
     </view>
+    <!-- #ifdef WEB -->
+    <view v-if="expanded && !error && !anySheet()" class="exit-expanded" role="button" aria-label="退出全屏" @click.stop="expandVideo">
+      <text class="expand-label">退出全屏</text>
+    </view>
+    <!-- #endif -->
     <view v-if="clean && !error"  class="clean-exit" role="button" aria-label="退出清屏" @click="clean = false" />
     <view v-if="wide" class="row wide-top">
       <view :class="['tap-icon','round-back',dark ? 'night-outline' : '']" role="button" aria-label="返回" @click="back">
@@ -276,6 +284,20 @@ import type { Point } from '../../common/gesture';
 import { PlaybackController } from '../../common/playback-controller';
 import type { ActivePlayback } from '../../common/playback-controller';
 import type { CursorPage, Detail, Episode, FeedItem, PlaybackPerformance, PlaybackQuality } from '../../common/types';
+// #ifdef APP-ANDROID
+import { protectPlayerWindow } from '../../uni_modules/yingke-device-playback';
+const windowOwner = clientId();
+let restoreTimer = 0;
+function securePlayer() {
+  clearTimeout(restoreTimer);
+  protectPlayerWindow(windowOwner, true);
+}
+// #endif
+// #ifndef WEB
+import { PlaybackMark, traceLabel } from '../../common/playback-mark';
+let nativeMark = new PlaybackMark();
+const markPosition = ref<{ x: number; y: number } | null>(null);
+// #endif
 // #ifdef WEB
 import { watch } from 'vue';
 import { keepWebPlaybackOnHide, mountWebVideo } from '../../web/player-video';
@@ -327,7 +349,8 @@ const horizontalClip = computed(() => {
   const media = playback.value?.authorization;
   return (media?.videoHeight ?? 0) > 0 && (media?.videoWidth ?? 0) > (media?.videoHeight ?? 0);
 });
-const stacked = computed(() => horizontalClip.value && !landscape.value && !clean.value);
+const expanded = ref(false);
+const stacked = computed(() => !expanded.value && horizontalClip.value && !landscape.value && !clean.value);
 const frameLayout = computed(() => {
   const media = playback.value?.authorization;
   if (!stacked.value || !media?.videoWidth || !media.videoHeight) return null;
@@ -349,15 +372,23 @@ const expandTop = computed(() => {
   return end + 4;
 });
 const nativeFull = ref(false);
+// #ifndef WEB
+function nativeFullscreen(full: boolean) {
+  nativeFull.value = full;
+  // #ifdef APP-ANDROID
+  if (!unloaded && !hidden) securePlayer();
+  // #endif
+}
+// #endif
 function expandVideo(){
   // #ifdef WEB
-  void webVideo?.fullscreen().catch(()=>uni.showToast({title:'浏览器不支持全屏，请旋转设备',icon:'none'}));
+  void webVideo?.fullscreen(!expanded.value).catch(()=>uni.showToast({title:'浏览器不支持全屏，请旋转设备',icon:'none'}));
   // #endif
   // #ifndef WEB
   context()?.requestFullScreen({direction:90});
   // #endif
 }
-const wide = computed(() => tablet.value && landscape.value && !feedMode.value && !clean.value);
+const wide = computed(() => !expanded.value && tablet.value && landscape.value && !feedMode.value && !clean.value);
 const ink = computed(() => dark.value ? 'pad-white' : '');
 const muted = computed(() => dark.value ? 'pad-muted' : '');
 const episodeSheetHeight = ref(0);
@@ -535,6 +566,7 @@ const current = computed<Episode | undefined>(() =>
   detail.value?.episodes.find((e) => e.id === episodeId.value),
 );
 // #ifdef WEB
+let interrupted = false;
 const webVideoId = 'yingke-web-video-' + clientId();
 let webVideo: ReturnType<typeof mountWebVideo> | undefined;
 const context = () => webVideo;
@@ -542,8 +574,25 @@ const webFit = () => feedMode.value && !landscape.value ? 'cover' : 'contain';
 watch([playback, error, sourceRevision], ([active, failure, revision], _previous, cleanup) => {
   if (!active || failure) return;
   const generation = active.generation;
+  const interrupt = () => {
+    if (unloaded || revision !== sourceRevision.value || !controller.interrupt(generation)) return;
+    ++request;
+    interrupted = true;
+    switching = null;
+    resumeOnShow = false;
+    wasPlaying = false;
+    buffering.value = false;
+    paused.value = true;
+    frameVisible.value = false;
+    playback.value = null;
+    loading.value = false;
+    error.value = '播放环境异常，已停止播放。请恢复正常播放环境后重试。';
+  };
   const video = mountWebVideo(webVideoId, {
     url: playbackUrl.value,
+    session: active.authorization.playbackSessionId,
+    onExpanded: (value) => { expanded.value = value; },
+    onInterrupt: interrupt,
     ...(active.authorization.p2p === 'free' ? { p2p: {
       ...playbackApiAccess(), playback: active.authorization.playbackSessionId,
       enabled: () => peerUpload.value && !hidden,
@@ -574,7 +623,7 @@ watch([playback, error, sourceRevision], ([active, failure, revision], _previous
     onEnded: () => { if (revision === sourceRevision.value) onEnded(generation); },
     onError: () => { if (revision === sourceRevision.value) onVideoError(generation); },
   });
-  if (!video) return;
+  if (!video) { interrupt(); return; }
   webVideo = video;
   cleanup(() => { webVideo = undefined; video.dispose(); });
 }, { flush: 'post' });
@@ -690,6 +739,13 @@ async function choose(id: string, autoPlay = true, beganAt = Date.now()) {
   episodeId.value = id;
   resetDiscussion(id);
   playback.value = null;
+  // #ifdef WEB
+  interrupted = false;
+  // #endif
+  // #ifndef WEB
+  nativeMark = new PlaybackMark();
+  markPosition.value = null;
+  // #endif
   frameVisible.value = false;
   buffering.value = false;
   positionMs.value = 0;
@@ -875,6 +931,12 @@ function updateVideoTime(generation: number, currentTime: number, duration: numb
   const advanced = position > positionMs.value;
   positionMs.value = position;
   controller.update(generation, positionMs.value);
+  // #ifndef WEB
+  if (advanced && !paused.value) {
+    const point = nativeMark.tick(Date.now());
+    if (point !== undefined) markPosition.value = point;
+  }
+  // #endif
   if (advanced && !paused.value && buffering.value) finishWaiting();
   if (advanced && playback.value?.authorization.p2p === 'paid') updateNativePeerState(firstFrame && !buffering.value && switching === null);
   if (useProgressForFrame && advanced && !paused.value) {
@@ -932,6 +994,10 @@ function onPlay(generation: number) {
 }
 function onPause(generation: number) {
   if (!matches(generation)) return;
+  // #ifndef WEB
+  nativeMark.pause();
+  markPosition.value = null;
+  // #endif
   paused.value = true;
   updateNativePeerState();
   finishWaiting();
@@ -1198,6 +1264,9 @@ function loadPlayback(autoPlay: boolean) {
 }
 const retry = () => loadPlayback(true);
 onLoad((options) => {
+  // #ifdef APP-ANDROID
+  securePlayer();
+  // #endif
   updateLayout();
   readNetwork();
   dramaId.value = options?.['dramaId'] ?? '';
@@ -1218,6 +1287,14 @@ onLoad((options) => {
   void loadPlayback(!showComments);
 });
 onHide(() => {
+  // #ifdef APP-ANDROID
+  // Keep the background snapshot protected. Release only after navigation.
+  clearTimeout(restoreTimer);
+  restoreTimer = setTimeout(() => {
+    const route = getCurrentPages().at(-1)?.route;
+    if (route && route !== 'pages/player/index') protectPlayerWindow(windowOwner, false);
+  }, 350);
+  // #endif
   // #ifdef WEB
   // Browser visibility changes also emit onHide; navigation must still stop playback.
   if (keepWebPlaybackOnHide()) return;
@@ -1235,6 +1312,9 @@ onHide(() => {
   controller.hide();
 });
 onShow(() => {
+  // #ifdef APP-ANDROID
+  securePlayer();
+  // #endif
   autoNext.value = uni.getStorageSync('yingke.autoNext') !== false;
   if (hidden) entitled.value = [];
   if (sheet.value || (wide.value && (!purchased.value || hidden))) void refreshOffers(sheet.value);
@@ -1243,6 +1323,9 @@ onShow(() => {
     readNetwork();
     hidden = false;
     const active = controller.show();
+    // #ifdef WEB
+    if (interrupted) return;
+    // #endif
     if (active && playback.value?.generation === active.generation && !error.value) {
       if (firstFrame) void refreshDiscussion(episodeId.value, request);
       if (resumeOnShow && !anySheet()) context()?.play();
@@ -1254,6 +1337,10 @@ onShow(() => {
   }
 });
 onUnmounted(() => {
+  // #ifdef APP-ANDROID
+  clearTimeout(restoreTimer);
+  protectPlayerWindow(windowOwner, false);
+  // #endif
   unloaded = true;
   ++request;
   finishWaiting();
@@ -1263,10 +1350,12 @@ onUnmounted(() => {
 </script>
 <style>
 @import '../../common/tablet.css';
+.playback-mark { position: absolute; font-size: 11px; line-height: 14px; color: rgba(255,255,255,.40); background-color: rgba(0,0,0,.12); padding: 1px 4px; pointer-events: none; }
 .player { flex: 1; background-color: #000; position: relative; }
 .pad-page { background-color: #fff9fc; }
 .pad-dark { background-color: #100d13; }
 .video-frame, .clean-exit { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background-color: #000; }
+.exit-expanded { position:absolute; top: 76px; left: 12px; height:44px; justify-content:center; z-index:7; }
 .expand-video { position:absolute; right:14px; height:44px; width:84px; justify-content:center; align-items:center; z-index:6; }
 .expand-label { background-color:rgba(40,36,43,.86); border-radius:15px; font-size:13px; line-height:30px; padding:0 13px; color:#fff; }
 .clean-exit { background-color: transparent; z-index: 6; }

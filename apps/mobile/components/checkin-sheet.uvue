@@ -4,7 +4,7 @@
       <view class="checkin-content" :style="{ transform: 'scale(' + sheetScale + ')' }">
         <image class="checkin-frame" src="/static/brand/checkin-frame-v8.png" mode="scaleToFill" />
         <image class="checkin-title" src="/static/brand/checkin-title-v8.png" mode="scaleToFill" aria-label="连续签到" />
-        <image class="checkin-mascots" src="/static/brand/checkin-mascots-v8.png" mode="scaleToFill" />
+        <image class="checkin-mascots" :src="incentive.mascots" mode="scaleToFill" />
         <view v-if="!state" class="checkin-feedback" aria-live="polite">
           <text class="checkin-hint">{{ loading ? '正在加载签到奖励…' : error }}</text>
           <button v-if="!loading" role="button" class="checkin-retry" @click="load(false)">重新加载</button>
@@ -17,7 +17,7 @@
               <view v-for="(entry, index) in row.items" :key="entry.day"
                 :class="['checkin-cell', index ? 'reward-gap' : '', entry.day <= completed ? 'checkin-cell-done' : '', entry.day === state.cycleDay ? 'checkin-cell-today' : '']">
                 <text class="checkin-day">{{ entry.day === state.cycleDay ? '今日' : '第 ' + entry.day + ' 天' }}</text>
-                <image :class="['checkin-reward-coin', entry.day <= completed ? 'checkin-reward-done' : '']" src="/static/brand/checkin-coin-v8.png" mode="aspectFit" />
+                <image :class="['checkin-reward-coin', entry.day <= completed ? 'checkin-reward-done' : '']" :src="incentive.checkinIcon" mode="aspectFit" />
                 <text class="checkin-value">{{ entry.day <= completed ? '✓ ' : '' }}+{{ entry.reward }}</text>
               </view>
               <view v-for="n in row.empty" :key="'space-' + n" class="grid-cell reward-gap" />
@@ -31,7 +31,7 @@
           <view role="button" :class="['checkin-claim', state.claimedToday ? 'checkin-claimed' : '']"
             :style="{ color: state.claimedToday ? '#8b2057' : '#ffffff' }"
             :aria-disabled="loading || state.claimedToday" @click="!loading && !state.claimedToday && load(true)">
-            <text class="checkin-button-label" :style="{color:state.claimedToday ? '#8b2057' : '#ffffff'}">{{ state.claimedToday ? '今日已签到' : loading ? '领取中…' : '立即签到 · 领 ' + state.reward + ' 彩虹圈' }}</text>
+            <text class="checkin-button-label" :style="{color:state.claimedToday ? '#8b2057' : '#ffffff'}">{{ state.claimedToday ? '今日已签到' : loading ? '领取中…' : '立即签到 · 领 ' + state.reward + ' ' + incentive.name }}</text>
           </view>
         </template>
         <view role="button" class="checkin-close" aria-label="关闭签到" @click="$emit('close')">
@@ -43,6 +43,7 @@
 </template>
 
 <script setup lang="ts">
+import { reward as incentive } from '../common/reward';
 import { computed, onMounted, ref } from 'vue';
 import { onResize } from '@dcloudio/uni-app';
 import { accountSession, community, message } from '../common/api';

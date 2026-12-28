@@ -50,7 +50,7 @@
             <view v-if="!tablet" class="profile__stat-divider" />
             <view class="profile__stat-item" role="button" @click.stop="openCircles">
               <text :class="['profile__stat-number',dark ? 'pad-white' : '']">{{ rainbowBalance === null ? '—' : rainbowBalance }}</text>
-              <text :class="['profile__stat-text',dark ? 'pad-white' : '']">彩虹圈</text>
+              <text :class="['profile__stat-text',dark ? 'pad-white' : '']">{{ incentive.name }}</text>
             </view>
           </view>
         </view>
@@ -77,10 +77,10 @@
               <view class="profile__checkin-trail-frame"><image class="profile__checkin-trail" src="/static/brand/profile-checkin-trail.png" mode="scaleToFill" /></view>
               <view class="profile__intro">
                 <text :class="['profile__menu-label',dark ? 'pad-white' : '']">签到有礼</text>
-                <text class="profile__description">每日签到领彩虹圈</text>
+                <text class="profile__description">每日签到领{{ incentive.name }}</text>
               </view>
               <text class="profile__checkin-action">去签到</text>
-              <image class="profile__checkin-coin" src="/static/brand/rainbow-circle.png" mode="aspectFit" />
+              <image class="profile__checkin-coin" :src="incentive.icon" mode="aspectFit" />
             </view>
             <text v-if="tablet" :class="['pad-heading','mb-12',dark ? 'pad-white' : '']">创作者中心</text>
             <view v-if="tablet" :class="['pad-panel','pad-row','wide-creator',dark ? 'pad-panel-dark' : '']" role="button" @click="creatorEnabled ? creatorCenter() : apply()">
@@ -102,7 +102,7 @@
             <text v-if="tablet" :class="['pad-heading','mb-10',dark ? 'pad-white' : '']">我的服务</text>
             <view :class="['profile__menu',twoColumns ? 'wide-menu' : '',dark ? 'pad-panel-dark' : '']">
               <view v-if="tablet" :class="['profile__menu-row',twoColumns ? 'service-item' : '']" role="button" @click="openCheckin">
-                <image class="profile__entry-icon" src="/static/brand/rainbow-circle.png" />
+                <image class="profile__entry-icon" :src="incentive.icon" />
                 <view class="list-info">
                   <text :class="['profile__menu-label',dark ? 'pad-white' : '']">签到有礼</text>
                 </view>
@@ -208,6 +208,7 @@
   </view>
 </template>
 <script setup lang="ts">
+import { reward as incentive } from '../../common/reward';
 import { computed, ref } from 'vue';
 import { onBackPress, onShow } from '@dcloudio/uni-app';
 import CheckinSheet from '../../components/checkin-sheet.uvue';
