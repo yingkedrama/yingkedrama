@@ -14,7 +14,7 @@ const brands = {
   },
   ouba: {
     id: 'ouba',
-    version: { code: 3, name: '0.1.2' },
+    version: { code: 4, name: '0.1.3' },
     name: '藕吧',
     title: '藕吧',
     appId: '__UNI__2A3116D',
