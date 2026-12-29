@@ -1,7 +1,7 @@
 import { brand } from '../brand';
 import { Hono } from 'hono';
 import { budget } from '@shortvideo/runtime/security';
-import { digest, rateLimit } from '@shortvideo/runtime';
+import { rateLimit } from '@shortvideo/runtime';
 import {
   creatorReportQuery,
   creatorWorksQuery,
@@ -10,6 +10,7 @@ import {
 import type { CreatorWebLogin, UserTokens } from '@shortvideo/contracts';
 import type { Variables } from './admin';
 import { identify, identityService, registered } from '../services/identity';
+import { limitIdentityRequests } from '../services/identity-limits';
 import { exportReport, overview, works } from '../services/creators';
 import { profile, revokeSession } from '../repositories/identity';
 import type { CodeDelivery } from '../adapters/delivery';
@@ -17,7 +18,6 @@ import { ApiError } from '../errors';
 import { creatorStudioRoutes } from './creator-studio';
 import { replaceAvatar } from '../services/avatars';
 
-const authLimit = () => new ApiError(429, 'AUTH_LIMIT', '请求过于频繁');
 const statsLimit = () =>
   new ApiError(429, 'RATE_LIMIT', '操作过于频繁，请稍后重试');
 const deviceLabel = brand.name + '创作者平台';
@@ -44,8 +44,7 @@ export function creatorRoutes(delivery: CodeDelivery) {
     await next();
   });
   api.use('/web/*', async (c, next) => {
-    if (!(await rateLimit('identity:ip:' + digest(c.get('remote')), 100, 60)))
-      throw authLimit();
+    await limitIdentityRequests(c.get('remote'));
     await next();
   });
   for (const path of ['/web/challenge', '/web/phone'])

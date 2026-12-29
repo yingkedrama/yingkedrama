@@ -127,7 +127,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { onLoad, onUnload } from '@dcloudio/uni-app';
+import { onLoad } from '@dcloudio/uni-app';
 import Feedback from '../../components/feedback.uvue';
 import {
   account,
@@ -137,6 +137,7 @@ import {
 } from '../../common/api';
 import type { AccountProfile } from '../../common/api';
 import { maskEmail } from '../../common/account-contact';
+import { useEmailCodeCooldown } from '../../common/email-code-cooldown';
 
 const mode = ref<'email' | 'password'>('email');
 const profile = ref<AccountProfile | null>(null);
@@ -149,9 +150,10 @@ const confirmation = ref('');
 const busy = ref(false);
 const error = ref('');
 const notice = ref('');
-const clock = ref(Date.now());
-const nextSend = ref(0);
-let timer = 0;
+const targetEmail = computed(() =>
+  mode.value === 'password' ? (profile.value?.email ?? '') : identifier.value.trim(),
+);
+const { cooldown, requestCode } = useEmailCodeCooldown(() => targetEmail.value);
 const title = computed(() => {
   if (mode.value === 'email') return '绑定邮箱';
   return profile.value?.hasPassword ? '修改登录密码' : '设置登录密码';
@@ -168,9 +170,6 @@ const action = computed(() => {
   if (mode.value === 'email') return '确认绑定';
   return needsEmail.value ? '去绑定邮箱' : '确认保存';
 });
-const cooldown = computed(() =>
-  Math.max(0, Math.ceil((nextSend.value - clock.value) / 1000)),
-);
 const sendLabel = computed(() =>
   cooldown.value > 0 ? cooldown.value + ' 秒后重发' : '获取验证码',
 );
@@ -181,12 +180,8 @@ onLoad((options) => {
     return;
   }
   mode.value = options.mode;
-  timer = setInterval(() => {
-    clock.value = Date.now();
-  }, 1000);
   void load();
 });
-onUnload(() => clearInterval(timer));
 function back() {
   uni.navigateBack({
     fail: () => uni.redirectTo({ url: '/pages/account/index' }),
@@ -227,20 +222,15 @@ function editContact(event: { detail: { value: string } }) {
 const send = () =>
   run(async () => {
     if (cooldown.value > 0) return;
-    const value = profile.value;
-    if (!value) return;
-    const settingPassword = mode.value === 'password';
-    const to = settingPassword ? (value.email ?? '') : identifier.value.trim();
+    if (!profile.value) return;
+    const to = targetEmail.value;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))
       throw new Error('请输入有效邮箱');
-    const proof = await account.emailChallenge(
-      to,
-      settingPassword ? 'reset' : 'bind',
+    const proof = await requestCode(() =>
+      account.emailChallenge(to, mode.value === 'password' ? 'reset' : 'bind'),
     );
     challenge.value = proof.challengeId;
     code.value = '';
-    nextSend.value = Date.now() + 60000;
-    clock.value = Date.now();
     notice.value = '验证码已发送';
   });
 function requireCode(id: string, value: string) {

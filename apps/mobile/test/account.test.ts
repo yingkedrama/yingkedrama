@@ -10,6 +10,7 @@ import {
   community,
   openPlayer,
   takePlayerDetail,
+  NetworkError,
 } from '../common/api';
 import type { AccountSession } from '../common/api';
 import type { Detail } from '../common/types';
@@ -53,6 +54,22 @@ const session = (n: string): AccountSession => ({
     email: 'user@example.test',
     hasPassword: true,
   },
+});
+test('email challenges expose the server retry time on rate limits', async () => {
+  handler = (request) => {
+    assert.ok(request.url.endsWith('/auth/challenges'));
+    request.success({
+      statusCode: 429,
+      data: { error: { code: 'RATE_LIMIT', retryAfter: 47 } },
+    });
+  };
+  await assert.rejects(
+    account.emailChallenge('user@example.test', 'reset'),
+    (error: unknown) =>
+      error instanceof NetworkError &&
+      error.status === 429 &&
+      error.retryAfter === 47,
+  );
 });
 test('a cancelled checkout can reopen the same ZPAY order when its first lookup finds no transaction', async () => {
   storage.set('yingke.session', JSON.stringify(session('checkout')));

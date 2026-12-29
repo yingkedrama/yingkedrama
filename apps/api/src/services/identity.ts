@@ -4,7 +4,7 @@ const verify: typeof argonVerify = (hash, password, options) =>
   budget('password', 2, () => argonVerify(hash, password, options));
 import { query, transaction } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
-import { digest, rateLimit } from '@shortvideo/runtime';
+import { digest } from '@shortvideo/runtime';
 import { creatorWebToken } from '@shortvideo/contracts';
 import type { EmailChallenge } from '@shortvideo/contracts';
 import type { UserTokens } from '@shortvideo/contracts';
@@ -20,6 +20,7 @@ import {
   verifyDeviceAction,
 } from './verified-devices';
 import type { DeviceActionProof } from './verified-devices';
+import { limitEmailChallenge, limitEmailLogin } from './identity-limits';
 const token = () => randomBytes(32).toString('hex');
 const invalid = () =>
   new ApiError(400, 'INVALID_CODE', '验证码无效、过期或已使用');
@@ -87,13 +88,6 @@ export function registered(identity: Identity) {
     throw new ApiError(401, 'ACCOUNT_REQUIRED', '请登录正式账号');
   return identity;
 }
-async function limited(remote: string, name: string, max = 10) {
-  if (
-    !(await rateLimit('user:ip:' + digest(remote), 40, 600)) ||
-    !(await rateLimit('user:subject:' + digest(name), max, 600))
-  )
-    throw new ApiError(429, 'AUTH_LIMIT', '操作过于频繁，请稍后重试');
-}
 export function identityService(delivery: CodeDelivery) {
   async function deviceContact(userId: string) {
     const [contact] = await query<{
@@ -141,9 +135,7 @@ export function identityService(delivery: CodeDelivery) {
             '请使用当前账号绑定的邮箱',
           );
       }
-      await limited(remote, identifier, 8);
-      if (!(await rateLimit('user:send:' + digest(identifier), 1, 60)))
-        throw new ApiError(429, 'CODE_COOLDOWN', '请在一分钟后重试');
+      await limitEmailChallenge(remote, identifier);
       const code = String(randomInt(0, 1000000)).padStart(6, '0');
       const [row] = await query<{ id: string }>(
         `INSERT INTO identity_challenges(kind,identifier,purpose,actor_id,code_hash) VALUES($1,$2,$3,$4,$5) RETURNING id`,
@@ -208,7 +200,7 @@ export function identityService(delivery: CodeDelivery) {
       remote: string,
       mode: 'app' | 'creator_web' = 'app',
     ) {
-      await limited(remote, input.email);
+      await limitEmailLogin(remote, input.email);
       const [u] = await query<{ id: string; password_hash: string | null }>(
         `SELECT u.id,u.password_hash FROM users u JOIN user_identities i ON i.user_id=u.id WHERE i.kind='email' AND i.identifier=$1 AND i.verified_at IS NOT NULL AND u.status='active'`,
         [input.email],

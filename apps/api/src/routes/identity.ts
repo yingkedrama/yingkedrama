@@ -18,6 +18,7 @@ import {
   refresh,
 } from '../services/identity';
 import type { Identity } from '../services/identity';
+import { limitIdentityRequests } from '../services/identity-limits';
 import type { CodeDelivery } from '../adapters/delivery';
 import type { Variables } from './admin';
 import * as repo from '../repositories/identity';
@@ -37,8 +38,7 @@ export function identityRoutes(delivery: CodeDelivery) {
   const service = identityService(delivery);
   api.use('*', async (c, next) => {
     c.header('Cache-Control', 'no-store');
-    if (!(await rateLimit('identity:ip:' + digest(c.get('remote')), 100, 60)))
-      throw new ApiError(429, 'AUTH_LIMIT', '请求过于频繁');
+    await limitIdentityRequests(c.get('remote'));
     await next();
   });
   api.post('/challenges', async (c) => {

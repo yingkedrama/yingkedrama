@@ -22,6 +22,7 @@ import { mediaP2p } from './routes/media-p2p';
 import { appUpdateRoutes } from './routes/app-releases';
 import { ApiError } from './errors';
 import { identityRoutes } from './routes/identity';
+import { IdentityRateLimitError } from './services/identity-limits';
 import { creatorRoutes } from './routes/creators';
 import {
   commerceRoutes,
@@ -147,6 +148,27 @@ export function createApp(
     const requestId = c.get('requestId');
     if (error instanceof RateLimitError) {
       c.header('Retry-After', String(error.retryAfter));
+      if (error instanceof IdentityRateLimitError) {
+        console.warn(
+          JSON.stringify({
+            requestId,
+            code: 'RATE_LIMIT',
+            limit: error.limit,
+            retryAfter: error.retryAfter,
+          }),
+        );
+        return c.json(
+          {
+            error: {
+              code: 'RATE_LIMIT',
+              message: error.message,
+              retryAfter: error.retryAfter,
+            },
+            requestId,
+          },
+          429,
+        );
+      }
       return c.json(
         { error: { code: 'RATE_LIMIT', message: error.message }, requestId },
         429,

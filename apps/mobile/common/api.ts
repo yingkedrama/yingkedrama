@@ -66,6 +66,7 @@ export class NetworkError extends Error {
     public status: number,
     message: string,
     public code = '',
+    public retryAfter = 0,
   ) {
     super(
       code === 'CIRCLES_INSUFFICIENT'
@@ -102,13 +103,19 @@ function request<T>(
         if (r.statusCode >= 200 && r.statusCode < 300) resolve(r.data as T);
         else {
           const data = r.data as {
-            error?: { message?: string; code?: string };
-          };
+            error?: { message?: string; code?: string; retryAfter?: number };
+          } | null;
+          const retryAfter = data?.error?.retryAfter ?? 0;
           reject(
             new NetworkError(
               r.statusCode,
-              data.error?.message ?? '服务暂不可用',
-              data.error?.code ?? '',
+              data?.error?.message ?? '服务暂不可用',
+              data?.error?.code ?? '',
+              r.statusCode === 429 &&
+              Number.isSafeInteger(retryAfter) &&
+              retryAfter > 0
+                ? retryAfter
+                : 0,
             ),
           );
         }
