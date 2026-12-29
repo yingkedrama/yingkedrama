@@ -16,12 +16,18 @@ import {
   storage,
 } from '@shortvideo/runtime';
 import { processTask } from './pipeline';
+import { completePaidQuotes, paidQuoteApiOrigin } from './paid-quotes';
 
 materializePlatformSecrets('worker');
 validateRuntime('worker');
 await connectRuntime();
 await pool.query('SELECT 1');
 const concurrency = env.MEDIA_WORKER_CONCURRENCY;
+const quoteApiOrigin = paidQuoteApiOrigin(process.env.API_INTERNAL_URL);
+if (!quoteApiOrigin)
+  console.warn(
+    'API_INTERNAL_URL is missing. Automatic paid quote completion is unavailable.',
+  );
 const worker = new Worker(
   'transcodes',
   async (job) => {
@@ -38,6 +44,7 @@ worker.on('failed', () =>
   console.error('Media queue delivery failed; database recovery will retry.'),
 );
 let busy = false;
+let completingQuotes = false;
 let historyCleanupAt = 0;
 async function cleanHistory() {
   const records = await query(`DELETE FROM idempotency_records WHERE ctid IN (
@@ -161,12 +168,23 @@ await maintain();
 const timer = setInterval(() => {
   void maintain();
 }, 3000);
+const quoteTimer = setInterval(() => {
+  if (!quoteApiOrigin || completingQuotes) return;
+  completingQuotes = true;
+  void completePaidQuotes(quoteApiOrigin)
+    .catch(() => console.error('Paid quote completion paused; will retry.'))
+    .finally(() => {
+      completingQuotes = false;
+    });
+}, 10000);
 console.log(`Media worker ready (concurrency ${concurrency}).`);
 for (const signal of ['SIGINT', 'SIGTERM'])
   process.on(signal, () => {
     clearInterval(timer);
+    clearInterval(quoteTimer);
     void worker.close().then(async () => {
-      while (busy) await new Promise((r) => setTimeout(r, 100));
+      while (busy || completingQuotes)
+        await new Promise((r) => setTimeout(r, 100));
       await closeRuntime();
       await pool.end();
       process.exit(0);

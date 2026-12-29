@@ -41,7 +41,7 @@ export async function grant(db: Db, id: string, permissions: Permission[]) {
 }
 export async function audit(
   db: Db,
-  actor: Actor | CreatorActor,
+  actor: Actor | CreatorActor | { role: 'system' },
   requestId: string,
   action: string,
   resourceType: string,

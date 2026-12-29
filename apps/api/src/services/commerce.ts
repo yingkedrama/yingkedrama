@@ -57,7 +57,7 @@ export async function assertFence(db: Db, fence?: PaymentFence) {
 }
 export async function saveProductPrice(
   db: Db,
-  actor: Actor,
+  actor: Actor | { role: 'system' },
   requestId: string,
   currentId: string | null,
   input: repo.ProductTarget & {
@@ -99,7 +99,7 @@ export async function requireManualPricing(db: Db, dramaId: string) {
 
 export async function saveEpisodeAccess(
   db: Db,
-  actor: Actor,
+  actor: Actor | { role: 'system' },
   requestId: string,
   id: string,
   policy: 'paid' | 'free',

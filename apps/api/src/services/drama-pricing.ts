@@ -10,7 +10,7 @@ import { refreshEpisodeAccess, requirePaymentChannel } from './commerce';
 // The caller holds the episode-list lock and has locked episodes before the drama.
 export async function applyDramaPricing(
   db: Db,
-  actor: Actor,
+  actor: Actor | { role: 'system' },
   requestId: string,
   dramaId: string,
   pricing: DramaPricingInput,

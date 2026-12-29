@@ -46,6 +46,7 @@ test('creator quotes and drama pricing apply only after authorized review and pr
   const pricing = studio + drama + '/pricing';
   const otherPricing = studio + otherDrama + '/pricing';
   const operators: string[] = [];
+  const fixtureMedia: { upload: string; asset: string }[] = [];
   const price = {
     action: 'price',
     episodeId: null,
@@ -605,6 +606,176 @@ test('creator quotes and drama pricing apply only after authorized review and pr
     assert.ok(
       (await status()).products.every((item) => item.status === 'disabled'),
     );
+
+    const original = [];
+    for (const n of [10, 11, 12]) {
+      const upload = randomUUID();
+      const asset = randomUUID();
+      const version = randomUUID();
+      await transaction(async (db) => {
+        await db.query(
+          `INSERT INTO upload_sessions(id,kind,bucket,object_key,expected_bytes,actual_bytes,status,created_by_actor,expires_at)
+           VALUES($1,'video','quote-test',$1::uuid::text,1,1,'verified','test',now()+interval '1 hour')`,
+          [upload],
+        );
+        await db.query(
+          "INSERT INTO media_assets(id,upload_session_id,status) VALUES($1,$2,'validated')",
+          [asset, upload],
+        );
+        await db.query(
+          "INSERT INTO media_versions(id,media_asset_id,version_no,template_version,status) VALUES($1,$2,1,'test','ready')",
+          [version, asset],
+        );
+        await db.query(
+          `UPDATE episodes SET media_asset_id=$3,active_media_version_id=$4,status='published',published_at=now()
+           WHERE drama_id=$1 AND episode_no=$2`,
+          [drama, n, asset, version],
+        );
+      });
+      fixtureMedia.push({ upload, asset });
+      original.push({ n, version, policy: 'free' });
+    }
+    const currentMedia = () =>
+      query<{ n: number; version: string; policy: string }>(
+        `SELECT episode_no AS n,active_media_version_id AS version,access_policy AS policy
+       FROM episodes WHERE drama_id=$1 AND episode_no BETWEEN 10 AND 12 ORDER BY episode_no`,
+        [drama],
+      );
+    const automatic = await submit(schedule);
+    const currentQuote = async () =>
+      (await status()).quotes.items.find((quote) => quote.id === automatic.id);
+    async function prepare() {
+      assert.deepEqual(await json(decide(automatic.id), 202), {
+        ok: true,
+        preparing: true,
+      });
+      const [entry] = await query<{ id: string; token: string }>(
+        "SELECT id,completion_token AS token FROM paid_media_transitions WHERE quote_id=$1 AND state='pending'",
+        [automatic.id],
+      );
+      assert.ok(entry);
+      const candidates = await query<{
+        id: string;
+        n: number;
+        version: string;
+      }>(
+        `SELECT a.episode_id AS id,e.episode_no AS n,a.new_version AS version FROM paid_media_transition_episodes a
+         JOIN episodes e ON e.id=a.episode_id WHERE a.transition_id=$1 ORDER BY n`,
+        [entry.id],
+      );
+      assert.deepEqual(
+        candidates.map((candidate) => candidate.n),
+        [11, 12],
+      );
+      const versions = candidates.map(({ version }) => version);
+      const complete = (token = entry.token) =>
+        call('/internal/paid-media/' + entry.id + '/complete', {
+          method: 'POST',
+          token,
+        });
+      return { id: entry.id, candidates, versions, complete };
+    }
+    async function markReady(versions: string[]) {
+      // Same committed media records the worker publishes on successful transcode.
+      await transaction(async (db) => {
+        await db.query(
+          `INSERT INTO media_outputs(media_version_id,profile,format,bucket,object_key,size_bytes,duration_ms,width,height,video_codec)
+           SELECT id,'720p-hls','hls','quote-test',id::text,16,4000,640,360,'h264' FROM unnest($1::uuid[]) id`,
+          [versions],
+        );
+        await db.query(
+          `INSERT INTO media_hls(media_version_id,wrapped_key,playlist,segment_count)
+           SELECT id,'{}'::jsonb,'#EXTM3U',1 FROM unnest($1::uuid[]) id`,
+          [versions],
+        );
+        await db.query(
+          `INSERT INTO media_segment_digests(media_version_id,segment,bytes,sha256)
+           SELECT id,'seg00000.ts',16,repeat('0',64) FROM unnest($1::uuid[]) id`,
+          [versions],
+        );
+        await db.query(
+          "UPDATE media_versions SET status='ready' WHERE id=ANY($1::uuid[])",
+          [versions],
+        );
+        await db.query(
+          "UPDATE transcode_jobs SET status='succeeded',progress=100 WHERE media_version_id=ANY($1::uuid[])",
+          [versions],
+        );
+      });
+    }
+    const firstBatch = await prepare();
+    const [firstCandidate, secondCandidate] = firstBatch.versions;
+    assert.ok(firstCandidate && secondCandidate);
+    await json(decide(automatic.id), 202);
+    assert.equal((await withdraw(automatic.id)).status, 409);
+    assert.equal((await firstBatch.complete('')).status, 403);
+    await markReady([firstCandidate]);
+    assert.equal((await firstBatch.complete()).status, 204);
+    assert.deepEqual((await currentQuote())?.mediaPreparation, {
+      ready: 1,
+      total: 2,
+    });
+    assert.deepEqual(await currentMedia(), original);
+    await query(
+      "UPDATE transcode_jobs SET status='failed' WHERE media_version_id=$1",
+      [secondCandidate],
+    );
+    assert.equal((await firstBatch.complete()).status, 204);
+    assert.match((await currentQuote())?.mediaFailure ?? '', /转码失败/);
+    assert.deepEqual(await currentMedia(), original);
+
+    const transitionPath =
+      products + '/dramas/' + drama + '/paid-media-transition';
+    const manualBatch = await json<{ id: string }>(
+      call(transitionPath, {
+        ...admin,
+        body: {
+          kind: 'rule',
+          pricing: schedule.pricing,
+          rowVersion: (await status()).pricing?.rowVersion,
+        },
+      }),
+      202,
+    );
+    const retry = await prepare();
+    assert.notEqual(retry.id, firstBatch.id);
+    assert.equal(retry.id, manualBatch.id);
+    const manualConfirm = await json<{ error: { code: string } }>(
+      call(transitionPath + '/' + retry.id + '/confirm', {
+        ...admin,
+        body: {
+          reviews: retry.candidates.map(({ id, version }) => ({
+            id,
+            versionId: version,
+            checks: [true, true, true, true],
+          })),
+        },
+      }),
+      409,
+    );
+    assert.equal(manualConfirm.error.code, 'PAID_TRANSITION_AUTOMATIC');
+    await markReady(retry.versions);
+    assert.equal((await retry.complete(randomUUID())).status, 204);
+    assert.deepEqual(await currentMedia(), original);
+    const duplicates = await Promise.all([retry.complete(), retry.complete()]);
+    assert.deepEqual(
+      duplicates.map((response) => response.status),
+      [204, 204],
+    );
+    assert.deepEqual(await currentMedia(), [
+      original[0],
+      { n: 11, version: retry.versions[0], policy: 'paid' },
+      { n: 12, version: retry.versions[1], policy: 'paid' },
+    ]);
+    assert.equal((await currentQuote())?.status, 'approved');
+    assert.equal((await currentQuote())?.mediaPreparation, null);
+    assert.equal((await status()).pricing?.paidFromEpisode, 11);
+    assert.deepEqual(
+      (await pricesByEpisode())
+        .filter((row) => row.policy === 'paid')
+        .map((row) => row.amount),
+      [199, 199, 199],
+    );
   } finally {
     await transaction(async (db) => {
       await db.query(
@@ -613,12 +784,19 @@ test('creator quotes and drama pricing apply only after authorized review and pr
       );
       await db.query(
         `DELETE FROM admin_audit_logs WHERE admin_user_id=ANY($1::uuid[]) OR creator_user_id=$2
-          OR resource_id=ANY($1::text[]) OR resource_id IN (
+          OR resource_id=ANY($1::uuid[]::text[]) OR resource_id=$3::uuid::text OR resource_id IN (
             SELECT id::text FROM creator_product_quotes WHERE drama_id=$3
             UNION ALL SELECT id::text FROM commerce_products WHERE drama_id=$3
           )`,
         [operators, owner, drama],
       );
+      await db.query(
+        'DELETE FROM paid_media_transition_episodes WHERE transition_id IN (SELECT id FROM paid_media_transitions WHERE drama_id=$1)',
+        [drama],
+      );
+      await db.query('DELETE FROM paid_media_transitions WHERE drama_id=$1', [
+        drama,
+      ]);
       await db.query(
         'DELETE FROM creator_product_quotes WHERE drama_id IN ($1,$2)',
         [drama, otherDrama],
@@ -638,7 +816,27 @@ test('creator quotes and drama pricing apply only after authorized review and pr
         "DELETE FROM cache_generations WHERE domain='episodes' AND entity_key=$1",
         [drama],
       );
+      await db.query(
+        "DELETE FROM outbox_events WHERE aggregate_type='media-p2p:episode' AND aggregate_id IN (SELECT id::text FROM episodes WHERE drama_id=$1)",
+        [drama],
+      );
       await db.query('DELETE FROM episodes WHERE drama_id=$1', [drama]);
+      const assets = fixtureMedia.map(({ asset }) => asset);
+      for (const table of ['transcode_jobs', 'media_outputs', 'media_hls'])
+        await db.query(
+          `DELETE FROM ${table} WHERE media_version_id IN (SELECT id FROM media_versions WHERE media_asset_id=ANY($1::uuid[]))`,
+          [assets],
+        );
+      await db.query(
+        'DELETE FROM media_versions WHERE media_asset_id=ANY($1::uuid[])',
+        [assets],
+      );
+      await db.query('DELETE FROM media_assets WHERE id=ANY($1::uuid[])', [
+        assets,
+      ]);
+      await db.query('DELETE FROM upload_sessions WHERE id=ANY($1::uuid[])', [
+        fixtureMedia.map(({ upload }) => upload),
+      ]);
       await db.query('DELETE FROM dramas WHERE id IN ($1,$2)', [
         drama,
         otherDrama,

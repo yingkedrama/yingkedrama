@@ -11,6 +11,7 @@ import type {
   Page,
   ProductQuote,
   ProductQuoteDecision,
+  ProductQuoteDecisionResult,
   ProductQuoteStatus,
 } from '@shortvideo/contracts';
 import { api, dateText, errorText, useResource } from '../lib/client';
@@ -55,6 +56,7 @@ export function ProductQuoteReview({ onApproved }: { onApproved: () => void }) {
   const cursor = cursors.at(-1);
   const list = useResource<Page<ProductQuote>>(
     path + '?status=' + filter + (cursor ? '&cursor=' + cursor : ''),
+    15000,
   );
   const [editing, setEditing] = useState<{
     quote: ProductQuote;
@@ -150,14 +152,27 @@ export function ProductQuoteReview({ onApproved }: { onApproved: () => void }) {
                   </td>
                   <td>{proposal(quote)}</td>
                   <td>
-                    <Badge
-                      status={quote.status}
-                      label={productQuoteStatusLabels[quote.status]}
-                    />
+                    {quote.mediaPreparation ? (
+                      <Badge
+                        status="pending"
+                        label={
+                          quote.mediaPreparation.ready ===
+                          quote.mediaPreparation.total
+                            ? '正在校验并切换'
+                            : `正在转码 ${quote.mediaPreparation.ready}/${quote.mediaPreparation.total}`
+                        }
+                      />
+                    ) : (
+                      <Badge
+                        status={quote.status}
+                        label={productQuoteStatusLabels[quote.status]}
+                      />
+                    )}
+                    {quote.mediaFailure && <p>{quote.mediaFailure}</p>}
                     {quote.resolutionNote && <p>{quote.resolutionNote}</p>}
                   </td>
                   <td>
-                    {quote.status === 'pending' && (
+                    {quote.status === 'pending' && !quote.mediaPreparation && (
                       <>
                         <Button
                           variant="ghost"
@@ -223,16 +238,26 @@ export function ProductQuoteReview({ onApproved }: { onApproved: () => void }) {
               setBusy(true);
               setError('');
               try {
-                await api(path + '/' + editing.quote.id + '/decision', {
-                  method: 'POST',
-                  body,
-                });
+                const result = await api<ProductQuoteDecisionResult>(
+                  path + '/' + editing.quote.id + '/decision',
+                  {
+                    method: 'POST',
+                    body,
+                  },
+                );
                 setEditing(null);
                 setCursors([]);
                 list.reload();
                 if (body.decision === 'approve') {
-                  setNotice('申请已通过，商品设置已生效。');
-                  onApproved();
+                  if (result.preparing) {
+                    setFilter('all');
+                    setNotice(
+                      '已提交付费成片转码，全部校验通过后价格自动生效。',
+                    );
+                  } else {
+                    setNotice('申请已通过，商品设置已生效。');
+                    onApproved();
+                  }
                 } else {
                   setNotice('申请已驳回，创作者可以查看原因。');
                 }
@@ -253,8 +278,9 @@ export function ProductQuoteReview({ onApproved }: { onApproved: () => void }) {
             {editing.decision === 'approve' ? (
               <p>
                 {editing.quote.pricing
-                  ? '通过后会统一更新各集观看规则及商品，新发布分集也按此规则执行。已创建订单仍按原价结算。'
-                  : '通过后会更新商品设置。已创建订单仍按原价结算。'}
+                  ? '通过后会统一更新各集观看规则及商品，新发布分集也按此规则执行。'
+                  : '通过后会更新商品设置。'}{' '}
+                需要从免费转为付费的成片会自动转码，全部校验通过后价格自动生效。已创建订单仍按原价结算。
               </p>
             ) : (
               <Field label="驳回原因">

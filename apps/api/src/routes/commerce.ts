@@ -31,7 +31,11 @@ import {
   ownedOrder,
   publicOrder,
 } from '../services/commerce';
-import { decideQuote, listQuotes } from '../services/product-quotes';
+import {
+  approvePreparedQuote,
+  decideQuote,
+  listQuotes,
+} from '../services/product-quotes';
 import { adminDramaPricing, setDramaPricing } from '../services/drama-pricing';
 import * as repo from '../repositories/commerce';
 import { adminUsers } from './admin-users';
@@ -60,6 +64,41 @@ import {
   submitStorePurchase,
 } from '../services/stores';
 import { receiveStoreNotification } from '../services/store-maintenance';
+
+export function paidQuoteCompletionRoutes(gateways: GatewaySource) {
+  const service = commerceService(gateways);
+  const api = new Hono<{ Variables: Variables }>();
+  api.post('/:id/complete', async (c) => {
+    c.header('Cache-Control', 'no-store');
+    const id = uuid.parse(c.req.param('id'));
+    const authorization = c.req.header('authorization') ?? '';
+    const token = uuid.safeParse(
+      authorization.startsWith('Bearer ') ? authorization.slice(7) : '',
+    );
+    if (!token.success) throw new ApiError(403, 'FORBIDDEN', '无权访问');
+    const requestId = c.get('requestId');
+    await budget('paid-quote:complete', 2, () =>
+      paidMedia.completeAutomaticTransition(
+        id,
+        token.data,
+        requestId,
+        () => service.methods(),
+        (db, quoteId, dramaId, payments, switchMedia) =>
+          approvePreparedQuote(
+            db,
+            requestId,
+            quoteId,
+            dramaId,
+            payments,
+            switchMedia,
+          ),
+      ),
+    );
+    return c.body(null, 204);
+  });
+  return api;
+}
+
 export function commerceRoutes(
   gateways: GatewaySource,
   stores: StoreGatewayFactory = runtimeStoreGateway,
@@ -244,17 +283,16 @@ export function adminCommerceRoutes(gateways: GatewaySource) {
     const { status, cursor } = adminProductQuoteQuery.parse(c.req.query());
     return c.json(await listQuotes(status, cursor));
   });
-  products.post('/quotes/:id/decision', async (c) =>
-    c.json(
-      await decideQuote(
-        c.get('session').actor,
-        c.get('requestId'),
-        uuid.parse(c.req.param('id')),
-        productQuoteDecision.parse(await c.req.json()),
-        () => service.methods(),
-      ),
-    ),
-  );
+  products.post('/quotes/:id/decision', async (c) => {
+    const result = await decideQuote(
+      c.get('session').actor,
+      c.get('requestId'),
+      uuid.parse(c.req.param('id')),
+      productQuoteDecision.parse(await c.req.json()),
+      () => service.methods(),
+    );
+    return c.json(result, result.preparing ? 202 : 200);
+  });
   products.get('/dramas/:id/pricing', async (c) =>
     c.json(
       await adminDramaPricing(uuid.parse(c.req.param('id')).toLowerCase()),

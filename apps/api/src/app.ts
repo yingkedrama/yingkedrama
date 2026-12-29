@@ -23,7 +23,12 @@ import { appUpdateRoutes } from './routes/app-releases';
 import { ApiError } from './errors';
 import { identityRoutes } from './routes/identity';
 import { creatorRoutes } from './routes/creators';
-import { commerceRoutes, paymentHooks, storeHooks } from './routes/commerce';
+import {
+  commerceRoutes,
+  paidQuoteCompletionRoutes,
+  paymentHooks,
+  storeHooks,
+} from './routes/commerce';
 import { paymentReturn } from './routes/payment-return';
 import { delivery } from './adapters/delivery';
 import type { CodeDelivery } from './adapters/delivery';
@@ -127,6 +132,7 @@ export function createApp(
   app.route('/internal/media', internalMedia);
   app.route('/internal/uploads', internalUploads);
   app.route('/internal/assets', internalAssets);
+  app.route('/internal/paid-media', paidQuoteCompletionRoutes(gateways));
   app.route('/internal/maintenance', maintenance);
   app.notFound((c) =>
     c.json(

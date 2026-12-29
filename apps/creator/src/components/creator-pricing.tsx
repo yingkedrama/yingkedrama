@@ -226,7 +226,7 @@ export function CreatorPricingPanel({
     pricingPath + (cursor ? '?cursor=' + cursor : ''),
     onExit,
   );
-  const pending = data?.quotes.items.some(
+  const pending = data?.quotes.items.find(
     (quote) => quote.episodeId === null && quote.status === 'pending',
   );
   const disabled = busy || saving || !!loadError;
@@ -305,7 +305,11 @@ export function CreatorPricingPanel({
             <strong>当前规则</strong>　{describeDramaPricing(data.pricing)}
           </p>
           {pending ? (
-            <p>已有待审核申请。可在下方撤回，再提交新规则。</p>
+            <p>
+              {pending.mediaPreparation
+                ? '运营已确认，付费成片正在转码，全部校验通过后价格自动生效。'
+                : '已有待审核申请。可在下方撤回，再提交新规则。'}
+            </p>
           ) : (
             <ScheduleForm
               key={data.pricing?.rowVersion ?? 'initial'}
@@ -323,13 +327,15 @@ export function CreatorPricingPanel({
                   <strong>{quoteSummary(quote)}</strong>
                   <small>
                     {new Date(quote.createdAt).toLocaleString('zh-CN')} ·{' '}
-                    {productQuoteStatusLabels[quote.status]}
+                    {quote.mediaPreparation
+                      ? '付费成片处理中'
+                      : productQuoteStatusLabels[quote.status]}
                   </small>
                   {quote.resolutionNote && (
                     <p>驳回原因：{quote.resolutionNote}</p>
                   )}
                 </div>
-                {quote.status === 'pending' && (
+                {quote.status === 'pending' && !quote.mediaPreparation && (
                   <button
                     className="secondary"
                     disabled={disabled}

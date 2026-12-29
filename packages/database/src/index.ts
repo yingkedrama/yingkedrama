@@ -43,6 +43,16 @@ export const pool = new pg.Pool({
 });
 pool.on('error', () => console.error('Database idle connection failed.'));
 export type Db = Pick<PoolClient, 'query'>;
+// Used by the media worker's poll and the API's claim, where t is the transition.
+export const paidMediaJobsFinished = `(
+  EXISTS (SELECT 1 FROM paid_media_transition_episodes a
+          JOIN transcode_jobs j ON j.media_version_id=a.new_version
+          WHERE a.transition_id=t.id AND j.status IN ('failed','cancelled'))
+  OR NOT EXISTS (SELECT 1 FROM paid_media_transition_episodes a
+                 JOIN transcode_jobs j ON j.media_version_id=a.new_version
+                 WHERE a.transition_id=t.id AND j.status<>'succeeded')
+)`;
+
 export async function query<T extends QueryResultRow = Record<string, unknown>>(
   sql: string,
   values: unknown[] = [],

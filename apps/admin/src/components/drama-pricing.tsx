@@ -21,6 +21,7 @@ export const paidTransitionPath = (id: string) =>
   '/commerce/products/dramas/' + id + '/paid-media-transition';
 type PendingTransition = {
   id: string;
+  automatic?: boolean;
   episodes: {
     id: string;
     episodeNo: number;
@@ -219,10 +220,11 @@ export function DramaPricingPanel({
   paymentsEnabled: boolean;
   onSaved: () => void;
 }) {
-  const pricing = useResource<DramaPricing>(dramaPricingPath(dramaId));
+  const pricing = useResource<DramaPricing>(dramaPricingPath(dramaId), 15000);
   const [saved, setSaved] = useState(false);
   const transition = useResource<PendingTransition>(
     paidTransitionPath(dramaId),
+    15000,
   );
   return (
     <section className="panel drama-pricing" aria-label="剧目付费设置">
@@ -302,9 +304,12 @@ function PaidTransitionReview({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const path = paidTransitionPath(dramaId) + '/' + value.id;
-  const ready = value.episodes.every(
-    (item) => item.status === 'ready' && checks[item.versionId]?.every(Boolean),
-  );
+  const ready =
+    !value.automatic &&
+    value.episodes.every(
+      (item) =>
+        item.status === 'ready' && checks[item.versionId]?.every(Boolean),
+    );
   const act = async (action: 'apply' | 'cancel') => {
     if (busy || (action === 'apply' && !ready)) return;
     setBusy(true);
@@ -332,19 +337,25 @@ function PaidTransitionReview({
   return (
     <div className="form-stack">
       <h3>待切换付费成片</h3>
-      <p className="muted">验收完成并确认前，原成片继续免费播放。</p>
+      <p className="muted">
+        {value.automatic
+          ? '创作者的报价将在所有成片通过校验后自动生效。切换前原成片继续免费播放。'
+          : '验收完成并确认前，原成片继续免费播放。'}
+      </p>
       {error && <Notice error>{error}</Notice>}
       {value.episodes.map((item) => (
         <fieldset key={item.versionId}>
           <legend>第 {item.episodeNo} 集</legend>
           <p>
             {item.status === 'ready'
-              ? '待验收'
+              ? value.automatic
+                ? '已转码'
+                : '待验收'
               : item.jobStatus === 'failed'
                 ? '处理失败，请取消后重试'
                 : '正在准备新成片'}
           </p>
-          {item.status === 'ready' && (
+          {item.status === 'ready' && !value.automatic && (
             <Button
               variant="ghost"
               onClick={async () => {
@@ -417,9 +428,11 @@ function PaidTransitionReview({
         >
           取消准备
         </Button>
-        <Button onClick={() => void act('apply')} disabled={busy || !ready}>
-          确认切换并启用付费
-        </Button>
+        {!value.automatic && (
+          <Button onClick={() => void act('apply')} disabled={busy || !ready}>
+            确认切换并启用付费
+          </Button>
+        )}
       </div>
     </div>
   );

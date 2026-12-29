@@ -52,6 +52,8 @@
 
 [0043_media_peer_playback_sessions.sql](../packages/database/migrations/0043_media_peer_playback_sessions.sql) 给已绑定设备的付费互传会话保存 `peer_strict`，避免切换服务开关后放宽已经签发的 HTTPS 租约。该模式不能用于普通媒体令牌，既有会话保留原模式，详见[加密分片互传](media-p2p.md)。
 
+[0053_paid_quote_automation.sql](../packages/database/migrations/0053_paid_quote_automation.sql) 将批量转码与原创作者申请关联，记录自动完成凭据、重试时间和失败原因。存量手动切换在新字段为空时继续使用原流程，沿用既有 API 和 Worker 表权限。报价生效与切换在同一事务，详见[转为付费](media-p2p.md#转为付费)。
+
 ## 建模规则
 
 - 主键 UUID，默认 `gen_random_uuid()`；时间 `timestamptz`，数据库连接统一 UTC。

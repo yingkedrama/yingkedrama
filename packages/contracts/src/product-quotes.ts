@@ -59,6 +59,11 @@ export const productQuoteDecision = z.discriminatedUnion('decision', [
 
 export type ProductQuoteInput = z.infer<typeof productQuoteInput>;
 export type ProductQuoteDecision = z.infer<typeof productQuoteDecision>;
+export interface ProductQuoteDecisionResult {
+  ok: true;
+  preparing?: true;
+}
+
 export interface ProductQuote {
   id: string;
   dramaId: string;
@@ -76,6 +81,8 @@ export interface ProductQuote {
   currentAccessPolicy: 'free' | 'paid' | null;
   pricing: DramaPricingInput | null;
   currentPricing: DramaPricing | null;
+  mediaPreparation?: { ready: number; total: number } | null;
+  mediaFailure?: string | null;
   status: ProductQuoteStatus;
   resolutionNote: string | null;
   resolvedAt: string | null;

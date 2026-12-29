@@ -24,12 +24,36 @@ const columns = `q.id,q.drama_id AS "dramaId",d.title AS "dramaTitle",q.episode_
     'paidFromEpisode',dp.paid_from_episode,'currency',dp.currency,
     'episodeAmountMinor',dp.episode_amount_minor,'dramaAmountMinor',dp.drama_amount_minor,
     'rowVersion',dp.row_version::text) END AS "currentPricing",
+  CASE WHEN t.state='pending' THEN json_build_object(
+    'ready', progress.ready, 'total', progress.total) END AS "mediaPreparation",
+  CASE WHEN q.status='pending' THEN t.failure_note END AS "mediaFailure",
   q.status,q.resolution_note AS "resolutionNote",q.resolved_at AS "resolvedAt",q.created_at AS "createdAt"`;
 const joins = `FROM creator_product_quotes q JOIN dramas d ON d.id=q.drama_id
   JOIN users u ON u.id=q.creator_user_id LEFT JOIN episodes e ON e.id=q.episode_id
   LEFT JOIN commerce_products p ON p.drama_id=q.drama_id AND p.kind=CASE WHEN q.episode_id IS NULL THEN 'drama' ELSE 'episode' END
        AND p.episode_id IS NOT DISTINCT FROM q.episode_id
-  LEFT JOIN drama_pricing dp ON dp.drama_id=q.drama_id`;
+  LEFT JOIN drama_pricing dp ON dp.drama_id=q.drama_id
+  LEFT JOIN LATERAL (
+    SELECT id,state,failure_note FROM paid_media_transitions
+    WHERE quote_id=q.id ORDER BY created_at DESC,id DESC LIMIT 1
+  ) t ON q.status='pending'
+  LEFT JOIN LATERAL (
+    SELECT count(*)::int AS total,count(*) FILTER (WHERE j.status='succeeded')::int AS ready
+    FROM paid_media_transition_episodes a JOIN transcode_jobs j ON j.media_version_id=a.new_version
+    WHERE a.transition_id=t.id AND t.state='pending'
+  ) progress ON true`;
+
+export async function preparingQuote(db: Db, id: string) {
+  return Boolean(
+    (
+      await query(
+        "SELECT 1 FROM paid_media_transitions WHERE quote_id=$1 AND state='pending' LIMIT 1",
+        [id],
+        db,
+      )
+    ).length,
+  );
+}
 
 export async function quotes(
   cursor: string | undefined,
