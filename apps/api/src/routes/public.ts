@@ -27,6 +27,7 @@ import { readBackground } from '../services/publications';
 import { readAvatar } from '../services/avatars';
 import { removeHistory } from '../services/watch-history';
 import type { Identity } from '../services/identity';
+import { dramaShare } from './drama-share';
 import { actionProof } from '../services/verified-devices';
 import {
   protectedPlayback,
@@ -44,6 +45,7 @@ publicApi.use('*', async (c, next) => {
     throw new ApiError(429, 'RATE_LIMIT', '请求过于频繁，请稍后再试');
   await next();
 });
+publicApi.route('/share', dramaShare);
 publicApi.get('/avatars/:id', async (c) => {
   const image = await readAvatar(uuid.parse(c.req.param('id')));
   return c.body(new Uint8Array(image), 200, {

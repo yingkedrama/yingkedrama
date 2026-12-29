@@ -69,8 +69,8 @@ test('fresh branded projects keep layout, credentials and assets separate', asyn
       assert.match(await read(dest, 'common/reward.ts'), /小藕币/);
       assert.match(await read(dest, 'pages/login/index.uvue'), /藕吧账号/);
       assert.match(
-        await read(dest, 'pages/detail/index.uvue'),
-        /app\.oouba\.tv/,
+        await read(dest, 'common/drama-share.ts'),
+        /app\.oouba\.tv\/s\//,
       );
       assert.match(
         await read(

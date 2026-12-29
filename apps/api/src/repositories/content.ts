@@ -194,6 +194,30 @@ export const dramaById = async (id: string, db?: Db) =>
       db,
     )
   )[0];
+
+export async function publishedDramaShare(id: string) {
+  const [row] = await query<{
+    title: string;
+    summary: string;
+    cover: {
+      bucket: string;
+      objectKey: string;
+      hasCardImage: boolean | null;
+      hasDisplayImage: boolean | null;
+    } | null;
+  }>(
+    `SELECT d.title,d.summary,
+      CASE WHEN a.id IS NOT NULL THEN jsonb_build_object(
+        'bucket',a.bucket,'objectKey',a.object_key,
+        'hasCardImage',a.has_card_image,'hasDisplayImage',a.has_display_image
+      ) END AS cover
+     FROM dramas d LEFT JOIN operation_assets a ON a.id=d.cover_asset_id
+       AND a.status='ready'
+     WHERE d.id=$1 AND d.status='published'`,
+    [id],
+  );
+  return row;
+}
 // Only match evidence in public catalog text. Keep unclassified works in the unfiltered list.
 const eras = {
   modern: '现代|都市|当代|职场|校园|总裁|豪门|娱乐圈|白领|大学|公司|婚恋',

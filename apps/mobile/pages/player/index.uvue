@@ -277,6 +277,7 @@ import CommentSheet from '../../components/comment-sheet.uvue';
 import SupportBubble from '../../components/support-bubble.uvue';
 import { accountSession, clientId, clock, community, openLogin, openPlayer, shop, service, message, NetworkError, takePlayerDetail } from '../../common/api';
 import { dramaProgress } from '../../common/drama';
+import { copyDramaLink } from '../../common/drama-share';
 import { backToDiscover, discoverTheaterKey, openDiscover } from '../../common/discover-navigation';
 import { webBuild } from '../../common/build-config';
 import { playbackSwipe, discoverySwipe } from '../../common/gesture';
@@ -1139,12 +1140,7 @@ function reportEpisode() {
   uni.navigateTo({ url: '/pages/report/index?dramaId=' + dramaId.value + '&episodeId=' + episodeId.value });
 }
 function copyLink() {
-  uni.setClipboardData({
-    data: 'https://app.hulaquan.tv/#/pages/detail/index?id=' + encodeURIComponent(dramaId.value),
-    showToast: false,
-    success: () => { closePanel(); uni.showToast({ title: '已复制剧目链接', icon: 'none' }); },
-    fail: () => uni.showToast({ title: '复制失败，请重试', icon: 'none' }),
-  });
+  copyDramaLink(dramaId.value, closePanel);
 }
 function shareToGroup() {
   panel.value = '';

@@ -190,6 +190,7 @@ import { computed, ref } from 'vue';
 import { onLoad, onShow, onBackPress } from '@dcloudio/uni-app';
 import Feedback from '../../components/feedback.uvue';
 import { dramaProgress } from '../../common/drama';
+import { copyDramaLink } from '../../common/drama-share';
 import { backToDiscover, openDiscover } from '../../common/discover-navigation';
 import {
   service,
@@ -383,13 +384,7 @@ function updateScroll(event: { detail: { scrollTop: number } }) {
   scrollTop.value = event.detail.scrollTop;
 }
 function copyShareLink() {
-  if (!id.value) return;
-  uni.setClipboardData({
-    data: 'https://app.hulaquan.tv/#/pages/detail/index?id=' + encodeURIComponent(id.value),
-    showToast: false,
-    success: () => uni.showToast({ title: '已复制剧目链接', icon: 'none' }),
-    fail: () => uni.showToast({ title: '复制失败，请重试', icon: 'none' }),
-  });
+  copyDramaLink(id.value);
 }
 async function load() {
   if (!id.value) { loading.value = false; error.value = '未找到剧目'; return; }

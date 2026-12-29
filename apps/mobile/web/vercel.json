@@ -6,6 +6,10 @@
   "outputDirectory": "public",
   "rewrites": [
     {
+      "source": "/s/:path*",
+      "destination": "https://api.hulaquan.tv/api/v1/share/:path*"
+    },
+    {
       "source": "/api/v1/:path*",
       "destination": "https://api.hulaquan.tv/api/v1/:path*"
     }

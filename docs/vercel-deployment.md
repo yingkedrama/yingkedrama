@@ -14,6 +14,8 @@
 
 网页构建复用 `apps/mobile` 的页面、样式、资源与控制器。网页入口和平台桥接在 `apps/mobile/web`。Vercel 将同源 `/api/v1/*` 转发至既有公开 API `https://api.hulaquan.tv/api/v1/*`，沿用服务端的登录、权益及设备校验。网页提供邮箱账号和持久会话、加密 HLS 播放及浏览器收银台，具体见[用户账号](user-auth.md)、[媒体交付](video-playback-performance.md)与[购买专题](commerce.md)。正式网页的媒体跨域许可随网关部署，支付返回入口随 API 部署。
 
+用户站 `/s/:id` 及 `/s/:id/cover` 通过 Web 构建生成的重写映射到本品牌 API `/api/v1/share/:id` 及 `/api/v1/share/:id/cover`。API 为已发布剧目输出包含 Open Graph 数据的 HTML 和稳定的 JPEG 封面入口，两个请求各自核对当前发布状态并返回 `Cache-Control: no-store`。封面读操作复用现有素材和缩略图，缺图时回退到品牌图标。无效、未发布或下架的剧目返回 404 页面。分享预览沿用公开 API 限流，元数据查询与封面处理分别限制并发。浏览器用同品牌网页详情承接访问，关闭 JavaScript 时可见简介和详情按钮。
+
 在已安装 HBuilderX 5.34 的发布机从根目录执行下面的命令。Web 发行目录仅包含编译后的公开文件与路由配置。使用 `pnpm mobile:web` 输出的路径设置 `web_context`，关联信息只复制项目元数据文件。
 
 ```sh

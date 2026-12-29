@@ -99,9 +99,15 @@ if (preview) {
   console.log('Local brand preview: ' + publicRoot);
 } else {
   const config = JSON.parse(await readFile(join(web, 'vercel.json'), 'utf8'));
-  config.rewrites = [
-    { source: '/api/v1/:path*', destination: brand.api + '/:path*' },
-  ];
+  const originalApi = brandFor().api;
+  config.rewrites = config.rewrites.map(({ source, destination }) => {
+    if (!destination.startsWith(originalApi + '/'))
+      throw new Error('Unexpected Web rewrite destination: ' + source);
+    return {
+      source,
+      destination: brand.api + destination.slice(originalApi.length),
+    };
+  });
   await writeFile(
     join(destination, 'vercel.json'),
     JSON.stringify(config, null, 2) + '\n',
