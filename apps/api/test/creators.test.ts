@@ -10,6 +10,7 @@ import {
 } from '@shortvideo/runtime';
 import type {
   AdminDrama,
+  AdminCreatorReport,
   CreatorOverview,
   CreatorExport,
   CreatorWebLogin,
@@ -436,6 +437,25 @@ test('creator onboarding, upload attribution and private work metrics', async ()
     assert.deepEqual(report.overview.salesDays.at(-1)?.sales, work.sales);
     const otherTotals = await json<CreatorOverview>(
       await call(overview, 'GET', undefined, second.accessToken),
+    );
+    const reports = '/admin/api/v1/analytics/creators/';
+    const selected = await json<AdminCreatorReport>(
+      await call(reports + first.user.id + '?days=7'),
+    );
+    assert.equal(selected.plays, totals.plays);
+    assert.deepEqual(selected.sales, totals.sales);
+    assert.deepEqual(
+      new Set(selected.items.map((item) => item.id)),
+      new Set([extraWork, drama]),
+    );
+    const separate = await json<AdminCreatorReport>(
+      await call(reports + second.user.id + '?days=7'),
+    );
+    assert.equal(separate.plays, 0);
+    assert.equal(separate.items.length, 1);
+    assert.equal(
+      (await call(reports + second.user.id + '?days=120')).status,
+      400,
     );
     assert.equal(otherTotals.workCount, 1);
     assert.equal(otherTotals.plays, 0);

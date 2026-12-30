@@ -6,6 +6,7 @@
   "outputDirectory": "dist",
   "regions": ["sin1"],
   "crons": [
+    { "path": "/internal/maintenance/publications", "schedule": "* * * * *" },
     {
       "path": "/internal/maintenance/uploads",
       "schedule": "0 2 * * *"

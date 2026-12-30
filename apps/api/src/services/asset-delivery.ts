@@ -30,6 +30,44 @@ const signature = (id: string, expires: number, display: Variant) =>
       expires,
   );
 
+export async function episodeCovers(
+  episodes: { coverAssetId?: string | null }[],
+) {
+  const ids = [
+    ...new Set(
+      episodes.flatMap((e) => (e.coverAssetId ? [e.coverAssetId] : [])),
+    ),
+  ];
+  const urls = new Map<string, string>();
+  if (!ids.length) return urls;
+  const rows = await query<{
+    id: string;
+    bucket: string;
+    key: string;
+    card: boolean | null;
+    display: boolean | null;
+  }>(
+    `
+   SELECT id,bucket,object_key AS key,has_card_image AS card,has_display_image AS display
+   FROM operation_assets WHERE id=ANY($1::uuid[]) AND status='ready' LIMIT $2`,
+    [ids, ids.length],
+  );
+  await Promise.all(
+    rows.map(async (row) =>
+      urls.set(
+        row.id,
+        await assetUrl(
+          row.id,
+          row.bucket,
+          row.key,
+          row.card ? 'card' : !!row.display,
+        ),
+      ),
+    ),
+  );
+  return urls;
+}
+
 export async function assetUrl(
   id: string,
   bucket: string,

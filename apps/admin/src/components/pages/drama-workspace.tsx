@@ -376,6 +376,17 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
                             </td>
                             <td>
                               <Badge status={episode.status} />
+                              {episode.scheduledAt && (
+                                <p className="muted">
+                                  {episode.scheduledApproved
+                                    ? '已验收，定时发布'
+                                    : '计划发布'}{' '}
+                                  ·{' '}
+                                  {new Date(
+                                    episode.scheduledAt,
+                                  ).toLocaleString()}
+                                </p>
+                              )}
                             </td>
                             <td>
                               {episode.versionStatus === 'revoked' ? (

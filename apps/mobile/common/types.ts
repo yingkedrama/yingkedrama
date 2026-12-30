@@ -12,6 +12,8 @@ export type Drama = {
   seriesStatus?: 'ongoing' | 'completed';
 };
 export type Episode = {
+  trialSeconds?: number;
+  coverUrl?: string | null;
   devicePlaybackRequired?: boolean;
   accessPolicy: 'free' | 'paid';
   id: string;
@@ -70,6 +72,7 @@ export type HistoryItem = {
 };
 export type PlaybackQuality = '480p' | '720p';
 export type Playback = {
+  trialSeconds?: number;
   qualities?: PlaybackQuality[];
   adaptive?: boolean;
   videoWidth?: number;

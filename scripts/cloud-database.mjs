@@ -11,6 +11,7 @@ if (ouba) process.argv.splice(3, 2);
 const snapshotOnly = process.argv[3] === '--snapshot';
 const grantsOnly = process.argv[3] === '--community-grants';
 const releaseGrantsOnly = process.argv[3] === '--publication-grants';
+const trialGrantsOnly = process.argv[3] === '--trial-grants';
 const cpGrantsOnly = process.argv[3] === '--cp-grants';
 const destination = process.argv[3] === '--destination';
 const migrate = process.argv[3] === '--migrate';
@@ -21,11 +22,12 @@ if (
     !migrate &&
     !snapshotOnly &&
     !grantsOnly &&
+    !trialGrantsOnly &&
     !cpGrantsOnly &&
     !releaseGrantsOnly)
 )
   throw new Error(
-    'Expected no arguments, --destination, --migrate, --snapshot, --community-grants, --cp-grants or --publication-grants',
+    'Expected no arguments, --destination, --migrate, --snapshot, --community-grants, --cp-grants, --trial-grants or --publication-grants',
   );
 const folder = new URL(
   ouba
@@ -38,6 +40,24 @@ const folder = new URL(
 const pg = createRequire(
   new URL('../packages/database/package.json', import.meta.url),
 )('pg');
+
+async function trialGrants(db) {
+  await db.query(`REVOKE ALL ON app.episode_trial_clips FROM yingke_api, yingke_worker;
+    GRANT SELECT ON app.episode_trial_clips TO yingke_api;
+    GRANT SELECT, INSERT ON app.episode_trial_clips TO yingke_worker`);
+  const { rows } = await db.query(
+    `SELECT role, permission, has_table_privilege(role,'app.episode_trial_clips',permission) AS granted
+     FROM unnest(ARRAY['yingke_api','yingke_worker','yingke_payments','public']) AS r(role)
+     CROSS JOIN unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) AS p(permission)`,
+  );
+  for (const { role, permission, granted } of rows) {
+    const expected =
+      (role === 'yingke_api' && permission === 'SELECT') ||
+      (role === 'yingke_worker' && ['SELECT', 'INSERT'].includes(permission));
+    if (granted !== expected)
+      throw new Error('Trial clip privilege check failed');
+  }
+}
 
 async function restrictedGrants(db, publications = releaseGrantsOnly) {
   const grants = publications
@@ -102,6 +122,7 @@ if (
     migrate ||
     snapshotOnly ||
     grantsOnly ||
+    trialGrantsOnly ||
     cpGrantsOnly ||
     releaseGrantsOnly) &&
     !ownerUrl.hostname.endsWith('.ap-southeast-1.aws.neon.tech')) ||
@@ -154,7 +175,13 @@ if (migrate) {
 }
 const record = new URL('database-identities.json', folder);
 let identities;
-if (snapshotOnly || grantsOnly || cpGrantsOnly || releaseGrantsOnly) {
+if (
+  snapshotOnly ||
+  grantsOnly ||
+  trialGrantsOnly ||
+  cpGrantsOnly ||
+  releaseGrantsOnly
+) {
   const { snapshot, communityGrants } = await import('./cloud-community.mjs');
   const db = new pg.Client({
     connectionString: ownerUrl.href,
@@ -190,7 +217,8 @@ if (snapshotOnly || grantsOnly || cpGrantsOnly || releaseGrantsOnly) {
     if (snapshotOnly) await snapshot(db, folder, pg);
     else {
       await db.query('BEGIN');
-      if (cpGrantsOnly || releaseGrantsOnly) await restrictedGrants(db);
+      if (trialGrantsOnly) await trialGrants(db);
+      else if (cpGrantsOnly || releaseGrantsOnly) await restrictedGrants(db);
       else await communityGrants(db);
       await db.query('COMMIT');
       console.log('Verified restricted table privileges');
@@ -356,6 +384,7 @@ try {
     await restrictedGrants(owner, false);
   if (files.includes('0052_creator_publications.sql'))
     await restrictedGrants(owner, true);
+  if (files.includes('0057_episode_trials.sql')) await trialGrants(owner);
   await owner.query('COMMIT');
   transaction = false;
   for (const name of ['api', 'worker', 'payments']) {

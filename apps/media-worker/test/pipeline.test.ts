@@ -17,6 +17,7 @@ import {
 } from '@shortvideo/runtime';
 import { DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { command, probe, MediaError } from '../src/process';
+import { buildNextTrial } from '../src/trials';
 import { processTask } from '../src/pipeline';
 import { fragmentKey } from '@shortvideo/runtime/upload-source';
 test('real transcode, duplicate delivery, lease recovery and permanent damaged-file failure', async (t) => {
@@ -224,7 +225,7 @@ test('real transcode, duplicate delivery, lease recovery and permanent damaged-f
     );
     await t.test(
       '720p and 480p use distinct IVs and decode at different resolutions',
-      async () => {
+      async (subtest) => {
         const hd = join(dir, 'hd.mp4');
         await command(env.FFMPEG_PATH, [
           '-hide_banner',
@@ -266,6 +267,62 @@ test('real transcode, duplicate delivery, lease recovery and permanent damaged-f
           [f.versionId],
         );
         assert.ok(index?.low_playlist);
+        await subtest.test(
+          'a paid preview is a separate encrypted clip with no duplicate publication',
+          async () => {
+            const drama = randomUUID(),
+              episode = randomUUID();
+            try {
+              await query(
+                "INSERT INTO dramas(id,title) VALUES($1,'付费试看')",
+                [drama],
+              );
+              await query(
+                `INSERT INTO episodes(id,drama_id,episode_no,title,media_asset_id,active_media_version_id,status,published_at,access_policy,trial_seconds)
+              SELECT $1,$2,1,'短片',media_asset_id,id,'published',now(),'paid',2 FROM media_versions WHERE id=$3`,
+                [episode, drama, f.versionId],
+              );
+              const results = await Promise.all([
+                buildNextTrial(episode),
+                buildNextTrial(episode),
+              ]);
+              assert.equal(results.filter(Boolean).length, 1);
+              const [clip] = await query<{
+                id: string;
+                bucket: string;
+                object_key: string;
+                playlist: string;
+                wrapped_key: WrappedKey;
+              }>('SELECT * FROM episode_trial_clips WHERE version_id=$1', [
+                f.versionId,
+              ]);
+              assert.ok(clip);
+              objects.push({ bucket: clip.bucket, key: clip.object_key });
+              for (const name of clip.playlist
+                .split('\n')
+                .filter((name) => name.endsWith('.ts')))
+                objects.push({
+                  bucket: clip.bucket,
+                  key: clip.object_key.replace('index.m3u8', name),
+                });
+              assert.notEqual(clip.id, f.versionId);
+              assert.match(clip.playlist, /#EXTINF:2(\.0+)?,/);
+              assert.equal(clip.playlist.includes('seg00001.ts'), false);
+              assert.notDeepEqual(
+                unwrapMediaKey(clip.wrapped_key, clip.id),
+                unwrapMediaKey(index.wrapped_key, f.versionId),
+              );
+              assert.equal(await buildNextTrial(episode), false);
+            } finally {
+              await query(
+                'DELETE FROM episode_trial_clips WHERE version_id=$1',
+                [f.versionId],
+              );
+              await query('DELETE FROM episodes WHERE id=$1', [episode]);
+              await query('DELETE FROM dramas WHERE id=$1', [drama]);
+            }
+          },
+        );
         assert.ok(index.variant_rates?.length === 4);
         assert.ok(
           (index.variant_rates[0] ?? 0) > (index.variant_rates[2] ?? 0),

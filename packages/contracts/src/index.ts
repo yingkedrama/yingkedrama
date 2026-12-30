@@ -144,6 +144,15 @@ export const episodeInput = z
     title: episodeTitle,
   })
   .strict();
+export const creatorEpisodeEdit = z
+  .object({
+    rowVersion,
+    title: episodeTitle,
+    trialSeconds: z.number().int().min(0).max(300),
+    coverAssetId: uuid.nullable(),
+    scheduledAt: z.iso.datetime().nullable(),
+  })
+  .strict();
 export const creatorEpisodeInput = episodeInput.pick({ title: true });
 export const episodeReturnInput = z
   .object({
@@ -395,7 +404,16 @@ export interface AdminDrama extends Drama, DramaCpSettings {
   creatorName: string | null;
   creatorBindingLocked: boolean;
 }
+export interface EpisodeReviewPage extends Page<Episode> {
+  total: number;
+}
 export interface Episode {
+  trialSeconds?: number;
+  trialReady?: boolean;
+  scheduledAt?: string | null;
+  scheduledApproved?: boolean;
+  coverAssetId?: string | null;
+  coverUrl?: string | null;
   id: string;
   dramaId: string;
   dramaTitle: string;
@@ -430,6 +448,14 @@ export interface CreatorDramaDetail {
     | 'progress'
     | 'rejectionReason'
     | 'sourceFilename'
+    | 'coverAssetId'
+    | 'coverUrl'
+    | 'scheduledAt'
+    | 'scheduledApproved'
+    | 'trialSeconds'
+    | 'trialReady'
+    | 'accessPolicy'
+    | 'durationMs'
   > & { pendingReview: boolean; hasMedia: boolean })[];
 }
 export interface Asset {
@@ -475,6 +501,7 @@ export interface Recommendation {
 }
 export type PlaybackQuality = '480p' | '720p';
 export interface Playback {
+  trialSeconds?: number;
   /** Server UUID used for playback events, tracing and session-scoped release. */
   playbackSessionId: string;
   qualities?: PlaybackQuality[];

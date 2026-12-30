@@ -39,6 +39,7 @@ import { createPreview } from '../services/media';
 import * as auth from '../services/auth';
 import * as operators from '../repositories/auth';
 import * as repo from '../repositories/content';
+import { adminCreatorReport } from '../services/creators';
 import { creatorOptions } from '../repositories/creators';
 import * as content from '../services/content';
 import * as uploads from '../services/uploads';
@@ -179,19 +180,23 @@ export function admin(gateways: GatewaySource) {
     );
   });
   admin.get('/overview', async (c) => c.json(await repo.overview()));
-  admin.get('/creators', permit('content:write'), async (c) => {
-    const input = z
-      .object({
-        q: creatorSearch.optional(),
-        cursor: uuid.optional(),
-      })
-      .parse(c.req.query());
-    const rows = await creatorOptions(input.q ?? '', input.cursor ?? null);
-    return c.json({
-      items: rows.slice(0, 20),
-      nextCursor: rows.length > 20 ? (rows[19]?.id ?? null) : null,
-    });
-  });
+  admin.get(
+    '/creators',
+    permit('content:write', 'analytics:read'),
+    async (c) => {
+      const input = z
+        .object({
+          q: creatorSearch.optional(),
+          cursor: uuid.optional(),
+        })
+        .parse(c.req.query());
+      const rows = await creatorOptions(input.q ?? '', input.cursor ?? null);
+      return c.json({
+        items: rows.slice(0, 20),
+        nextCursor: rows.length > 20 ? (rows[19]?.id ?? null) : null,
+      });
+    },
+  );
   admin.get(
     '/dramas',
     permit(
@@ -323,6 +328,13 @@ export function admin(gateways: GatewaySource) {
       return c.json(await repo.episodes(dramaId ? id(dramaId) : null));
     },
   );
+  admin.get('/reviews', permit('content:publish'), async (c) => {
+    const { after, focus } = z
+      .object({ after: uuid.optional(), focus: uuid.optional() })
+      .strict()
+      .parse(c.req.query());
+    return c.json(await repo.reviewPage(after, focus));
+  });
   admin.get(
     '/jobs/queue',
     permit('media:upload', 'content:write', 'content:publish'),
@@ -585,7 +597,7 @@ export function admin(gateways: GatewaySource) {
         assetId,
       ]);
       const [a] = await query(
-        `UPDATE operation_assets a SET status='archived',row_version=row_version+1,updated_at=now() WHERE id=$1 AND row_version=$2 AND NOT EXISTS(SELECT 1 FROM dramas WHERE cover_asset_id=a.id OR cp_cover_asset_id=a.id OR cover_source_asset_id=a.id OR ranking_cover_asset_id=a.id OR featured_cover_asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM banners WHERE image_asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM drama_cast WHERE image_asset_id=a.id) RETURNING id`,
+        `UPDATE operation_assets a SET status='archived',row_version=row_version+1,updated_at=now() WHERE id=$1 AND row_version=$2 AND NOT EXISTS(SELECT 1 FROM dramas WHERE cover_asset_id=a.id OR cp_cover_asset_id=a.id OR cover_source_asset_id=a.id OR ranking_cover_asset_id=a.id OR featured_cover_asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM banners WHERE image_asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM drama_cast WHERE image_asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM episodes WHERE cover_asset_id=a.id AND deleted_at IS NULL) RETURNING id`,
         [assetId, input.rowVersion],
         db,
       );
@@ -667,6 +679,18 @@ export function admin(gateways: GatewaySource) {
         ),
       ),
   );
+  admin.get('/analytics/creators/:id', permit('analytics:read'), async (c) => {
+    const actor = c.get('session').actor;
+    const creatorId = id(c.req.param('id'));
+    const { days, cursor } = z
+      .object({ days: z.enum(['7', '14', '30']), cursor: uuid.optional() })
+      .strict()
+      .parse(c.req.query());
+    await rateLimit('admin:creator-report:' + actor.id, 30, 60);
+    return c.json(
+      await adminCreatorReport(actor, creatorId, Number(days), cursor ?? null),
+    );
+  });
   admin.get('/analytics', permit('analytics:read'), async (c) =>
     c.json(
       await repo.analytics(

@@ -2,6 +2,9 @@
 import { useState } from 'react';
 import type {
   OfficialGroup,
+  AdminCreatorReport,
+  CreatorOption,
+  CreatorSale,
   Session,
   Banner,
   Recommendation,
@@ -12,7 +15,11 @@ import type {
   Page,
   Permission,
 } from '@shortvideo/contracts';
-import { permissions, permissionLabelsFor } from '@shortvideo/contracts';
+import {
+  currencyDigits,
+  permissions,
+  permissionLabelsFor,
+} from '@shortvideo/contracts';
 import { brand } from '../../lib/brand';
 import { reward } from '../../lib/reward';
 import { api, useResource, errorText, dateText } from '../../lib/client';
@@ -461,6 +468,178 @@ function AccountForm({
     </Modal>
   );
 }
+function creatorSales(sales: CreatorSale[]) {
+  return (
+    sales
+      .map(({ currency, netMinor }) => {
+        const digits = currencyDigits(currency);
+        const sign = netMinor.startsWith('-') ? '-' : '';
+        const amount = netMinor.replace(/^-/, '').padStart(digits + 1, '0');
+        return (
+          currency +
+          ' ' +
+          sign +
+          (digits
+            ? amount.slice(0, -digits) + '.' + amount.slice(-digits)
+            : amount)
+        );
+      })
+      .join(' / ') || '—'
+  );
+}
+function CreatorReport({ days }: { days: number }) {
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  const [selected, select] = useState<CreatorOption | null>(null);
+  const [pages, setPages] = useState(['']);
+  const [matches, setMatches] = useState(['']);
+  const cursor = pages.at(-1);
+  const options = useResource<Page<CreatorOption>>(
+    query
+      ? '/creators?q=' +
+          encodeURIComponent(query) +
+          (matches.at(-1) ? '&cursor=' + matches.at(-1) : '')
+      : null,
+  );
+  const report = useResource<AdminCreatorReport>(
+    selected
+      ? '/analytics/creators/' +
+          selected.id +
+          '?days=' +
+          days +
+          (cursor ? '&cursor=' + cursor : '')
+      : null,
+  );
+  const data = report.data;
+  const next = data?.nextCursor;
+  const more = options.data?.nextCursor;
+  return (
+    <section className="panel creator-report">
+      <h2>创作者数据</h2>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          select(null);
+          setMatches(['']);
+          setQuery(search.trim());
+          options.reload();
+        }}
+      >
+        <input
+          aria-label="创作者昵称或 UID"
+          placeholder="完整昵称或 UID"
+          required
+          maxLength={254}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <Button type="submit" disabled={!search.trim()}>
+          查询创作者
+        </Button>
+      </form>
+      {!selected && query && (
+        <State
+          loading={options.loading}
+          error={options.error}
+          retry={options.reload}
+          empty={options.data?.items.length === 0}
+          emptyTitle="没有匹配的创作者"
+          emptyText="请核对完整昵称或 UID"
+        >
+          {options.data?.items.map((item) => (
+            <Button
+              key={item.id}
+              variant="secondary"
+              onClick={() => {
+                setPages(['']);
+                select(item);
+              }}
+            >
+              {item.displayName} · {item.id}
+            </Button>
+          ))}
+          {matches.length > 1 && (
+            <Button onClick={() => setMatches(matches.slice(0, -1))}>
+              上一页
+            </Button>
+          )}
+          {more && (
+            <Button onClick={() => setMatches([...matches, more])}>
+              下一页
+            </Button>
+          )}
+        </State>
+      )}
+      {selected && (
+        <State
+          loading={report.loading}
+          error={report.error}
+          retry={report.reload}
+        >
+          {data && (
+            <>
+              <h3>
+                {selected.displayName} · 最近 {days} 天
+              </h3>
+              <p className="muted">UID {selected.id}</p>
+              <div className="creator-summary">
+                {[
+                  ['作品', data.workCount],
+                  ['播放次数', data.plays],
+                  ['观看人数', data.viewers],
+                  ['追剧', data.favorites],
+                  ...(data.sales
+                    ? [['净销售额', creatorSales(data.sales)]]
+                    : []),
+                ].map(([label, value]) => (
+                  <div key={label}>
+                    <small>{label}</small>
+                    <strong>{value}</strong>
+                  </div>
+                ))}
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>作品</th>
+                      <th>播放次数</th>
+                      <th>观看人数</th>
+                      <th>追剧</th>
+                      {data.sales && <th>净销售额</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.items.map((item) => (
+                      <tr key={item.id}>
+                        <td>{item.title}</td>
+                        <td>{item.plays}</td>
+                        <td>{item.viewers}</td>
+                        <td>{item.favorites}</td>
+                        {item.sales && <td>{creatorSales(item.sales)}</td>}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {data.workCount === 0 && <p>暂无作品</p>}
+              {cursor && (
+                <Button onClick={() => setPages(pages.slice(0, -1))}>
+                  上一页
+                </Button>
+              )}
+              {next && (
+                <Button onClick={() => setPages([...pages, next])}>
+                  下一页
+                </Button>
+              )}
+            </>
+          )}
+        </State>
+      )}
+    </section>
+  );
+}
 export function Analytics() {
   const [days, setDays] = useState(7);
   const report = useResource<AnalyticsData>('/analytics?days=' + days);
@@ -504,6 +683,7 @@ export function Analytics() {
           导出趋势
         </Button>
       </PageHeader>
+      <CreatorReport days={days} />
       <State
         loading={report.loading}
         error={report.error}

@@ -17,7 +17,7 @@
           :style="{left:(markPosition.x * 50 + 6) + '%',top:(markPosition.y * 100) + '%'}">{{ traceLabel(playback.authorization.playbackSessionId) }}</text>
       </video>
       <!-- #endif -->
-      <image v-if="(!frameVisible || error) && (feedItem?.coverUrl || detail?.drama.coverUrl)" class="player__poster" :src="feedItem?.coverUrl || detail?.drama.coverUrl || ''" :mode="feedMode && !landscape ? 'aspectFill' : 'aspectFit'" />
+      <image v-if="(!frameVisible || error) && (current?.coverUrl || feedItem?.coverUrl || detail?.drama.coverUrl)" class="player__poster" :src="current?.coverUrl || feedItem?.coverUrl || detail?.drama.coverUrl || ''" :mode="feedMode && !landscape ? 'aspectFill' : 'aspectFit'" />
       <view v-if="!clean && !error && frameVisible && density && !panel && !commentOpen && !sheet && !chatOpen" class="bullet-overlay">
         <text v-for="line in floating" :key="line.id" class="bullet" :max-lines="1"
           :style="{ top: line.top + 'px', transform: 'translateX(' + line.x + 'px)' }">{{ line.body }}</text>
@@ -32,6 +32,7 @@
       <text class="expand-label">退出全屏</text>
     </view>
     <!-- #endif -->
+    <text v-if="playback?.authorization.trialSeconds && !clean && !error" class="trial-badge" role="button" @click="purchase">试看 {{ playback?.authorization.trialSeconds }} 秒 · 解锁正片</text>
     <view v-if="clean && !error"  class="clean-exit" role="button" aria-label="退出清屏" @click="clean = false" />
     <view v-if="wide" class="row wide-top">
       <view :class="['tap-icon','round-back',dark ? 'night-outline' : '']" role="button" aria-label="返回" @click="back">
@@ -56,6 +57,7 @@
         <view v-for="ep in ordered" :id="'item-' + ep.id" :key="ep.id"
           :class="['pad-row','directory-item', ep.id === episodeId ? (dark ? 'pad-soft-dark' : 'selected-option') : '']"
           role="button" :aria-label="'第' + ep.episodeNo + '集'" @click="selectFromSheet(ep.id)">
+          <image v-if="ep.coverUrl" class="episode-art" :src="ep.coverUrl || ''" mode="aspectFill" />
           <text :class="['pad-title','directory-no',ink,ep.id === episodeId ? 'hot' : '']">{{ ep.episodeNo < 10 ? '0' : '' }}{{ ep.episodeNo }}</text>
           <view class="list-info">
             <text :class="['pad-copy','pad-ellipsis',ink]" :max-lines="1">{{ ep.title || '第 ' + ep.episodeNo + ' 集' }}</text>
@@ -125,8 +127,8 @@
     <view v-if="error" class="player__error-scrim" />
     <scroll-view v-if="loading || error" class="player__feedback-scroll" direction="vertical">
       <view class="player__feedback">
-      <view v-if="error" class="player__retry-icon"><image class="player__retry-mark" src="/static/glyphs/player-retry.png" /></view>
-      <text class="player__feedback-title mb-20">{{ loading ? '好故事，马上开始' : feedEmpty ? '暂无推荐视频' : '播放暂时中断' }}</text>
+      <view v-if="error && !purchaseRequired" class="player__retry-icon"><image class="player__retry-mark" src="/static/glyphs/player-retry.png" /></view>
+      <text class="player__feedback-title mb-20">{{ loading ? '好故事，马上开始' : feedEmpty ? '暂无推荐视频' : purchaseRequired ? (playback?.authorization.trialSeconds ? '试看结束' : '解锁本集') : '播放暂时中断' }}</text>
       <text class="player__feedback-copy mb-20">{{ loading ? '正在获取安全播放地址…' : error }}</text>
       <button v-if="error" class="primary-button player__retry-button mb-16" @click="purchaseRequired ? openSheet() : retry()">{{ purchaseRequired ? '查看全部分集' : feedMode && !feedItem ? '重新加载' : '重新播放' }}</button>
       <button v-if="error && deviceSetup" class="secondary-button mb-20" @click="verifyPlaybackDevice">验证播放设备</button>
@@ -140,7 +142,7 @@
     <view v-if="!loading && !wide && !clean" :class="['player__bottom', feedMode && !landscape ? 'player__bottom-feed' : '', landscape ? 'player__bottom-landscape' : '']">
       <view :class="['player__caption', !landscape ? 'player__caption-portrait' : '']">
         <text class="player__title" :max-lines="landscape ? 1 : 2">{{ feedItem?.title || detail?.drama.title }}{{ current || feedItem ? ' · 第 ' + (feedItem?.episodeNo || current?.episodeNo) + ' 集' : '' }}</text>
-        <text v-if="!landscape" class="player__summary caption-guide">{{ feedMode ? '向上滑动，进入下一条' : '向上滑动，进入下一集' }}</text>
+        <text v-if="!landscape" class="player__summary caption-guide" :max-lines="1">{{ feedMode ? '向上滑动，进入下一条' : episodeSubtitle || '向上滑动，进入下一集' }}</text>
       </view>
       <view v-if="playback && !error" class="player__position">
         <view class="player__seek-area phone-seek" @touchstart.stop="beginSeekPreview" @touchend.stop @touchcancel.stop="cancelSeekPreview" @click.stop @wheel.stop>
@@ -566,6 +568,11 @@ let hidden = false,
 const current = computed<Episode | undefined>(() =>
   detail.value?.episodes.find((e) => e.id === episodeId.value),
 );
+const episodeSubtitle = computed(() => {
+  const episode = current.value;
+  if (!episode || episode.title.replace(/\s+/g, '') === '第' + episode.episodeNo + '集') return '';
+  return episode.title;
+});
 // #ifdef WEB
 let interrupted = false;
 const webVideoId = 'yingke-web-video-' + clientId();
@@ -1041,6 +1048,11 @@ function onEnded(generation: number) {
     controller.update(generation, positionMs.value);
   }
   report('end');
+  if (playback.value?.authorization.trialSeconds) {
+    purchaseRequired.value = true;
+    error.value = '购买本集或整剧后继续观看';
+    return;
+  }
   void controller.flush().catch(() => {});
   if (!feedMode.value && !anySheet() && uni.getStorageSync('yingke.autoNext') !== false) next();
 }
@@ -1506,4 +1518,6 @@ onUnmounted(() => {
 .order-bar { margin: 4px 0 16px 6px; }
 .directory-tip { margin: 8px 6px 0; }
 .night-note { color: #cbbcc9; background-color: #2a202b; }
+.trial-badge { position: absolute; top: 112px; left: 16px; padding: 7px 12px; border-radius: 16px; font-size: 13px; background-color: rgba(22, 18, 25, 0.78); color: #ffffff; }
+.episode-art { width: 36px; height: 48px; border-radius: 4px; margin-right: 8px; }
 </style>

@@ -33,6 +33,7 @@ const unavailable = () =>
 const coverPreview =
   /^GET studio\/dramas\/[\da-f-]{36}\/covers\/(poster|ranking|featured|cp|source)$/;
 const studioRoutes = [
+  /^PATCH studio\/dramas\/[\da-f-]{36}\/episodes\/[\da-f-]{36}$/i,
   /^(GET|POST|PATCH) studio\/background$/,
   /^(GET|POST) studio\/publications$/,
   /^PATCH studio\/publications\/[a-f0-9-]{36}$/i,

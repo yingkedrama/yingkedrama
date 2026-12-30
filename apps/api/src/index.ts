@@ -1,3 +1,4 @@
+import { publishDueEpisodes } from './services/content';
 import { validateRuntime } from '@shortvideo/runtime';
 import { serve } from '@hono/node-server';
 import { env, connectRuntime, closeRuntime } from '@shortvideo/runtime';
@@ -22,8 +23,15 @@ const server = serve(
   },
   (info) => console.log(`API listening on http://${env.API_HOST}:${info.port}`),
 );
+const scheduleTimer = setInterval(() => {
+  void publishDueEpisodes().catch(() =>
+    console.error('Scheduled publication scan failed'),
+  );
+}, 30000);
+scheduleTimer.unref();
 for (const signal of ['SIGINT', 'SIGTERM'])
   process.on(signal, () => {
+    clearInterval(scheduleTimer);
     closeCommunityStreams();
     server.close(() => {
       void Promise.all([pool.end(), closeRuntime()]).then(() =>

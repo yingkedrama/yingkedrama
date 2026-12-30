@@ -1,5 +1,9 @@
 # 数据库模型与访问规范
 
+迁移 0055 至 0057 增加分集封面、批准版本、发布时间、重试租约、试看时长、试看片和会话关联。发布顺序及约束验收见[分集发布与试看](feedback-2026-12-30.md)。
+
+上线前按下文流程为每个品牌单独加密备份，执行并复跑 0055–0057。执行 `pnpm infra:cloud-db --trial-grants`（藕吧在选项前加 `--brand ouba`），验证 API 对试看片表只读、媒体 Worker 仅可读取与插入、支付和 PUBLIC 无权限。校验失败时回滚授权并暂停部署。
+
 ## 事实来源与迁移
 
 使用 PostgreSQL 17，业务 schema 为 `app`。初始结构见 [0001_initial.sql](../packages/database/migrations/0001_initial.sql)，迁移由 [database 工作区](../packages/database/README.md) 执行。SQL 是当前结构的权威定义，后续 ORM 只能映射已有约束，不能另建一套隐式 schema。

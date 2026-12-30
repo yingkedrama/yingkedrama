@@ -711,6 +711,82 @@ async function refreshPublicationCache(
   ]);
 }
 
+async function activateEpisode(
+  db: Db,
+  id: string,
+  dramaId: string,
+  assetId: string,
+  versionId: string,
+  status: Drama['status'],
+) {
+  await repo.setEpisodePublished(db, id, assetId, versionId);
+  const updated = requireRow(
+    await repo.setDramaPublication(
+      db,
+      dramaId,
+      status === 'offline' ? 'offline' : 'published',
+    ),
+  );
+
+  return publicationRevisions(db, dramaId, updated.rowVersion);
+}
+
+// A short database lease avoids holding a transaction across object storage I/O.
+export async function publishDueEpisodes(episodeId?: string) {
+  const jobs = await repo.duePublications(episodeId);
+  const results = await Promise.allSettled(
+    jobs.map(async (job) => {
+      const [output] = await query<{ bucket: string; object_key: string }>(
+        "SELECT bucket,object_key FROM media_outputs WHERE media_version_id=$1 AND format='hls' LIMIT 1",
+        [job.versionId],
+      );
+      if (!output) throw conflict();
+      await storage.head(output.bucket, output.object_key);
+      const revisions = await transaction(async (db) => {
+        const episode = requireRow(await repo.lockEpisodeForReview(db, job.id));
+        if (
+          episode.rowVersion !== job.rowVersion ||
+          episode.future ||
+          episode.approvedVersionId !== job.versionId ||
+          episode.candidateVersionId !== job.versionId
+        )
+          throw conflict();
+        const drama = requireRow(
+          await repo.lockDramaForPublication(db, episode.dramaId),
+        );
+        const version = requireRow(
+          await repo.readyPublicationVersion(db, job.versionId),
+        );
+        if (!drama.coverAssetId) throw conflict();
+        await verifyAssets(db, drama.coverAssetId);
+        const changes = await activateEpisode(
+          db,
+          job.id,
+          episode.dramaId,
+          version.assetId,
+          job.versionId,
+          drama.status,
+        );
+        await audit(
+          db,
+          { role: 'system' },
+          crypto.randomUUID(),
+          'episode.schedule.publish',
+          'episode',
+          job.id,
+          { versionId: job.versionId },
+        );
+        return changes;
+      });
+      await refreshPublicationCache(revisions);
+    }),
+  );
+  return {
+    claimed: jobs.length,
+    published: results.filter((r) => r.status === 'fulfilled').length,
+  };
+}
+
 export async function publishEpisode(
   actor: Actor,
   requestId: string,
@@ -760,18 +836,34 @@ export async function publishEpisode(
         if (!drama.coverAssetId)
           throw new ApiError(409, 'COVER_REQUIRED', '请先为剧目设置封面');
         await verifyAssets(db, drama.coverAssetId);
-        await repo.setEpisodePublished(
+        if (episode.approvedVersionId === input.versionId) throw conflict();
+        if (episode.future) {
+          await db.query(
+            'UPDATE episodes SET approved_version_id=$2,row_version=row_version+1,updated_at=now(),publication_retry_at=NULL WHERE id=$1',
+            [id, input.versionId],
+          );
+          await audit(
+            db,
+            actor,
+            requestId,
+            'episode.schedule.approve',
+            'episode',
+            id,
+            {
+              versionId: input.versionId,
+              scheduledAt: episode.scheduledAt,
+              note: input.note,
+            },
+          );
+          return { id, revisions: null };
+        }
+        const revisions = await activateEpisode(
           db,
           id,
+          episode.dramaId,
           version.assetId,
           input.versionId,
-        );
-        const updated = requireRow(
-          await repo.setDramaPublication(
-            db,
-            episode.dramaId,
-            drama.status === 'offline' ? 'offline' : 'published',
-          ),
+          drama.status,
         );
         await audit(db, actor, requestId, 'episode.publish', 'episode', id, {
           versionId: input.versionId,
@@ -779,11 +871,7 @@ export async function publishEpisode(
         });
         return {
           id,
-          revisions: await publicationRevisions(
-            db,
-            episode.dramaId,
-            updated.rowVersion,
-          ),
+          revisions,
         };
       },
     ),

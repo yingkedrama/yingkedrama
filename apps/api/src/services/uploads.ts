@@ -695,7 +695,7 @@ export async function complete(
             [versionId],
           );
           const [episode] = await query(
-            `UPDATE episodes SET pending_media_asset_id=$2,row_version=row_version+1,updated_at=now()
+            `UPDATE episodes SET approved_version_id=NULL,publication_retry_at=NULL,pending_media_asset_id=$2,row_version=row_version+1,updated_at=now()
              WHERE id=$1 AND deleted_at IS NULL AND ($3::bigint IS NULL OR row_version=$3) RETURNING id`,
             [u.episode_id, assetId, input.episodeRowVersion ?? null],
             db,

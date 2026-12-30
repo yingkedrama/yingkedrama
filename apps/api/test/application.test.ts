@@ -10,6 +10,7 @@ import sharp from 'sharp';
 import { readFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createApp } from '../src/app';
 import { initializeAuth } from '../src/services/auth';
+import { publishDueEpisodes } from '../src/services/content';
 import { authorizeMedia } from '../src/services/media';
 import { displayImageKey } from '../src/services/asset-images';
 import {
@@ -28,6 +29,8 @@ import type {
   Drama,
   Episode,
   EpisodeUploadBatch,
+  EpisodeReviewPage,
+  Overview,
   Page,
   UploadTicket,
   Playback,
@@ -787,6 +790,105 @@ test('application authorization, transactions, upload verification and publicati
             { idempotency },
           ),
         );
+      },
+    );
+    await t.test(
+      'review totals match the paged queue and only approved due versions go live once',
+      async () => {
+        const current = (
+          await ok<Episode[]>(
+            await call('/admin/api/v1/episodes?dramaId=' + ids.drama),
+          )
+        )[0];
+        assert.ok(current?.activeMediaVersionId && current.mediaAssetId);
+        const queue = async () =>
+          await ok<EpisodeReviewPage>(await call('/admin/api/v1/reviews'));
+        const prior = await queue(),
+          id = randomUUID();
+        try {
+          await query(
+            `INSERT INTO episodes(id,drama_id,episode_no,title,pending_media_asset_id,scheduled_at) VALUES($1,$2,2,'定时验收',$3,now()+interval '1 hour')`,
+            [id, ids.drama, current.mediaAssetId],
+          );
+          const before = await queue();
+          assert.equal(before.total, prior.total + 1);
+          assert.equal(
+            (await ok<Overview>(await call('/admin/api/v1/overview'))).review,
+            before.total,
+          );
+          // Force the first page to overflow. Historical versions, existing
+          // tasks and the pinned deep link must not skew the reported total.
+          const extra = Array.from({ length: 51 }, () => randomUUID());
+          try {
+            await query(
+              `INSERT INTO episodes(id,drama_id,episode_no,title,pending_media_asset_id)
+              SELECT id,$2,n+2,'分页验收',$3 FROM unnest($1::uuid[]) WITH ORDINALITY AS batch(id,n)`,
+              [extra, ids.drama, current.mediaAssetId],
+            );
+            const url = '/admin/api/v1/reviews?focus=' + id;
+            const first = await ok<EpisodeReviewPage>(await call(url));
+            assert.equal(first.total, before.total + 51);
+            assert.equal(first.items[0]?.id, id);
+            assert.equal(first.items.length, 50);
+            assert.ok(first.nextCursor);
+            const second = await ok<EpisodeReviewPage>(
+              await call(url + '&after=' + first.nextCursor),
+            );
+            assert.equal(second.total, first.total);
+            assert.ok(second.items.length > 0);
+            assert.ok(
+              !second.items.some((item) =>
+                first.items.some((entry) => entry.id === item.id),
+              ),
+            );
+          } finally {
+            await query('DELETE FROM episodes WHERE id=ANY($1::uuid[])', [
+              extra,
+            ]);
+          }
+          const request = {
+            versionId: current.activeMediaVersionId,
+            rowVersion: '1',
+            checks: [true, true, true, true],
+            note: 'schedule',
+          };
+          const path = '/admin/api/v1/episodes/' + id + '/publish',
+            idempotency = randomUUID();
+          await ok(await call(path, 'POST', request, { idempotency }));
+          await ok(await call(path, 'POST', request, { idempotency }));
+          assert.equal((await queue()).total, prior.total);
+          assert.equal((await publishDueEpisodes(id)).claimed, 0);
+          await query(
+            "UPDATE episodes SET scheduled_at=now()-interval '1 second' WHERE id=$1",
+            [id],
+          );
+          const results = await Promise.all([
+            publishDueEpisodes(id),
+            publishDueEpisodes(id),
+          ]);
+          assert.equal(
+            results.reduce((sum, r) => sum + r.published, 0),
+            1,
+          );
+          const [row] = await query<{
+            status: string;
+            approved_version_id: string | null;
+          }>('SELECT status,approved_version_id FROM episodes WHERE id=$1', [
+            id,
+          ]);
+          assert.deepEqual(row, {
+            status: 'published',
+            approved_version_id: null,
+          });
+        } finally {
+          await query('DELETE FROM episodes WHERE id=$1', [id]);
+          await query('DELETE FROM admin_audit_logs WHERE resource_id=$1', [
+            id,
+          ]);
+          await query('DELETE FROM idempotency_records WHERE scope=$1', [
+            'episode.publish:' + id,
+          ]);
+        }
       },
     );
     await t.test(

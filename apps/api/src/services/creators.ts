@@ -1,5 +1,9 @@
 import { transaction } from '@shortvideo/database';
-import type { Actor, CreatorExport } from '@shortvideo/contracts';
+import type {
+  Actor,
+  CreatorExport,
+  AdminCreatorReport,
+} from '@shortvideo/contracts';
 import { audit } from '../repositories/auth';
 import * as repo from '../repositories/creators';
 import { ApiError } from '../errors';
@@ -27,6 +31,46 @@ export async function overview(userId: string, days: number) {
     ...result,
     topWorks: await Promise.all(result.topWorks.map(withCover)),
   };
+}
+
+export function adminCreatorReport(
+  actor: Actor,
+  userId: string,
+  days: number,
+  cursor: string | null,
+): Promise<AdminCreatorReport> {
+  return transaction(async (db) => {
+    await db.query(
+      'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY',
+    );
+    const summary = await repo.creatorOverview(userId, days, db);
+    if (!summary)
+      throw new ApiError(404, 'CREATOR_NOT_FOUND', '未找到可查询的创作者');
+    const page = await repo.creatorWorks(userId, cursor, days, db);
+    if (!page?.enabled)
+      throw new ApiError(404, 'CREATOR_NOT_FOUND', '未找到可查询的创作者');
+    const money = actor.permissions.some(
+      (p) => p === 'orders:read' || p === 'finance:reconcile',
+    );
+    return {
+      workCount: summary.workCount,
+      plays: summary.plays,
+      viewers: summary.viewers,
+      favorites: summary.favorites,
+      sales: money ? summary.sales : null,
+      items: page.works
+        .slice(0, 10)
+        .map(({ id, title, plays, viewers, favorites, sales }) => ({
+          id,
+          title,
+          plays,
+          viewers,
+          favorites,
+          sales: money ? sales : null,
+        })),
+      nextCursor: page.works.length > 10 ? (page.works[9]?.id ?? null) : null,
+    };
+  });
 }
 
 export async function setCreatorEnabled(

@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { TranscodeQueue } from '../transcode-queue';
 import type {
+  EpisodeReviewPage,
   AdminDrama,
   Asset,
   Drama,
@@ -252,15 +253,26 @@ export function Uploads() {
   );
 }
 export function Review() {
-  const episodes = useResource<Episode[]>('/episodes', 10000);
-  const [selected, setSelected] = useState(() =>
+  const [focus] = useState(() =>
     typeof window !== 'undefined'
       ? (new URLSearchParams(window.location.search).get('episodeId') ?? '')
       : '',
   );
+  const [pages, setPages] = useState(['']);
+  const after = pages.at(-1);
+  const search = new URLSearchParams();
+  if (after) search.set('after', after);
+  if (focus) search.set('focus', focus);
+  const episodes = useResource<EpisodeReviewPage>(
+    '/reviews' + (search.size ? '?' + search : ''),
+    10000,
+  );
+  const next = episodes.data?.nextCursor;
+  const previous = () => setPages((stack) => stack.slice(0, -1));
+  const [selected, setSelected] = useState(focus);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const candidates = episodes.data?.filter(needsReview) ?? [];
+  const candidates = episodes.data?.items ?? [];
   const current =
     candidates.find((episode) => episode.id === selected) ?? candidates[0];
   const version = current?.candidateVersionId;
@@ -271,19 +283,44 @@ export function Review() {
         subtitle="每一次上线前，都值得认真看一遍。"
       />
       {message && <Notice>{message}</Notice>}
+      {after && !candidates.length && (
+        <Button onClick={previous}>上一页</Button>
+      )}
       <State
         loading={episodes.loading}
         error={episodes.error}
         empty={candidates.length === 0}
         emptyTitle="暂时没有待验收内容"
-        emptyText="转码完成后，新的分集会出现在这里。"
+        emptyText={
+          after
+            ? '本页已完成，请返回上一页。'
+            : '转码完成后，新的分集会出现在这里。'
+        }
         retry={episodes.reload}
       >
         <div className="review-layout">
           <section className="panel review-queue">
             <h2>
-              待验收分集 <span className="count">{candidates.length}</span>
+              待验收分集 <span className="count">{episodes.data?.total}</span>
             </h2>
+            {(after || next) && (
+              <div className="modal-actions">
+                <Button
+                  variant="secondary"
+                  disabled={!after || busy}
+                  onClick={previous}
+                >
+                  上一页
+                </Button>
+                <Button
+                  variant="secondary"
+                  disabled={!next || busy}
+                  onClick={() => next && setPages([...pages, next])}
+                >
+                  下一页
+                </Button>
+              </div>
+            )}
             {candidates.map((e) => (
               <button
                 key={e.id}
@@ -321,7 +358,7 @@ export function Review() {
             </div>
             {current && version && (
               <EpisodeReview
-                key={version}
+                key={current.id + ':' + version}
                 episode={current}
                 versionId={version}
                 onBusyChange={setBusy}

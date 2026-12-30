@@ -537,6 +537,68 @@ test('registered identities, session security and purchase lifecycle', async (t)
         await assert.rejects(playbackEntitlement(first.user.id, episode), {
           code: 'PURCHASE_REQUIRED',
         });
+        await test.test(
+          'trial sessions cannot read paid segments or survive a disabled preview',
+          async () => {
+            const clip = randomUUID(),
+              bearer = 'Bearer ' + first.accessToken,
+              viewer = await identify(bearer);
+            const open = () => createPlayback(viewer, bearer, episode);
+            try {
+              await query('UPDATE episodes SET trial_seconds=2 WHERE id=$1', [
+                episode,
+              ]);
+              await assert.rejects(open(), { code: 'PURCHASE_REQUIRED' });
+              await query(
+                `INSERT INTO episode_trial_clips(id,version_id,seconds,bucket,object_key,playlist,wrapped_key) VALUES($1,$2,2,$3,$4,$5,$6)`,
+                [
+                  clip,
+                  candidate,
+                  env.S3_BUCKET_MEDIA,
+                  'videos/trials/' + clip + '/index.m3u8',
+                  freePlaylist.replace('4,', '2,'),
+                  wrapMediaKey(randomBytes(16), clip),
+                ],
+              );
+              const trial = await open();
+              assert.equal(trial.durationMs, 2000);
+              assert.equal(trial.versionId, clip);
+              const token = new URL(trial.url).pathname.split('/')[2] ?? '';
+              assert.equal(
+                (await authorizeMedia(token, 'seg00000.ts')).versionId,
+                clip,
+              );
+              assert.equal((await authorizeMedia(token)).lowPlaylist, null);
+              await assert.rejects(authorizeMedia(token, 'seg00001.ts'), {
+                code: 'NOT_FOUND',
+              });
+              await assert.rejects(authorizeMedia(token, 'seg10000.ts'), {
+                code: 'NOT_FOUND',
+              });
+              await renewPlayback(viewer, bearer, trial.playbackSessionId);
+              await query('UPDATE episodes SET trial_seconds=0 WHERE id=$1', [
+                episode,
+              ]);
+              await assert.rejects(authorizeMedia(token), {
+                code: 'MEDIA_UNAUTHORIZED',
+              });
+              await assert.rejects(
+                renewPlayback(viewer, bearer, trial.playbackSessionId),
+                { code: 'MEDIA_UNAUTHORIZED' },
+              );
+            } finally {
+              await query('UPDATE episodes SET trial_seconds=0 WHERE id=$1', [
+                episode,
+              ]);
+              await query('DELETE FROM playback_sessions WHERE trial_id=$1', [
+                clip,
+              ]);
+              await query('DELETE FROM episode_trial_clips WHERE id=$1', [
+                clip,
+              ]);
+            }
+          },
+        );
         await assert.rejects(
           commerce.accessPolicy(actor, prefix, episode, 'free'),
           { code: 'EPISODE_ON_SALE' },

@@ -1,3 +1,4 @@
+import { publishDueEpisodes } from '../services/content';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { uuid } from '@shortvideo/contracts';
@@ -39,6 +40,10 @@ maintenance.on(['GET', 'POST'], '/cover-images', async (c) => {
     backfillAssetImages(after ?? null, apply, 2),
   );
   return c.json(report, report.failed.length ? 503 : 200);
+});
+maintenance.get('/publications', async (c) => {
+  await rateLimit('maintenance:publications', 2, 60);
+  return c.json(await publishDueEpisodes());
 });
 maintenance.get('/uploads', async (c) => {
   await rateLimit('maintenance:uploads', 1, 3600);

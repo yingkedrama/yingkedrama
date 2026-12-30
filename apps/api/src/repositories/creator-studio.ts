@@ -62,6 +62,39 @@ export async function creatorEpisodeInDrama(
   return row;
 }
 
+export async function trialFits(db: Db, id: string, seconds: number) {
+  const [tooShort] = await query(
+    `SELECT e.id FROM episodes e JOIN media_outputs o ON o.media_version_id=e.active_media_version_id AND o.format='hls' WHERE e.id=$1 AND o.duration_ms<($2::integer+1)*1000`,
+    [id, seconds],
+    db,
+  );
+  return !tooShort;
+}
+export function updateEpisode(
+  db: Db,
+  id: string,
+  input: {
+    title: string;
+    trialSeconds: number;
+    coverAssetId: string | null;
+    scheduledAt: string | null;
+  },
+) {
+  return db.query(
+    `UPDATE episodes SET title=$2,cover_asset_id=$3,scheduled_at=$4,trial_seconds=$5,
+   trial_retry_at=CASE WHEN trial_seconds=$5 THEN trial_retry_at END,trial_attempt=CASE WHEN trial_seconds=$5 THEN trial_attempt END,
+   approved_version_id=CASE WHEN $4::timestamptz IS NULL THEN NULL ELSE approved_version_id END,
+   publication_retry_at=NULL,row_version=row_version+1,updated_at=now() WHERE id=$1`,
+    [
+      id,
+      input.title,
+      input.coverAssetId,
+      input.scheduledAt,
+      input.trialSeconds,
+    ],
+  );
+}
+
 export async function creatorCover(
   db: Db,
   assetId: string,

@@ -131,7 +131,7 @@
                 <view v-for="(entry, index) in row.items" :key="entry.id"
                   :class="['detail__episode', tablet ? 'wide-tile' : '', index ? (tablet ? 'wide-gap' : 'episode-gap') : '', !tablet && row.offset + index === 0 && !entry.locked ? 'detail__episode-first' : '', dark ? 'night-episode' : '', tablet && row.offset + index === 0 ? 'tile-active' : '']"
                   role="button" :aria-label="entry.accessibleLabel" @click="selectEpisode(entry.id)">
-                  <text :class="['detail__episode-number',tablet ? 'wide-number' : '', ink, entry.locked && !tablet ? 'detail__lock' : '', !tablet && episodeWidth < 55 ? 'compact-number' : '']" :max-lines="1">{{ entry.label }}{{ entry.locked && !tablet ? ' 付费' : '' }}</text>
+                  <text :class="['detail__episode-number',tablet ? 'wide-number' : '', ink, entry.locked && !tablet ? 'detail__lock' : '', !tablet && episodeWidth < 55 ? 'compact-number' : '']" :max-lines="1">{{ entry.label }}{{ entry.locked && !tablet ? (entry.trial ? ' 试看' : ' 付费') : '' }}</text>
                 </view>
                 <view v-for="n in row.empty" :key="'space-' + n" :class="['grid-cell', tablet ? 'wide-gap' : 'episode-gap']" />
               </view>
@@ -372,9 +372,9 @@ const episodePreview = computed(() => (detail.value?.episodes ?? []).slice(0, ta
   const episodeLabel = '第 ' + episode.episodeNo + ' 集';
   return {
     id: episode.id,
-    locked,
+    locked, trial: (episode.trialSeconds ?? 0) > 0,
     label: (episode.episodeNo < 10 ? '0' : '') + episode.episodeNo,
-    accessibleLabel: locked ? episodeLabel + '，需解锁' : '播放' + episodeLabel,
+    accessibleLabel: locked ? episodeLabel + (episode.trialSeconds ? '，可试看' : '，需解锁') : '播放' + episodeLabel,
   };
 }));
 const previewRows = computed(() => gridRows(episodePreview.value, columns.value));
@@ -427,7 +427,7 @@ const purchase = (episodeId = '') =>
 function selectEpisode(episodeId: string) {
   const episode = detail.value?.episodes.find((item) => item.id === episodeId);
   if (!episode) return;
-  if (isLocked(episode)) purchase(episodeId);
+  if (isLocked(episode) && !episode.trialSeconds) purchase(episodeId);
   else play(episodeId);
 }
 let ownershipRequest = 0;

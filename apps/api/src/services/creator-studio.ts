@@ -9,6 +9,7 @@ import type {
   CreatorCoverPreview,
   CreatorDramaDetail,
   creatorDramaInput,
+  creatorEpisodeEdit,
   creatorDramaUpdate,
   episodeBatchInput,
 } from '@shortvideo/contracts';
@@ -21,7 +22,7 @@ import type { CreatorActor } from '../repositories/auth';
 import * as studio from '../repositories/creator-studio';
 import * as content from '../repositories/content';
 import { activeCreator } from '../repositories/creators';
-import { assetUrl } from './asset-delivery';
+import { assetUrl, episodeCovers } from './asset-delivery';
 import {
   appendEpisodes,
   resolveEpisodeBatch,
@@ -97,6 +98,7 @@ export async function dramaDetail(
       episodes: await content.episodes(dramaId, false, db),
     };
   });
+  const covers = await episodeCovers(episodes);
   return {
     drama: await signDramaEditor(drama, actor.id),
     episodes: episodes.map(
@@ -114,7 +116,22 @@ export async function dramaDetail(
         mediaAssetId,
         rejectionReason,
         sourceFilename,
+        trialSeconds,
+        trialReady,
+        accessPolicy,
+        durationMs,
+        scheduledAt,
+        scheduledApproved,
+        coverAssetId,
       }) => ({
+        trialSeconds: trialSeconds ?? 0,
+        trialReady: !!trialReady,
+        accessPolicy,
+        durationMs,
+        scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null,
+        scheduledApproved: !!scheduledApproved,
+        coverAssetId: coverAssetId ?? null,
+        coverUrl: coverAssetId ? (covers.get(coverAssetId) ?? null) : null,
         id,
         episodeNo,
         title,
@@ -129,6 +146,7 @@ export async function dramaDetail(
           mediaAssetId || activeMediaVersionId || candidateVersionId,
         ),
         pendingReview:
+          !scheduledApproved &&
           versionStatus === 'ready' &&
           (candidateVersionId !== activeMediaVersionId ||
             status !== 'published'),
@@ -241,6 +259,64 @@ export async function editDrama(
     invalidateCatalog('home');
   }
   return { id: row.id };
+}
+
+export async function editEpisode(
+  actor: CreatorActor,
+  requestId: string,
+  dramaId: string,
+  id: string,
+  input: z.infer<typeof creatorEpisodeEdit>,
+) {
+  const revision = await transaction(async (db) => {
+    await requireCreator(actor, db);
+    const episode = requireRow(await content.lockEpisodeForReview(db, id));
+    if (episode.dramaId !== dramaId)
+      throw new ApiError(404, 'NOT_FOUND', '分集不存在');
+    await requireOwnedDrama(db, actor, dramaId);
+    if (episode.rowVersion !== input.rowVersion) throw conflict();
+    const timeChanged =
+      (input.scheduledAt ? Date.parse(input.scheduledAt) : null) !==
+      (episode.scheduledAt ? Date.parse(episode.scheduledAt) : null);
+    if (timeChanged && input.scheduledAt) {
+      if (Date.parse(input.scheduledAt) <= Date.now())
+        throw new ApiError(400, 'INVALID_SCHEDULE', '请选择未来的发布时间');
+      if (
+        episode.status === 'published' &&
+        episode.activeVersionId === episode.candidateVersionId
+      )
+        throw new ApiError(409, 'ALREADY_PUBLISHED', '请先上传待发布的新版本');
+    }
+    if (input.coverAssetId && input.coverAssetId !== episode.coverAssetId) {
+      const cover = await studio.creatorCover(
+        db,
+        input.coverAssetId,
+        dramaId,
+        creatorKey(actor),
+      );
+      if (!cover)
+        throw new ApiError(400, 'INVALID_COVER', '请选择为当前剧目上传的图片');
+      requirePortraitCover(cover);
+    }
+    if (
+      input.trialSeconds &&
+      !(await studio.trialFits(db, id, input.trialSeconds))
+    )
+      throw new ApiError(400, 'INVALID_TRIAL', '试看时长需比正片至少短 1 秒');
+    await studio.updateEpisode(db, id, input);
+    await audit(db, actor, requestId, 'episode.update', 'episode', id, {
+      scheduledAt: input.scheduledAt,
+      coverAssetId: input.coverAssetId,
+      trialSeconds: input.trialSeconds,
+    });
+    return changed(db, 'episodes', dramaId);
+  });
+  await advanceCacheRevision(redis, key('episodes:' + dramaId), revision).catch(
+    () => {
+      /* durable outbox retries */
+    },
+  );
+  return { id };
 }
 
 export async function appendEpisode(

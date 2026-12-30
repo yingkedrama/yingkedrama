@@ -51,6 +51,18 @@ export interface CreatorSale {
   netMinor: string;
 }
 
+type CreatorMetrics = {
+  plays: number;
+  viewers: number;
+  favorites: number;
+  sales: CreatorSale[] | null;
+};
+export interface AdminCreatorReport extends CreatorMetrics {
+  workCount: number;
+  items: (CreatorMetrics & { id: string; title: string })[];
+  nextCursor: string | null;
+}
+
 export interface CreatorSalesDay {
   endsAt: string;
   sales: CreatorSale[];

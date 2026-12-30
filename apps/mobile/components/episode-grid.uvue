@@ -20,7 +20,7 @@ const rows = computed(() => gridRows(props.episodes, 6));
 const emit = defineEmits(['choose']);
 function access(ep: Episode) {
   if (ep.accessPolicy === 'free') return '免费';
-  return props.owned === null || props.owned.includes(ep.id) ? '已购' : '付费';
+  return props.owned === null || props.owned.includes(ep.id) ? '已购' : ep.trialSeconds ? '试看' : '付费';
 }
 </script>
 <style>

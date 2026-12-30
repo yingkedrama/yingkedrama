@@ -1,4 +1,4 @@
-import { query } from '@shortvideo/database';
+import { query, transaction } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
 import { maxDramaEpisodes } from '@shortvideo/contracts';
 import type {
@@ -420,8 +420,13 @@ export async function lockEpisodeForReview(db: Db, id: string) {
     status: Episode['status'];
     activeVersionId: string | null;
     candidateVersionId: string | null;
+    scheduledAt: string | null;
+    approvedVersionId: string | null;
+    future: boolean;
+    coverAssetId: string | null;
   }>(
-    `SELECT e.drama_id AS "dramaId",e.row_version::text AS "rowVersion",e.status,
+    `SELECT (to_jsonb(e.scheduled_at)#>>'{}') AS "scheduledAt",e.scheduled_at>clock_timestamp() AS future,
+      e.approved_version_id AS "approvedVersionId",e.cover_asset_id AS "coverAssetId",e.drama_id AS "dramaId",e.row_version::text AS "rowVersion",e.status,
        e.active_media_version_id AS "activeVersionId",(
          SELECT v.id FROM media_versions v
          WHERE v.media_asset_id=COALESCE(e.pending_media_asset_id,e.media_asset_id)
@@ -458,6 +463,19 @@ export async function readyPublicationVersion(db: Db, id: string) {
   );
   return version;
 }
+export async function duePublications(episodeId?: string) {
+  return query<{ id: string; versionId: string; rowVersion: string }>(
+    `
+ WITH due AS (
+   SELECT id FROM episodes WHERE deleted_at IS NULL AND approved_version_id IS NOT NULL
+     AND ($1::uuid IS NULL OR id=$1) AND scheduled_at<=now() AND (publication_retry_at IS NULL OR publication_retry_at<=now())
+   ORDER BY scheduled_at,id LIMIT 10 FOR UPDATE SKIP LOCKED
+ )
+ UPDATE episodes e SET publication_retry_at=now()+interval '1 minute' FROM due
+ WHERE due.id=e.id RETURNING e.id,e.approved_version_id AS "versionId",e.row_version::text AS "rowVersion"`,
+    [episodeId ?? null],
+  );
+}
 export function setEpisodePublished(
   db: Db,
   id: string,
@@ -465,7 +483,7 @@ export function setEpisodePublished(
   versionId: string,
 ) {
   return db.query(
-    `UPDATE episodes SET media_asset_id=$2,active_media_version_id=$3,pending_media_asset_id=NULL,
+    `UPDATE episodes SET trial_retry_at=NULL,trial_attempt=NULL,approved_version_id=NULL,scheduled_at=NULL,publication_retry_at=NULL,media_asset_id=$2,active_media_version_id=$3,pending_media_asset_id=NULL,
        status='published',published_at=now(),row_version=row_version+1,updated_at=now() WHERE id=$1`,
     [id, assetId, versionId],
   );
@@ -482,7 +500,7 @@ export async function revokeReviewVersion(db: Db, id: string, reason: string) {
 export function recordEpisodeReturn(db: Db, id: string, active: boolean) {
   return db.query(
     `UPDATE episodes SET
-       status=CASE WHEN $2 THEN 'offline' WHEN status='review' THEN 'draft' ELSE status END,
+       approved_version_id=NULL,scheduled_at=NULL,publication_retry_at=NULL,status=CASE WHEN $2 THEN 'offline' WHEN status='review' THEN 'draft' ELSE status END,
        active_media_version_id=CASE WHEN $2 THEN NULL ELSE active_media_version_id END,
        row_version=row_version+1,updated_at=now() WHERE id=$1`,
     [id, active],
@@ -546,10 +564,44 @@ export async function refreshDramaAfterEpisodeDeletion(
     }
   );
 }
+// Review only the latest version of the current upload. Older successful
+// transcodes of the same source are never additional review tasks.
+const latestCandidate =
+  'mv.media_asset_id=COALESCE(e.pending_media_asset_id,e.media_asset_id)';
+const reviewFilter = `v.status='ready' AND (v.id IS DISTINCT FROM e.active_media_version_id OR e.status<>'published')
+  AND v.id IS DISTINCT FROM e.approved_version_id`;
+const reviewCount = `SELECT count(*)::int FROM episodes e
+  JOIN LATERAL (SELECT mv.id,mv.status FROM media_versions mv WHERE ${latestCandidate}
+    ORDER BY mv.version_no DESC LIMIT 1) v ON true
+  WHERE e.deleted_at IS NULL AND ${reviewFilter}`;
+const reviewSize = 50;
+export async function reviewPage(after?: string, focus?: string) {
+  return transaction(async (db) => {
+    await db.query(
+      'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY',
+    );
+    const [count] = await query<{ total: number }>(
+      `SELECT (${reviewCount}) AS total`,
+      [],
+      db,
+    );
+    const rows = await episodes(null, false, db, {
+      after: after ?? null,
+      focus: focus ?? null,
+    });
+    return {
+      items: rows.slice(0, reviewSize),
+      total: count?.total ?? 0,
+      nextCursor:
+        rows.length > reviewSize ? (rows[reviewSize - 1]?.id ?? null) : null,
+    };
+  });
+}
 export async function episodes(
   dramaId: string | null,
   published = false,
   db?: Db,
+  review?: { after: string | null; focus: string | null },
 ) {
   const rejectionReason = published
     ? 'NULL::text'
@@ -562,14 +614,16 @@ export async function episodes(
     ? ''
     : 'LEFT JOIN media_assets source ON source.id=COALESCE(e.pending_media_asset_id,e.media_asset_id) LEFT JOIN upload_sessions u ON u.id=source.upload_session_id';
   return query<Episode>(
-    `SELECT e.id,e.drama_id AS "dramaId",d.title AS "dramaTitle",e.episode_no AS "episodeNo",e.access_policy AS "accessPolicy",e.title,e.status,e.row_version::text AS "rowVersion",e.media_asset_id AS "mediaAssetId",e.active_media_version_id AS "activeMediaVersionId",v.id AS "candidateVersionId",v.status AS "versionStatus",j.id AS "jobId",j.status AS "jobStatus",COALESCE(j.progress,0)::int AS progress,j.error_summary AS "errorSummary",${rejectionReason} AS "rejectionReason",${published ? 'NULL::text' : 'u.original_name'} AS "sourceFilename",m.duration_ms::float8 AS "durationMs" FROM episodes e JOIN dramas d ON d.id=e.drama_id LEFT JOIN LATERAL (SELECT * FROM media_versions mv WHERE ${published ? 'mv.id=e.active_media_version_id' : 'mv.media_asset_id=COALESCE(e.pending_media_asset_id,e.media_asset_id)'} ORDER BY version_no DESC LIMIT 1) v ON true LEFT JOIN transcode_jobs j ON j.media_version_id=v.id LEFT JOIN media_assets m ON m.id=v.media_asset_id ${sourceJoin} WHERE ($1::uuid IS NULL OR e.drama_id=$1) AND e.deleted_at IS NULL ${published ? "AND e.status='published' AND d.status='published'" : ''} ORDER BY e.drama_id,e.episode_no LIMIT $2`,
-    [dramaId, maxDramaEpisodes],
+    `SELECT e.id,e.drama_id AS "dramaId",d.title AS "dramaTitle",e.episode_no AS "episodeNo",e.access_policy AS "accessPolicy",e.title,e.status,e.trial_seconds AS "trialSeconds",EXISTS (SELECT FROM episode_trial_clips t WHERE t.version_id=e.active_media_version_id AND t.seconds=e.trial_seconds) AS "trialReady",e.cover_asset_id AS "coverAssetId",${published ? '' : `(to_jsonb(e.scheduled_at)#>>'{}') AS "scheduledAt", COALESCE(e.approved_version_id=v.id,false) AS "scheduledApproved",`}e.row_version::text AS "rowVersion",e.media_asset_id AS "mediaAssetId",e.active_media_version_id AS "activeMediaVersionId",v.id AS "candidateVersionId",v.status AS "versionStatus",j.id AS "jobId",j.status AS "jobStatus",COALESCE(j.progress,0)::int AS progress,j.error_summary AS "errorSummary",${rejectionReason} AS "rejectionReason",${published ? 'NULL::text' : 'u.original_name'} AS "sourceFilename",m.duration_ms::float8 AS "durationMs" FROM episodes e JOIN dramas d ON d.id=e.drama_id LEFT JOIN LATERAL (SELECT * FROM media_versions mv WHERE ${published ? 'mv.id=e.active_media_version_id' : latestCandidate} ORDER BY version_no DESC LIMIT 1) v ON true LEFT JOIN transcode_jobs j ON j.media_version_id=v.id LEFT JOIN media_assets m ON m.id=v.media_asset_id ${sourceJoin} WHERE ($1::uuid IS NULL OR e.drama_id=$1) AND e.deleted_at IS NULL ${published ? "AND e.status='published' AND d.status='published'" : ''} ${review ? `AND ${reviewFilter} AND ($3::uuid IS NULL OR (e.id>$3 AND e.id IS DISTINCT FROM $4::uuid)) ORDER BY (e.id=$4::uuid) DESC,e.id` : 'ORDER BY e.drama_id,e.episode_no'} LIMIT $2`,
+    review
+      ? [dramaId, reviewSize + 1, review.after, review.focus]
+      : [dramaId, maxDramaEpisodes],
     db,
   );
 }
 export const assets = () =>
   query<AssetRow>(
-    `SELECT a.id,a.name,a.bucket,a.object_key AS "objectKey",a.mime_type AS "mimeType",a.size_bytes::text AS "sizeBytes",a.width,a.height,a.status,a.row_version::text AS "rowVersion",(to_jsonb(a.created_at)#>>'{}') AS "createdAt",((SELECT count(*) FROM dramas WHERE cover_asset_id=a.id OR cp_cover_asset_id=a.id OR cover_source_asset_id=a.id OR ranking_cover_asset_id=a.id OR featured_cover_asset_id=a.id)+(SELECT count(*) FROM banners WHERE image_asset_id=a.id)+(SELECT count(*) FROM drama_cast WHERE image_asset_id=a.id))::int AS "referenceCount" FROM operation_assets a ORDER BY a.id DESC LIMIT 100`,
+    `SELECT a.id,a.name,a.bucket,a.object_key AS "objectKey",a.mime_type AS "mimeType",a.size_bytes::text AS "sizeBytes",a.width,a.height,a.status,a.row_version::text AS "rowVersion",(to_jsonb(a.created_at)#>>'{}') AS "createdAt",((SELECT count(*) FROM dramas WHERE cover_asset_id=a.id OR cp_cover_asset_id=a.id OR cover_source_asset_id=a.id OR ranking_cover_asset_id=a.id OR featured_cover_asset_id=a.id)+(SELECT count(*) FROM banners WHERE image_asset_id=a.id)+(SELECT count(*) FROM drama_cast WHERE image_asset_id=a.id)+(SELECT count(*) FROM episodes WHERE cover_asset_id=a.id AND deleted_at IS NULL))::int AS "referenceCount" FROM operation_assets a ORDER BY a.id DESC LIMIT 100`,
   );
 export const banners = async (db?: Db) =>
   query<BannerRow>(
@@ -579,7 +633,7 @@ export const banners = async (db?: Db) =>
   );
 export async function overview(): Promise<Overview> {
   const [r] = await query<Overview>(
-    `SELECT (SELECT count(*)::int FROM dramas WHERE status='published') AS published,(SELECT count(*)::int FROM episodes e JOIN media_versions v ON v.media_asset_id=COALESCE(e.pending_media_asset_id,e.media_asset_id) WHERE e.deleted_at IS NULL AND v.status='ready' AND (e.status='review' OR e.pending_media_asset_id IS NOT NULL)) AS review,(SELECT count(*)::int FROM transcode_jobs WHERE status IN ('pending','queued','running')) AS processing,(SELECT count(*)::int FROM transcode_jobs WHERE status='failed') AS failed,(SELECT count(*)::int FROM dramas WHERE status='draft') AS drafts`,
+    `SELECT (SELECT count(*)::int FROM dramas WHERE status='published') AS published,(${reviewCount}) AS review,(SELECT count(*)::int FROM transcode_jobs WHERE status IN ('pending','queued','running')) AS processing,(SELECT count(*)::int FROM transcode_jobs WHERE status='failed') AS failed,(SELECT count(*)::int FROM dramas WHERE status='draft') AS drafts`,
   );
   if (!r) throw new Error('Missing overview');
   return r;

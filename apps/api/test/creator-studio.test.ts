@@ -501,6 +501,51 @@ test('creator studio scopes drafts, covers and upload capabilities to the signed
       (await json<Page<Drama>>(call('/dramas'))).items[0]?.seriesStatus,
       'ongoing',
     );
+    const episodePath = path + '/episodes/' + episode.id;
+    const scheduledAt = new Date(Date.now() + 3600000).toISOString();
+    const settings = {
+      title: '一封来信',
+      rowVersion: first.rowVersion,
+      scheduledAt,
+      coverAssetId: assetId,
+      trialSeconds: 5,
+    };
+    assert.equal(
+      (await call(episodePath, 'PATCH', settings, otherToken)).status,
+      404,
+    );
+    assert.equal(
+      (await call(episodePath, 'PATCH', settings, appToken)).status,
+      401,
+    );
+    for (const invalid of [
+      { trialSeconds: -1 },
+      { trialSeconds: 301 },
+      { trialSeconds: 1.5 },
+      { title: ' ' },
+      { scheduledAt: new Date(0).toISOString() },
+      { coverAssetId: randomUUID() },
+    ]) {
+      assert.equal(
+        (await call(episodePath, 'PATCH', { ...settings, ...invalid })).status,
+        400,
+      );
+    }
+    await json(call(episodePath, 'PATCH', settings));
+    assert.equal((await call(episodePath, 'PATCH', settings)).status, 409);
+    const saved = (await json<CreatorDramaDetail>(call(path))).episodes[0];
+    assert.ok(saved?.coverUrl);
+    assert.equal(saved.scheduledAt, scheduledAt);
+    assert.equal(saved.title, settings.title);
+    assert.equal(saved.trialSeconds, 5);
+    await json(
+      call(episodePath, 'PATCH', {
+        ...settings,
+        scheduledAt: saved.scheduledAt,
+        coverAssetId: null,
+        rowVersion: saved.rowVersion,
+      }),
+    );
     const cpRank = async () =>
       (
         await json<RankingItem[]>(app.request('/api/v1/community/rankings/cp'))
@@ -730,6 +775,10 @@ test('creator studio scopes drafts, covers and upload capabilities to the signed
       await db.query(
         "UPDATE dramas SET status='draft',cover_asset_id=NULL WHERE creator_user_id=ANY($1::uuid[])",
         [users],
+      );
+      await db.query(
+        'UPDATE episodes SET cover_asset_id=NULL WHERE cover_asset_id=ANY($1::uuid[])',
+        [assets],
       );
       await db.query('DELETE FROM operation_assets WHERE id=ANY($1::uuid[])', [
         assets,

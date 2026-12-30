@@ -131,15 +131,8 @@ export async function probe(program: string, path: string) {
 export const transcodeProfile = z
   .enum(['baseline', 'economy'])
   .default('baseline');
-export const transcodeArgs = (
-  input: string,
-  output: string,
-  profile = transcodeProfile.parse(process.env.FFMPEG_PROFILE),
-) => {
-  const economy = profile === 'economy';
-  const width = economy ? 480 : 720;
-  const longEdge = economy ? 854 : 1280;
-  const threads = String(
+export const ffmpegThreads = () =>
+  String(
     z.coerce
       .number()
       .int()
@@ -148,6 +141,15 @@ export const transcodeArgs = (
       .default(2)
       .parse(process.env.FFMPEG_THREADS),
   );
+export const transcodeArgs = (
+  input: string,
+  output: string,
+  profile = transcodeProfile.parse(process.env.FFMPEG_PROFILE),
+) => {
+  const economy = profile === 'economy';
+  const width = economy ? 480 : 720;
+  const longEdge = economy ? 854 : 1280;
+  const threads = ffmpegThreads();
   return [
     '-hide_banner',
     '-loglevel',

@@ -40,7 +40,7 @@ export async function eligiblePeers(ids: string[], fragment?: string) {
       AND a.revoked_at IS NULL AND a.expires_at>now() AND a.access_expires_at>now()
     LEFT JOIN verified_devices vd ON vd.id=s.verified_device_id AND vd.user_id=u.id
       AND vd.revoked_at IS NULL AND vd.platform='android'
-    WHERE s.id=ANY($1::uuid[]) AND s.revoked_at IS NULL
+    WHERE s.trial_id IS NULL AND s.id=ANY($1::uuid[]) AND s.revoked_at IS NULL
       AND s.expires_at>now() AND s.absolute_expires_at>now()
       AND (
         (e.access_policy='free' AND s.verified_device_id IS NULL AND (

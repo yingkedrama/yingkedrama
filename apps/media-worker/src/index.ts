@@ -15,6 +15,7 @@ import {
   closeRuntime,
   storage,
 } from '@shortvideo/runtime';
+import { buildNextTrial } from './trials';
 import { processTask } from './pipeline';
 import { completePaidQuotes, paidQuoteApiOrigin } from './paid-quotes';
 
@@ -168,6 +169,16 @@ await maintain();
 const timer = setInterval(() => {
   void maintain();
 }, 3000);
+let preparingTrial = false;
+const trialTimer = setInterval(() => {
+  if (preparingTrial) return;
+  preparingTrial = true;
+  void buildNextTrial()
+    .catch(() => console.error('Preview generation failed; will retry.'))
+    .finally(() => {
+      preparingTrial = false;
+    });
+}, 10000);
 const quoteTimer = setInterval(() => {
   if (!quoteApiOrigin || completingQuotes) return;
   completingQuotes = true;
@@ -182,8 +193,9 @@ for (const signal of ['SIGINT', 'SIGTERM'])
   process.on(signal, () => {
     clearInterval(timer);
     clearInterval(quoteTimer);
+    clearInterval(trialTimer);
     void worker.close().then(async () => {
-      while (busy || completingQuotes)
+      while (busy || completingQuotes || preparingTrial)
         await new Promise((r) => setTimeout(r, 100));
       await closeRuntime();
       await pool.end();

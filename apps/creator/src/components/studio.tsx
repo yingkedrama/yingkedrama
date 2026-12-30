@@ -24,7 +24,8 @@ import {
 } from '@shortvideo/cover-cropper';
 import { prepareUpload } from '../lib/studio-upload';
 import { DramaCastEditor, castPayload } from '@shortvideo/cast-editor';
-import { BatchUpload } from './batch-upload';
+import { useUploads } from './batch-upload';
+import { validateUploadFile } from '../lib/studio-upload';
 import { CreatorPricingPanel } from './creator-pricing';
 import { studioError, useStudioData, useRequestKey } from '../lib/studio-state';
 import type { Exit } from '../lib/studio-state';
@@ -593,7 +594,179 @@ function DramaSettings({
   );
 }
 
+function localMinute(iso?: string | null) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 16);
+}
+
+function EpisodeSettings({
+  episode,
+  path,
+  onExit,
+  refresh,
+}: {
+  episode: StudioEpisode;
+  path: string;
+  onExit: Exit;
+  refresh: () => void;
+}) {
+  const picture = useImageUpload(path);
+  const [cleared, setCleared] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [time, setTime] = useState(localMinute(episode.scheduledAt));
+  const operation = useRef<AbortController | null>(null);
+  useEffect(() => () => operation.current?.abort(), []);
+  const preview = picture.preview ?? (cleared ? null : episode.coverUrl);
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const trialSeconds = Number(
+      new FormData(event.currentTarget).get('trialSeconds'),
+    );
+    const title = String(
+      new FormData(event.currentTarget).get('title') ?? '',
+    ).trim();
+    if (!title) return setError('请填写分集副标题');
+    if (
+      time &&
+      time !== localMinute(episode.scheduledAt) &&
+      new Date(time).getTime() <= Date.now()
+    )
+      return setError('请选择未来的发布时间');
+    setBusy(true);
+    setError('');
+    const controller = new AbortController();
+    operation.current = controller;
+    try {
+      const coverAssetId =
+        (await picture.upload(controller.signal)) ??
+        (cleared ? null : (episode.coverAssetId ?? null));
+      await request(
+        path + '/episodes/' + episode.id,
+        {
+          title,
+          trialSeconds,
+          rowVersion: episode.rowVersion,
+          coverAssetId,
+          scheduledAt:
+            time === localMinute(episode.scheduledAt)
+              ? (episode.scheduledAt ?? null)
+              : time
+                ? new Date(time).toISOString()
+                : null,
+        },
+        controller.signal,
+        { method: 'PATCH' },
+      );
+      refresh();
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(studioError(failure, onExit));
+    } finally {
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+  return (
+    <details className="episode-editor">
+      <summary>编辑副标题、封面与发布时间</summary>
+      <form onSubmit={(event) => void save(event)}>
+        <fieldset disabled={busy}>
+          <label>
+            分集副标题
+            <input
+              name="title"
+              required
+              maxLength={150}
+              defaultValue={episode.title}
+            />
+          </label>
+          <label>
+            定时发布（本地时间）
+            <input
+              type="datetime-local"
+              value={time}
+              disabled={
+                episode.status === 'published' &&
+                !episode.pendingReview &&
+                !episode.scheduledAt
+              }
+              onChange={(event) => setTime(event.currentTarget.value)}
+            />
+          </label>
+          <p className="muted">
+            {episode.status === 'published' &&
+            !episode.pendingReview &&
+            !episode.scheduledAt
+              ? '已上线。上传新版本后可设置发布时间。'
+              : '通过运营验收后按时发布。留空或已过期时，验收通过即发布。'}
+          </p>
+          {time && (
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setTime('')}
+            >
+              取消定时
+            </button>
+          )}
+          {episode.scheduledApproved && !time && (
+            <p className="muted">取消后将退回待验收队列。</p>
+          )}
+          <label>
+            付费试看时长（秒）
+            <input
+              type="number"
+              min="0"
+              max="300"
+              step="1"
+              name="trialSeconds"
+              required
+              defaultValue={episode.trialSeconds ?? 0}
+            />
+          </label>
+          <p className="muted">
+            0 表示关闭，最多 300
+            秒。付费分集上线并生成试看片后生效，需比正片至少短 1 秒。
+          </p>
+          <strong>单集封面</strong>
+          <div className="studio-actions">
+            {preview && (
+              <img className="episode-thumb" src={preview} alt="单集封面预览" />
+            )}
+            <PortraitPicker
+              disabled={busy}
+              onSelect={(file) => {
+                picture.select(file);
+                setCleared(false);
+              }}
+            />
+            {(picture.file || (!cleared && episode.coverAssetId)) && (
+              <button
+                className="secondary"
+                type="button"
+                onClick={() => {
+                  picture.select();
+                  setCleared(true);
+                }}
+              >
+                沿用剧目封面
+              </button>
+            )}
+          </div>
+          <ErrorNotice error={error} />
+          <button type="submit" className="primary">
+            {busy ? '正在保存…' : '保存分集设置'}
+          </button>
+        </fieldset>
+      </form>
+    </details>
+  );
+}
 function episodeStatus(episode: StudioEpisode) {
+  if (episode.scheduledApproved) return '已验收 · 待定时发布';
   if (episode.versionStatus === 'revoked') return '已打回';
   if (
     episode.jobStatus === 'failed' ||
@@ -639,78 +812,26 @@ function UploadProgress({
 
 function EpisodeUpload({
   episode,
-  path,
-  onExit,
-  onUploaded,
+  start,
   blocked,
-  beginUpload,
-  endUpload,
 }: {
   episode: StudioEpisode;
-  path: string;
-  onExit: Exit;
-  onUploaded: () => void;
+  start: (file: File) => void;
   blocked: boolean;
-  beginUpload: () => boolean;
-  endUpload: () => void;
 }) {
-  const [file, setFile] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<number | null>(null);
-  const [waiting, setWaiting] = useState(0);
-  const [restarting, setRestarting] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState('');
-  const transfer = useRef<ReturnType<typeof prepareUpload> | null>(null);
-  const operation = useRef<AbortController | null>(null);
-  useEffect(() => () => operation.current?.abort(), []);
-
   function choose(selected?: File) {
-    setFile('');
+    setFile(null);
     setError('');
-    setProgress(null);
-    setRestarting(false);
-    transfer.current = null;
     if (!selected) return;
     try {
-      transfer.current = prepareUpload(path, selected, episode.id);
-      setFile(selected.name);
+      validateUploadFile(selected, 'video');
+      setFile(selected);
     } catch (failure) {
       setError(message(failure));
     }
   }
-
-  async function upload() {
-    if (!transfer.current || operation.current || !beginUpload()) return;
-    setError('');
-    setBusy(true);
-    const controller = new AbortController();
-    operation.current = controller;
-    try {
-      await transfer.current(
-        (value, retrying) => {
-          setProgress(value);
-          setRestarting(retrying);
-        },
-        controller.signal,
-        setWaiting,
-      );
-      if (!controller.signal.aborted) {
-        setFile('');
-        transfer.current = null;
-        onUploaded();
-      }
-    } catch (failure) {
-      if (!controller.signal.aborted) setError(studioError(failure, onExit));
-    } finally {
-      operation.current = null;
-      endUpload();
-      if (!controller.signal.aborted) {
-        setBusy(false);
-        setWaiting(0);
-      }
-    }
-  }
-
   return (
     <div className="studio-episode-upload">
       <div className="studio-actions">
@@ -720,7 +841,7 @@ function EpisodeUpload({
             type="file"
             aria-label={'选择第 ' + episode.episodeNo + ' 集视频'}
             accept=".mp4,.mov"
-            disabled={busy || blocked}
+            disabled={blocked}
             onChange={(event) => {
               choose(event.target.files?.[0]);
               event.target.value = '';
@@ -730,22 +851,17 @@ function EpisodeUpload({
         {file && (
           <button
             className="primary"
-            disabled={busy || blocked}
-            onClick={() => void upload()}
+            disabled={blocked}
+            onClick={() => {
+              start(file);
+              setFile(null);
+            }}
           >
-            {busy ? '上传中…' : error ? '重试上传' : '上传视频'}
+            上传视频
           </button>
         )}
       </div>
-      {file && <p className="muted studio-filename">{file}</p>}
-      {(progress !== null || waiting > 0) && (
-        <UploadProgress
-          label={'第 ' + episode.episodeNo + ' 集上传'}
-          value={progress ?? 0}
-          waiting={waiting}
-          restarting={restarting}
-        />
-      )}
+      {file && <p className="muted studio-filename">{file.name}</p>}
       <ErrorNotice error={error} />
     </div>
   );
@@ -765,9 +881,13 @@ function Episodes({
   busy: boolean;
 }) {
   const [adding, setAdding] = useState(false);
-  const [batchOpen, setBatchOpen] = useState(false);
-  const [uploadingEpisode, setUploadingEpisode] = useState('');
-  const uploadSlot = useRef('');
+  const uploads = useUploads();
+  const task = {
+    path,
+    detail,
+    onRefresh: refresh,
+    onError: (failure: unknown) => studioError(failure, onExit),
+  };
   const [error, setError] = useState('');
   const lastEpisodeNo = detail.episodes.at(-1)?.episodeNo ?? 0;
   const capacity = Math.max(
@@ -815,12 +935,8 @@ function Episodes({
         <div className="studio-actions">
           <button
             className="primary"
-            onClick={() => {
-              if (uploadSlot.current) return;
-              uploadSlot.current = 'batch';
-              setBatchOpen(true);
-            }}
-            disabled={adding || busy || !!uploadingEpisode}
+            onClick={() => uploads.start(task)}
+            disabled={adding || busy || uploads.occupied}
           >
             批量上传
           </button>
@@ -829,19 +945,6 @@ function Episodes({
           </button>
         </div>
       </div>
-      {batchOpen && (
-        <BatchUpload
-          path={path}
-          detail={detail}
-          onClose={() => {
-            uploadSlot.current = '';
-            setBatchOpen(false);
-            refresh();
-          }}
-          onRefresh={refresh}
-          onError={(failure) => studioError(failure, onExit)}
-        />
-      )}
       <form
         className="studio-episode-form"
         onSubmit={(event) => void add(event)}
@@ -872,7 +975,36 @@ function Episodes({
           {detail.episodes.map((episode) => (
             <li key={episode.id}>
               <div className="studio-episode-title">
-                <h3>第 {episode.episodeNo} 集</h3>
+                <div className="studio-actions">
+                  {episode.coverUrl && (
+                    <img
+                      className="episode-thumb"
+                      src={episode.coverUrl}
+                      alt="单集封面"
+                    />
+                  )}
+                  <h3>第 {episode.episodeNo} 集</h3>
+                </div>
+                {!!episode.trialSeconds && (
+                  <p>
+                    试看 {episode.trialSeconds} 秒 ·{' '}
+                    {episode.accessPolicy !== 'paid' ||
+                    episode.status !== 'published'
+                      ? '待付费上线'
+                      : episode.trialReady
+                        ? '已就绪'
+                        : episode.durationMs &&
+                            episode.durationMs <
+                              (episode.trialSeconds + 1) * 1000
+                          ? '请缩短试看时长'
+                          : '正在生成试看片'}
+                  </p>
+                )}
+                {episode.scheduledAt && (
+                  <p>
+                    计划发布 · {new Date(episode.scheduledAt).toLocaleString()}
+                  </p>
+                )}
                 {episode.title.replace(/\s+/g, '') !==
                   `第${episode.episodeNo}集` && (
                   <p className="muted studio-episode-name">{episode.title}</p>
@@ -897,27 +1029,20 @@ function Episodes({
                     打回原因：{episode.rejectionReason}
                   </p>
                 )}
+                <EpisodeSettings
+                  key={episode.rowVersion}
+                  episode={episode}
+                  path={path}
+                  onExit={onExit}
+                  refresh={refresh}
+                />
               </div>
               <EpisodeUpload
                 episode={episode}
-                path={path}
-                onExit={onExit}
-                onUploaded={refresh}
-                blocked={
-                  batchOpen ||
-                  (!!uploadingEpisode && uploadingEpisode !== episode.id)
+                blocked={uploads.occupied || busy}
+                start={(file) =>
+                  uploads.start({ ...task, single: { episode, file } })
                 }
-                beginUpload={() => {
-                  if (uploadSlot.current) return false;
-                  uploadSlot.current = episode.id;
-                  setUploadingEpisode(episode.id);
-                  return true;
-                }}
-                endUpload={() => {
-                  if (uploadSlot.current !== episode.id) return;
-                  uploadSlot.current = '';
-                  setUploadingEpisode('');
-                }}
               />
             </li>
           ))}
@@ -944,7 +1069,21 @@ function DramaEditor({
   const [saved, setSaved] = useState('');
   const drama = data?.drama;
   const processing = data?.episodes.some(
-    ({ jobStatus }) =>
+    ({
+      jobStatus,
+      scheduledApproved,
+      trialSeconds,
+      trialReady,
+      accessPolicy,
+      status,
+      durationMs,
+    }) =>
+      scheduledApproved ||
+      (!!trialSeconds &&
+        !trialReady &&
+        status === 'published' &&
+        accessPolicy === 'paid' &&
+        (!durationMs || durationMs >= (trialSeconds + 1) * 1000)) ||
       jobStatus === 'pending' ||
       jobStatus === 'queued' ||
       jobStatus === 'running',

@@ -15,6 +15,7 @@ import { Brand, Login } from './login';
 import { ReportExport } from './report-export';
 import { Overview, WorkTable } from './reports';
 import { Publications } from './publications';
+import { UploadProvider } from './batch-upload';
 import { Studio } from './studio';
 
 interface WorksPage extends Page<CreatorWork> {
@@ -71,7 +72,11 @@ export function CreatorPortal() {
         }}
       />
     );
-  return <Workspace creator={creator} onExit={expire} />;
+  return (
+    <UploadProvider>
+      <Workspace creator={creator} onExit={expire} />
+    </UploadProvider>
+  );
 }
 
 function Workspace({

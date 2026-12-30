@@ -15,6 +15,7 @@ import {
   creatorDramaSearch,
   creatorDramaUpdate,
   creatorEpisodeInput,
+  creatorEpisodeEdit,
   creatorProductQuoteQuery,
   productQuoteInput,
   episodeBatchInput,
@@ -126,6 +127,17 @@ export function creatorStudioRoutes() {
         dramaId(c.req.param('id')),
         uuid.parse(c.req.header('idempotency-key')),
         dramaCoverSetInput.parse(await c.req.json()),
+      ),
+    ),
+  );
+  api.patch('/dramas/:id/episodes/:episodeId', async (c) =>
+    c.json(
+      await studio.editEpisode(
+        c.get('creator'),
+        c.get('requestId'),
+        dramaId(c.req.param('id')),
+        uuid.parse(c.req.param('episodeId')),
+        creatorEpisodeEdit.parse(await c.req.json()),
       ),
     ),
   );

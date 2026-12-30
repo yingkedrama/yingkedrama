@@ -1705,3 +1705,29 @@ legend {
   --bg: #f8f5fe;
   --line: #e6dbff;
 }
+.creator-report {
+  margin-bottom: 20px;
+  padding: 22px;
+}
+.creator-report form,
+.creator-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 0;
+}
+.creator-report form input {
+  width: min(390px, 100%);
+}
+.creator-summary div {
+  display: grid;
+  gap: 8px;
+  flex: 1;
+  min-width: 120px;
+  background: #f7f8fb;
+  padding: 16px;
+  border-radius: 10px;
+}
+.creator-summary strong {
+  font-size: 20px;
+}

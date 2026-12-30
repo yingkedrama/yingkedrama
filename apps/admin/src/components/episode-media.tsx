@@ -9,7 +9,8 @@ import { Button, Field, Icon, Notice } from './ui';
 
 export function needsReview(episode: Episode) {
   return Boolean(
-    episode.candidateVersionId &&
+    !episode.scheduledApproved &&
+      episode.candidateVersionId &&
       episode.versionStatus === 'ready' &&
       (episode.candidateVersionId !== episode.activeMediaVersionId ||
         episode.status !== 'published'),
@@ -401,9 +402,13 @@ export function EpisodeReview({
             {episode.accessPolicy === 'paid' ? '付费观看' : '免费观看'}
           </p>
           <p className="muted">
-            {episode.activeMediaVersionId
-              ? '发布后，新的播放请求将使用本次验收的成片。'
-              : '发布后，观众即可按本集的观看规则播放。'}
+            {episode.scheduledAt && Date.parse(episode.scheduledAt) > Date.now()
+              ? '验收通过后，将于 ' +
+                new Date(episode.scheduledAt).toLocaleString() +
+                ' 发布。'
+              : episode.activeMediaVersionId
+                ? '发布后，新的播放请求将使用本次验收的成片。'
+                : '发布后，观众即可按本集的观看规则播放。'}
           </p>
           <div className="modal-actions">
             <Button
@@ -427,7 +432,12 @@ export function EpisodeReview({
                 !!previewError
               }
             >
-              {busy ? '发布中…' : '确认发布本集'}
+              {busy
+                ? '提交中…'
+                : episode.scheduledAt &&
+                    Date.parse(episode.scheduledAt) > Date.now()
+                  ? '通过验收并定时发布'
+                  : '确认发布本集'}
             </Button>
           </div>
         </form>
