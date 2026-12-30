@@ -9,6 +9,7 @@ import type {
   CreatorCoverPreview,
   CreatorDramaDetail,
   creatorDramaInput,
+  creatorDramaSearch,
   creatorEpisodeEdit,
   creatorDramaUpdate,
   episodeBatchInput,
@@ -59,13 +60,17 @@ async function requireCategory(db: Db, id: string | null) {
     throw new ApiError(409, 'CATEGORY_UNAVAILABLE', '请选择已启用的题材');
 }
 
-export async function listDramas(actor: CreatorActor, cursor?: string, q = '') {
+export async function listDramas(
+  actor: CreatorActor,
+  { cursor, q, status }: z.infer<typeof creatorDramaSearch>,
+) {
   const limit = 12;
   const rows = await content.dramas({
     creatorUserId: actor.id,
     limit,
     cursor,
     q,
+    status,
   });
   const page = rows.slice(0, limit);
   return {

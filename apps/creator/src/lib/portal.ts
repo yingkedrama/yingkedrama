@@ -229,6 +229,8 @@ export async function portal(request: NextRequest, action: string) {
         parsed.data.q
       )
         url.searchParams.set('q', parsed.data.q);
+      if ('status' in parsed.data && typeof parsed.data.status === 'string')
+        url.searchParams.set('status', parsed.data.status);
       if (parsed.data.cursor)
         url.searchParams.set('cursor', parsed.data.cursor);
     }

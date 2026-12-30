@@ -120,7 +120,7 @@ export const creatorDramaUpdate = creatorDramaInput.extend({
 });
 export const creatorDramaQuery = pageQuery.pick({ cursor: true }).strict();
 export const creatorDramaSearch = pageQuery
-  .pick({ cursor: true, q: true })
+  .pick({ cursor: true, q: true, status: true })
   .strict();
 export const dramaSeriesStatusInput = z
   .object({ rowVersion, seriesStatus: dramaSeriesStatus })

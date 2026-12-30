@@ -573,7 +573,7 @@ function DramaSettings({
         <DramaCastEditor
           rows={cast}
           change={setCast}
-          dramaId={drama.id}
+          currentDrama={drama}
           search={searchCastDramas}
           upload={(file, signal) => prepareUpload(path, file)(() => {}, signal)}
           disabled={busy}

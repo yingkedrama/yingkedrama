@@ -607,7 +607,7 @@ export function DramaForm({
         <DramaCastEditor
           rows={cast}
           change={setCast}
-          dramaId={drama?.id}
+          currentDrama={drama}
           disabled={busy}
           search={searchCastDramas}
           upload={

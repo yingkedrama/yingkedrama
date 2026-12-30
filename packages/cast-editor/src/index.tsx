@@ -16,7 +16,7 @@ type Search = (params: string, signal: AbortSignal) => Promise<Page<Drama>>;
 type Props = {
   rows: CastMember[];
   change: Dispatch<SetStateAction<CastMember[]>>;
-  dramaId: string | undefined;
+  currentDrama: Pick<Drama, 'id' | 'title'> | undefined;
   disabled: boolean;
   search: Search;
   upload: ((file: File, signal: AbortSignal) => Promise<string>) | undefined;
@@ -36,24 +36,42 @@ export function castPayload(rows: CastMember[]): CastInput {
 }
 
 const statusLabels = {
+  published: '已上架',
   draft: '草稿',
   review: '待验收',
-  published: '已上架',
   offline: '已下架',
-};
+} satisfies Record<Drama['status'], string>;
+
+function DramaCover({ url }: { url: string | null }) {
+  const [failed, setFailed] = useState(false);
+  return url && !failed ? (
+    <img
+      className="cast-poster"
+      alt=""
+      src={url}
+      loading="lazy"
+      onError={() => setFailed(true)}
+    />
+  ) : (
+    <small className="cast-poster" aria-hidden="true">
+      暂无封面
+    </small>
+  );
+}
 
 function DramaPicker({
   search,
-  dramaId,
+  currentDrama,
   selected,
   full,
   toggle,
-}: Pick<Props, 'search' | 'dramaId'> & {
+}: Pick<Props, 'search' | 'currentDrama'> & {
   selected: RelatedDrama[];
   full: boolean;
   toggle: (drama: RelatedDrama) => void;
 }) {
   const [term, setTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState('published');
   const [cursors, setCursors] = useState<string[]>([]);
   const [page, setPage] = useState<Page<Drama> | null>(null);
   const [error, setError] = useState('');
@@ -66,6 +84,7 @@ function DramaPicker({
     const timer = setTimeout(
       async () => {
         const params = new URLSearchParams({ q: term.trim() });
+        if (statusFilter) params.set('status', statusFilter);
         if (cursor) params.set('cursor', cursor);
         try {
           const result = await search(params.toString(), controller.signal);
@@ -81,25 +100,46 @@ function DramaPicker({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [term, cursor, search, retry]);
-  const choices = page?.items.filter((item) => item.id !== dramaId);
+  }, [term, statusFilter, cursor, search, retry]);
+  const choices = page?.items.filter((item) => item.id !== currentDrama?.id);
+  const matchesSelf =
+    term.trim() !== '' &&
+    currentDrama?.title.toLowerCase().includes(term.trim().toLowerCase());
   const next = page?.nextCursor;
   return (
     <div className="cast-picker">
-      <input
-        type="search"
-        aria-label="搜索关联剧"
-        placeholder="输入剧名搜索"
-        maxLength={100}
-        value={term}
-        onChange={(event) => {
-          setTerm(event.target.value);
-          setCursors([]);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') event.preventDefault();
-        }}
-      />
+      <div className="cast-filters">
+        <input
+          type="search"
+          aria-label="搜索关联剧"
+          placeholder="输入剧名搜索"
+          maxLength={100}
+          value={term}
+          onChange={(event) => {
+            setTerm(event.target.value);
+            setCursors([]);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.preventDefault();
+          }}
+        />
+        <select
+          aria-label="关联剧状态"
+          value={statusFilter}
+          onChange={(event) => {
+            setStatusFilter(event.target.value);
+            setCursors([]);
+          }}
+        >
+          <option value="">全部状态</option>
+          {Object.entries(statusLabels).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      {matchesSelf && <small role="status">当前剧目无法关联自身。</small>}
       {error ? (
         <p role="alert">
           {error}{' '}
@@ -110,10 +150,16 @@ function DramaPicker({
       ) : !choices ? (
         <small role="status">正在查找剧目…</small>
       ) : !choices.length ? (
-        <small role="status">没有找到其他剧目</small>
+        <small role="status">
+          {next
+            ? '本页没有可选剧目，请查看下一页。'
+            : statusFilter
+              ? '没有其他符合条件的剧目，可切换至「全部状态」查看。'
+              : '没有找到其他剧目。'}
+        </small>
       ) : (
         <div className="cast-options">
-          {choices.map(({ id, title, status }) => {
+          {choices.map(({ id, title, status, episodeCount, coverUrl }) => {
             const checked = selected.some((item) => item.id === id);
             return (
               <button
@@ -123,8 +169,13 @@ function DramaPicker({
                 disabled={full && !checked}
                 onClick={() => toggle({ id, title })}
               >
-                <span>{title}</span>
-                <small>{statusLabels[status]}</small>
+                <DramaCover key={coverUrl} url={coverUrl} />
+                <span className="cast-option-info">
+                  <span>{title}</span>
+                  <small>
+                    {statusLabels[status]} · {episodeCount} 集
+                  </small>
+                </span>
                 <strong>{checked ? '已选' : '选择'}</strong>
               </button>
             );
@@ -156,7 +207,7 @@ function DramaPicker({
 export function DramaCastEditor({
   rows,
   change,
-  dramaId,
+  currentDrama,
   disabled,
   upload,
   uploadState,
@@ -358,7 +409,7 @@ export function DramaCastEditor({
             )}
             {picker === row.id && (
               <DramaPicker
-                dramaId={dramaId}
+                currentDrama={currentDrama}
                 search={search}
                 selected={row.relatedDramas}
                 full={count >= maxRelatedDramas}

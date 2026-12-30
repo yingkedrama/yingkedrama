@@ -203,7 +203,10 @@ test('creator BFF keeps a host-only cookie and forwards only its own scoped sess
   assert.equal((await portal(make(editPath, edit), editPath)).status, 200);
   const searchCursor = randomUUID();
   const search =
-    'studio/dramas?q=' + encodeURIComponent('续作') + '&cursor=' + searchCursor;
+    'studio/dramas?status=published&q=' +
+    encodeURIComponent('续作') +
+    '&cursor=' +
+    searchCursor;
   assert.equal(
     (await portal(make(search, { cookie }), 'studio/dramas')).status,
     200,
@@ -211,6 +214,16 @@ test('creator BFF keeps a host-only cookie and forwards only its own scoped sess
   const searchUrl = calls.mock.calls.at(-1)?.arguments[0];
   assert.ok(searchUrl instanceof URL);
   assert.equal(searchUrl.searchParams.get('q'), '续作');
+  assert.equal(searchUrl.searchParams.get('status'), 'published');
+  assert.equal(
+    (
+      await portal(
+        make('studio/dramas?status=all', { cookie }),
+        'studio/dramas',
+      )
+    ).status,
+    400,
+  );
   assert.equal(searchUrl.searchParams.get('cursor'), searchCursor);
   assert.equal(
     (

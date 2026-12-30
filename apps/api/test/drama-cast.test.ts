@@ -38,6 +38,9 @@ test('creator search and role links respect ownership, preserve managed links an
     target = randomUUID(),
     other = randomUUID();
   const token = 'ykcw.' + randomUUID().replaceAll('-', '').repeat(2);
+  const drafts = Array.from({ length: 13 }, () => randomUUID())
+    .sort()
+    .reverse();
   const role = { id: randomUUID(), characterName: '林澈' };
   const partner = { id: randomUUID(), characterName: '云帆' };
   const foreignRole = { id: randomUUID(), characterName: '他剧角色' };
@@ -79,6 +82,11 @@ test('creator search and role links respect ownership, preserve managed links an
         ($1,'原剧名',$4,now()),($2,'续作',$4,now()),($3,'秘密续作',NULL,NULL)`,
         [source, target, other, owner],
       );
+      await db.query(
+        `INSERT INTO dramas(id,title,creator_user_id,creator_bound_at)
+         SELECT id, '分页剧', $2, now() FROM unnest($1::uuid[]) AS id`,
+        [drafts, owner],
+      );
       await saveDramaCast(db, other, castInput.parse([foreignRole]));
       await saveDramaCast(
         db,
@@ -94,6 +102,32 @@ test('creator search and role links respect ownership, preserve managed links an
     assert.deepEqual(
       matches.items.map((item) => item.id),
       [target],
+    );
+    const search = '?q=' + encodeURIComponent('分页剧');
+    const first = await read<Page<Drama>>(search + '&status=draft');
+    assert.deepEqual(
+      first.items.map((item) => item.id),
+      drafts.slice(0, 12),
+    );
+    assert.equal(first.nextCursor, drafts[11]);
+    const last = await read<Page<Drama>>(
+      search + '&status=draft&cursor=' + first.nextCursor,
+    );
+    assert.deepEqual(
+      last.items.map((item) => item.id),
+      drafts.slice(12),
+    );
+    assert.equal(last.nextCursor, null);
+    assert.deepEqual((await read<Page<Drama>>('?status=published')).items, []);
+    assert.deepEqual(
+      (await read<Page<Drama>>('?status=draft&q=续作')).items.map(
+        (item) => item.id,
+      ),
+      [target],
+    );
+    assert.equal(
+      (await app.request(base + '?status=unknown', { headers })).status,
+      400,
     );
     const before = await read<CreatorDramaDetail>('/' + source);
     assert.equal(before.drama.cast?.[0]?.managedCount, 1);
@@ -163,7 +197,7 @@ test('creator search and role links respect ownership, preserve managed links an
       owner,
     ]);
     await query('DELETE FROM dramas WHERE id=ANY($1::uuid[])', [
-      [source, target, other],
+      [source, target, other, ...drafts],
     ]);
     await query('DELETE FROM users WHERE id=$1', [owner]);
     await Promise.all([pool.end(), closeRuntime()]);
