@@ -73,14 +73,16 @@ export async function createContext(root, destination, service, options = {}) {
       await copy('apps/' + app + '/' + file);
     const shared =
       service === 'admin'
-        ? ['contracts', 'config', 'cover-cropper']
+        ? ['contracts', 'config', 'cast-editor', 'cover-cropper']
         : ['api', 'creator'].includes(service)
           ? [
               'contracts',
               'config',
               'database',
               'runtime',
-              ...(service === 'creator' ? ['cover-cropper'] : []),
+              ...(service === 'creator'
+                ? ['cast-editor', 'cover-cropper']
+                : []),
             ]
           : ['config', 'database', 'runtime'];
     for (const name of shared) {

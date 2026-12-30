@@ -1336,28 +1336,6 @@ td {
   font-size: 13px;
 }
 
-.studio-cast {
-  display: grid;
-  gap: 12px;
-  padding: 12px;
-}
-.studio-cast-row {
-  display: grid;
-  gap: 10px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line, #dce1eb);
-}
-.studio-cast-row img {
-  width: 56px;
-  height: 56px;
-  object-fit: cover;
-  border-radius: 50%;
-}
-.studio-cast-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
 .publication-panel {
   padding: 24px;
   border-radius: 20px;

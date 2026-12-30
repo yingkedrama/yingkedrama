@@ -13,6 +13,7 @@ apps/media-worker    @shortvideo/media-worker
 packages/database    @shortvideo/database
 packages/contracts   @shortvideo/contracts
 packages/cover-cropper @shortvideo/cover-cropper
+packages/cast-editor @shortvideo/cast-editor
 packages/config      @shortvideo/config
 packages/runtime     @shortvideo/runtime
 ```

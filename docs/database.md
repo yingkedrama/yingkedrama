@@ -181,9 +181,11 @@ Redis 故障时的数据库回源受 [缓存规范](cache.md) 的并发和速率
 3. `pnpm infra:cloud-db --migrate` 执行并复跑确认摘要。随后 `pnpm infra:cloud-db --community-grants` 仅刷新三张新增表并复核三种受限身份。API 对赠送表只有查询和插入权限，对累计表增加更新权限，评分允许增删改查。支付和媒体角色均无新增表访问权。失败时保留原版服务，修复后重复核验再推送，不能使用运行身份建表。
 4. 本地执行两次 `pnpm db:migrate`，用 [App 验收](mobile.md#手机与平板本地验收)中的社区测试核对约束和接口。无需客户端迁移配置。
 
-## CP 榜与剧目演员
+## CP 榜与剧目角色
 
-部署 [0050](../packages/database/migrations/0050_cp_ranking_cast.sql) 前沿用上面的生产数据库快照流程。迁移并复跑后执行 `pnpm infra:cloud-db --cp-grants`。仅 API 身份可读写这五张表。演员名单支持删除后批量替换，月榜分数允许更新，投票、调分流水和结算结果只允许查询与追加。脚本核对支付和媒体身份及 PUBLIC 对新增表均无权限。权限验证通过后再部署 API，核对公开 CP 榜和演员名单。业务约束见 [CP 榜](cp-rankings.md)。
+[0054](../packages/database/migrations/0054_cast_related_dramas.sql) 给 `drama_cast` 增加 `introduction`，旧 `actor_name` 改为可空并保留存量值。编辑角色按所属剧及原 ID 更新，不再写入演员名。新表 `cast_related_dramas` 用组合外键绑定来源剧和角色，按角色约束目标剧唯一、顺序唯一且在 0 到 9 之间，禁止自关联。删除角色或目标剧会级联清理对应关联。下架只影响可见性。
+
+部署前沿用上面的生产数据库快照流程。藕吧使用 `pnpm infra:cloud-db --brand ouba --snapshot`，在校验独立项目与主机后将快照保存在该品牌目录，后续迁移和授权也需加上 `--brand ouba`。迁移到 0054 并复跑后执行 `pnpm infra:cloud-db --cp-grants`。仅 API 身份可增删改查角色，关联表只允许查询、插入和删除。月榜分数允许更新，投票、调分流水和结算结果只允许查询与追加。验证支付和媒体身份及 PUBLIC 均无新增权限后再发布 API 和两端编辑器。旧编辑器提交的演员名会被新接口拒绝，切换时需刷新页面。业务约束见 [CP 榜](cp-rankings.md)。
 
 ## 交流群、创作者背景和动态
 

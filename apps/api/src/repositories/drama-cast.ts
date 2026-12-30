@@ -1,15 +1,49 @@
 import { query } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
-import type { CastInput } from '@shortvideo/contracts';
+import type { CastInput, RelatedDrama } from '@shortvideo/contracts';
 import type { Cover } from './community';
 
-export const castRows = (dramaId: string, db?: Db) =>
-  query<Cover & CastInput[number]>(
-    `SELECT c.id,c.actor_name AS "actorName",c.character_name AS "characterName",
-        c.image_asset_id AS "imageAssetId",a.id AS "assetId",a.bucket,a.object_key AS "objectKey"
+export const castRows = (
+  dramaId: string,
+  db?: Db,
+  audience: 'public' | 'admin' | { creatorId: string } = 'public',
+) =>
+  query<
+    Cover &
+      Omit<CastInput[number], 'relatedDramaIds'> & {
+        links: (RelatedDrama & { managed: boolean })[];
+      }
+  >(
+    `SELECT c.id,c.character_name AS "characterName",c.introduction,
+        c.image_asset_id AS "imageAssetId",a.id AS "assetId",a.bucket,a.object_key AS "objectKey",
+        COALESCE((
+          SELECT jsonb_agg(jsonb_build_object(
+            'id',d.id,'title',d.title,
+            'managed',$3::uuid IS NOT NULL AND d.creator_user_id IS DISTINCT FROM $3
+          ) ORDER BY l.sort_order)
+          FROM cast_related_dramas l JOIN dramas d ON d.id=l.related_drama_id
+          WHERE l.cast_id=c.id AND (NOT $2::boolean OR d.status='published')
+        ),'[]'::jsonb) AS links
      FROM drama_cast c LEFT JOIN operation_assets a ON a.id=c.image_asset_id AND a.status='ready'
      WHERE c.drama_id=$1 ORDER BY c.sort_order,c.id LIMIT 30`,
-    [dramaId],
+    [
+      dramaId,
+      audience === 'public',
+      typeof audience === 'object' ? audience.creatorId : null,
+    ],
+    db,
+  );
+
+export const lockRelatedDramas = (
+  db: Db,
+  ids: string[],
+  creatorId: string | null,
+) =>
+  query<{ id: string }>(
+    `SELECT id FROM dramas WHERE id=ANY($1::uuid[])
+       AND ($2::uuid IS NULL OR creator_user_id=$2)
+     ORDER BY id FOR SHARE NOWAIT`,
+    [ids, creatorId],
     db,
   );
 
@@ -41,22 +75,33 @@ export async function replaceCastRows(
        AND (NOT cp_first_cast_id=ANY($2::uuid[]) OR NOT cp_second_cast_id=ANY($2::uuid[]))`,
     [dramaId, cast.map((member) => member.id)],
   );
-  await db.query('DELETE FROM drama_cast WHERE drama_id=$1', [dramaId]);
   await db.query(
-    `INSERT INTO drama_cast(id,drama_id,actor_name,character_name,image_asset_id,sort_order)
-     SELECT (member->>'id')::uuid,$1,member->>'actor_name',member->>'character_name',
-       (member->>'image_asset_id')::uuid,ordinality-1
-     FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS members(member,ordinality)`,
-    [
-      dramaId,
-      JSON.stringify(
-        cast.map((member) => ({
-          id: member.id,
-          actor_name: member.actorName,
-          character_name: member.characterName,
-          image_asset_id: member.imageAssetId,
-        })),
-      ),
-    ],
+    'DELETE FROM drama_cast WHERE drama_id=$1 AND NOT (id=ANY($2::uuid[]))',
+    [dramaId, cast.map((member) => member.id)],
   );
+  const payload = JSON.stringify(cast);
+  // Keep the original row for returning characters, including legacy data and CP IDs.
+  const saved = await db.query(
+    `INSERT INTO drama_cast(id,drama_id,character_name,introduction,image_asset_id,sort_order)
+     SELECT (member->>'id')::uuid,$1,member->>'characterName',member->>'introduction',
+       (member->>'imageAssetId')::uuid,ordinality-1
+     FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS members(member,ordinality)
+     ON CONFLICT (id) DO UPDATE SET character_name=excluded.character_name,
+       introduction=excluded.introduction,image_asset_id=excluded.image_asset_id,sort_order=excluded.sort_order
+     WHERE drama_cast.drama_id=excluded.drama_id`,
+    [dramaId, payload],
+  );
+  if (saved.rowCount !== cast.length) return false;
+  await db.query('DELETE FROM cast_related_dramas WHERE drama_id=$1', [
+    dramaId,
+  ]);
+  await db.query(
+    `INSERT INTO cast_related_dramas(drama_id,cast_id,related_drama_id,sort_order)
+     SELECT $1,(member->>'id')::uuid,target::uuid,position-1
+     FROM jsonb_array_elements($2::jsonb) AS members(member)
+     CROSS JOIN LATERAL jsonb_array_elements_text(member->'relatedDramaIds')
+       WITH ORDINALITY AS targets(target,position)`,
+    [dramaId, payload],
+  );
+  return true;
 }

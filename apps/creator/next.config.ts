@@ -7,6 +7,7 @@ const config: NextConfig = {
   output: 'standalone',
   outputFileTracingRoot: fileURLToPath(new URL('../..', import.meta.url)),
   transpilePackages: [
+    '@shortvideo/cast-editor',
     '@shortvideo/cover-cropper',
     '@shortvideo/contracts',
     '@shortvideo/runtime',

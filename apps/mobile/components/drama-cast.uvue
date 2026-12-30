@@ -1,36 +1,78 @@
 <template>
   <view v-if="members.length" class="cast">
-    <text :class="['cast-title',dark?'cast-light':'']">演员名单</text>
+    <view class="cast-heading">
+      <text :class="['cast-title',dark?'cast-light':'']">角色介绍</text>
+      <text v-if="hasProfiles" :class="['cast-hint',dark?'cast-muted-light':'']">点选角色查看详情</text>
+    </view>
     <scroll-view class="cast-scroll" direction="horizontal" :show-scrollbar="false">
       <view class="cast-row">
-        <view v-for="member in members" :key="member.id" class="cast-person" :aria-label="member.actorName+'（'+member.characterName+'）'">
-          <image v-if="member.imageUrl && !failed.includes(member.id)" class="cast-avatar" :src="member.imageUrl" mode="aspectFill" @error="unavailable(member.id)" />
-          <view v-else class="cast-avatar cast-fallback"><text class="cast-initial">{{ member.characterName.slice(0,1) }}</text></view>
-          <text :class="['cast-name',dark?'cast-light':'']" :max-lines="1">{{ member.actorName }}</text>
-          <text :class="['cast-character',dark?'cast-muted-light':'']" :max-lines="1">（{{ member.characterName }}）</text>
+        <view v-for="member in members" :key="member.id" class="cast-person" :role="hasDetails(member) ? 'button' : 'text'" :aria-label="member.characterName" @click="select(member)">
+          <view :class="['cast-ring',activeId===member.id?'cast-selected':'']">
+            <image v-if="member.imageUrl && !failed.includes(member.id)" class="cast-avatar" :src="member.imageUrl" mode="aspectFill" @error="unavailable(member.id)" />
+            <view v-else class="cast-avatar cast-fallback"><text class="cast-initial">{{ member.characterName.slice(0,1) }}</text></view>
+          </view>
+          <text :class="['cast-name',dark?'cast-light':'']" :max-lines="1">{{ member.characterName }}</text>
         </view>
       </view>
     </scroll-view>
+    <view v-if="active" :class="['cast-profile',dark?'cast-profile-dark':'']">
+      <view class="cast-heading">
+        <text :class="['cast-title','cast-full-name',dark?'cast-light':'']">{{ active.characterName }}</text>
+        <text :class="['cast-hint',dark?'cast-muted-light':'']" role="button" aria-label="收起角色详情" @click="activeId = ''">收起</text>
+      </view>
+      <text v-if="active.introduction" :class="['cast-copy',dark?'cast-muted-light':'']">{{ active.introduction }}</text>
+      <text v-if="active.relatedDramas?.length" :class="['cast-caption',dark?'cast-muted-light':'']">关联剧</text>
+      <view v-for="drama in active.relatedDramas" :key="drama.id" class="cast-link" role="button" :aria-label="drama.title" @click="openDrama(drama.id)">
+        <text :class="['cast-link-title',dark?'cast-link-light':'']" :max-lines="2">{{ drama.title }}</text>
+        <text :class="['cast-arrow',dark?'cast-link-light':'']">›</text>
+      </view>
+    </view>
   </view>
 </template>
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import type { CastMember } from '../common/types';
-defineProps<{ members: CastMember[]; dark?: boolean }>();
-const failed=ref<string[]>([]);
+import { openDrama } from '../common/api';
+const props = defineProps<{ members: CastMember[]; dark?: boolean }>();
+const failed = ref<string[]>([]);
+const activeId = ref('');
+const active = computed(() => props.members.find(member => member.id === activeId.value) ?? null);
+function hasDetails(member: CastMember) {
+  return !!member.introduction || !!member.relatedDramas?.length || member.characterName.length > 6;
+}
+const hasProfiles = computed(() => props.members.some(hasDetails));
+function select(member: CastMember) {
+  activeId.value = hasDetails(member) && activeId.value !== member.id ? member.id : '';
+}
 function unavailable(id:string) { if(!failed.value.includes(id)) failed.value=[...failed.value,id]; }
 </script>
 <style>
 .cast { margin: 12px 0 17px; }
-.cast-title { color: #251625; font-family: HulaHoopUIBold; font-size: 14px; margin-bottom: 10px; }
+.cast-heading { flex-direction: row; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.cast-title { color: #251625; font-family: HulaHoopUIBold; font-size: 14px; }
+.cast-hint { font-size: 11px; color: #806576; }
 .cast-scroll { width: 100%; }
 .cast-row { flex-direction: row; }
 .cast-person { width: 74px; flex-shrink: 0; align-items: center; margin-right: 7px; }
+.cast-ring { padding: 2px; border: 2px solid transparent; border-radius: 31px; }
+.cast-selected { border-color: #ee4298; }
 .cast-avatar { width: 52px; height: 52px; border-radius: 27px; background-color: #f0ddea; }
 .cast-fallback { align-items: center; justify-content: center; }
 .cast-initial { color: #77395a; font-size: 16px; }
-.cast-name { text-align: center; color: #2f1c2b; font-family: HulaHoopUIBold; font-size: 12px; margin-top: 5px; }
-.cast-character { text-align: center; color: #806576; font-size: 11px; margin-top: 2px; }
+.cast-name { width: 74px; text-align: center; color: #2f1c2b; font-family: HulaHoopUIBold; font-size: 12px; margin-top: 4px; overflow: hidden; text-overflow: ellipsis;
+  /* #ifdef WEB */
+  white-space: nowrap;
+  /* #endif */
+}
+.cast-profile { padding: 14px 14px 8px; border-radius: 14px; background-color: #fcf3f8; margin-top: 12px; }
+.cast-profile-dark { background-color: #302632; }
+.cast-full-name { flex: 1; margin-right: 12px; }
+.cast-copy { font-size: 13px; line-height: 21px; color: #604559; margin-bottom: 6px; }
+.cast-caption { color: #806576; font-size: 12px; margin-top: 6px; }
+.cast-link { flex-direction: row; align-items: center; min-height: 40px; }
+.cast-link-title { flex: 1; font-size: 14px; color: #a5135c; }
+.cast-arrow { font-size: 20px; color: #a5135c; margin-left: 8px; }
 .cast-light { color: #fff4fb; }
 .cast-muted-light { color: #dbc3d2; }
+.cast-link-light { color: #ffadd6; }
 </style>

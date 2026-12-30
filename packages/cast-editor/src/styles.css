@@ -1,0 +1,114 @@
+fieldset.cast-editor,
+.cast-editor .cast-card,
+.cast-editor .cast-picker {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  --cast-accent: var(--accent, var(--primary));
+}
+.cast-editor legend {
+  font-weight: 650;
+  padding: 0 0 6px;
+}
+.cast-editor small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.cast-editor .cast-card {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px;
+}
+.cast-editor label {
+  display: grid;
+  min-width: 0;
+  font-weight: 600;
+  gap: 5px;
+}
+.cast-editor input,
+.cast-editor textarea {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  font-weight: 400;
+}
+.cast-editor button {
+  background: white;
+  color: var(--cast-accent);
+  padding: 6px 10px;
+  min-height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  justify-self: start;
+}
+.cast-editor button:hover:not(:disabled),
+.cast-editor .cast-chip,
+.cast-editor button[aria-pressed='true'] {
+  background: var(--tint);
+}
+.cast-editor .cast-add {
+  justify-self: stretch;
+  padding: 10px;
+  font-weight: 600;
+  border-style: dashed;
+}
+.cast-editor .cast-profile {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+}
+.cast-editor .cast-initial,
+.cast-editor img {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--tint);
+  object-fit: cover;
+  color: var(--cast-accent);
+  font-size: 20px;
+  display: grid;
+  place-items: center;
+}
+.cast-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cast-tools strong {
+  margin-right: auto;
+}
+.cast-editor .cast-picker {
+  gap: 8px;
+}
+.cast-options {
+  max-height: 216px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.cast-options button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 10px;
+  border: 0;
+  border-radius: 0;
+  text-align: left;
+}
+.cast-options span {
+  color: var(--ink, var(--text));
+}
+.cast-editor [role='alert'] {
+  color: #ae223b;
+}

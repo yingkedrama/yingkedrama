@@ -99,13 +99,13 @@ test('CP votes, score adjustments, cast and monthly prize snapshot use the same 
       cast: [
         {
           id: first,
-          actorName: '演员甲',
+          introduction: '  独自追查旧案的记者。 ',
+          relatedDramaIds: [dramaB],
           characterName: '角色甲',
           imageAssetId: asset,
         },
         {
           id: second,
-          actorName: '演员乙',
           characterName: '角色乙',
           imageAssetId: asset,
         },
@@ -119,9 +119,30 @@ test('CP votes, score adjustments, cast and monthly prize snapshot use the same 
       rowVersion: '2',
     });
     const detail = await call<{
-      cast: { actorName: string; imageUrl: string }[];
+      cast: {
+        characterName: string;
+        introduction: string;
+        relatedDramas: { id: string; title: string }[];
+        imageUrl: string;
+      }[];
     }>('/api/v1/dramas/' + dramaA);
-    assert.equal(detail.cast[0]?.actorName, '演员甲');
+    assert.equal(detail.cast[0]?.characterName, '角色甲');
+    assert.equal(detail.cast[0]?.introduction, '独自追查旧案的记者。');
+    assert.deepEqual(detail.cast[0]?.relatedDramas, [
+      { id: dramaB, title: 'B' },
+    ]);
+    assert.deepEqual(detail.cast[1]?.relatedDramas, []);
+    assert.equal(detail.cast[1]?.introduction, '');
+    assert.ok(!Object.hasOwn(detail.cast[0], 'actorName'));
+    assert.ok(!Object.hasOwn(detail.cast[0], 'imageAssetId'));
+    await query("UPDATE dramas SET status='offline' WHERE id=$1", [dramaB]);
+    const hidden = await call<typeof detail>('/api/v1/dramas/' + dramaA);
+    assert.deepEqual(hidden.cast[0]?.relatedDramas, []);
+    const editor = await call<typeof detail>('/admin/api/v1/dramas/' + dramaA);
+    assert.deepEqual(editor.cast[0]?.relatedDramas, [
+      { id: dramaB, title: 'B' },
+    ]);
+    await query("UPDATE dramas SET status='published' WHERE id=$1", [dramaB]);
     assert.ok(detail.cast[0]?.imageUrl);
 
     const vote = { month: realMonth, clientId: randomUUID(), circles: 3 };

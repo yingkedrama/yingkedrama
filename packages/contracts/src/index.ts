@@ -119,6 +119,9 @@ export const creatorDramaUpdate = creatorDramaInput.extend({
   rowVersion,
 });
 export const creatorDramaQuery = pageQuery.pick({ cursor: true }).strict();
+export const creatorDramaSearch = pageQuery
+  .pick({ cursor: true, q: true })
+  .strict();
 export const dramaSeriesStatusInput = z
   .object({ rowVersion, seriesStatus: dramaSeriesStatus })
   .strict();

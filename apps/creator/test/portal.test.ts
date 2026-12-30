@@ -201,6 +201,40 @@ test('creator BFF keeps a host-only cookie and forwards only its own scoped sess
     403,
   );
   assert.equal((await portal(make(editPath, edit), editPath)).status, 200);
+  const searchCursor = randomUUID();
+  const search =
+    'studio/dramas?q=' + encodeURIComponent('续作') + '&cursor=' + searchCursor;
+  assert.equal(
+    (await portal(make(search, { cookie }), 'studio/dramas')).status,
+    200,
+  );
+  const searchUrl = calls.mock.calls.at(-1)?.arguments[0];
+  assert.ok(searchUrl instanceof URL);
+  assert.equal(searchUrl.searchParams.get('q'), '续作');
+  assert.equal(searchUrl.searchParams.get('cursor'), searchCursor);
+  assert.equal(
+    (
+      await portal(
+        make(search + '&creatorUserId=' + randomUUID(), { cookie }),
+        'studio/dramas',
+      )
+    ).status,
+    400,
+  );
+  const profiles = Array.from({ length: 30 }, (_, index) => ({
+    id: randomUUID(),
+    characterName: '角色' + index,
+    introduction: '文'.repeat(500),
+  }));
+  assert.equal(
+    (
+      await portal(
+        make(editPath, { ...edit, body: { ...edit.body, cast: profiles } }),
+        editPath,
+      )
+    ).status,
+    200,
+  );
   const batchPath = editPath + '/episodes/batch';
   const batch = {
     cookie,

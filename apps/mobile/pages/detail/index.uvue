@@ -75,7 +75,6 @@
                 <scroll-view class="page-scroll" direction="vertical">
                   <text v-if="summary.lead" :class="['pad-title','mb-6',ink]">{{ summary.lead }}</text>
                   <text :class="['pad-copy',muted]">{{ summary.body }}</text>
-                  <DramaCast :members="detail.cast ?? []" :dark="dark" />
                 </scroll-view>
                 <view v-if="discussion" class="pad-row mb-6" role="button" @click="openReviews(true)">
                   <text v-if="discussion.score" :class="['score-value','mr-12',ink]">{{ discussion.score.toFixed(1) }}</text>
@@ -119,7 +118,7 @@
             </view>
             <text v-if="!tablet && summary.lead" class="detail__summary-title">{{ summary.lead }}</text>
             <text v-if="!tablet" class="detail__summary-body">{{ summary.body }}</text>
-            <DramaCast v-if="!tablet" :members="detail?.cast ?? []" :dark="dark" />
+            <DramaCast :members="detail?.cast ?? []" :dark="dark" />
             <text v-if="actionError.length > 0" class="error-copy">{{ actionError }}</text>
             <view :class="['detail__episodes-heading', tablet ? (dark ? 'wide-night-heading' : 'wide-heading') : '']" role="button" aria-label="全部选集" @click="viewEpisodes">
               <text :class="['detail__episodes-title',ink]">选集</text>

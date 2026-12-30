@@ -1,10 +1,12 @@
-# CP 榜、演员名单与剧集粉丝群
+# CP 榜、角色资料与剧集粉丝群
 
 ## 运营配置
 
-在「剧集管理」新建或编辑剧目时添加演员、角色和官方人设图，可调整展示顺序。上传素材使用 `asset:write`，保存剧目使用 `content:write`。创作者创建草稿后，从自己的剧目资料上传本剧人设图并保存。移动端及观众网页版在简介下显示演员圆形头像和演员名（角色名）。一部剧最多维护 30 位演员。
+运营在「剧集管理」新建或编辑剧目，创作者在自己的草稿或已有剧目中打开「剧目资料」。两端共用 [角色编辑器](../packages/cast-editor/src/index.tsx)。每部剧最多 30 位角色，角色名必填，最长 80 字。可上传官方人设图、填写 500 字以内的简介，并按展示顺序添加最多 10 部关联剧。运营上传使用 `asset:write`，保存使用 `content:write`。创作者新增人设图须使用本人为本剧上传的素材。
 
-持有 `cp:manage` 的运营人员在「CP 榜管理」查找已发布剧目，填写 CP 名称并选定左右两位角色，再开启参榜。CP 榜前三名按 2、1、3 布局，其余按名次列表显示，每项展示双圆头像、CP 名、关联剧名和有效彩虹圈。兼容已有 CP 条目及其专用榜图。未绑定角色或缺少图时保留头像占位。删掉已绑定演员会清空该剧的双角色配置，补齐演员后可重新绑定。
+「选择剧目」支持按剧名搜索、翻页、多选和移除。创作者可选本人其他作品，运营可跨创作者选择。关联只从当前角色指向目标剧，不会把角色复制到目标剧，也不会自动反向关联。作品归属不同时，创作者仅看到由运营管理的关联数量，保留角色并保存时这些关联及顺序由服务端保留。移除角色会一并删除它的关联。观众在剧目详情点角色查看简介和已上架的关联剧，点剧名进入对应详情。关联剧改名或下架后，下次读取详情即生效。
+
+持有 `cp:manage` 的运营人员在「CP 榜管理」查找已发布剧目，填写 CP 名称并选定左右两位角色，再开启参榜。CP 榜前三名按 2、1、3 布局，其余按名次列表显示，每项展示双圆头像、CP 名、关联剧名和有效彩虹圈。兼容已有 CP 条目及其专用榜图。未绑定角色或缺少图时保留头像占位。删掉已绑定角色会清空该剧的双角色配置，补齐角色后可重新绑定。
 
 ## 打榜、调序与核定
 
@@ -21,12 +23,18 @@
 | 4    |   800 元 |       400 元 |   400 元 |             |
 | 5    |   500 元 |       300 元 |   200 元 |             |
 
+## 角色接口与失败处理
+
+- 运营创建或更新剧目、创作者更新剧目时提交 `cast`。每项由客户端生成并复用 `id`，传入 `characterName`，可传 `imageAssetId`、`introduction` 和有序 UUID 数组 `relatedDramaIds`。不再接收或返回 `actorName`。省略整个 `cast` 保留原配置，传空数组清空所有角色。
+- 编辑详情返回 `imageUrl`、`introduction`、`relatedDramas: [{ id, title }]` 和可选的 `managedCount`。观众接口 `GET /api/v1/dramas/:id` 只返回公开关联，省略素材 ID 和管理数量。关联不进入剧目主数据缓存。
+- 服务端批量验证剧目和图片。重复、自关联、不存在或无权选择的目标返回 400，整个剧目修改回滚。版本冲突或目标正在变更返回 409，刷新后重新选择。保存时沿用本剧原角色 ID，保持 CP 绑定和排序。
+
 ## 数据和验收
 
-`GET /api/v1/community/rankings/cp` 返回当期榜单、双头像和有效彩虹圈。打榜使用 `POST /api/v1/community/cp-rankings/:id/votes`。`GET /api/v1/community/cp-rankings/result` 查询最近核定结果，可选 `month=YYYY-MM` 查询指定榜期。未核定时返回 HTTP 204。运营入口为 `/admin/api/v1/cp-rankings`，写请求沿用管理端 Origin、CSRF 和审计。应用 [0050 迁移](../packages/database/migrations/0050_cp_ranking_cast.sql) 后，按部署流程为 API 角色刷新新表授权。
+`GET /api/v1/community/rankings/cp` 返回当期榜单、双头像和有效彩虹圈。打榜使用 `POST /api/v1/community/cp-rankings/:id/votes`。`GET /api/v1/community/cp-rankings/result` 查询最近核定结果，可选 `month=YYYY-MM` 查询指定榜期。未核定时返回 HTTP 204。运营入口为 `/admin/api/v1/cp-rankings`，写请求沿用管理端 Origin、CSRF 和审计。应用到 [0054 迁移](../packages/database/migrations/0054_cast_related_dramas.sql) 后，按[数据库规范](database.md#cp-榜与剧目角色)刷新 API 授权。
 
 粉丝群通过社群页进入聊天，消息依时间正序，群公告置顶，加入后可从底部发言，长按消息可点赞或举报。新消息沿用群实时流，翻页可看更早消息。
 
-运行 `pnpm db:migrate` 两次、`pnpm check`、`pnpm typecheck` 及 `apps/api/test/cp-ranking.test.ts`。用同一测试榜期在 Chrome 和 Android 验收热门、新剧、CP、打榜规则、余额扣减、演员表、社群列表和群聊。截图对照 `呼拉圈 (3).zip`，使用其中图片生成测试素材。
+运行 `pnpm db:migrate` 两次、`pnpm check`、`pnpm typecheck` 及 `apps/api/test/cp-ranking.test.ts`、`apps/api/test/drama-cast.test.ts`。用同一测试榜期在 Chrome 和 Android 验收热门、新剧、CP、打榜规则、余额扣减、角色资料、社群列表和群聊。截图对照 `呼拉圈 (3).zip`，使用其中图片生成测试素材。
 
-本轮在隔离 PostgreSQL 和 Redis 上复跑迁移，以 Chrome 手机和桌面视口、Android 35 模拟器截图验收。双端实际扣圈、群聊发言和跨端消息接收均使用同一 API。人设图使用本地对象存储替身验收上传、格式核验和详情引用。截图保存在 `output/playwright/cp-rankings/`。iOS 模拟器及真机、正式素材入榜和运营发奖仍待执行。
+最初的 CP 榜在隔离 PostgreSQL 和 Redis 上复跑迁移，以 Chrome 手机和桌面视口、Android 35 模拟器截图验收。双端实际扣圈、群聊发言和跨端消息接收均使用同一 API。人设图使用本地对象存储替身验收上传、格式核验和详情引用。截图保存在 `output/playwright/cp-rankings/`。iOS 模拟器及真机、正式素材入榜和运营发奖仍待执行。

@@ -12,6 +12,7 @@ import {
   creatorCoverSlot,
   creatorDramaInput,
   creatorDramaQuery,
+  creatorDramaSearch,
   creatorDramaUpdate,
   creatorEpisodeInput,
   creatorProductQuoteQuery,
@@ -87,8 +88,8 @@ export function creatorStudioRoutes() {
   );
   api.get('/categories', async (c) => c.json(await categories()));
   api.get('/dramas', async (c) => {
-    const { cursor } = creatorDramaQuery.parse(c.req.query());
-    return c.json(await studio.listDramas(c.get('creator'), cursor));
+    const { cursor, q } = creatorDramaSearch.parse(c.req.query());
+    return c.json(await studio.listDramas(c.get('creator'), cursor, q));
   });
   api.post('/dramas', async (c) => {
     const actor = c.get('creator');

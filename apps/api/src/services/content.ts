@@ -129,12 +129,15 @@ export async function signAsset(row: repo.AssetRow): Promise<Asset> {
       row.status === 'ready' ? await assetUrl(row.id, bucket, objectKey) : null,
   };
 }
-export async function signDramaEditor<T extends repo.DramaEditorRow>(row: T) {
+export async function signDramaEditor<T extends repo.DramaEditorRow>(
+  row: T,
+  creatorId?: string,
+) {
   const { cpCoverBucket, cpCoverKey, sourceCover, rankingCover, ...drama } =
     await signDrama(row);
   return {
     ...drama,
-    cast: await dramaCast(row.id),
+    cast: await dramaCast(row.id, creatorId ? { creatorId } : 'admin'),
     coverSourceAssetId: sourceCover?.id ?? null,
     rankingCoverAssetId: rankingCover?.id ?? null,
     featuredCoverAssetId: row.featuredCover?.id ?? null,

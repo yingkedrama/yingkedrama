@@ -270,6 +270,8 @@ test('Vercel API, admin and creator uploads isolate their source contexts', asyn
         ),
       );
       if (service !== 'api') {
+        assert.ok(report.files.includes('packages/cast-editor/src/index.tsx'));
+        assert.ok(report.files.includes('packages/cast-editor/src/styles.css'));
         assert.ok(
           report.files.includes('packages/cover-cropper/src/index.tsx'),
         );

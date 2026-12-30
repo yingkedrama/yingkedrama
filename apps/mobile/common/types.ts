@@ -40,7 +40,8 @@ export type DramaPage = {
 };
 export type CastMember = {
   id: string;
-  actorName: string;
+  introduction?: string;
+  relatedDramas?: { id: string; title: string }[];
   characterName: string;
   imageUrl: string | null;
 };

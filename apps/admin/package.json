@@ -18,6 +18,7 @@
     "react-dom": "19.3.1",
     "@shortvideo/contracts": "workspace:*",
     "hls.js": "1.6.15",
+    "@shortvideo/cast-editor": "workspace:*",
     "@shortvideo/cover-cropper": "workspace:*"
   },
   "devDependencies": {

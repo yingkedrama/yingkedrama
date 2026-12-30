@@ -23,7 +23,7 @@ import {
   PortraitPicker,
 } from '@shortvideo/cover-cropper';
 import { prepareUpload } from '../lib/studio-upload';
-import { DramaCastEditor } from './drama-cast';
+import { DramaCastEditor, castPayload } from '@shortvideo/cast-editor';
 import { BatchUpload } from './batch-upload';
 import { CreatorPricingPanel } from './creator-pricing';
 import { studioError, useStudioData, useRequestKey } from '../lib/studio-state';
@@ -397,6 +397,10 @@ function useImageUpload(path: string) {
   return { file, preview, progress, select, upload };
 }
 
+function searchCastDramas(params: string, signal: AbortSignal) {
+  return request<Page<Drama>>('studio/dramas?' + params, undefined, signal);
+}
+
 function DramaSettings({
   drama,
   path,
@@ -447,7 +451,7 @@ function DramaSettings({
         {
           ...input,
           coverAssetId: drama.coverAssetId,
-          cast: cast.map(({ imageUrl: _, ...member }) => member),
+          cast: castPayload(cast),
           cpName: name || null,
           cpCoverAssetId,
           rowVersion: drama.rowVersion,
@@ -568,7 +572,9 @@ function DramaSettings({
         <DramaCastEditor
           rows={cast}
           change={setCast}
-          path={path}
+          dramaId={drama.id}
+          search={searchCastDramas}
+          upload={(file, signal) => prepareUpload(path, file)(() => {}, signal)}
           disabled={busy}
           uploadState={setCastUploading}
         />

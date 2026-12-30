@@ -58,13 +58,13 @@ async function requireCategory(db: Db, id: string | null) {
     throw new ApiError(409, 'CATEGORY_UNAVAILABLE', '请选择已启用的题材');
 }
 
-export async function listDramas(actor: CreatorActor, cursor?: string) {
+export async function listDramas(actor: CreatorActor, cursor?: string, q = '') {
   const limit = 12;
   const rows = await content.dramas({
     creatorUserId: actor.id,
     limit,
     cursor,
-    q: '',
+    q,
   });
   const page = rows.slice(0, limit);
   return {
@@ -98,7 +98,7 @@ export async function dramaDetail(
     };
   });
   return {
-    drama: await signDramaEditor(drama),
+    drama: await signDramaEditor(drama, actor.id),
     episodes: episodes.map(
       ({
         id,
@@ -212,8 +212,7 @@ export async function editDrama(
         cpCoverAssetId,
       }),
     );
-    if (input.cast)
-      await saveDramaCast(db, dramaId, input.cast, creatorKey(actor));
+    if (input.cast) await saveDramaCast(db, dramaId, input.cast, actor.id);
     const homeRevision =
       existing.status === 'published'
         ? await changed(db, 'home', 'default')

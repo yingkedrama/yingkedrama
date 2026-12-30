@@ -49,7 +49,8 @@ async function restrictedGrants(db, publications = releaseGrantsOnly) {
         publication_comments: ['SELECT', 'INSERT', 'UPDATE'],
       }
     : {
-        drama_cast: ['SELECT', 'INSERT', 'DELETE'],
+        drama_cast: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'],
+        cast_related_dramas: ['SELECT', 'INSERT', 'DELETE'],
         cp_month_scores: ['SELECT', 'INSERT', 'UPDATE'],
         cp_votes: ['SELECT', 'INSERT'],
         cp_score_adjustments: ['SELECT', 'INSERT'],
@@ -119,7 +120,6 @@ if (ouba) {
   );
   if (
     destination ||
-    snapshotOnly ||
     target.name !== 'ouba-production-sin1' ||
     target.externalResourceId !== values.MIGRATION_NEON_PROJECT_ID ||
     !values.MIGRATION_NEON_PROJECT_ID ||

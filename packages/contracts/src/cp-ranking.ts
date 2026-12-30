@@ -1,13 +1,22 @@
 import { z } from 'zod';
 
+export const maxRelatedDramas = 10;
+export const maxCastIntroduction = 500;
+export type RelatedDrama = { id: string; title: string };
+
 export const castInput = z
   .array(
     z
       .object({
         id: z.uuid(),
-        actorName: z.string().trim().min(1).max(80),
         characterName: z.string().trim().min(1).max(80),
-        imageAssetId: z.uuid().nullable(),
+        introduction: z.string().trim().max(maxCastIntroduction).default(''),
+        imageAssetId: z.uuid().nullable().default(null),
+        relatedDramaIds: z
+          .array(z.uuid().toLowerCase())
+          .max(maxRelatedDramas)
+          .refine((ids) => new Set(ids).size === ids.length)
+          .default([]),
       })
       .strict(),
   )
@@ -18,7 +27,11 @@ export const castInput = z
   );
 
 export type CastInput = z.infer<typeof castInput>;
-export type CastMember = CastInput[number] & { imageUrl: string | null };
+export type CastMember = Omit<CastInput[number], 'relatedDramaIds'> & {
+  imageUrl: string | null;
+  relatedDramas: RelatedDrama[];
+  managedCount?: number;
+};
 
 export const cpMonth = z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/);
 export const cpVoteInput = z
