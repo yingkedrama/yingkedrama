@@ -46,7 +46,7 @@ const productSelect = `SELECT p.id,p.kind,p.drama_id AS "dramaId",p.episode_id A
   p.status,p.row_version::text AS "rowVersion",dp.drama_id IS NOT NULL AS "managedPricing",
   COALESCE((SELECT json_agg(json_build_object('id',r.id,'amountMinor',r.amount_minor,'currency',r.currency) ORDER BY r.currency)
             FROM product_prices r WHERE r.product_id=p.id AND r.active),'[]') AS prices
-  FROM commerce_products p JOIN dramas d ON d.id=p.drama_id
+  FROM commerce_products p JOIN dramas d ON d.id=p.drama_id AND d.archived_at IS NULL
   LEFT JOIN episodes e ON e.id=p.episode_id LEFT JOIN drama_pricing dp ON dp.drama_id=p.drama_id`;
 
 export const sellableProduct = `p.status='active' AND d.status='published' AND (

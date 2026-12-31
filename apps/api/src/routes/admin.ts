@@ -10,7 +10,8 @@ import {
   permissions,
   uuid,
   rowVersion,
-  pageQuery,
+  adminDramaQuery,
+  draftArchiveInput,
   playbackPerformanceDate,
   loginInput,
   operatorInput,
@@ -208,7 +209,12 @@ export function admin(gateways: GatewaySource) {
       'commerce:write',
     ),
     async (c) => {
-      const filters = pageQuery.parse(c.req.query());
+      const filters = adminDramaQuery.parse(c.req.query());
+      if (
+        filters.view === 'recycle' &&
+        !c.get('session').actor.permissions.includes('content:write')
+      )
+        throw new ApiError(403, 'FORBIDDEN', '查看回收站需要剧目编辑权限');
       const rows = await repo.dramas(filters);
       const more = rows.length > filters.limit;
       const items = rows.slice(0, filters.limit);
@@ -282,6 +288,20 @@ export function admin(gateways: GatewaySource) {
       ),
     ),
   );
+  for (const action of ['archive', 'recover'] as const) {
+    admin.post(`/dramas/:id/${action}`, permit('content:write'), async (c) =>
+      c.json(
+        await content.changeDraftArchive(
+          c.get('session').actor,
+          c.get('requestId'),
+          id(c.req.param('id')),
+          id(c.req.header('idempotency-key') ?? ''),
+          draftArchiveInput.parse(await c.req.json()),
+          action,
+        ),
+      ),
+    );
+  }
   admin.post('/dramas/:id/offline', permit('content:publish'), async (c) => {
     return c.json(
       await content.changeDramaAvailability(
@@ -597,7 +617,7 @@ export function admin(gateways: GatewaySource) {
         assetId,
       ]);
       const [a] = await query(
-        `UPDATE operation_assets a SET status='archived',row_version=row_version+1,updated_at=now() WHERE id=$1 AND row_version=$2 AND NOT EXISTS(SELECT 1 FROM dramas WHERE cover_asset_id=a.id OR cp_cover_asset_id=a.id OR cover_source_asset_id=a.id OR ranking_cover_asset_id=a.id OR featured_cover_asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM banners WHERE image_asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM drama_cast WHERE image_asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM episodes WHERE cover_asset_id=a.id AND deleted_at IS NULL) RETURNING id`,
+        `UPDATE operation_assets a SET status='archived',row_version=row_version+1,updated_at=now() WHERE id=$1 AND row_version=$2 AND NOT EXISTS(SELECT 1 FROM dramas WHERE cover_asset_id=a.id OR cp_cover_asset_id=a.id OR cover_source_asset_id=a.id OR ranking_cover_asset_id=a.id OR featured_cover_asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM banners WHERE image_asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM drama_cast WHERE image_asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM episodes WHERE cover_asset_id=a.id AND (deleted_at IS NULL OR status_before_drama_archive IS NOT NULL)) RETURNING id`,
         [assetId, input.rowVersion],
         db,
       );

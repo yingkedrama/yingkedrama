@@ -25,6 +25,7 @@ import type { z } from 'zod';
 import {
   catalogQuery,
   dramaInput,
+  draftArchiveInput,
   dramaSeriesStatusInput,
   episodeInput,
   episodeBatchInput,
@@ -40,6 +41,7 @@ import {
 import * as repo from '../repositories/content';
 import { syncDramaPricing } from '../repositories/drama-pricing';
 import { activeCreator } from '../repositories/creators';
+import type { CreatorActor } from '../repositories/auth';
 import { audit } from '../repositories/auth';
 import { ApiError, conflict, requireRow } from '../errors';
 import { idempotent } from './idempotency';
@@ -947,6 +949,85 @@ export async function returnEpisode(
   );
   await refreshPublicationCache(revisions);
   return result;
+}
+
+export async function changeDraftArchive(
+  actor: Actor | CreatorActor,
+  requestId: string,
+  id: string,
+  requestKey: string,
+  input: z.infer<typeof draftArchiveInput>,
+  action: 'archive' | 'recover',
+) {
+  const creator = actor.role === 'creator' ? actor : null;
+  const archive = action === 'archive';
+  const revisions = await transaction(async (db) => {
+    if (creator && (!archive || !(await activeCreator(creator.id, db))))
+      throw new ApiError(403, 'FORBIDDEN', '没有执行此操作的权限');
+    await repo.lockEpisodeList(db, id);
+    const row = requireRow(
+      await repo.lockArchiveDraft(db, id, creator?.id ?? null),
+      '剧目不存在',
+    );
+    return idempotent(
+      db,
+      creator ? 'creator:' + creator.id : actor.id,
+      'drama.' + action + ':' + id,
+      requestKey,
+      input,
+      async () => {
+        if (row.rowVersion !== input.rowVersion || row.archived === archive)
+          throw conflict();
+        if (!row.draft)
+          throw new ApiError(409, 'DRAFT_REQUIRED', '仅可删除从未发布的草稿');
+        if (archive) {
+          const blockers = requireRow(
+            await repo.archiveBlockers(db, id).catch((error: unknown) => {
+              if (
+                error instanceof Error &&
+                'code' in error &&
+                error.code === '55P03'
+              )
+                throw conflict();
+              throw error;
+            }),
+          );
+          if (blockers.history)
+            throw new ApiError(
+              409,
+              'DRAFT_HAS_HISTORY',
+              '存在发布、订单或打榜记录，不能删除',
+            );
+          if (blockers.approved)
+            throw new ApiError(
+              409,
+              'DRAFT_SCHEDULED',
+              '请先取消已通过验收的定时发布',
+            );
+          if (blockers.quote)
+            throw new ApiError(
+              409,
+              'DRAFT_PENDING_QUOTE',
+              '请先处理待审核的报价',
+            );
+          if (blockers.processing)
+            throw new ApiError(
+              409,
+              'DRAFT_MEDIA_BUSY',
+              '请在上传、转码或付费切换任务结束后重试。未完成的上传也可等到过期',
+            );
+        }
+        const { drama, count } = await repo.setDraftArchive(db, id, archive);
+        if (count !== input.episodeCount) throw conflict();
+        await audit(db, actor, requestId, 'drama.' + action, 'drama', id, {
+          episodeCount: count,
+        });
+        return publicationRevisions(db, id, requireRow(drama).rowVersion);
+      },
+    );
+  });
+  await refreshPublicationCache(revisions);
+  return { id, rowVersion: revisions.dramaRevision };
 }
 
 export async function changeDramaAvailability(

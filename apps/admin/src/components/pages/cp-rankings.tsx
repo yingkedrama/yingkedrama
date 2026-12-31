@@ -5,6 +5,7 @@ import { useState } from 'react';
 import type {
   CastMember,
   CpAdminEntry,
+  CpEntryFilter,
   CpHistoryItem,
   CpResult,
   Permission,
@@ -29,6 +30,7 @@ export function CpRankings({ permissions }: { permissions: Permission[] }) {
     title: string;
   } | null>(null);
   const [month, setMonth] = useState('');
+  const [filter, setFilter] = useState<CpEntryFilter>('published');
   const [term, setTerm] = useState('');
   const [search, setSearch] = useState('');
   const [cursor, setCursor] = useState('');
@@ -40,7 +42,7 @@ export function CpRankings({ permissions }: { permissions: Permission[] }) {
     entry: CpAdminEntry;
     mode: 'entry' | 'score' | 'history';
   } | null>(null);
-  const query = new URLSearchParams({ q: search });
+  const query = new URLSearchParams({ q: search, filter });
   if (month) query.set('month', month);
   if (cursor) query.set('cursor', cursor);
   const list = useResource<Listing>(path + '?' + query.toString());
@@ -73,7 +75,7 @@ export function CpRankings({ permissions }: { permissions: Permission[] }) {
       />
       <section className="panel">
         <form
-          className="toolbar"
+          className="filters cp-filters"
           onSubmit={(event) => {
             event.preventDefault();
             setSearch(term);
@@ -93,6 +95,22 @@ export function CpRankings({ permissions }: { permissions: Permission[] }) {
                 setError('');
               }}
             />
+          </Field>
+          <Field label="参榜状态">
+            <select
+              value={filter}
+              onChange={(event) => {
+                setFilter(event.target.value as CpEntryFilter);
+                setError('');
+                setCursor('');
+                setNotice('');
+              }}
+            >
+              <option value="published">全部已发布</option>
+              <option value="enabled">参榜中</option>
+              <option value="disabled">未参榜</option>
+              <option value="history">本期有记录（含已下架）</option>
+            </select>
           </Field>
           <Field label="剧目或 CP 名">
             <input
@@ -202,13 +220,15 @@ export function CpRankings({ permissions }: { permissions: Permission[] }) {
                         <td>{number(entry.score - entry.userCircles)}</td>
                         <td>{number(entry.score)}</td>
                         <td>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            onClick={() => setEdit({ entry, mode: 'entry' })}
-                          >
-                            编辑 CP
-                          </Button>
+                          {entry.published && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              onClick={() => setEdit({ entry, mode: 'entry' })}
+                            >
+                              编辑 CP
+                            </Button>
+                          )}
                           {!info.result && entry.published && entry.enabled && (
                             <Button
                               type="button"

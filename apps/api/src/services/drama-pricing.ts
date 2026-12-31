@@ -1,9 +1,13 @@
-import { changed, query, transaction } from '@shortvideo/database';
+import { changed, transaction } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
 import type { Actor, DramaPricingInput } from '@shortvideo/contracts';
 import { ApiError, requireRow } from '../errors';
 import { audit } from '../repositories/auth';
-import { episodesForEdit, lockEpisodeList } from '../repositories/content';
+import {
+  activeDrama,
+  episodesForEdit,
+  lockEpisodeList,
+} from '../repositories/content';
 import * as repo from '../repositories/drama-pricing';
 import { refreshEpisodeAccess, requirePaymentChannel } from './commerce';
 
@@ -34,10 +38,7 @@ export async function applyDramaPricing(
 }
 
 export async function adminDramaPricing(dramaId: string, db?: Db) {
-  requireRow(
-    (await query('SELECT id FROM dramas WHERE id=$1', [dramaId], db))[0],
-    '剧目不存在',
-  );
+  requireRow(await activeDrama(dramaId, db), '剧目不存在');
   return repo.dramaPricing(dramaId, db);
 }
 

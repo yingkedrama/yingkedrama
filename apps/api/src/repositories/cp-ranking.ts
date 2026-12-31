@@ -2,6 +2,7 @@ import { query } from '@shortvideo/database';
 import type { Db } from '@shortvideo/database';
 import type {
   CpAdminEntry,
+  CpEntryFilter,
   CpHistoryItem,
   CpResult,
   CpScore,
@@ -39,14 +40,23 @@ export async function lockCpMonth(db: Db, month: string, settling = false) {
   );
 }
 
-export const cpEntries = (month: string, cursor: string | null, term: string) =>
+export const cpEntries = (
+  month: string,
+  cursor: string | null,
+  term: string,
+  filter: CpEntryFilter,
+) =>
   query<CpAdminEntry>(
     `SELECT ${entryColumns},${scoreColumns}
      FROM dramas d LEFT JOIN cp_month_scores s ON s.drama_id=d.id AND s.month=$1::date
-     WHERE (d.status='published' OR d.cp_name IS NOT NULL OR s.drama_id IS NOT NULL)
+     WHERE d.archived_at IS NULL AND (
+       ($4='history' AND s.drama_id IS NOT NULL) OR
+       (d.status='published' AND ($4='published' OR
+         ($4 IN ('enabled','disabled') AND (d.cp_name IS NOT NULL AND COALESCE(d.cp_enabled,true))=($4='enabled'))))
+     )
        AND ($2::uuid IS NULL OR d.id<$2) AND ($3='' OR strpos(lower(d.title),lower($3))>0 OR strpos(lower(d.cp_name),lower($3))>0)
      ORDER BY d.id DESC LIMIT 51`,
-    [month + '-01', cursor, term],
+    [month + '-01', cursor, term, filter],
   );
 
 export const cpResult = async (month: string | null, db?: Db) =>
@@ -203,7 +213,7 @@ export const saveCpResult = (
 export const cpEntryDetails = async (db: Db, id: string) =>
   (
     await query<{ status: string; rowVersion: string }>(
-      'SELECT status,row_version::text AS "rowVersion" FROM dramas WHERE id=$1 FOR UPDATE',
+      'SELECT status,row_version::text AS "rowVersion" FROM dramas WHERE id=$1 AND archived_at IS NULL FOR UPDATE',
       [id],
       db,
     )

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   cpAdjustmentInput,
   cpEntryInput,
+  cpEntryFilter,
   cpMonth,
   uuid,
 } from '@shortvideo/contracts';
@@ -20,6 +21,7 @@ import type { Variables } from './admin';
 export const adminCpRanking = new Hono<{ Variables: Variables }>();
 const listQuery = z.object({
   month: cpMonth.optional(),
+  filter: cpEntryFilter.default('published'),
   cursor: uuid.optional(),
   q: z.string().trim().max(100).default(''),
 });
@@ -34,8 +36,8 @@ adminCpRanking.use('*', async (c, next) => {
 });
 
 adminCpRanking.get('/', async (c) => {
-  const { month, cursor, q } = listQuery.parse(c.req.query());
-  return c.json(await cpAdminList(month, cursor ?? null, q));
+  const { month, cursor, q, filter } = listQuery.parse(c.req.query());
+  return c.json(await cpAdminList(month, cursor ?? null, q, filter));
 });
 adminCpRanking.get('/entries/:id/cast', async (c) =>
   c.json(await dramaCast(uuid.parse(c.req.param('id')))),

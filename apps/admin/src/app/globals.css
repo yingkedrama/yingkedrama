@@ -548,6 +548,12 @@ textarea::placeholder {
   outline: none;
   width: 100%;
 }
+.cp-filters {
+  align-items: flex-end;
+}
+.cp-filters .field {
+  flex: 1 1 185px;
+}
 .filters .search-input {
   margin-right: auto;
 }

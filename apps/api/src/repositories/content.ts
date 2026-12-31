@@ -106,7 +106,7 @@ export const enabledCategory = async (db: Db, id: string) =>
   )[0];
 const featuredCoverColumn = `(SELECT jsonb_build_object('id',fa.id,'bucket',fa.bucket,'objectKey',fa.object_key,'hasDisplayImage',fa.has_display_image)
   FROM operation_assets fa WHERE fa.id=d.featured_cover_asset_id AND fa.status='ready') AS "featuredCover"`;
-const dramaColumns = `${featuredCoverColumn},d.id,d.title,d.summary,d.category_id AS "categoryId",c.name AS "categoryName",d.cover_asset_id AS "coverAssetId",a.bucket AS "coverBucket",a.object_key AS "coverKey",a.has_display_image AS "coverHasDisplayImage",a.has_card_image AS "coverHasCardImage",d.status,d.series_status AS "seriesStatus",d.row_version::text AS "rowVersion",(to_jsonb(d.created_at)#>>'{}') AS "createdAt",(to_jsonb(d.updated_at)#>>'{}') AS "updatedAt",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND e.deleted_at IS NULL) AS "episodeCount",(SELECT count(*)::int FROM episodes e JOIN media_versions v ON v.id=e.active_media_version_id WHERE e.drama_id=d.id AND e.deleted_at IS NULL AND v.status='ready') AS "readyCount",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND e.status='published') AS "publishedCount"`;
+const dramaColumns = `${featuredCoverColumn},d.id,d.title,d.summary,d.category_id AS "categoryId",c.name AS "categoryName",d.cover_asset_id AS "coverAssetId",a.bucket AS "coverBucket",a.object_key AS "coverKey",a.has_display_image AS "coverHasDisplayImage",a.has_card_image AS "coverHasCardImage",d.status,d.series_status AS "seriesStatus",d.row_version::text AS "rowVersion",(to_jsonb(d.created_at)#>>'{}') AS "createdAt",(to_jsonb(d.updated_at)#>>'{}') AS "updatedAt",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND (e.deleted_at IS NULL OR e.status_before_drama_archive IS NOT NULL)) AS "episodeCount",(SELECT count(*)::int FROM episodes e JOIN media_versions v ON v.id=e.active_media_version_id WHERE e.drama_id=d.id AND e.deleted_at IS NULL AND v.status='ready') AS "readyCount",(SELECT count(*)::int FROM episodes e WHERE e.drama_id=d.id AND e.status='published') AS "publishedCount"`;
 const editorCoverColumns = `(SELECT jsonb_build_object('id',ca.id,'bucket',ca.bucket,'objectKey',ca.object_key,'hasDisplayImage',ca.has_display_image) FROM operation_assets ca WHERE ca.id=d.cover_source_asset_id AND ca.status='ready') AS "sourceCover",
   (SELECT jsonb_build_object('id',ra.id,'bucket',ra.bucket,'objectKey',ra.object_key,'hasDisplayImage',ra.has_display_image) FROM operation_assets ra WHERE ra.id=d.ranking_cover_asset_id AND ra.status='ready') AS "rankingCover"`;
 const dramaCpColumns = `${editorCoverColumns},d.cp_name AS "cpName",d.cp_cover_asset_id AS "cpCoverAssetId",
@@ -119,7 +119,7 @@ export async function updateDramaSeriesStatus(
 ) {
   const [row] = await query<Pick<Drama, 'id' | 'rowVersion' | 'seriesStatus'>>(
     `UPDATE dramas SET series_status=$3,row_version=row_version+1,updated_at=now()
-     WHERE id=$1 AND row_version=$2
+     WHERE id=$1 AND archived_at IS NULL AND row_version=$2
      RETURNING id,row_version::text AS "rowVersion",series_status AS "seriesStatus"`,
     [id, rowVersion, seriesStatus],
     db,
@@ -138,7 +138,7 @@ export async function adminDramaById(id: string) {
      FROM dramas d LEFT JOIN categories c ON c.id=d.category_id
      LEFT JOIN operation_assets a ON a.id=d.cover_asset_id
      LEFT JOIN operation_assets cp ON cp.id=d.cp_cover_asset_id AND cp.status='ready'
-     LEFT JOIN users u ON u.id=d.creator_user_id WHERE d.id=$1`,
+     LEFT JOIN users u ON u.id=d.creator_user_id WHERE d.id=$1 AND d.archived_at IS NULL`,
     [id],
   );
   return row;
@@ -149,7 +149,7 @@ export async function creatorDramaById(id: string, db: Db) {
      LEFT JOIN categories c ON c.id=d.category_id
      LEFT JOIN operation_assets a ON a.id=d.cover_asset_id
      LEFT JOIN operation_assets cp ON cp.id=d.cp_cover_asset_id AND cp.status='ready'
-     WHERE d.id=$1`,
+     WHERE d.id=$1 AND d.archived_at IS NULL`,
     [id],
     db,
   );
@@ -163,7 +163,7 @@ export async function lockDramaBinding(db: Db, id: string, version: string) {
     cpCoverAssetId: string | null;
     coverAssetId: string | null;
   }>(
-    'SELECT cp_name AS "cpName",cp_cover_asset_id AS "cpCoverAssetId",cover_asset_id AS "coverAssetId",creator_user_id AS "creatorUserId",category_id AS "categoryId" FROM dramas WHERE id=$1 AND row_version=$2 FOR UPDATE',
+    'SELECT cp_name AS "cpName",cp_cover_asset_id AS "cpCoverAssetId",cover_asset_id AS "coverAssetId",creator_user_id AS "creatorUserId",category_id AS "categoryId" FROM dramas WHERE id=$1 AND archived_at IS NULL AND row_version=$2 FOR UPDATE',
     [id, version],
     db,
   );
@@ -189,7 +189,7 @@ export async function episodeCreator(episodeId: string, db?: Db) {
 export const dramaById = async (id: string, db?: Db) =>
   (
     await query<DramaRow>(
-      `SELECT ${dramaColumns} FROM dramas d LEFT JOIN categories c ON c.id=d.category_id LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE d.id=$1`,
+      `SELECT ${dramaColumns} FROM dramas d LEFT JOIN categories c ON c.id=d.category_id LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE d.id=$1 AND d.archived_at IS NULL`,
       [id],
       db,
     )
@@ -237,6 +237,7 @@ export async function dramas(
     status?: string | undefined;
     categoryId?: string | undefined;
     creatorUserId?: string | undefined;
+    view?: 'active' | 'recycle';
     series?: SeriesFilter | undefined;
     likedBy?: string | undefined;
     era?: keyof typeof eras | undefined;
@@ -246,7 +247,7 @@ export async function dramas(
   db?: Db,
 ) {
   return query<DramaRow>(
-    `SELECT ${dramaColumns} FROM dramas d LEFT JOIN categories c ON c.id=d.category_id LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE ($1::uuid IS NULL OR d.id<$1) AND ($2='' OR d.title ILIKE '%'||$2||'%') AND ($3::text IS NULL OR d.status=$3) AND ($4::uuid IS NULL OR d.category_id=$4) AND ($6::uuid IS NULL OR d.creator_user_id=$6)
+    `SELECT ${dramaColumns} FROM dramas d LEFT JOIN categories c ON c.id=d.category_id LEFT JOIN operation_assets a ON a.id=d.cover_asset_id WHERE d.archived_at IS ${filters.view === 'recycle' ? 'NOT NULL' : 'NULL'} AND ($1::uuid IS NULL OR d.id<$1) AND ($2='' OR d.title ILIKE '%'||$2||'%') AND ($3::text IS NULL OR d.status=$3) AND ($4::uuid IS NULL OR d.category_id=$4) AND ($6::uuid IS NULL OR d.creator_user_id=$6)
        AND ($7::text IS NULL OR d.series_status=$7)
        AND ($9::text IS NULL OR concat_ws(' ',c.name,d.title,d.summary) ~ $9)
        AND ($10::text IS NULL OR concat_ws(' ',c.name,d.title,d.summary) ~ $10)
@@ -305,7 +306,7 @@ export async function episodeListBounds(db: Db, dramaId: string) {
   const [row] = await query<{ count: number; lastEpisodeNo: number }>(
     `SELECT count(e.id)::int AS count, COALESCE(max(e.episode_no),0) AS "lastEpisodeNo"
      FROM dramas d LEFT JOIN episodes e ON e.drama_id=d.id AND e.deleted_at IS NULL
-     WHERE d.id=$1 GROUP BY d.id`,
+     WHERE d.id=$1 AND d.archived_at IS NULL GROUP BY d.id`,
     [dramaId],
     db,
   );
@@ -445,7 +446,7 @@ export async function lockDramaForPublication(db: Db, id: string) {
     rowVersion: string;
   }>(
     `SELECT cover_asset_id AS "coverAssetId",status,row_version::text AS "rowVersion"
-     FROM dramas WHERE id=$1 FOR NO KEY UPDATE`,
+     FROM dramas WHERE id=$1 AND archived_at IS NULL FOR NO KEY UPDATE`,
     [id],
     db,
   );
@@ -633,7 +634,7 @@ export const banners = async (db?: Db) =>
   );
 export async function overview(): Promise<Overview> {
   const [r] = await query<Overview>(
-    `SELECT (SELECT count(*)::int FROM dramas WHERE status='published') AS published,(${reviewCount}) AS review,(SELECT count(*)::int FROM transcode_jobs WHERE status IN ('pending','queued','running')) AS processing,(SELECT count(*)::int FROM transcode_jobs WHERE status='failed') AS failed,(SELECT count(*)::int FROM dramas WHERE status='draft') AS drafts`,
+    `SELECT (SELECT count(*)::int FROM dramas WHERE status='published') AS published,(${reviewCount}) AS review,(SELECT count(*)::int FROM transcode_jobs WHERE status IN ('pending','queued','running')) AS processing,(SELECT count(*)::int FROM transcode_jobs WHERE status='failed') AS failed,(SELECT count(*)::int FROM dramas WHERE status='draft' AND archived_at IS NULL) AS drafts`,
   );
   if (!r) throw new Error('Missing overview');
   return r;
@@ -757,4 +758,84 @@ export async function updateOfficialGroup(
       [input.enabled, input.name, input.number, input.url, input.revision],
     )
   ).rowCount;
+}
+
+export async function activeDrama(id: string, db?: Db) {
+  const [row] = await query<{ id: string }>(
+    'SELECT id FROM dramas WHERE id=$1 AND archived_at IS NULL',
+    [id],
+    db,
+  );
+  return row;
+}
+
+export async function lockArchiveDraft(
+  db: Db,
+  id: string,
+  creatorId: string | null,
+) {
+  const [draft] = await query<{
+    rowVersion: string;
+    draft: boolean;
+    archived: boolean;
+  }>(
+    `SELECT row_version::text AS "rowVersion", status='draft' AND published_at IS NULL AS draft,
+      archived_at IS NOT NULL AS archived
+     FROM dramas WHERE id=$1 AND ($2::uuid IS NULL OR creator_user_id=$2) FOR UPDATE`,
+    [id, creatorId],
+    db,
+  );
+  return draft;
+}
+
+export async function archiveBlockers(db: Db, id: string) {
+  // Publication takes the episode lock first. Avoid waiting on it with the drama locked.
+  await db.query(
+    'SELECT 1 FROM episodes WHERE drama_id=$1 AND deleted_at IS NULL ORDER BY id LIMIT $2 FOR UPDATE NOWAIT',
+    [id, maxDramaEpisodes + 1],
+  );
+  const [row] = await query<{
+    history: boolean;
+    processing: boolean;
+    quote: boolean;
+    approved: boolean;
+  }>(
+    `SELECT EXISTS(SELECT FROM cp_month_scores WHERE drama_id=$1)
+       OR EXISTS(SELECT FROM commerce_products p JOIN purchase_orders o ON o.product_id=p.id WHERE p.drama_id=$1)
+       OR EXISTS(SELECT FROM episodes WHERE drama_id=$1 AND published_at IS NOT NULL) AS history,
+     EXISTS(SELECT FROM episodes WHERE drama_id=$1 AND deleted_at IS NULL AND approved_version_id IS NOT NULL) AS approved,
+     EXISTS(SELECT FROM creator_product_quotes WHERE drama_id=$1 AND status='pending') AS quote,
+     EXISTS(SELECT FROM paid_media_transitions WHERE drama_id=$1 AND state='pending') OR
+     EXISTS(SELECT FROM episodes e JOIN upload_sessions u ON u.episode_id=e.id
+       WHERE e.drama_id=$1 AND e.deleted_at IS NULL AND (
+         (u.status IN ('uploading','uploaded') AND u.expires_at>now()) OR EXISTS(
+           SELECT FROM media_assets a JOIN media_versions v ON v.media_asset_id=a.id
+           JOIN transcode_jobs j ON j.media_version_id=v.id
+           WHERE a.upload_session_id=u.id AND j.status IN ('pending','queued','running')
+         )
+       )) AS processing`,
+    [id],
+    db,
+  );
+  return row;
+}
+
+export async function setDraftArchive(db: Db, id: string, archive: boolean) {
+  const episodes = await db.query(
+    archive
+      ? `UPDATE episodes SET status_before_drama_archive=status, status='offline',
+         deleted_at=now(),updated_at=now(),row_version=row_version+1
+         WHERE drama_id=$1 AND deleted_at IS NULL`
+      : `UPDATE episodes SET status=status_before_drama_archive,status_before_drama_archive=NULL,
+         deleted_at=NULL,updated_at=now(),row_version=row_version+1
+         WHERE drama_id=$1 AND status_before_drama_archive IS NOT NULL`,
+    [id],
+  );
+  const [drama] = await query<{ rowVersion: string }>(
+    `UPDATE dramas SET archived_at=CASE WHEN $2 THEN now() END,updated_at=now(),row_version=row_version+1
+     WHERE id=$1 RETURNING row_version::text AS "rowVersion"`,
+    [id, archive],
+    db,
+  );
+  return { drama, count: episodes.rowCount };
 }

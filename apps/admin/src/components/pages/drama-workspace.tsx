@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { CoverCropper } from '@shortvideo/cover-cropper';
 import { useEffect, useState } from 'react';
 import { maxDramaEpisodes } from '@shortvideo/contracts';
@@ -57,6 +58,7 @@ type WorkspaceDialog =
   | { type: 'return'; episode: Episode; versionId: string };
 
 export function DramaEditor({ id, session }: { id: string; session: Session }) {
+  const router = useRouter();
   const canEdit = can(session, 'content:write');
   const canUpload = can(session, 'media:upload');
   const canPublish = can(session, 'content:publish');
@@ -145,6 +147,14 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
         {canEdit && dramaData && (
           <Button variant="secondary" onClick={() => open({ type: 'edit' })}>
             编辑资料
+          </Button>
+        )}
+        {canEdit && dramaData?.status === 'draft' && (
+          <Button
+            variant="danger"
+            onClick={() => open({ type: 'availability', drama: dramaData })}
+          >
+            删除草稿
           </Button>
         )}
         {canPublish &&
@@ -663,10 +673,17 @@ export function DramaEditor({ id, session }: { id: string; session: Session }) {
       )}
       {dialog?.type === 'availability' && (
         <DramaAvailabilityDialog
+          {...(dialog.drama.status === 'draft'
+            ? { draftAction: 'archive' as const }
+            : {})}
           drama={dialog.drama}
           onClose={close}
           onConflict={refreshContent}
-          onSaved={completed}
+          onSaved={
+            dialog.drama.status === 'draft'
+              ? () => router.replace('/dramas')
+              : completed
+          }
         />
       )}
     </>

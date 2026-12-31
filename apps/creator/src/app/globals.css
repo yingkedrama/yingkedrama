@@ -1445,3 +1445,29 @@ td {
   width: 100%;
   accent-color: #c43815;
 }
+
+.secondary.studio-delete {
+  color: #a22145;
+}
+.primary.studio-delete:not(:disabled) {
+  background: #aa2042;
+}
+.draft-confirm {
+  max-width: min(420px, calc(100vw - 32px));
+  border: 0;
+  border-radius: 16px;
+  padding: 24px;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.draft-confirm::backdrop {
+  background: rgb(20 15 25 / 45%);
+}
+.draft-confirm p {
+  margin: 16px 0;
+  line-height: 1.65;
+}
+.draft-confirm .studio-actions {
+  justify-content: flex-end;
+  margin-top: 20px;
+}

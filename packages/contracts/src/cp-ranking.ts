@@ -33,6 +33,13 @@ export type CastMember = Omit<CastInput[number], 'relatedDramaIds'> & {
   managedCount?: number;
 };
 
+export const cpEntryFilter = z.enum([
+  'published',
+  'enabled',
+  'disabled',
+  'history',
+]);
+export type CpEntryFilter = z.infer<typeof cpEntryFilter>;
 export const cpMonth = z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/);
 export const cpVoteInput = z
   .object({

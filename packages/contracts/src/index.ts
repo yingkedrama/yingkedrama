@@ -70,6 +70,15 @@ export const pageQuery = z.object({
   status: contentStatus.optional(),
   categoryId: uuid.optional(),
 });
+export const adminDramaQuery = pageQuery.extend({
+  view: z.enum(['active', 'recycle']).default('active'),
+});
+export const draftArchiveInput = z
+  .object({
+    rowVersion,
+    episodeCount: z.number().int().min(0).max(maxDramaEpisodes),
+  })
+  .strict();
 export const catalogQuery = pageQuery
   .omit({ status: true })
   .extend({

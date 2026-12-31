@@ -162,6 +162,12 @@ Redis 故障时的数据库回源受 [缓存规范](cache.md) 的并发和速率
 
 `0014_app_releases.sql`、`0016_app_release_cleanup.sql` 和 `0017_app_release_retries.sql` 新增不可变安装包记录、唯一发布版本、验证租约和过期上传清理游标/尝试记录。只有 API 身份需要这些表，Worker 与支付身份不增加权限。详见 [Android 应用内更新](app-updates.md)。
 
+## 草稿回收站
+
+[0058](../packages/database/migrations/0058_draft_recycle_bin.sql) 增加 `dramas.archived_at` 和 `episodes.status_before_drama_archive`。数据库限制只有从未发布的草稿可以归档。随剧归档的分集保存原状态，设置 `deleted_at` 和 `offline`，不得带发布时间或已批准的定时版本。恢复只处理有原状态标记的分集，保持原集号。已单独删除的分集没有这个标记。
+
+删除与恢复在分集列表锁和剧目行锁内执行。删除时若分集正在变更，立即返回冲突。剧目与分集版本、审计、幂等结果和缓存失效事件在同一事务提交。仅更新数据库，不回收文件。迁移沿用现有表权限，先执行并复跑 `pnpm db:migrate`，再发布 API 和两个管理站。已有归档时应保留识别归档字段的 API，避免旧版本把回收站剧目重新列入草稿。验证见 [API 集成测试](../apps/api/test/draft-archive.test.ts)和[删除与恢复草稿](creators.md#删除与恢复草稿)。
+
 ## 分集顺序
 
 [`0021_episode_order.sql`](../packages/database/migrations/0021_episode_order.sql) 将 `(drama_id, episode_no)` 唯一约束改为在语句结束时检查，以便一条更新语句交换或移动集号。只更新标题或集号有变化的分集，并递增对应 `row_version`。应用迁移后运行 API 行为测试，验证并发追加、集号交换、版本冲突与公开详情失效。

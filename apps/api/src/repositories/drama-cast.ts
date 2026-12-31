@@ -19,13 +19,13 @@ export const castRows = (
         COALESCE((
           SELECT jsonb_agg(jsonb_build_object(
             'id',d.id,'title',d.title,
-            'managed',$3::uuid IS NOT NULL AND d.creator_user_id IS DISTINCT FROM $3
+            'managed',d.archived_at IS NOT NULL OR ($3::uuid IS NOT NULL AND d.creator_user_id IS DISTINCT FROM $3)
           ) ORDER BY l.sort_order)
           FROM cast_related_dramas l JOIN dramas d ON d.id=l.related_drama_id
           WHERE l.cast_id=c.id AND (NOT $2::boolean OR d.status='published')
         ),'[]'::jsonb) AS links
      FROM drama_cast c LEFT JOIN operation_assets a ON a.id=c.image_asset_id AND a.status='ready'
-     WHERE c.drama_id=$1 ORDER BY c.sort_order,c.id LIMIT 30`,
+     WHERE c.drama_id=$1 AND EXISTS(SELECT FROM dramas WHERE id=$1 AND archived_at IS NULL) ORDER BY c.sort_order,c.id LIMIT 30`,
     [
       dramaId,
       audience === 'public',
@@ -40,7 +40,7 @@ export const lockRelatedDramas = (
   creatorId: string | null,
 ) =>
   query<{ id: string }>(
-    `SELECT id FROM dramas WHERE id=ANY($1::uuid[])
+    `SELECT id FROM dramas WHERE id=ANY($1::uuid[]) AND archived_at IS NULL
        AND ($2::uuid IS NULL OR creator_user_id=$2)
      ORDER BY id FOR SHARE NOWAIT`,
     [ids, creatorId],

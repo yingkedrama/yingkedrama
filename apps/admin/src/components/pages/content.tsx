@@ -237,6 +237,7 @@ export function Dashboard({ session }: { session: Session }) {
 }
 export function Dramas({ session }: { session: Session }) {
   const router = useRouter();
+  const [recycle, setRecycle] = useState(false);
   const [availability, setAvailability] = useState<Drama | null>(null);
   const [message, setMessage] = useState('');
   const [q, setQ] = useState(''),
@@ -253,32 +254,52 @@ export function Dramas({ session }: { session: Session }) {
   const list = useResource<Page<Drama>>(
     '/dramas?limit=20&q=' +
       encodeURIComponent(search) +
-      (status ? '&status=' + status : '') +
+      (recycle ? '&view=recycle' : status ? '&status=' + status : '') +
       (category ? '&categoryId=' + category : '') +
       (cursor ? '&cursor=' + cursor : ''),
   );
   return (
     <>
       <PageHeader
-        title="剧集管理"
-        subtitle="选择一部剧目，完成资料、原片上传、定价和验收发布。"
+        title={recycle ? '草稿回收站' : '剧集管理'}
+        subtitle={
+          recycle
+            ? '恢复后，创作者可继续编辑原草稿及分集。'
+            : '选择一部剧目，完成资料、原片上传、定价和验收发布。'
+        }
       >
-        {can(session, 'media:upload') && (
+        {can(session, 'content:write') && (
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setRecycle(!recycle);
+              setMessage('');
+              setCursor('');
+              setStatus('');
+              setCategory('');
+              setSearch('');
+              setQ('');
+            }}
+          >
+            {recycle ? '返回剧集管理' : '草稿回收站'}
+          </Button>
+        )}
+        {!recycle && can(session, 'media:upload') && (
           <Link href="/uploads/" className="button secondary">
             处理队列
           </Link>
         )}
-        {can(session, 'content:publish') && (
+        {!recycle && can(session, 'content:publish') && (
           <Link href="/review" className="button secondary">
             验收队列
           </Link>
         )}
-        {can(session, 'commerce:write') && (
+        {!recycle && can(session, 'commerce:write') && (
           <Link href="/commerce-products" className="button secondary">
             商品总览
           </Link>
         )}
-        {can(session, 'content:write') && (
+        {!recycle && can(session, 'content:write') && (
           <Button icon="plus" onClick={() => setCreating(true)}>
             新建剧目
           </Button>
@@ -304,20 +325,22 @@ export function Dramas({ session }: { session: Session }) {
               maxLength={100}
             />
           </div>
-          <select
-            aria-label="发布状态"
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value);
-              setCursor('');
-            }}
-          >
-            <option value="">全部状态</option>
-            <option value="draft">草稿</option>
-            <option value="review">待验收</option>
-            <option value="published">已发布</option>
-            <option value="offline">已下架</option>
-          </select>
+          {!recycle && (
+            <select
+              aria-label="发布状态"
+              value={status}
+              onChange={(e) => {
+                setStatus(e.target.value);
+                setCursor('');
+              }}
+            >
+              <option value="">全部状态</option>
+              <option value="draft">草稿</option>
+              <option value="review">待验收</option>
+              <option value="published">已发布</option>
+              <option value="offline">已下架</option>
+            </select>
+          )}
           <select
             aria-label="题材"
             value={category}
@@ -351,7 +374,7 @@ export function Dramas({ session }: { session: Session }) {
                   <th>题材</th>
                   <th>分集进度</th>
                   <th>状态</th>
-                  <th>更新时间</th>
+                  <th>{recycle ? '删除时间' : '更新时间'}</th>
                   <th>操作</th>
                 </tr>
               </thead>
@@ -359,28 +382,54 @@ export function Dramas({ session }: { session: Session }) {
                 {list.data?.items.map((d) => (
                   <tr key={d.id}>
                     <td>
-                      <Link href={'/dramas/' + d.id} className="table-drama">
-                        <Cover url={d.coverUrl} title={d.title} />
-                        <b>{d.title}</b>
-                      </Link>
+                      {recycle ? (
+                        <div className="table-drama">
+                          <Cover url={d.coverUrl} title={d.title} />
+                          <b>{d.title}</b>
+                        </div>
+                      ) : (
+                        <Link href={'/dramas/' + d.id} className="table-drama">
+                          <Cover url={d.coverUrl} title={d.title} />
+                          <b>{d.title}</b>
+                        </Link>
+                      )}
                     </td>
                     <td>{d.categoryName ?? '未分类'}</td>
                     <td>
-                      <span>
-                        已发布 {d.publishedCount} / {d.episodeCount} 集
-                      </span>
-                      <progress
-                        max={Math.max(d.episodeCount, 1)}
-                        value={d.publishedCount}
-                      />
+                      {recycle ? (
+                        `${d.episodeCount} 集`
+                      ) : (
+                        <>
+                          <span>
+                            已发布 {d.publishedCount} / {d.episodeCount} 集
+                          </span>
+                          <progress
+                            max={Math.max(d.episodeCount, 1)}
+                            value={d.publishedCount}
+                          />
+                        </>
+                      )}
                     </td>
-                    <td>
-                      <Badge status={d.status} />
-                    </td>
+                    <td>{recycle ? '已删除' : <Badge status={d.status} />}</td>
                     <td className="muted">{dateText(d.updatedAt)}</td>
                     <td>
                       <div className="actions">
-                        <Link href={'/dramas/' + d.id}>打开剧目</Link>
+                        {!recycle && (
+                          <Link href={'/dramas/' + d.id}>打开剧目</Link>
+                        )}
+                        {d.status === 'draft' &&
+                          can(session, 'content:write') && (
+                            <Button
+                              variant={recycle ? 'secondary' : 'danger'}
+                              disabled={Boolean(list.error)}
+                              onClick={() => {
+                                setMessage('');
+                                setAvailability(d);
+                              }}
+                            >
+                              {recycle ? '恢复草稿' : '删除草稿'}
+                            </Button>
+                          )}
                         {can(session, 'content:publish') &&
                           d.status === 'published' && (
                             <Button
@@ -422,6 +471,9 @@ export function Dramas({ session }: { session: Session }) {
       {availability && (
         <DramaAvailabilityDialog
           drama={availability}
+          {...(availability.status === 'draft'
+            ? { draftAction: recycle ? 'recover' : 'archive' }
+            : {})}
           onClose={() => setAvailability(null)}
           onConflict={list.reload}
           onSaved={(text) => {

@@ -1,6 +1,7 @@
 import * as publications from '../services/publications';
 import { saveDramaCovers } from '../services/drama-covers';
-import { dramaCoverSetInput } from '@shortvideo/contracts';
+import { changeDraftArchive } from '../services/content';
+import { draftArchiveInput, dramaCoverSetInput } from '@shortvideo/contracts';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { digest, rateLimit } from '@shortvideo/runtime';
@@ -105,6 +106,18 @@ export function creatorStudioRoutes() {
       201,
     );
   });
+  api.post('/dramas/:id/archive', async (c) =>
+    c.json(
+      await changeDraftArchive(
+        c.get('creator'),
+        c.get('requestId'),
+        dramaId(c.req.param('id')),
+        uuid.parse(c.req.header('idempotency-key')),
+        draftArchiveInput.parse(await c.req.json()),
+        'archive',
+      ),
+    ),
+  );
   api.get('/dramas/:id', async (c) =>
     c.json(
       await studio.dramaDetail(c.get('creator'), dramaId(c.req.param('id'))),

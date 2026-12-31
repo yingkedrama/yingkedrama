@@ -5,6 +5,7 @@ import { cpRewards } from '@shortvideo/contracts';
 import type {
   Actor,
   CpVoteReceipt,
+  CpEntryFilter,
   cpAdjustmentInput,
   cpEntryInput,
   cpVoteInput,
@@ -20,11 +21,12 @@ export async function cpAdminList(
   month: string | undefined,
   cursor: string | null,
   term: string,
+  filter: CpEntryFilter,
 ) {
   const currentMonth = await repo.currentCpMonth();
   const period = month ?? currentMonth;
   const [rows, result] = await Promise.all([
-    repo.cpEntries(period, cursor, term),
+    repo.cpEntries(period, cursor, term, filter),
     repo.cpResult(period),
   ]);
   const items = rows.slice(0, 50);

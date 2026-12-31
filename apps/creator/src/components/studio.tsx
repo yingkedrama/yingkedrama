@@ -180,9 +180,16 @@ export function Studio({
   const [screen, setScreen] = useState<'list' | 'create' | { dramaId: string }>(
     initialDramaId ? { dramaId: initialDramaId } : 'list',
   );
+  const [archiveNotice, setArchiveNotice] = useState('');
+  function archived(title: string) {
+    setCursors(['']);
+    setArchiveNotice(`《${title}》已移至回收站。如需恢复，请联系运营。`);
+    setScreen('list');
+  }
   const [cursors, setCursors] = useState(['']);
   const cursor = cursors.at(-1) ?? '';
   function open(dramaId: string) {
+    setArchiveNotice('');
     setScreen({ dramaId });
   }
   if (screen === 'create')
@@ -193,6 +200,7 @@ export function Studio({
     return (
       <DramaEditor
         key={screen.dramaId}
+        archived={archived}
         dramaId={screen.dramaId}
         onExit={onExit}
         back={() => setScreen('list')}
@@ -201,14 +209,18 @@ export function Studio({
   return (
     <DramaList
       key={cursor}
+      archived={archived}
+      archiveNotice={archiveNotice}
       cursor={cursor}
       page={cursors.length}
-      turnPage={(next) =>
+      turnPage={(next) => {
+        setArchiveNotice('');
         setCursors((current) =>
           next ? [...current, next] : current.slice(0, -1),
-        )
-      }
+        );
+      }}
       create={() => {
+        setArchiveNotice('');
         setCursors(['']);
         setScreen('create');
       }}
@@ -218,7 +230,99 @@ export function Studio({
   );
 }
 
+function DeleteDraft({
+  drama,
+  onExit,
+  archived,
+  refresh,
+}: {
+  drama: Drama;
+  onExit: Exit;
+  archived: (title: string) => void;
+  refresh: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const key = useRequestKey();
+  async function remove() {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    const input = {
+      rowVersion: drama.rowVersion,
+      episodeCount: drama.episodeCount,
+    };
+    try {
+      await request(
+        'studio/dramas/' + drama.id + '/archive',
+        input,
+        undefined,
+        { key: key.forInput(input) },
+      );
+      dialog.current?.close();
+      archived(drama.title);
+    } catch (failure) {
+      setError(studioError(failure, onExit));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="secondary studio-delete"
+        onClick={() => {
+          setError('');
+          dialog.current?.showModal();
+        }}
+      >
+        删除草稿
+      </button>
+      <dialog
+        className="draft-confirm"
+        ref={dialog}
+        aria-label="删除草稿"
+        onCancel={(event) => {
+          if (busy) event.preventDefault();
+        }}
+      >
+        <h2>删除草稿</h2>
+        <p>
+          《{drama.title}》及其 {drama.episodeCount}{' '}
+          集将移至回收站，视频和资料会保留。如需恢复，请联系运营。
+        </p>
+        <ErrorNotice error={error} />
+        <div className="studio-actions">
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => {
+              dialog.current?.close();
+              if (error) refresh();
+            }}
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            className="primary studio-delete"
+            disabled={busy}
+            onClick={() => void remove()}
+          >
+            {busy ? '删除中…' : '确认删除'}
+          </button>
+        </div>
+      </dialog>
+    </>
+  );
+}
+
 function DramaList({
+  archived,
+  archiveNotice,
   cursor,
   page,
   turnPage,
@@ -226,6 +330,8 @@ function DramaList({
   open,
   onExit,
 }: {
+  archived: (title: string) => void;
+  archiveNotice: string;
   cursor: string;
   page: number;
   turnPage: (cursor: string | null) => void;
@@ -251,6 +357,11 @@ function DramaList({
           正在加载剧目…
         </div>
       )}
+      {archiveNotice && (
+        <p className="studio-success" role="status">
+          {archiveNotice}
+        </p>
+      )}
       {!busy && data?.items.length === 0 && (
         <section className="panel empty">
           <h2>暂无剧目</h2>
@@ -275,13 +386,26 @@ function DramaList({
                   {seriesStatusLabels[drama.seriesStatus]} ·{' '}
                   {drama.episodeCount} 集
                 </p>
-                <button
-                  className="secondary"
-                  onClick={() => open(drama.id)}
-                  aria-label={'管理剧目 ' + drama.title}
-                >
-                  管理剧目
-                </button>
+                <div className="studio-actions">
+                  <button
+                    className="secondary"
+                    onClick={() => open(drama.id)}
+                    aria-label={'管理剧目 ' + drama.title}
+                  >
+                    管理剧目
+                  </button>
+                  {drama.status === 'draft' && (
+                    <DeleteDraft
+                      drama={drama}
+                      archived={(title) => {
+                        archived(title);
+                        refresh();
+                      }}
+                      refresh={refresh}
+                      onExit={onExit}
+                    />
+                  )}
+                </div>
               </div>
             </li>
           ))}
@@ -1053,10 +1177,12 @@ function Episodes({
 }
 
 function DramaEditor({
+  archived,
   dramaId,
   onExit,
   back,
 }: {
+  archived: (title: string) => void;
   dramaId: string;
   onExit: Exit;
   back: () => void;
@@ -1104,9 +1230,19 @@ function DramaEditor({
             </span>
           )}
         </div>
-        <button className="secondary" onClick={back}>
-          返回剧目列表
-        </button>
+        <div className="studio-actions">
+          {drama?.status === 'draft' && (
+            <DeleteDraft
+              drama={drama}
+              archived={archived}
+              refresh={refresh}
+              onExit={onExit}
+            />
+          )}
+          <button className="secondary" onClick={back}>
+            返回剧目列表
+          </button>
+        </div>
       </div>
       <ErrorNotice error={error} retry={refresh} />
       {busy && !data && (

@@ -73,7 +73,7 @@ export async function creatorWorks(
   }>(
     `WITH owner AS (${owner}), works AS (
        SELECT d.id,d.title,d.creator_bound_at,d.category_id,d.cover_asset_id
-       FROM dramas d JOIN owner ON owner.id=d.creator_user_id
+       FROM dramas d JOIN owner ON owner.id=d.creator_user_id AND d.archived_at IS NULL
        WHERE ($2::uuid IS NULL OR d.id<$2)
        ORDER BY d.id DESC LIMIT $4
      ), period AS (
@@ -81,7 +81,7 @@ export async function creatorWorks(
          now()-make_interval(hours=>48*$3::int) AS previous_at
      )
      SELECT EXISTS(SELECT FROM owner) AS enabled,
-       (SELECT count(*)::int FROM dramas d JOIN owner ON owner.id=d.creator_user_id) AS "workCount",
+       (SELECT count(*)::int FROM dramas d JOIN owner ON owner.id=d.creator_user_id AND d.archived_at IS NULL) AS "workCount",
        COALESCE((
        SELECT json_agg(work ORDER BY work.id DESC) FROM (
          SELECT w.id,w.title,(to_jsonb(w.creator_bound_at)#>>'{}') AS "boundAt",
@@ -125,7 +125,7 @@ export async function creatorOverview(userId: string, days: number, db?: Db) {
   >(
     `WITH owner AS (${owner}), works AS (
        SELECT d.id,d.title,d.creator_bound_at,d.category_id,d.cover_asset_id
-       FROM dramas d JOIN owner ON owner.id=d.creator_user_id
+       FROM dramas d JOIN owner ON owner.id=d.creator_user_id AND d.archived_at IS NULL
      ), period AS (
        SELECT now() AS ends_at, now()-make_interval(hours=>24*$2::int) AS starts_at,
          now()-make_interval(hours=>48*$2::int) AS previous_at

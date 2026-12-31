@@ -13,7 +13,7 @@ import type {
 import { ApiError, requireRow, conflict } from '../errors';
 import { audit } from '../repositories/auth';
 import * as repo from '../repositories/commerce';
-import { lockEpisodeList } from '../repositories/content';
+import { activeDrama, lockEpisodeList } from '../repositories/content';
 import { dramaPricing } from '../repositories/drama-pricing';
 import type {
   Gateways,
@@ -89,6 +89,7 @@ export function requirePaymentChannel(enabled: boolean) {
 }
 
 export async function requireManualPricing(db: Db, dramaId: string) {
+  requireRow(await activeDrama(dramaId, db), '剧目不存在');
   if (await dramaPricing(dramaId, db))
     throw new ApiError(
       409,

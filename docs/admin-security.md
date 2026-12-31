@@ -10,23 +10,23 @@
 
 ## 权限模型
 
-| 权限                   | 能力                                      |
-| ---------------------- | ----------------------------------------- |
-| `media:upload`         | 申请原片上传、查看相关上传/转码状态       |
-| `content:write`        | 创建和编辑剧目/分集、关联资源、管理题材   |
-| `content:publish`      | 验收、打回、发布、剧目上下架、切换版本    |
-| `cp:manage`            | 配置参榜 CP、调整有效彩虹圈与核定月奖     |
-| `banner:write`         | 轮播创建、编辑、排序、时间与启停          |
-| `asset:write`          | 运营图片/海报上传和管理                   |
-| `recommendation:write` | 推荐位及推荐项管理                        |
-| `analytics:read`       | 查看运营数据                              |
-| `commerce:write`       | 商品、价格和分集观看规则                  |
-| `orders:read`          | 订单查询与渠道查单                        |
-| `refunds:write`        | 请求全额退款                              |
-| `finance:reconcile`    | 财务账单、差异、告警与受控重试            |
-| `users:write`          | 查询消费端用户、禁用/启用、管理创作者身份 |
-| `community:moderate`   | 处理评论与粉丝群内容举报                  |
-| `support:write`        | 查看、回复和关闭客服工单                  |
+| 权限                   | 能力                                               |
+| ---------------------- | -------------------------------------------------- |
+| `media:upload`         | 申请原片上传、查看相关上传/转码状态                |
+| `content:write`        | 剧目与分集编辑、草稿删除与恢复、关联资源、管理题材 |
+| `content:publish`      | 验收、打回、发布、剧目上下架、切换版本             |
+| `cp:manage`            | 配置参榜 CP、调整有效彩虹圈与核定月奖              |
+| `banner:write`         | 轮播创建、编辑、排序、时间与启停                   |
+| `asset:write`          | 运营图片/海报上传和管理                            |
+| `recommendation:write` | 推荐位及推荐项管理                                 |
+| `analytics:read`       | 查看运营数据                                       |
+| `commerce:write`       | 商品、价格和分集观看规则                           |
+| `orders:read`          | 订单查询与渠道查单                                 |
+| `refunds:write`        | 请求全额退款                                       |
+| `finance:reconcile`    | 财务账单、差异、告警与受控重试                     |
+| `users:write`          | 查询消费端用户、禁用/启用、管理创作者身份          |
+| `community:moderate`   | 处理评论与粉丝群内容举报                           |
+| `support:write`        | 查看、回复和关闭客服工单                           |
 
 「剧集管理」按 `content:write`、`media:upload`、`content:publish`、`commerce:write` 授权进入。仅有商品权限时可查询剧目及指定剧目的分集；原片、验收和资料写入仍分别检查对应权限。
 
@@ -69,6 +69,8 @@
 轮播、推荐位的有效展示需同时满足状态与时间条件。涉及剧目的条目只展示已发布内容。发布时写集合 generation 和 outbox 事件，App 无需频繁直接查询后台。
 
 被剧目/轮播引用的素材先解除关联或替换后再归档；物理清理由后台任务核验引用后执行。
+
+草稿删除、回收站查询与恢复均由 Hono 校验 `content:write`。操作入口和冲突处理见[删除与恢复草稿](creators.md#删除与恢复草稿)。
 
 ## 审计与验收
 

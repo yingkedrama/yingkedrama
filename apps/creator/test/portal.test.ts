@@ -268,6 +268,15 @@ test('creator BFF keeps a host-only cookie and forwards only its own scoped sess
     batch.key,
   );
   assert.equal(batchCall[1]?.body, JSON.stringify(batch.body));
+  const archive = editPath + '/archive';
+  const draft = {
+    cookie,
+    body: { rowVersion: '1', episodeCount: 0 },
+    key: randomUUID(),
+  };
+  assert.equal((await portal(make(archive, draft), archive)).status, 200);
+  const recover = editPath + '/recover';
+  assert.equal((await portal(make(recover, draft), recover)).status, 404);
   const pricingPath = editPath + '/pricing';
   const cursor = randomUUID();
   assert.equal(

@@ -20,7 +20,7 @@ export async function previewAsset(
        WHEN 'featured' THEN d.featured_cover_asset_id
        WHEN 'cp' THEN d.cp_cover_asset_id
        WHEN 'source' THEN d.cover_source_asset_id END
-     WHERE d.id=$1 AND d.creator_user_id=$2 AND a.status='ready'
+     WHERE d.id=$1 AND d.archived_at IS NULL AND d.creator_user_id=$2 AND a.status='ready'
        AND a.mime_type IN ('image/jpeg','image/png','image/webp')`,
     [dramaId, userId, slot],
   );
@@ -42,7 +42,7 @@ export async function creatorDrama(
   >(
     `SELECT status,series_status AS "seriesStatus",category_id AS "categoryId",cover_asset_id AS "coverAssetId",row_version::text AS "rowVersion",
        cp_name AS "cpName",cp_cover_asset_id AS "cpCoverAssetId"
-     FROM dramas WHERE id=$1 AND creator_user_id=$2 ${editing ? 'FOR UPDATE' : 'FOR SHARE'}`,
+     FROM dramas WHERE id=$1 AND archived_at IS NULL AND creator_user_id=$2 ${editing ? 'FOR UPDATE' : 'FOR SHARE'}`,
     [dramaId, userId],
     db,
   );

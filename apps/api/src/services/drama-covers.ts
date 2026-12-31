@@ -35,7 +35,7 @@ export async function saveDramaCovers(
       : requireRow(
           (
             await query<{ rowVersion: string }>(
-              'SELECT row_version::text AS "rowVersion" FROM dramas WHERE id=$1 FOR UPDATE',
+              'SELECT row_version::text AS "rowVersion" FROM dramas WHERE id=$1 AND archived_at IS NULL FOR UPDATE',
               [dramaId],
               db,
             )
